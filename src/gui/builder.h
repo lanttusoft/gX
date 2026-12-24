@@ -137,13 +137,14 @@ gX_I0 gX_GUI_Builder_RectPercent(gX_GUI_Builder *b, gX_F32 xFrac, gX_F32 yFrac,
 //opencode: layout container — push a grid-space container rect for relative/fill positioning.
 //   Elements inside a Layout_Begin/End pair can set gw=0 or gh=0 in RectGrid to fill the
 //   container width/height, or use positive grid values for absolute positioning within it.
-//   Nesting depth is limited to 8; exceeding it logs a warning and is a no-op.
+//   Nesting depth is limited to 8; exceeding it logs an error and returns false.
+//   Callers must pair Layout_End only with a successful Layout_Begin.
 //opencode: box-model layout — Layout_Begin now ALSO creates a layout container
 //   element at the given grid rect. Elements built between Begin and End become
 //   its children: the layout resolve pass (Canvas_Draw) positions each child
 //   from display/justify/align/padding/gap + per-child margins. Children should
 //   set their SIZE via RectGrid/Rect (position is overwritten by the resolver).
-gX_I0 gX_GUI_Builder_Layout_Begin(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F32 gw, gX_F32 gh);
+gX_I1 gX_GUI_Builder_Layout_Begin(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F32 gw, gX_F32 gh);
 gX_I0 gX_GUI_Builder_Layout_End(gX_GUI_Builder *b);
 
 //opencode: box-model layout properties (grid units for gap/padding/margin)

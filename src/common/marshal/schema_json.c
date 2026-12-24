@@ -672,6 +672,7 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
 
     gX_I0 *fieldPtr = (gX_I0 *)((gX_U8 *)base + f->offset);
     enum json_type jt = json_object_get_type(jVal);
+    gX_I32 overflowError = 0;
 
     switch (f->fieldType)
     {
@@ -958,8 +959,9 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
         {
             if (jt == json_type_object)
             {
-                schema_json_load_from_obj_path(f->children, f->childCount,
-                    fieldPtr, jVal, fieldPath);
+                if (schema_json_load_from_obj_path(f->children, f->childCount,
+                        fieldPtr, jVal, fieldPath))
+                    overflowError = 1;
             }
             break;
         }
@@ -982,9 +984,14 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                         {
                             continue;
                         }
+                        //[ai: idea=GX-I295, reason="heap append overflow rejects the whole load instead of truncating"]
                         gX_I32 idx = f->heapAdd(base);
                         if (idx < 0)
                         {
+                            gX_TraceLog(gX_LOG_ERROR,
+                                "schema_json: heap field '%s' capacity exceeded at index %u",
+                                fieldPath, i);
+                            overflowError = 1;
                             break;
                         }
                         gX_I0 *elem = f->heapAt(base, (gX_U32)idx);
@@ -993,8 +1000,9 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                             gX_I8 elementPath[512];
                             schema_json_make_index_path(elementPath,
                                 sizeof(elementPath), fieldPath, i);
-                            schema_json_load_from_obj_path(f->heapChildren,
-                                f->heapChildCount, elem, jElem, elementPath);
+                            if (schema_json_load_from_obj_path(f->heapChildren,
+                                    f->heapChildCount, elem, jElem, elementPath))
+                                overflowError = 1;
                         }
                     }
                 }
@@ -1034,9 +1042,10 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                             gX_I8 elementPath[512];
                             schema_json_make_index_path(elementPath,
                                 sizeof(elementPath), fieldPath, i);
-                            schema_json_load_from_obj_path(f->arrayChildren,
-                                f->arrayChildCount, elemPtr, jElem,
-                                elementPath);
+                            if (schema_json_load_from_obj_path(f->arrayChildren,
+                                    f->arrayChildCount, elemPtr, jElem,
+                                    elementPath))
+                                overflowError = 1;
                         }
                     }
                 }
@@ -1132,7 +1141,7 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
             break;
     }
 
-    return 0;
+    return overflowError ? 2 : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1170,11 +1179,13 @@ static gX_I32 schema_json_load_from_obj_path(gX_SchemaField *fields,
             parentPath && parentPath[0] ? parentPath : "<root>");
         return 1;
     }
+    gX_I32 overflow = 0;
     for (gX_U32 i = 0; i < fieldCount; i++)
     {
-        schema_json_read_field(&fields[i], base, parent, parentPath);
+        if (schema_json_read_field(&fields[i], base, parent, parentPath) == 2)
+            overflow = 1;
     }
-    return 0;
+    return overflow;
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,7 +1209,7 @@ gX_I32 gX_Schema_JSON_Load(gX_SchemaField *fields, gX_U32 fieldCount,
         return 1;
     }
 
-    schema_json_load_from_obj_path(fields, fieldCount, base, root, "");
+    gX_I32 loadError = schema_json_load_from_obj_path(fields, fieldCount, base, root, "");
     json_object_put(root);
-    return 0;
+    return loadError ? 1 : 0;
 }

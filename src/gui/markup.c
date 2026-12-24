@@ -153,6 +153,38 @@ static gX_SchemaField gX_markupFields[] = {
 // lifecycle
 //=============================================================================
 
+//[ai: idea=GX-I295, reason="reject excess total/depth/children before a canvas is cleared or mutated"]
+static gX_I1 gX_Markup_ValidateHeap(const gX_Heap *heap, gX_U32 maxItems,
+    gX_I32 depth, gX_U32 *total) {
+    if (heap->amount == 0) return 1;
+    if (!heap->data || !heap->meta) return 0;
+    const gX_MarkupElement *elements = (const gX_MarkupElement *)heap->data;
+    gX_U32 live = 0;
+    for (gX_U32 i = 0; i < heap->amount; i++) {
+        if (!heap->meta[i].USED) continue;
+        live++;
+        if (live > maxItems || *total >= GX_MARKUP_ELEMENT_MAX) return 0;
+        (*total)++;
+        const gX_MarkupElement *element = &elements[i];
+        if (element->children.amount > 0) {
+            if (depth >= 8) return 0;
+            if (!gX_Markup_ValidateHeap(&element->children,
+                    (gX_U32)gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN,
+                    depth + 1, total)) return 0;
+        }
+    }
+    return 1;
+}
+
+gX_I1 gX_GUI_Markup_Validate(const gX_Markup *markup, gX_U32 *outTotal) {
+    if (!markup) return 0;
+    gX_U32 total = 0;
+    gX_I1 valid = gX_Markup_ValidateHeap(&markup->elements,
+        (gX_U32)GX_MARKUP_ELEMENT_MAX, 0, &total);
+    if (outTotal) *outTotal = total;
+    return valid;
+}
+
 gX_I32 gX_GUI_Markup_Load(gX_Markup *markup, const gX_I8 *path) {
     if (!markup || !path) return 1;
     memset(markup, 0, sizeof(*markup));
@@ -163,6 +195,13 @@ gX_I32 gX_GUI_Markup_Load(gX_Markup *markup, const gX_I8 *path) {
         gX_TraceLog(gX_LOG_ERROR, "MARKUP: failed to load '%s'", path);
         gX_GUI_Markup_Clear(markup);
         return err;
+    }
+    gX_U32 total = 0;
+    if (!gX_GUI_Markup_Validate(markup, &total)) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: rejected '%s' (total/depth/children limits)", path);
+        gX_GUI_Markup_Clear(markup);
+        return 2;
     }
     gX_TraceLog(gX_LOG_INFO, "MARKUP: loaded '%s' (%d root elements)", path,
         (gX_I32)markup->elements.amount);
@@ -271,18 +310,22 @@ static gX_I1 gX_Markup_TypeIs(const gX_MarkupElement *e, const gX_I8 *t) {
 
 static gX_I8 gX_markupBuildScriptPath[128] = {0};
 
-static gX_I0 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
+static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     gX_GUI_Builder *b, gX_I1 parentVisible) {
-    if (!e) return;
+    if (!e) return 0;
     gX_I1 visible = parentVisible && e->visible;
     gX_I1 isContainer = (e->children.amount > 0);
     
     if (isContainer) {
         //opencode: containers are layout elements — Layout_Begin creates the
         //   element WITH the layout module (no separate element first)
-        gX_GUI_Builder_Layout_Begin(b, e->gx, e->gy, e->gw, e->gh);
+        if (!gX_GUI_Builder_Layout_Begin(b, e->gx, e->gy, e->gw, e->gh))
+            return 0;
         gX_GUI_Element *ce = b->currentElement;
-        if (!ce) return;
+        if (!ce) {
+            gX_GUI_Builder_Layout_End(b);
+            return 0;
+        }
         ce->type = gX_GUI_ELEMENT_TYPE_CONTAINER;
         ce->visible = visible;
         if (e->name[0])     gX_GUI_Builder_Name(b, e->name);
@@ -301,16 +344,20 @@ static gX_I0 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
                 gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_BLOCK);
         }
         gX_MarkupElement *kids = e->children.data;
+        gX_I1 ok = 1;
         for (gX_U32 k = 0; k < e->children.amount; k++) {
             if (!e->children.meta[k].USED) continue;
-            gX_GUI_Markup_BuildElement(&kids[k], b, visible);
+            if (!gX_GUI_Markup_BuildElement(&kids[k], b, visible)) {
+                ok = 0;
+                break;
+            }
         }
         gX_GUI_Builder_Layout_End(b);
-        return;
+        return ok;
     }
     
     gX_GUI_Builder_Element_Begin(b);
-    if (!b->currentElement) return;
+    if (!b->currentElement) return 0;
     
     gX_GUI_Builder_RectGrid(b, e->gx, e->gy, e->gw, e->gh);
     if (e->name[0])        gX_GUI_Builder_Name(b, e->name);
@@ -368,14 +415,36 @@ static gX_I0 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     }
     
     gX_GUI_Builder_Element_End(b);
+    return 1;
 }
 
-gX_I0 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
-    if (!markup || !canvas) return;
+gX_I1 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
+    if (!markup || !canvas) return 0;
+    gX_U32 total = 0;
+    if (!gX_GUI_Markup_Validate(markup, &total)) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: build rejected (total/depth/children limits)");
+        return 0;
+    }
+    gX_U32 used = 0;
+    if (canvas->elements.meta && canvas->elements.data) {
+        for (gX_U32 i = 0; i < canvas->elements.amount; i++)
+            if (canvas->elements.meta[i].USED) used++;
+    }
+    if (used > canvas->elements.max
+        || total > canvas->elements.max - used) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: build rejected (canvas capacity %u/%u, need %u)",
+            used, canvas->elements.max, total);
+        return 0;
+    }
     canvas->buildGeneration++;
+    gX_I32 templateID = markup->templateID;
+    if (canvas->templateID == GX_GUI_TEMPLATE_MARKUP)
+        templateID = GX_GUI_TEMPLATE_MARKUP;
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas,
         markup->name[0] ? markup->name : "Markup",
-        markup->description, markup->templateID);
+        markup->description, templateID);
     
     //opencode: reset script path before the tree walks build; callback payloads
     //   are copied into each owning element's data module.
@@ -393,11 +462,17 @@ gX_I0 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
     }
     
     gX_MarkupElement *els = markup->elements.data;
+    gX_I1 ok = 1;
     for (gX_U32 i = 0; i < markup->elements.amount; i++) {
         if (!markup->elements.meta[i].USED) continue;
-        gX_GUI_Markup_BuildElement(&els[i], &b, true);
+        if (!gX_GUI_Markup_BuildElement(&els[i], &b, true)) {
+            ok = 0;
+            break;
+        }
     }
+    if (!ok) gX_TraceLog(gX_LOG_ERROR, "MARKUP: build stopped on builder failure");
     gX_GUI_Builder_Free(&b);
+    return ok;
 }
 
 //=============================================================================
@@ -407,6 +482,28 @@ gX_I0 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
 static gX_I8 gX_markupTemplatePath[256] = {0};
 static gX_I64 gX_markupTemplateMtime = 0;
 static gX_U32 gX_markupReloadCounter = 0;
+
+//[ai: idea=GX-I295, reason="validate registered markup reload before any canvas clear"]
+gX_I1 gX_GUI_Markup_Preflight(gX_I0) {
+    if (!gX_markupTemplatePath[0]) return 0;
+    gX_Markup markup;
+    if (gX_GUI_Markup_Load(&markup, gX_markupTemplatePath) != 0) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: reload rejected '%s' — keeping previous canvas",
+            gX_markupTemplatePath);
+        return 0;
+    }
+    gX_U32 total = 0;
+    gX_I1 valid = gX_GUI_Markup_Validate(&markup, &total);
+    gX_GUI_Markup_Clear(&markup);
+    if (!valid) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: reload rejected '%s' (limits) — keeping previous canvas",
+            gX_markupTemplatePath);
+        return 0;
+    }
+    return 1;
+}
 
 //opencode: rate-limited mtime watch (shader/css pattern). On change, flags the
 //   markup canvases for refresh so the template rebuilds with the new file.
@@ -432,13 +529,44 @@ gX_I0 gX_GUI_Markup_CheckReload(gX_I0) {
     }
 }
 
+//[ai: idea=GX-I295, reason="stage markup replacement so rejected reloads preserve the live canvas"]
 static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasIndex);
     if (!canvas || !gX_markupTemplatePath[0]) return;
     gX_Markup markup;
     if (gX_GUI_Markup_Load(&markup, gX_markupTemplatePath) != 0) return;
-    gX_GUI_Markup_Build(&markup, canvas);
+    gX_GUI_Canvas staged = {0};
+    if (gX_GUI_Canvas_Load(&staged) != 0) {
+        gX_GUI_Markup_Clear(&markup);
+        return;
+    }
+    staged.canvasBox = canvas->canvasBox;
+    staged.canvasID = canvas->canvasID;
+    staged.templateID = GX_GUI_TEMPLATE_MARKUP;
+    gX_I1 built = gX_GUI_Markup_Build(&markup, &staged);
     gX_GUI_Markup_Clear(&markup);
+    if (!built) {
+        gX_GUI_Canvas_Unload(&staged);
+        gX_TraceLog(gX_LOG_ERROR,
+            "MARKUP: build canvas=%d rejected — keeping previous controls",
+            canvasIndex);
+        return;
+    }
+    gX_Heap newElements = staged.elements;
+    staged.elements = (gX_Heap){0};
+    gX_I32 clearErrors = gX_GUI_Canvas_Clear(canvas);
+    if (clearErrors != 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "MARKUP: clearing canvas=%d reported %d errors before swap",
+            canvasIndex, clearErrors);
+    }
+    gX_Heap_DeInit(&canvas->elements);
+    canvas->elements = newElements;
+    memcpy(canvas->name, staged.name, sizeof(canvas->name));
+    memcpy(canvas->description, staged.description, sizeof(canvas->description));
+    canvas->templateID = staged.templateID;
+    memcpy(canvas->cssSheets, staged.cssSheets, sizeof(canvas->cssSheets));
+    canvas->cssSheetCount = staged.cssSheetCount;
     gX_GUI_Element *rows = (gX_GUI_Element *)canvas->elements.data;
     gX_TraceLog(gX_LOG_INFO,
         "MARKUP: build canvas=%d elements=%u first=%s",

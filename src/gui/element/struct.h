@@ -286,6 +286,12 @@ typedef struct gX_GUI_Element_Layout {
 
     gX_I32      children[gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN];
     gX_U32      childCount;
+    //[ai: idea=GX-I295, reason="preserve authored auto sizes across repeated layout solves"]
+    gX_U32      childInputBits;
+    gX_F32      childInputW[gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN];
+    gX_F32      childInputH[gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN];
+    gX_F32      childResolvedW[gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN];
+    gX_F32      childResolvedH[gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN];
     //opencode: member heap-slot range (inclusive) captured at Layout_End —
     //   lets an OUTER container skip slots owned by a nested container so
     //   grandchildren are never double-parented (-1 = not closed yet).

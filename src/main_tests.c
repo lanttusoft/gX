@@ -146,12 +146,21 @@ extern gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0);
 //[ai: idea=GX-I294] headless editor regression hooks.
 extern gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0);
+extern gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0);
 //[ai: idea=GX-I294] headless theme reload/transaction regression hooks.
 extern gX_I0 gX_GUI_Style_TestForceReloadCheck(gX_I0);
 extern gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
 extern gX_I32 gX_Tools_Theme_TestReload(const gX_I8 *path);
 extern gX_I32 gX_Tools_Theme_TestDirty(gX_I0);
 extern gX_I32 gX_Tools_Theme_TestBaseline(const gX_I8 *key, gX_U8 *out, gX_U32 cap);
+//[ai: idea=GX-I295] headless medium-fix regression hooks.
+extern gX_I32 gX_Tools_Theme_TestEditColor(const gX_I8 *key,
+    gX_U32 r, gX_U32 g, gX_U32 b, gX_U32 a);
+extern gX_I32 gX_Tools_Theme_TestSave(const gX_I8 *path);
+extern gX_I32 gX_Tools_Theme_TestResetAll(gX_I0);
+extern gX_I32 gX_Tools_Theme_TestUndo(gX_I0);
+extern gX_I32 gX_Tools_Theme_TestRedo(gX_I0);
+extern gX_I0 gX_GUI_Test_ResolveAndPick(gX_I0);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -4125,6 +4134,86 @@ static gX_I32 gX_Tests_GUIReloadIsolation(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I295, reason="theme save recaptures baseline; reset/undo compare against it"]
+static gX_I32 gX_Tests_ThemeSaveBaseline(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 pathBuf[192], badBuf[192];
+    gX_Tests_TempPath("theme_save_baseline.json", pathBuf, sizeof(pathBuf));
+    gX_Tests_TempPath("theme_missing_dir/theme.json", badBuf, sizeof(badBuf));
+    const gX_I8 *path = pathBuf;
+    const gX_I8 *badPath = badBuf;
+    remove((char *)path);
+    const gX_I8 *themeText = (const gX_I8 *)
+        "{\"core\":{\"buttonBase\":[10,20,30,250],\"textColor\":[9,8,7,255]}}";
+    if (!gX_Tests_WriteFile(path, themeText)) return errors + 1;
+    gX_Color colorA = { 10, 20, 30, 250 };
+    gX_Color colorB = { 210, 120, 80, 255 };
+    if (gX_Tools_Theme_TestReload(path) != 1
+        || gX_Tools_Theme_TestDirty() != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: setup A");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestEditColor((const gX_I8 *)"buttonBase",
+            210, 120, 80, 255) != 0
+        || gX_Tools_Theme_TestDirty() != 1
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: edit A->B");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestSave(path) != 1
+        || gX_Tools_Theme_TestDirty() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: save B");
+        errors++;
+    }
+    gX_U8 baseline[4] = {0};
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != colorB.r || baseline[1] != colorB.g
+        || baseline[2] != colorB.b || baseline[3] != colorB.a) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: saved baseline not recaptured");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestResetAll() != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: reset did not yield saved B");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestUndo() != 1
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)
+        || gX_Tools_Theme_TestDirty() != 1) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: undo to A did not dirty");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestSave(badPath) != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)
+        || gX_Tools_Theme_TestDirty() != 1) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: failed save changed edits/dirty");
+        errors++;
+    }
+    memset(baseline, 0, sizeof(baseline));
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != colorB.r || baseline[1] != colorB.g
+        || baseline[2] != colorB.b || baseline[3] != colorB.a) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: failed save changed baseline");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestRedo() != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)
+        || gX_Tools_Theme_TestDirty() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: redo to B did not clear dirty");
+        errors++;
+    }
+    remove((char *)path);
+    gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: default restore");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE tests: all passed");
+    return errors;
+}
+
 //opencode: interaction foundation tests — modal scope, exclusive focus,
 //   and drag capture on the live canvas heap (headless, restored on exit).
 static gX_I32 gX_Tests_GUI_Interaction(gX_I0)
@@ -5365,6 +5454,162 @@ static gX_I32 gX_Tests_Layout(gX_I0)
             errors++;
         }
     }
+    //[ai: idea=GX-I295, reason="M6 flex min/max apply with stretch, wrap, grow and transpose"]
+    {
+        gX_GUI_Layout_Style rowStyle = style;
+        rowStyle.align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+        gX_GUI_Layout_Item items[2] = {0};
+        items[0].inW = 60.0f;
+        items[0].inH = 0.0f;
+        items[0].maxW = 25.0f;
+        items[0].maxH = 12.0f;
+        items[1].inW = 10.0f;
+        items[1].inH = 20.0f;
+        gX_GUI_Layout_Resolve(&rowStyle, 0.0f, 0.0f, 100.0f, 100.0f,
+            items, 2);
+        if (gX_Test_F32_Delta(items[0].outW, 25.0f) > 0.01f
+            || gX_Test_F32_Delta(items[0].outH, 12.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outX, 25.0f) > 0.01f) {
+            gX_TraceLog(gX_LOG_INFO, "LAYOUT 7 FAIL: row bounds %.1fx%.1f next=%.1f",
+                (double)items[0].outW, (double)items[0].outH,
+                (double)items[1].outX);
+            errors++;
+        }
+    }
+    {
+        gX_GUI_Layout_Style colStyle = style;
+        colStyle.display = gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL;
+        colStyle.align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+        gX_GUI_Layout_Item items[2] = {0};
+        items[0].inW = 0.0f;
+        items[0].inH = 60.0f;
+        items[0].maxW = 12.0f;
+        items[0].maxH = 25.0f;
+        items[1].inW = 20.0f;
+        items[1].inH = 10.0f;
+        gX_GUI_Layout_Resolve(&colStyle, 0.0f, 0.0f, 100.0f, 100.0f,
+            items, 2);
+        if (gX_Test_F32_Delta(items[0].outW, 12.0f) > 0.01f
+            || gX_Test_F32_Delta(items[0].outH, 25.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outY, 25.0f) > 0.01f) {
+            gX_TraceLog(gX_LOG_INFO, "LAYOUT 8 FAIL: transpose bounds %.1fx%.1f next=%.1f",
+                (double)items[0].outW, (double)items[0].outH,
+                (double)items[1].outY);
+            errors++;
+        }
+    }
+    {
+        gX_GUI_Layout_Style wrapStyle = style;
+        wrapStyle.align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+        wrapStyle.wrap = true;
+        gX_GUI_Layout_Item items[2] = {0};
+        items[0].inW = 60.0f;
+        items[0].inH = 20.0f;
+        items[0].maxW = 25.0f;
+        items[0].maxH = 12.0f;
+        items[1].inW = 20.0f;
+        items[1].inH = 20.0f;
+        gX_GUI_Layout_Resolve(&wrapStyle, 0.0f, 0.0f, 30.0f, 100.0f,
+            items, 2);
+        if (gX_Test_F32_Delta(items[0].outW, 25.0f) > 0.01f
+            || gX_Test_F32_Delta(items[0].outH, 12.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outX, 0.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outY, 12.0f) > 0.01f) {
+            gX_TraceLog(gX_LOG_INFO, "LAYOUT 9 FAIL: wrap bounds %.1fx%.1f next=%.1f,%.1f",
+                (double)items[0].outW, (double)items[0].outH,
+                (double)items[1].outX, (double)items[1].outY);
+            errors++;
+        }
+    }
+    {
+        gX_GUI_Layout_Style growStyle = style;
+        growStyle.align = gX_GUI_ELEMENT_LAYOUT_ALIGN_START;
+        gX_GUI_Layout_Item items[2] = {0};
+        items[0].inW = 20.0f;
+        items[0].inH = 10.0f;
+        items[0].grow = 1.0f;
+        items[0].maxW = 25.0f;
+        items[1].inW = 20.0f;
+        items[1].inH = 10.0f;
+        items[1].grow = 1.0f;
+        gX_GUI_Layout_Resolve(&growStyle, 0.0f, 0.0f, 100.0f, 100.0f,
+            items, 2);
+        if (gX_Test_F32_Delta(items[0].outW, 25.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outW, 50.0f) > 0.01f
+            || gX_Test_F32_Delta(items[1].outX, 25.0f) > 0.01f) {
+            gX_TraceLog(gX_LOG_INFO, "LAYOUT 10 FAIL: grow bounds %.1f/%.1f next=%.1f",
+                (double)items[0].outW, (double)items[1].outW,
+                (double)items[1].outX);
+            errors++;
+        }
+    }
+    //[ai: idea=GX-I295, reason="M4 repeated layout resolve keeps authored auto sizing"]
+    {
+        gX_GUI_Canvas canvas = {0};
+        gX_GUI_Canvas_Load(&canvas);
+        canvas.canvasBox = (gX_Rectangle){0, 0, 100, 100};
+        gX_GUI_Canvas_Add_Element(&canvas);
+        gX_GUI_Canvas_Add_Element(&canvas);
+        gX_GUI_Canvas_Add_Element(&canvas);
+        gX_GUI_Element *elems = (gX_GUI_Element *)canvas.elements.data;
+        elems[0].id = 0;
+        elems[1].id = 1;
+        elems[2].id = 2;
+        elems[0].visible = elems[1].visible = elems[2].visible = true;
+        gX_GUI_Element_Add_Layout(&elems[0]);
+        gX_GUI_Element_Layout *layout = gX_GUI_Element_Layout_Get(&elems[0], 0);
+        if (!layout) {
+            errors++;
+        } else {
+            layout->display = gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW;
+            layout->align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+            layout->childCount = 2;
+            layout->children[0] = 1;
+            layout->children[1] = 2;
+            elems[0].rect = (gX_Rectangle){0, 0, 200, 100};
+            elems[1].rect = (gX_Rectangle){0, 0, 0, 0};
+            elems[1].stateRendering.RECT_AUTO_WIDTH = true;
+            elems[1].stateRendering.RECT_AUTO_HEIGHT = true;
+            gX_Texture fake = {0};
+            fake.width = 30;
+            fake.height = 15;
+            if (gX_GUI_Element_Add_Texture(&elems[1]) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element_Texture *tex =
+                    gX_GUI_Element_Texture_Get(&elems[1], 0);
+                if (!tex) errors++;
+                else {
+                    tex->texture = &fake;
+                    tex->params.scale = (gX_F32v2){1.0f, 1.0f};
+                }
+            }
+            elems[2].rect = (gX_Rectangle){0, 0, 40, 0};
+            gX_GUI_Element_Layout_Resolve(&elems[0], &canvas);
+            if (elems[1].rect.width != 30.0f
+                || elems[2].rect.x != 30.0f
+                || elems[2].rect.height != 100.0f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAYOUT 11 FAIL: first solve w=%.1f x=%.1f h=%.1f",
+                    (double)elems[1].rect.width, (double)elems[2].rect.x,
+                    (double)elems[2].rect.height);
+                errors++;
+            }
+            fake.width = 45;
+            elems[0].rect.height = 50.0f;
+            gX_GUI_Element_Layout_Resolve(&elems[0], &canvas);
+            if (elems[1].rect.width != 45.0f
+                || elems[2].rect.x != 45.0f
+                || elems[2].rect.height != 50.0f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAYOUT 12 FAIL: repeat solve lost auto sizes w=%.1f x=%.1f h=%.1f",
+                    (double)elems[1].rect.width, (double)elems[2].rect.x,
+                    (double)elems[2].rect.height);
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(&canvas);
+    }
     //opencode: nested capture — grandchildren owned by a closed inner
     //   container are skipped by the outer capture (no double-parenting).
     {
@@ -5440,6 +5685,373 @@ static gX_I32 gX_Tests_Layout(gX_I0)
         }
     }
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "LAYOUT tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I295, reason="M4 first-frame picking resolves CSS/layout before hit tests"]
+static gX_I32 gX_Tests_GUI_LayoutPrePick(gX_I0) {
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_GUI_OcclusionCheck savedOcclusion = gui.occlusion;
+    gX_F32v2 savedMouse = input.mouse.coord;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I1 savedPtrActive = gui.pointerCaptureActive;
+    gX_I32 savedPtrCanvas = gui.pointerCaptureCanvasID;
+    gX_I32 savedPtrElement = gui.pointerCaptureElementID;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "LAYOUT PREPICK FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(0);
+        canvas->canvasBox = (gX_Rectangle){0, 0, 400, 200};
+        canvas->buffer.loadingState.loaded = false;
+        gui.pointerCaptureActive = false;
+        gui.pointerCaptureCanvasID = -1;
+        gui.pointerCaptureElementID = -1;
+        gui.modalCanvasID = -1;
+
+        gX_I32 addFirst = gX_GUI_Canvas_Add_Element(canvas);
+        gX_I32 addSecond = gX_GUI_Canvas_Add_Element(canvas);
+        if (addFirst != 0) errors++;
+        if (addSecond != 1) errors++;
+        if (addFirst == 0 && addSecond == 1) {
+            gX_GUI_Element *elems = (gX_GUI_Element *)canvas->elements.data;
+            elems[0].id = 0;
+            elems[1].id = 1;
+            elems[0].visible = true;
+            elems[1].visible = true;
+            elems[0].rect = (gX_Rectangle){0, 0, 200, 100};
+            elems[1].rect = (gX_Rectangle){250, 0, 80, 40};
+            gX_GUI_Element_Add_Layout(&elems[0]);
+            gX_GUI_Element_Layout *layout =
+                gX_GUI_Element_Layout_Get(&elems[0], 0);
+            if (!layout) {
+                errors++;
+            } else {
+                layout->display = gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW;
+                layout->align = gX_GUI_ELEMENT_LAYOUT_ALIGN_START;
+                layout->childCount = 1;
+                layout->children[0] = 1;
+                input.mouse.coord = (gX_F32v2){290.0f, 20.0f};
+                gX_GUI_Test_ResolveAndPick();
+                if (gui.occlusion.canvasID != -1
+                    || elems[1].rect.x != 0.0f || elems[1].rect.width != 80.0f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAYOUT PREPICK FAIL: old rect hit or unresolved x=%.1f hit=%d",
+                        (double)elems[1].rect.x, gui.occlusion.canvasID);
+                    errors++;
+                }
+                input.mouse.coord = (gX_F32v2){40.0f, 20.0f};
+                gX_GUI_Test_ResolveAndPick();
+                if (gui.occlusion.canvasID != 0
+                    || gui.occlusion.elementID != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAYOUT PREPICK FAIL: new rect miss hit=%d/%d",
+                        gui.occlusion.canvasID, gui.occlusion.elementID);
+                    errors++;
+                }
+            }
+        }
+
+        if (gX_GUI_Canvas_Clear(canvas) != 0
+            || gX_GUI_Canvas_Add_Element(canvas) != 0
+            || gX_GUI_Canvas_Add_Element(canvas) != 1) {
+            errors++;
+        } else {
+            gX_GUI_Element *elems = (gX_GUI_Element *)canvas->elements.data;
+            elems[0].id = 0;
+            elems[1].id = 1;
+            elems[0].visible = true;
+            elems[1].visible = true;
+            elems[0].rect = (gX_Rectangle){20, 20, 100, 50};
+            elems[1].rect = (gX_Rectangle){20, 20, 100, 50};
+            snprintf((char *)elems[0].cssStyle, sizeof(elems[0].cssStyle),
+                "%s", "layer: 5;");
+            snprintf((char *)elems[1].cssStyle, sizeof(elems[1].cssStyle),
+                "%s", "layer: 1;");
+            input.mouse.coord = (gX_F32v2){50.0f, 40.0f};
+            gX_GUI_Test_ResolveAndPick();
+            if (gui.occlusion.elementID != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAYOUT PREPICK FAIL: CSS layer top lost (%d)",
+                    gui.occlusion.elementID);
+                errors++;
+            }
+            snprintf((char *)elems[0].cssStyle, sizeof(elems[0].cssStyle),
+                "%s", "layer: 1;");
+            snprintf((char *)elems[1].cssStyle, sizeof(elems[1].cssStyle),
+                "%s", "layer: 5;");
+            gX_GUI_Test_ResolveAndPick();
+            if (gui.occlusion.elementID != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAYOUT PREPICK FAIL: swapped CSS layer winner wrong (%d)",
+                    gui.occlusion.elementID);
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.occlusion = savedOcclusion;
+    input.mouse.coord = savedMouse;
+    gui.modalCanvasID = savedModal;
+    gui.pointerCaptureActive = savedPtrActive;
+    gui.pointerCaptureCanvasID = savedPtrCanvas;
+    gui.pointerCaptureElementID = savedPtrElement;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI LAYOUT PREPICK tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I295, reason="M7 validate markup limits and stage reload before clearing"]
+static gX_I1 gX_Test_MarkupHeap_Init(gX_Heap *heap, gX_U32 blockSize,
+    gX_U32 amount);
+static gX_I1 gX_Test_Markup_Init(gX_Markup *markup, gX_U32 amount);
+static gX_I1 gX_Test_MarkupWriteNested(const gX_I8 *path, gX_I32 containers) {
+    FILE *f = fopen((const char *)path, "wb");
+    if (!f) return false;
+    gX_I1 ok = fputs("{\"name\":\"nested\",\"templateID\":0,\"elements\":[", f) >= 0;
+    for (gX_I32 i = 0; ok && i < containers; i++)
+        ok = fputs("{\"type\":\"container\",\"children\":[", f) >= 0;
+    if (ok) ok = fputs("{\"type\":\"rect\"}", f) >= 0;
+    for (gX_I32 i = 0; ok && i < containers; i++)
+        ok = fputs("]}", f) >= 0;
+    if (ok) ok = fputs("]}", f) >= 0;
+    if (fclose(f) != 0) ok = false;
+    return ok;
+}
+
+static gX_I1 gX_Test_MarkupWriteChildren(const gX_I8 *path, gX_I32 children) {
+    FILE *f = fopen((const char *)path, "wb");
+    if (!f) return false;
+    gX_I1 ok = fputs("{\"name\":\"children\",\"templateID\":0,\"elements\":[{\"type\":\"container\",\"children\":[", f) >= 0;
+    for (gX_I32 i = 0; ok && i < children; i++) {
+        if (i > 0) ok = fputc(',', f) != EOF;
+        if (ok) ok = fputs("{\"type\":\"rect\"}", f) >= 0;
+    }
+    if (ok) ok = fputs("]}]}", f) >= 0;
+    if (fclose(f) != 0) ok = false;
+    return ok;
+}
+
+static gX_I1 gX_Test_MarkupWriteFlat(const gX_I8 *path, gX_I32 elements,
+    const gX_I8 *name) {
+    FILE *f = fopen((const char *)path, "wb");
+    if (!f) return false;
+    gX_I1 ok = fputs("{\"name\":\"flat\",\"templateID\":0,\"elements\":[", f) >= 0;
+    for (gX_I32 i = 0; ok && i < elements; i++) {
+        if (i > 0) ok = fputc(',', f) != EOF;
+        if (!ok) break;
+        if (name) ok = fprintf(f, "{\"type\":\"rect\",\"name\":\"%s\"}",
+            (const char *)name) > 0;
+        else ok = fputs("{\"type\":\"rect\"}", f) >= 0;
+    }
+    if (ok) ok = fputs("]}", f) >= 0;
+    if (fclose(f) != 0) ok = false;
+    return ok;
+}
+
+static gX_I32 gX_Tests_GUI_MarkupValidation(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 nestedBuf[160], childrenBuf[160], totalBuf[160], malformedBuf[160];
+    gX_I8 txBuf[160];
+    gX_Tests_TempPath("markup_nested.json", nestedBuf, sizeof(nestedBuf));
+    gX_Tests_TempPath("markup_children.json", childrenBuf, sizeof(childrenBuf));
+    gX_Tests_TempPath("markup_total.json", totalBuf, sizeof(totalBuf));
+    gX_Tests_TempPath("markup_malformed.json", malformedBuf, sizeof(malformedBuf));
+    gX_Tests_TempPath("markup_tx.json", txBuf, sizeof(txBuf));
+    const gX_I8 *nestedPath = nestedBuf;
+    const gX_I8 *childrenPath = childrenBuf;
+    const gX_I8 *totalPath = totalBuf;
+    const gX_I8 *malformedPath = malformedBuf;
+    const gX_I8 *txPath = txBuf;
+
+    if (!gX_Test_MarkupWriteNested(nestedPath, 8)
+        || !gX_Test_MarkupWriteChildren(childrenPath, 32)
+        || !gX_Test_MarkupWriteFlat(totalPath, 128, NULL)
+        || !gX_Tests_WriteFile(malformedPath, (const gX_I8 *)"{\"elements\":[")) {
+        gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: fixture write");
+        return errors + 1;
+    }
+    {
+        gX_Markup m = {0};
+        if (gX_GUI_Markup_Load(&m, nestedPath) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: depth 8 rejected");
+            errors++;
+        }
+        gX_GUI_Markup_Clear(&m);
+        gX_Test_MarkupWriteNested(nestedPath, 9);
+        if (gX_GUI_Markup_Load(&m, nestedPath) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: depth 9 accepted");
+            errors++;
+        }
+        gX_Test_MarkupWriteChildren(childrenPath, 33);
+        if (gX_GUI_Markup_Load(&m, childrenPath) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: 33 children accepted");
+            errors++;
+        }
+        gX_Test_MarkupWriteFlat(totalPath, 129, NULL);
+        if (gX_GUI_Markup_Load(&m, totalPath) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: total 129 accepted");
+            errors++;
+        }
+        if (gX_GUI_Markup_Load(&m, malformedPath) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION FAIL: malformed JSON accepted");
+            errors++;
+        }
+    }
+
+    {
+        gX_GUI_Canvas canvas = {0};
+        gX_GUI_Builder b = {0};
+        if (gX_GUI_Canvas_Load(&canvas) == 0) {
+            b.canvas = &canvas;
+            b.width = 800;
+            b.height = 600;
+            b.widthDiv = 100;
+            b.heightDiv = 75;
+            b.aspRatio = 800.0f / 600.0f;
+            b.elementIndex = -1;
+            gX_I1 ok = 1;
+            for (gX_I32 i = 0; i < 8; i++)
+                if (!gX_GUI_Builder_Layout_Begin(&b, 0.5f, 0.5f, 1.0f, 1.0f))
+                    ok = 0;
+            if (!ok || b.layoutDepth != 8) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI MARKUP VALIDATION FAIL: eight layout frames rejected/depth %d",
+                    b.layoutDepth);
+                errors++;
+            }
+            if (gX_GUI_Builder_Layout_Begin(&b, 0.5f, 0.5f, 1.0f, 1.0f)
+                || b.layoutDepth != 8) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI MARKUP VALIDATION FAIL: ninth layout frame accepted/corrupted depth %d",
+                    b.layoutDepth);
+                errors++;
+            }
+            for (gX_I32 i = 0; i < 8; i++) gX_GUI_Builder_Layout_End(&b);
+            if (b.layoutDepth != 0 || b.curLayout != NULL) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI MARKUP VALIDATION FAIL: paired End did not unwind");
+                errors++;
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+        } else {
+            errors++;
+        }
+    }
+
+    {
+        gX_GUI_Canvas canvas = {0};
+        gX_Markup bad = {0};
+        if (gX_Test_Markup_Init(&bad, 1)) {
+            gX_MarkupElement *root = (gX_MarkupElement *)bad.elements.data;
+            snprintf((char *)root[0].type, sizeof(root[0].type), "%s", "container");
+            if (gX_Test_MarkupHeap_Init(&root[0].children,
+                    sizeof(gX_MarkupElement), 33)) {
+                if (gX_GUI_Canvas_Load(&canvas) != 0
+                    || gX_GUI_Canvas_Add_Element(&canvas) != 0) {
+                    errors++;
+                } else {
+                    gX_GUI_Element *old = (gX_GUI_Element *)canvas.elements.data;
+                    snprintf((char *)old[0].name, sizeof(old[0].name), "%s", "keep");
+                    if (gX_GUI_Markup_Build(&bad, &canvas)
+                        || canvas.elements.amount != 1
+                        || strcmp((const char *)old[0].name, "keep") != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI MARKUP VALIDATION FAIL: over-limit build mutated canvas");
+                        errors++;
+                    }
+                }
+            } else {
+                errors++;
+            }
+            gX_GUI_Markup_Clear(&bad);
+        } else {
+            errors++;
+        }
+        if (canvas.elements.state.INITIALIZED) gX_GUI_Canvas_Unload(&canvas);
+    }
+
+    {
+        gX_Heap savedCanvases = gui.canvases;
+        gX_Heap_Zero(&gui.canvases);
+        gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+        gX_Heap_SetMax(&gui.canvases, 1);
+        gX_Heap_SetAmount(&gui.canvases, 0);
+        if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+            errors++;
+        } else {
+            gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(0);
+            canvas->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            if (gX_GUI_Canvas_Add_Element(canvas) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *old = (gX_GUI_Element *)canvas->elements.data;
+                snprintf((char *)old[0].name, sizeof(old[0].name), "%s", "keep");
+            }
+            if (!gX_Tests_WriteFile(txPath, (const gX_I8 *)
+                    "{\"name\":\"tx\",\"templateID\":0,\"elements\":[{\"type\":\"rect\",\"name\":\"good\"}]}")) {
+                errors++;
+            }
+            gX_GUI_Template_RegisterMarkup(txPath);
+            if (gX_GUI_Template_Dispatch(GX_GUI_TEMPLATE_MARKUP, 0) != 0
+                || canvas->elements.amount != 1
+                || strcmp((const char *)((gX_GUI_Element *)canvas->elements.data)[0].name,
+                    "good") != 0
+                || canvas->templateID != GX_GUI_TEMPLATE_MARKUP) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI MARKUP VALIDATION FAIL: staged valid build not committed");
+                errors++;
+            }
+            if (gX_Tests_WriteFile(txPath, (const gX_I8 *)"{\"elements\":[")) {
+                gX_GUI_Template_Dispatch(GX_GUI_TEMPLATE_MARKUP, 0);
+                if (canvas->elements.amount != 1
+                    || strcmp((const char *)((gX_GUI_Element *)canvas->elements.data)[0].name,
+                        "good") != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI MARKUP VALIDATION FAIL: rejected reload replaced prior controls");
+                    errors++;
+                }
+            } else {
+                errors++;
+            }
+            if (gX_Test_MarkupWriteNested(txPath, 9)) {
+                gX_GUI_Template_Dispatch(GX_GUI_TEMPLATE_MARKUP, 0);
+                if (canvas->elements.amount != 1
+                    || strcmp((const char *)((gX_GUI_Element *)canvas->elements.data)[0].name,
+                        "good") != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI MARKUP VALIDATION FAIL: over-depth reload replaced prior controls");
+                    errors++;
+                }
+            } else {
+                errors++;
+            }
+            gX_GUI_Canvas_Unload(canvas);
+            gX_Heap_DeInit(&gui.canvases);
+        }
+        gX_Heap_Zero(&gui.canvases);
+        gui.canvases = savedCanvases;
+    }
+    remove((char *)nestedPath);
+    remove((char *)childrenPath);
+    remove((char *)totalPath);
+    remove((char *)malformedPath);
+    remove((char *)txPath);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI MARKUP VALIDATION tests: all passed");
     return errors;
 }
 
@@ -7548,6 +8160,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_StyleReload();
     errors += gX_Tests_StyleRoundTrip();
     errors += gX_Tests_GUIReloadIsolation();
+    errors += gX_Tests_ThemeSaveBaseline();
     errors += gX_Tests_GUI_CoreAudit();
     errors += gX_Tests_GUI_Interaction();
     errors += gX_Tests_GUI_TitleKeyboardBack();
@@ -7562,12 +8175,14 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_EditorSession();
     errors += gX_Tests_ScrollMath();
     errors += gX_Tests_Layout();
+    errors += gX_Tests_GUI_LayoutPrePick();
     //opencode: targeted GUI audit regressions stay in the headless test gate.
     errors += gX_Tests_GUI_DockResize();
     errors += gX_Tests_GUI_ModalCanvasRemoval();
     errors += gX_Tests_GUI_MarkupRegressions();
     errors += gX_Tests_GUI_MarkupRecursiveCleanup();
     errors += gX_Tests_GUI_MarkupOwnership();
+    errors += gX_Tests_GUI_MarkupValidation();
     errors += gX_Tests_GUI_WMResize();
     errors += gX_Tests_CameraPointerContract();
     gX_I32 imguiInputErrors = gX_Tools_Editor_TestInputCapture();
@@ -7589,6 +8204,10 @@ gX_I32 gX_Tests(gX_I0) {
     if (saveErrors != 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR SAVE ISOLATION tests: %d errors", saveErrors);
     errors += saveErrors;
+    gX_I32 retargetErrors = gX_Tools_Editor_TestRetargetIsolation();
+    if (retargetErrors != 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR RETARGET ISOLATION tests: %d errors", retargetErrors);
+    errors += retargetErrors;
     
     /*gX_Heap testHeap = { 0 };
     gX_Heap_Tests(&testHeap);*/

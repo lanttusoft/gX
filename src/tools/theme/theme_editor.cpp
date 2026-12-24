@@ -129,6 +129,20 @@ static gX_I0 theme_snap_capture(gX_U8 *dst) {
     }
 }
 
+static gX_I0 theme_refresh_dirty(gX_I0) {
+    gX_I32 count = gX_GUI_Style_TokenCount();
+    if (count > GX_TOOLS_THEME_MAXTOKENS) count = GX_TOOLS_THEME_MAXTOKENS;
+    s_edited = 0;
+    for (gX_I32 i = 0; i < count && i < s_baselineCount; i++) {
+        gX_U32 sz = theme_token_size(gX_GUI_Style_TokenDatatype(i));
+        gX_I0 *ptr = gX_GUI_Style_TokenPtr(i);
+        if (sz > 0 && ptr && memcmp(ptr, s_baseline[i], sz) != 0) {
+            s_edited = 1;
+            break;
+        }
+    }
+}
+
 static gX_I0 theme_snap_restore(gX_U8 *src) {
     gX_I32 n = gX_GUI_Style_TokenCount();
     if (n > GX_TOOLS_THEME_MAXTOKENS) n = GX_TOOLS_THEME_MAXTOKENS;
@@ -137,12 +151,7 @@ static gX_I0 theme_snap_restore(gX_U8 *src) {
         if (sz > 0 && sz <= 4 && gX_GUI_Style_TokenPtr(i))
             memcpy(gX_GUI_Style_TokenPtr(i), src + (gX_U32)i * 4, sz);
     }
-    //opencode: dirty iff differs from file baseline
-    s_edited = 0;
-    for (gX_I32 i = 0; i < n && i < s_baselineCount; i++) {
-        gX_U32 sz = theme_token_size(gX_GUI_Style_TokenDatatype(i));
-        if (sz > 0 && memcmp(gX_GUI_Style_TokenPtr(i), s_baseline[i], sz) != 0) { s_edited = 1; break; }
-    }
+    theme_refresh_dirty();
     gX_GUI_Style_MarkRefresh();
 }
 
@@ -188,7 +197,7 @@ static gX_I0 theme_redo_pop(gX_I0) {
 static gX_I0 theme_reset_token(gX_I32 i) {
     if (i < 0 || i >= s_baselineCount || s_baseSize[i] == 0) return;
     memcpy(gX_GUI_Style_TokenPtr(i), s_baseline[i], s_baseSize[i]);
-    s_edited = 1;
+    theme_refresh_dirty();
 }
 
 static gX_I1 theme_token_matches_filter(gX_I32 i) {
@@ -231,7 +240,8 @@ static gX_I0 theme_apply_pending_edit(gX_I0) {
                 gX_TraceLog(gX_LOG_INFO, "Tools: theme edit '%s' -> {%u,%u,%u,%u}",
                     key, c->r, c->g, c->b, c->a);
                 s_pendingEditSet = 0;
-                s_edited = 1;
+                //[ai: idea=GX-I295, reason="pending edits compare against the saved baseline"]
+                theme_refresh_dirty();
                 gX_GUI_Style_MarkRefresh();
             }
             return;
@@ -242,12 +252,20 @@ static gX_I0 theme_apply_pending_edit(gX_I0) {
     s_pendingEditSet = 0;
 }
 
-static gX_I0 theme_save(const gX_I8 *path) {
-    if (!path || !path[0]) return;
+//[ai: idea=GX-I295, reason="saved tokens become the reset/undo baseline"]
+static gX_I1 theme_save(const gX_I8 *path) {
+    if (!path || !path[0]) return 0;
     if (gX_GUI_Style_Save(path) == 0) {
+        theme_capture_baseline();
         s_edited = 0;
+        s_lastError[0] = '\0';
         gX_TraceLog(gX_LOG_INFO, "Tools: theme saved '%s'", path);
+        return 1;
     }
+    strncpy(s_lastError, "Save failed — unsaved changes kept.",
+        sizeof(s_lastError) - 1);
+    s_lastError[sizeof(s_lastError) - 1] = '\0';
+    return 0;
 }
 
 //[ai: idea=GX-I294, reason="commit baseline, CSS and dirty state only after a successful theme load"]
@@ -442,7 +460,8 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label) {
             }
         }
         if (changed) {
-            s_edited = 1;
+            //[ai: idea=GX-I295, reason="reset/UI edits compute dirty against the saved baseline"]
+            theme_refresh_dirty();
             gX_GUI_Style_MarkRefresh();
         }
     }
@@ -681,5 +700,40 @@ extern "C" gX_I32 gX_Tools_Theme_TestBaseline(const gX_I8 *key, gX_U8 *out, gX_U
         return (gX_I32)s_baseSize[i];
     }
     return 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestEditColor(const gX_I8 *key,
+    gX_U32 r, gX_U32 g, gX_U32 b, gX_U32 a) {
+    if (!key || !key[0]) return 0;
+    theme_undo_push();
+    strncpy(s_pendingEditKey, key, sizeof(s_pendingEditKey) - 1);
+    s_pendingEditKey[sizeof(s_pendingEditKey) - 1] = '\0';
+    s_pendingEditColor[0] = (gX_U8)r;
+    s_pendingEditColor[1] = (gX_U8)g;
+    s_pendingEditColor[2] = (gX_U8)b;
+    s_pendingEditColor[3] = (gX_U8)a;
+    s_pendingEditSet = 1;
+    theme_apply_pending_edit();
+    return s_pendingEditSet ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestSave(const gX_I8 *path) {
+    return theme_save(path) ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestResetAll(gX_I0) {
+    for (gX_I32 i = 0; i < s_baselineCount; i++) theme_reset_token(i);
+    if (s_baselineCount > 0) gX_GUI_Style_MarkRefresh();
+    return s_edited ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestUndo(gX_I0) {
+    theme_undo_pop();
+    return s_edited ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestRedo(gX_I0) {
+    theme_redo_pop();
+    return s_edited ? 1 : 0;
 }
 #endif

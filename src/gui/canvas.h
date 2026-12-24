@@ -99,7 +99,9 @@ typedef struct gX_GUI_Canvas {
     //   visuals, sounds, or actions) so editing never triggers the UI.
     gX_I1 editLock;
     //[ai: idea=GX-I294, reason="editor undo history belongs to one built canvas revision"]
-    gX_U32 buildGeneration;
+    gX_U32  buildGeneration;
+    //[ai: idea=GX-I295, reason="pick and paint reuse one resolved canvas layout per frame"]
+    gX_I1   layoutResolved;
     
 } gX_GUI_Canvas;
 

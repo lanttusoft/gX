@@ -55,10 +55,13 @@ typedef struct gX_GUI_Layout_Style {
     gX_I1   wrap;       // flex lines wrap onto the cross axis when full
 } gX_GUI_Layout_Style;
 
+//[ai: idea=GX-I295, reason="min/max bounds apply to main and cross axes including stretch"]
 //opencode: one child item — inW/inH requested size (<=0 = auto), m[] margins
 //   (top,right,bottom,left px), out* resolved rect (absolute box coords).
-//   grow distributes leftover main-axis space by weight; min/max clamp the
-//   main-axis size after growth (<=0 = unset).
+//   grow distributes leftover main-axis space by weight; min/max clamp both
+//   axes after base sizing and growth/stretch, before wrap line measurement
+//   (<=0 = unset). Auto main/cross sizes are resolved from content or the
+//   container box before clamps.
 typedef struct gX_GUI_Layout_Item {
     gX_F32 inW, inH;
     gX_F32 m[4];
@@ -68,7 +71,8 @@ typedef struct gX_GUI_Layout_Item {
 } gX_GUI_Layout_Item;
 
 //opencode: pure box-model resolve — distributes items inside box per style.
-//   Unit-testable without a canvas. Writes outX/outY/outW/outH per item.
+//   Unit-testable without a canvas. Writes outX/outY/outW/outH per item;
+//   min/max bounds are honored on both axes after stretch.
 gX_I0 gX_GUI_Layout_Resolve(const gX_GUI_Layout_Style *style,
                             gX_F32 boxX, gX_F32 boxY, gX_F32 boxW, gX_F32 boxH,
                             gX_GUI_Layout_Item *items, gX_U32 count);

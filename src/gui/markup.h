@@ -80,6 +80,10 @@ typedef struct gX_Markup {
 //   Returns 0 on success, non-zero on failure. Caller owns gX_Markup_Clear.
 gX_I32 gX_GUI_Markup_Load(gX_Markup *markup, const gX_I8 *path);
 
+//[ai: idea=GX-I295, reason="reject over-limit or malformed markup before touching the live canvas"]
+gX_I1 gX_GUI_Markup_Validate(const gX_Markup *markup, gX_U32 *outTotal);
+gX_I1 gX_GUI_Markup_Preflight(gX_I0);
+
 //opencode: v0.4.0 — save a markup tree back to a file (format by extension).
 //   Schema-driven via gX_Marshal_Save; the GUI editor round-trips canvases.
 gX_I32 gX_GUI_Markup_Save(gX_Markup *markup, const gX_I8 *path);
@@ -90,7 +94,7 @@ gX_I0 gX_GUI_Markup_Clear(gX_Markup *markup);
 //opencode: build a markup tree into a canvas via the element builder.
 //   Children become nested layout containers (display controls the mode).
 //   Attaches the markup's stylesheet (css path) to the canvas.
-gX_I0 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas);
+gX_I1 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas);
 
 //opencode: register a template that loads + builds a markup file. The template
 //   function (for scene/template dispatch) reloads the file each build.

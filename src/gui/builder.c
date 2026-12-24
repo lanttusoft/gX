@@ -256,25 +256,29 @@ gX_I0 gX_GUI_Builder_RectPercent(gX_GUI_Builder *b, gX_F32 xFrac, gX_F32 yFrac,
 //   layout module at the grid rect; pushes the coordinate stack for RectGrid
 //   relative placement (existing behavior); tracks the open container for
 //   Layout_* setters and child capture at Layout_End.
-gX_I0 gX_GUI_Builder_Layout_Begin(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F32 gw, gX_F32 gh) {
-    if (!b) return;
+//[ai: idea=GX-I295, reason="report layout push success so markup pairs Layout_End only with a push"]
+gX_I1 gX_GUI_Builder_Layout_Begin(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F32 gw, gX_F32 gh) {
+    if (!b) return 0;
     if (b->layoutDepth >= 8) {
         //opencode: do NOT decrement — the old overflow path corrupted the
         //   stack balance (dropped to 7, then the next Begin overwrote a live
         //   container and End counts triggered spurious underflow errors).
         gX_TraceLog(gX_LOG_ERROR, "GUI_Builder: layout depth exceeded (max 8)");
-        return;
+        return 0;
     }
     gX_Rectangle *c = &b->layoutStack[b->layoutDepth];
     c->x = gx; c->y = gy; c->width = gw; c->height = gh;
     
     //opencode: create the container element + layout module
     gX_GUI_Builder_Element_Begin(b);
-    if (!b->currentElement) return;
+    if (!b->currentElement) return 0;
     b->currentElement->type = gX_GUI_ELEMENT_TYPE_CONTAINER;
     gX_GUI_Element_Add_Layout(b->currentElement);
     gX_GUI_Element_Layout *layout = gX_GUI_Element_Layout_Get(b->currentElement, 0);
-    if (!layout) return;
+    if (!layout) {
+        b->currentElement = NULL;
+        return 0;
+    }
     b->layoutModules[b->layoutDepth] = layout;
     b->layoutSlots[b->layoutDepth] = b->elementIndex;
     b->curLayout = layout;
@@ -285,6 +289,7 @@ gX_I0 gX_GUI_Builder_Layout_Begin(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F3
     gX_GUI_Builder_RectGrid(b, gx, gy, gw, gh);
     
     b->layoutDepth++;
+    return 1;
 }
 
 gX_I0 gX_GUI_Builder_Layout_End(gX_GUI_Builder *b) {

@@ -79,6 +79,7 @@ gX_I32 gX_GUI_Canvas_Load(gX_GUI_Canvas *canvas) {
         return errors;
     }
     canvas->buildGeneration++;
+    canvas->layoutResolved = 0;
     
     strcpy(canvas->name,"GUI_Canvas");
     strcpy(canvas->description,"GUI canvas for elements");
@@ -171,6 +172,7 @@ gX_I32 gX_GUI_Canvas_Clear(gX_GUI_Canvas *canvas) {
         return errors;
     }
     canvas->buildGeneration++;
+    canvas->layoutResolved = 0;
     
     /*if (canvas->elements.data != 0) {
         gX_TraceLog(gX_LOG_WARNING,"No canvas->elements.data");
@@ -436,12 +438,16 @@ gX_I0 gX_GUI_Canvas_Draw( gX_GUI_Canvas *canvas) {
     //opencode: gameCSS resolve — applies stylesheet rules + inline styles to
     //   element fields (runs before layout resolve so CSS sizes/margins feed
     //   the flex math). Rate-limited hot-reload check inside.
-    gX_GUI_CSS_ResolveCanvas(canvas);
+    //[ai: idea=GX-I295, reason="Update resolves before picking; draw reuses that result"]
+    if (!canvas->layoutResolved) {
+        gX_GUI_CSS_ResolveCanvas(canvas);
+        gX_GUI_Canvas_Layout_Resolve(canvas);
+    }
 
     //opencode: box-model layout resolve — containers position their children
     //   (runs after the order build so child lookup by element id is stable,
     //   before the draw loop so children draw at resolved positions)
-    gX_GUI_Canvas_Layout_Resolve(canvas);
+    canvas->layoutResolved = 0;
 
     //opencode: resolve CSS before collecting draw order so a stylesheet's
     //   layer/z-index change takes effect in this frame, not the next one.

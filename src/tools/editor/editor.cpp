@@ -74,6 +74,15 @@ static gX_F32v2 s_savedCanvasOffset = {0.0f, 0.0f};
 static gX_F32v2 s_savedCanvasScale = {1.0f, 1.0f};
 static gX_I1 s_viewSaved = 0;
 static gX_I1 s_panMoved = 0;
+//ai: v0.44.1 — ignore the mouse press that opened the editor; arm canvas
+//   gestures only after a release, then require a fresh press.
+static gX_I1 s_canvasArmed = 0;
+static gX_I1 s_pressCaptured = 0; //opencode: press-routing — gesture started on ImGui
+static gX_I1 s_editorOpened = 0;
+static gX_I32 s_dragMode = 0;
+static gX_I32 s_dragSel = -1;
+static gX_F32v2 s_dragStartMouse;
+static gX_Rectangle s_dragStartRect;
 
 static gX_I0 tools_selection_clear(gX_I0) {
     s_selection.canvasIndex = -1;
@@ -149,6 +158,7 @@ static gX_I0 tools_edit_lock_clear(gX_I0) {
 extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     tools_edit_lock_clear();
     tools_history_clear();
+    tools_solo_restore(gX_GUI_Canvas_FromIndex(s_targetCanvas));
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
     if (s_viewSaved && canvas) {
         canvas->canvasOffset = s_savedCanvasOffset;
@@ -159,6 +169,12 @@ extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     s_viewPan = (gX_F32v2){0.0f, 0.0f};
     s_panMoved = 0;
     s_canvasUnlocked = 0;
+    s_editorOpened = 0;
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_canvasArmed = 0;
+    s_pressCaptured = 0;
+    tools_selection_clear();
 }
 extern "C" gX_I0 gX_Tools_Editor_SoloRestore(gX_I0) {
     tools_solo_restore(gX_GUI_Canvas_FromIndex(s_targetCanvas));
@@ -178,12 +194,16 @@ static gX_I1 s_soloOn = 0;
 //ai: deferred-open trace pin — the markup route must expose named elements
 //   to the tree, not placeholder UNKNOWN rows.
 static gX_I1 s_treeTraced = 0;
-static gX_I1 s_editorOpened = 0;
 static gX_I1 *s_soloStash = 0;
 static gX_U32 s_soloAmount = 0;
 static gX_I32 s_soloSel = -2;
 static gX_I32 s_soloCanvas = -1;
 static gX_I0 tools_solo_restore(gX_GUI_Canvas *canvas) {
+    if (s_soloStash) {
+        gX_GUI_Canvas *owner = gX_GUI_Canvas_FromIndex(s_soloCanvas);
+        if (owner) canvas = owner;
+        else canvas = NULL;
+    }
     if (!s_soloStash || !canvas) {
         if (s_soloStash) {
             free(s_soloStash);
@@ -194,8 +214,10 @@ static gX_I0 tools_solo_restore(gX_GUI_Canvas *canvas) {
         s_soloCanvas = -1;
         return;
     }
-    for (gX_U32 ei = 0; ei < canvas->elements.amount && ei < s_soloAmount; ei++)
-        canvas->elements.meta[ei].DRAW = s_soloStash[ei] ? true : false;
+    if (canvas->elements.meta) {
+        for (gX_U32 ei = 0; ei < canvas->elements.amount && ei < s_soloAmount; ei++)
+            canvas->elements.meta[ei].DRAW = s_soloStash[ei] ? true : false;
+    }
     free(s_soloStash);
     s_soloStash = 0;
     s_soloAmount = 0;
@@ -224,6 +246,38 @@ static gX_I0 tools_solo_apply(gX_GUI_Canvas *canvas) {
     }
     for (gX_U32 ei = 0; ei < canvas->elements.amount; ei++)
         canvas->elements.meta[ei].DRAW = ((gX_I32)ei == selectionIndex) ? true : false;
+}
+
+//[ai: idea=GX-I295, reason="one validated retarget owns old preview restore, lock transfer and new view capture"]
+static gX_I1 tools_retarget_canvas(gX_I32 canvasIndex) {
+    if (canvasIndex < 0 || canvasIndex >= 8) return 0;
+    if (!gui.canvases.meta || !gui.canvases.meta[canvasIndex].USED) return 0;
+    gX_GUI_Canvas *next = gX_GUI_Canvas_FromIndex(canvasIndex);
+    if (!next) return 0;
+    gX_GUI_Canvas *old = gX_GUI_Canvas_FromIndex(s_targetCanvas);
+    if (old) {
+        tools_solo_restore(old);
+        if (s_editorOpened && s_viewSaved) {
+            old->canvasOffset = s_savedCanvasOffset;
+            old->canvasScale = s_savedCanvasScale;
+        }
+    }
+    s_targetCanvas = canvasIndex;
+    s_savedCanvasOffset = next->canvasOffset;
+    s_savedCanvasScale = next->canvasScale;
+    s_viewSaved = 1;
+    s_viewZoom = 1.0f;
+    s_viewPan = (gX_F32v2){0.0f, 0.0f};
+    s_panMoved = 0;
+    tools_history_clear();
+    tools_selection_clear();
+    s_pendingSelect = -1;
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_canvasArmed = 0;
+    s_pressCaptured = 0;
+    tools_edit_lock_set(canvasIndex);
+    return 1;
 }
 //opencode: v0.6.6 — usability: tree filter, help window (first-open),
 //   remove-confirm + save-overwrite confirm state.
@@ -639,15 +693,6 @@ static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
 //   when the ImGui window is not hovered (WantCaptureMouse false).
 //=============================================================================
 
-//ai: v0.44.1 — ignore the mouse press that opened the editor; arm canvas
-//   gestures only after a release, then require a fresh press.
-static gX_I1 s_canvasArmed = 0;
-static gX_I32 s_dragMode = 0;      // 0 none, 1 move, 2 TL, 3 TR, 4 BL, 5 BR,
-                                   // 6 L, 7 R, 8 T, 9 B
-static gX_I32 s_dragSel = -1;
-static gX_F32v2 s_dragStartMouse;
-static gX_Rectangle s_dragStartRect;
-
 static gX_I32 tools_hit_test(gX_GUI_Canvas *canvas, gX_F32 x, gX_F32 y) {
     const gX_GUI_Element *elems = (const gX_GUI_Element *)canvas->elements.data;
     for (gX_I32 i = (gX_I32)canvas->elements.amount - 1; i >= 0; i--) {
@@ -680,8 +725,6 @@ static gX_F32 tools_grid(gX_F32 v) {
     if (!s_snapOn) return v;
     return roundf(v / 8.0f) * 8.0f;
 }
-
-static gX_I1 s_pressCaptured = 0; //opencode: press-routing — gesture started on ImGui
 
 static gX_I0 tools_canvas_local(gX_GUI_Canvas *canvas, gX_F32 mx, gX_F32 my,
     gX_F32 *lx, gX_F32 *ly) {
@@ -2472,6 +2515,180 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "EDITOR SAVE ISOLATION tests: all passed");
     return errors;
 }
+
+//[ai: idea=GX-I295, reason="cross-canvas retarget restores solo/view and transfers lock"]
+extern "C" gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0) {
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedTarget = s_targetCanvas;
+    gX_F32v2 savedOffset = s_savedCanvasOffset;
+    gX_F32v2 savedScale = s_savedCanvasScale;
+    gX_I1 savedViewSaved = s_viewSaved;
+    gX_F32 savedZoom = s_viewZoom;
+    gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanMoved = s_panMoved;
+    gX_I1 savedOpened = s_editorOpened;
+    gX_I1 savedSoloOn = s_soloOn;
+    gX_I1 *savedSoloStash = s_soloStash;
+    gX_U32 savedSoloAmount = s_soloAmount;
+    gX_I32 savedSoloSel = s_soloSel;
+    gX_I32 savedSoloCanvas = s_soloCanvas;
+    gX_I32 savedPending = s_pendingSelect;
+    gX_I32 savedDragMode = s_dragMode;
+    gX_I32 savedDragSel = s_dragSel;
+    gX_I1 savedArmed = s_canvasArmed;
+    gX_I1 savedPress = s_pressCaptured;
+
+    s_soloStash = NULL;
+    s_soloAmount = 0;
+    s_soloSel = -2;
+    s_soloCanvas = -1;
+    s_pendingSelect = -1;
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_canvasArmed = 0;
+    s_pressCaptured = 0;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 2);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *cA = gX_GUI_Canvas_FromIndex(0);
+        gX_GUI_Canvas *cB = gX_GUI_Canvas_FromIndex(1);
+        if (!cA || !cB
+            || gX_GUI_Canvas_Add_Element(cA) != 0
+            || gX_GUI_Canvas_Add_Element(cA) != 1
+            || gX_GUI_Canvas_Add_Element(cB) != 0
+            || gX_GUI_Canvas_Add_Element(cB) != 1) {
+            gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: element setup");
+            errors++;
+        } else {
+            cA->canvasOffset = (gX_F32v2){10.0f, 20.0f};
+            cA->canvasScale = (gX_F32v2){1.5f, 1.5f};
+            cB->canvasOffset = (gX_F32v2){30.0f, 40.0f};
+            cB->canvasScale = (gX_F32v2){0.5f, 0.5f};
+            cA->elements.meta[0].DRAW = true;
+            cA->elements.meta[1].DRAW = true;
+            cB->elements.meta[0].DRAW = true;
+            cB->elements.meta[1].DRAW = false;
+            s_targetCanvas = 0;
+            s_savedCanvasOffset = cA->canvasOffset;
+            s_savedCanvasScale = cA->canvasScale;
+            s_viewSaved = 1;
+            s_editorOpened = 1;
+            s_viewZoom = 2.0f;
+            s_viewPan = (gX_F32v2){99.0f, 88.0f};
+            s_panMoved = 1;
+            s_soloOn = 1;
+            tools_selection_set(cA, 1);
+            tools_solo_apply(cA);
+            tools_edit_lock_set(0);
+            if (cA->elements.meta[0].DRAW || !cA->elements.meta[1].DRAW) {
+                gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: solo fixture");
+                errors++;
+            }
+            cA->canvasOffset = (gX_F32v2){99.0f, 88.0f};
+            cA->canvasScale = (gX_F32v2){2.0f, 2.0f};
+            if (!tools_retarget_canvas(1)) {
+                gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: retarget A->B rejected");
+                errors++;
+            } else {
+                if (cA->canvasOffset.x != 10.0f || cA->canvasOffset.y != 20.0f
+                    || cA->canvasScale.x != 1.5f || cA->canvasScale.y != 1.5f
+                    || !cA->elements.meta[0].DRAW || !cA->elements.meta[1].DRAW
+                    || cA->editLock) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "RETARGET ISOLATION FAIL: old A preview not restored");
+                    errors++;
+                }
+                if (s_targetCanvas != 1 || !cB->editLock
+                    || cB->elements.meta[0].DRAW != true
+                    || cB->elements.meta[1].DRAW != false
+                    || s_savedCanvasOffset.x != 30.0f
+                    || s_savedCanvasOffset.y != 40.0f
+                    || s_savedCanvasScale.x != 0.5f
+                    || s_savedCanvasScale.y != 0.5f
+                    || s_viewSaved != 1 || s_viewZoom != 1.0f
+                    || s_viewPan.x != 0.0f || s_viewPan.y != 0.0f
+                    || s_panMoved != 0 || tools_selection_index(cB) >= 0
+                    || s_pendingSelect != -1 || s_dragMode != 0
+                    || s_dragSel != -1 || s_canvasArmed != 0
+                    || s_pressCaptured != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "RETARGET ISOLATION FAIL: new B state/lock/capture wrong");
+                    errors++;
+                }
+                s_soloOn = 1;
+                tools_selection_set(cB, 1);
+                tools_solo_apply(cB);
+                if (cB->elements.meta[0].DRAW || !cB->elements.meta[1].DRAW) {
+                    gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: B solo fixture");
+                    errors++;
+                }
+                cB->canvasOffset = (gX_F32v2){77.0f, 66.0f};
+                cB->canvasScale = (gX_F32v2){3.0f, 3.0f};
+                if (!tools_retarget_canvas(0)) {
+                    gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: retarget B->A rejected");
+                    errors++;
+                } else if (cB->canvasOffset.x != 30.0f || cB->canvasOffset.y != 40.0f
+                    || cB->canvasScale.x != 0.5f || cB->canvasScale.y != 0.5f
+                    || cB->elements.meta[0].DRAW != true
+                    || cB->elements.meta[1].DRAW != false
+                    || cB->editLock || !cA->editLock
+                    || s_targetCanvas != 0 || s_savedCanvasOffset.x != 10.0f
+                    || s_savedCanvasOffset.y != 20.0f
+                    || s_savedCanvasScale.x != 1.5f || s_savedCanvasScale.y != 1.5f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "RETARGET ISOLATION FAIL: B restore or A recapture wrong");
+                    errors++;
+                }
+                if (tools_retarget_canvas(9) || tools_retarget_canvas(-1)) {
+                    gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: invalid target accepted");
+                    errors++;
+                }
+                gui.canvases.meta[1].USED = false;
+                if (tools_retarget_canvas(1)) {
+                    gX_TraceLog(gX_LOG_INFO, "RETARGET ISOLATION FAIL: unused target accepted");
+                    errors++;
+                }
+                gui.canvases.meta[1].USED = true;
+            }
+        }
+        if (gui.canvases.data) {
+            gX_GUI_Canvas *cs = (gX_GUI_Canvas *)gui.canvases.data;
+            if (gui.canvases.amount > 0) gX_GUI_Canvas_Unload(&cs[0]);
+            if (gui.canvases.amount > 1) gX_GUI_Canvas_Unload(&cs[1]);
+        }
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    s_targetCanvas = savedTarget;
+    s_savedCanvasOffset = savedOffset;
+    s_savedCanvasScale = savedScale;
+    s_viewSaved = savedViewSaved;
+    s_viewZoom = savedZoom;
+    s_viewPan = savedPan;
+    s_panMoved = savedPanMoved;
+    s_editorOpened = savedOpened;
+    s_soloOn = savedSoloOn;
+    s_soloStash = savedSoloStash;
+    s_soloAmount = savedSoloAmount;
+    s_soloSel = savedSoloSel;
+    s_soloCanvas = savedSoloCanvas;
+    s_pendingSelect = savedPending;
+    s_dragMode = savedDragMode;
+    s_dragSel = savedDragSel;
+    s_canvasArmed = savedArmed;
+    s_pressCaptured = savedPress;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR RETARGET ISOLATION tests: all passed");
+    return errors;
+}
 #endif
 
 //=============================================================================
@@ -2480,8 +2697,11 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
 
 extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPath);
 extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPath) {
-    s_targetCanvas = canvasIndex;
-    tools_history_clear();
+    if (!tools_retarget_canvas(canvasIndex)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "EDITOR: open rejected invalid canvas target %d", canvasIndex);
+        return;
+    }
     s_treeTraced = 0;
     s_editorOpened = 1;
     s_canvasArmed = 0;
@@ -2503,17 +2723,6 @@ extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPat
             "EDITOR_SYSTEM: canvas locked=%d zoom=%.2f",
             !s_canvasUnlocked, s_viewZoom);
     }
-    {
-        gX_GUI_Canvas *view = gX_GUI_Canvas_FromIndex(canvasIndex);
-        if (view) {
-            s_savedCanvasOffset = view->canvasOffset;
-            s_savedCanvasScale = view->canvasScale;
-            s_viewSaved = 1;
-        }
-    }
-    tools_selection_clear();
-    s_pendingSelect = -1;
-    tools_edit_lock_set(s_targetCanvas);
     if (markupPath && markupPath[0]) {
         strncpy(s_markupPath, markupPath, sizeof(s_markupPath) - 1);
         strncpy(s_savePath, markupPath, sizeof(s_savePath) - 1);
@@ -2810,9 +3019,13 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             gX_I32 previousTarget = s_targetCanvas;
             ImGui::InputInt("target", &s_targetCanvas);
             if (s_targetCanvas != previousTarget) {
-                tools_history_clear();
-                tools_selection_clear();
-                tools_edit_lock_set(s_targetCanvas);
+                gX_I32 wantedTarget = s_targetCanvas;
+                if (!tools_retarget_canvas(wantedTarget)) {
+                    s_targetCanvas = previousTarget;
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "EDITOR: rejected canvas retarget %d (keeping %d)",
+                        wantedTarget, previousTarget);
+                }
             }
             canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
             if (canvas) ImGui::TextDisabled("%u elements", canvas->elements.amount);
@@ -2863,12 +3076,12 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
                     snprintf(ccLbl, sizeof(ccLbl), "%i (%u els)", ci, used);
                     if (ImGui::Selectable(ccLbl, ci == s_targetCanvas)) {
                         if (ci != s_targetCanvas) {
-                            s_targetCanvas = ci;
-                            tools_history_clear();
+                            if (!tools_retarget_canvas(ci)) continue;
+                        } else {
+                            tools_selection_clear();
+                            tools_edit_lock_set(s_targetCanvas);
                         }
-                        tools_selection_clear();
                         canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
-                        tools_edit_lock_set(s_targetCanvas);
                     }
                 }
                 ImGui::EndCombo();
@@ -2887,12 +3100,12 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             firstTab = 0;
             if (ImGui::SmallButton(tabLbl)) {
                 if (ci != s_targetCanvas) {
-                    s_targetCanvas = ci;
-                    tools_history_clear();
+                    if (!tools_retarget_canvas(ci)) continue;
+                } else {
+                    tools_selection_clear();
+                    tools_edit_lock_set(s_targetCanvas);
                 }
-                tools_selection_clear();
                 canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
-                tools_edit_lock_set(s_targetCanvas);
             }
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Target canvas %i%s", ci, cc ? "" : " (missing)");

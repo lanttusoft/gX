@@ -51,6 +51,7 @@ NOTES = (
     "The dump's text field is a boolean (element has text), not the string content.",
     "textRect and selectionRect are screen-space; textMetrics stays in canvas-buffer units.",
     "A textRect outside its selectionRect is reported as a text/highlight mismatch.",
+    "The --scale option is tool UI (ImGui) scale only; native text follows width/height resolution.",
     "Full-screen backgrounds and containment overlaps are context, not defects.",
     "Renderer-only scenes can legitimately produce zero GUI canvases.",
 )
@@ -238,6 +239,7 @@ def analyze_dump(data, scene):
                     "text_rect": list(text_rect) if text_rect else None,
                     "selection_rect": (list(selection_rect)
                                        if selection_rect else None),
+                    "text_metrics": text_metrics,
                 })
                 highlight = selection_rect or rect
                 if text_rect and not _contains(highlight, text_rect):
@@ -514,7 +516,8 @@ def main():
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH)
     parser.add_argument("--height", type=int, default=DEFAULT_HEIGHT)
     parser.add_argument("--scale", type=float, default=1.0,
-                        help="tool UI scale passed as GX_UI_SCALE (default 1.0)")
+                        help="tool UI (ImGui) scale passed as GX_UI_SCALE; "
+                             "native text follows --width/--height (default 1.0)")
     parser.add_argument("--timeout", type=int, default=180,
                         help="per-scene timeout in seconds")
     args = parser.parse_args()

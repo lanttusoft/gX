@@ -69,6 +69,7 @@ inline gX_I0 gX_GUI_Element_Layout_Init(gX_GUI_Element_Layout *layout) {
     layout->padding[3] = 0.0f;
     layout->wrap      = false;
     layout->childCount = 0;
+    layout->childInputBits = 0;
     layout->memberFirst = -1;
     layout->memberLast = -1;
     
@@ -190,10 +191,14 @@ static gX_I0 gX_GUI_Layout_ResolveLine(const gX_GUI_Layout_Style *style, gX_I1 r
             gX_I1 mainAuto = (row) ? (items[i].inH <= 0.0f) : (items[i].inW <= 0.0f);
             if (mainAuto) {
                 crossPos = crossStart + crossBefore;
-                if (row) { items[i].outH = h = crossSize - crossBefore - crossAfter; }
-                else     { items[i].outW = w = crossSize - crossBefore - crossAfter; }
-                if (w < 0.0f) w = 0.0f;
-                if (h < 0.0f) h = 0.0f;
+                gX_F32 crossVal = crossSize - crossBefore - crossAfter;
+                if (crossVal < 0.0f) crossVal = 0.0f;
+                gX_F32 crossMin = row ? items[i].minH : items[i].minW;
+                gX_F32 crossMax = row ? items[i].maxH : items[i].maxW;
+                if (crossMin > 0.0f && crossVal < crossMin) crossVal = crossMin;
+                if (crossMax > 0.0f && crossVal > crossMax) crossVal = crossMax;
+                if (row) { items[i].outH = h = crossVal; }
+                else     { items[i].outW = w = crossVal; }
             }
         }
 
@@ -260,6 +265,8 @@ gX_I0 gX_GUI_Layout_Resolve(const gX_GUI_Layout_Style *style,
         items[i].outW = w;
         items[i].outH = h;
         gX_GUI_Layout_ClampMain(&items[i], row);
+        w = items[i].outW;
+        h = items[i].outH;
         if (row) {
             if (items[i].minH > 0.0f && h < items[i].minH) h = items[i].minH;
             if (items[i].maxH > 0.0f && h > items[i].maxH) h = items[i].maxH;
@@ -374,6 +381,7 @@ gX_I0 gX_GUI_Canvas_Layout_Capture(gX_GUI_Canvas *canvas, gX_I32 containerSlot,
     if (!canvas->elements.data || !canvas->elements.meta) return;
     amount = canvas->elements.amount;
     layout->childCount = 0;
+    layout->childInputBits = 0;
     layout->memberFirst = -1;
     layout->memberLast = -1;
     for (gX_I32 slot = containerSlot + 1; slot < (gX_I32)amount; slot++) {
@@ -444,8 +452,16 @@ gX_I0 gX_GUI_Element_Layout_Resolve(gX_GUI_Element *element, gX_GUI_Canvas *canv
         gX_GUI_Element *child = gX_GUI_Element_Layout_FindByID(canvas, (gX_U32)layout->children[i]);
         if (!child || child->id == element->id) continue;
         gX_GUI_Layout_Item *it = &items[count];
-        it->inW = child->rect.width;
-        it->inH = child->rect.height;
+        gX_U32 bit = (gX_U32)1u << i;
+        if (!(layout->childInputBits & bit)
+            || child->rect.width != layout->childResolvedW[i]
+            || child->rect.height != layout->childResolvedH[i]) {
+            layout->childInputW[i] = child->rect.width;
+            layout->childInputH[i] = child->rect.height;
+            layout->childInputBits |= bit;
+        }
+        it->inW = layout->childInputW[i];
+        it->inH = layout->childInputH[i];
         if (it->inW <= 0.0f || it->inH <= 0.0f) {
             gX_F32 mw = 0.0f, mh = 0.0f;
             if (gX_GUI_Element_Layout_Measure(child, &mw, &mh)) {
@@ -476,6 +492,8 @@ gX_I0 gX_GUI_Element_Layout_Resolve(gX_GUI_Element *element, gX_GUI_Canvas *canv
         gX_GUI_Element *child = gX_GUI_Element_Layout_FindByID(canvas, (gX_U32)layout->children[i]);
         if (!child || child->id == element->id) continue;
         gX_GUI_Layout_Item *it = &items[wi];
+        layout->childResolvedW[i] = it->outW;
+        layout->childResolvedH[i] = it->outH;
         child->rect.x = it->outX;
         child->rect.y = it->outY;
         child->rect.width = it->outW;

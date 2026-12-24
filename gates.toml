@@ -252,16 +252,18 @@ group = "gui"
 cache = "content"
 description = "gui-layout-quick audit gate."
 
-#ai: permanent 175% text-fit pin for the common templates.
+#ai: permanent 175% tool UI (ImGui) text-fit pin for the common templates;
+#    native resolution geometry is pinned by gui-text-metric.
 [gate.gui-layout-175]
 script = "gui_layout_check.py"
 args = ["--quick", "--scale", "1.75", "--output", "/tmp/opencode/gui_layout_175"]
 tier = ["quick"]
 group = "gui"
 cache = "content"
-description = "gui-layout-175 audit gate."
+description = "175% tool UI scale GUI layout pass (native geometry covered by gui-text-metric)."
 
-#ai: draw-truth textRect vs selectionRect at 100/125/150/175%.
+#ai: draw-truth native textRect vs selectionRect and measured native metric
+#    change across four native resolutions (GX_UI_SCALE is tool-only).
 [gate.gui-text-metric]
 script = "gui_text_metric_check.py"
 args = []
@@ -269,7 +271,7 @@ tier = ["quick"]
 group = "gui"
 cache = "content"
 inputs = ["scripts/gui_text_metric_check.py", "scripts/layout_report.py", "src/ui/layout_debug.c", "src/gui/element/text.c", "src/gui/element/struct.h"]
-description = "GUI text/highlight geometry at four UI scales."
+description = "GUI native text/highlight geometry and measured native metric change across four resolutions."
 
 [gate.dither]
 script = "dither_check.py"

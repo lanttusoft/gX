@@ -608,10 +608,10 @@ check-fast: all
 	python3 scripts/gate_scratch.py --name gui_editor -- python3 scripts/gui_editor_check.py
 	@echo "== [gX fast] editor input arbitration =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/editor_input_check.py
-	@echo "== [gX fast] GUI layout at 175% =="
+	@echo "== [gX fast] GUI layout at 175% tool UI scale =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_layout_check.py --quick \
 		--scale 1.75 --output /tmp/opencode/gui_layout_175
-	@echo "== [gX fast] GUI text metric at 100/125/150/175% =="
+	@echo "== [gX fast] GUI native text metric across four resolutions =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_text_metric_check.py
 	@echo "== [gX fast] specular occlusion =="
 	$(MAKE) -s gfx-specular-occlusion-check --old-file=all
@@ -969,15 +969,17 @@ gui-layout-check: all
 	@echo "== [gX CI] GUI layout pass (text fits its box) =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_layout_check.py
 
-#ai: permanent 175% text-fit gate for the common templates; the full pass
-#   above stays at 100% while this pins the high-scale reflow.
+#ai: permanent 175% tool UI (ImGui) text-fit gate for the common templates;
+#    the full pass above stays at 100% while native resolution geometry is
+#    pinned by gui-text-metric (GX_UI_SCALE is tool-only).
 gui-layout-175-check: all
-	@echo "== [gX CI] GUI layout pass at 175% =="
+	@echo "== [gX CI] GUI layout pass at 175% tool UI scale =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_layout_check.py --quick \
 		--scale 1.75 --output /tmp/opencode/gui_layout_175
 
-#ai: text/highlight geometry at 100/125/150/175% — layout-dump v2 textRect
-#   must exist and stay inside the selectionRect the editor highlights.
+#ai: native text/highlight geometry at 640x480, 768x576, 896x672 and
+#   1024x768 — layout-dump v2 textRect must exist and stay inside the
+#   selectionRect, and measured native metrics must change across the sweep.
 .PHONY: gui-text-metric
 gui-text-metric: all
 	@echo "== [gX CI] GUI text metric =="

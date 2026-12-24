@@ -702,7 +702,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   element to its live resource-manager slot from the stable path; call before
   draw after heap growth instead of caching the returned pointer.
 - `gX_GUI_Canvas_*` — canvas boxes, buffers, composites
-- `gX_GUI_Style/CSS/Markup` — theme.json + css + markup templates
+- `gX_GUI_Style/CSS/Markup` — theme.json + css + markup templates;
+  `gX_GUI_Markup_Load/Validate/Preflight` reject totals over 128, nesting
+  beyond 8 containers, or more than 32 children per node before a reload
+  clears a canvas; `gX_GUI_Markup_Build` reports build success and the
+  registered-markup template stages replacement (keeping prior controls on
+  rejection)
 - `gX_GUI_Template_*` — registry (Example/Demo/Demo2/Scene/EscapeMenu/
   Message/DebugDisplay)
 - `gX_GUI_OnClick` / `gX_Widget_*` — click callbacks

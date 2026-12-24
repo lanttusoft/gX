@@ -28,6 +28,8 @@
 
 #include "gui.h"
 #include "binding.h"
+#include "css.h"
+#include "layout.h"
 #include "markup.h"
 #include "style.h"
 #include "element/element.h"
@@ -128,9 +130,18 @@ static gX_I32 gX_GUI_Update_Make(gX_I0) {
         }
         gX_TraceLog_GUI(gX_LOG_TRACE,"canvastoken: %i",canvastoken);
         gX_GUI_Canvas *canvas = &(canvases[canvastoken]);
-        
-        gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
-        errors = gX_GUI_Canvas_Clear(canvas);
+        //[ai: idea=GX-I295, reason="markup dispatch stages and swaps; keep old controls until valid build"]
+        gX_I1 markupMake = (gui.makeToken[i] == GX_GUI_TEMPLATE_MARKUP) ? 1 : 0;
+        if (markupMake && !gX_GUI_Markup_Preflight()) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "MARKUP: canvas %i kept — make preflight rejected", canvastoken);
+            errors++;
+            continue;
+        }
+        if (!markupMake) {
+            gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
+            errors = gX_GUI_Canvas_Clear(canvas);
+        }
         
         gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
         gX_GUI_Make(gui.makeToken[i],canvastoken);
@@ -177,8 +188,18 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
         gX_TraceLog_GUI(gX_LOG_TRACE,"i = %i",i);
         gX_GUI_Canvas *canvas = &(canvases[i]);
         if (canvas->refresh) {
-            gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
-            errors = gX_GUI_Canvas_Clear(canvas);
+            gX_I1 markupReload = (canvas->templateID == GX_GUI_TEMPLATE_MARKUP) ? 1 : 0;
+            if (markupReload && !gX_GUI_Markup_Preflight()) {
+                gX_TraceLog(gX_LOG_ERROR,
+                    "MARKUP: canvas %u kept — reload preflight rejected", i);
+                canvas->refresh = false;
+                errors++;
+                continue;
+            }
+            if (!markupReload) {
+                gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
+                errors = gX_GUI_Canvas_Clear(canvas);
+            }
             
             gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
             gX_GUI_Make(canvas->templateID,(gX_I32)i);
@@ -261,6 +282,20 @@ gX_I1 gX_GUI_Canvas_ToScreenPoint(const gX_GUI_Canvas *canvas, gX_F32v2 buffer, 
     out->x = cx + ux * cosA - uy * sinA;
     out->y = cy + ux * sinA + uy * cosA;
     return true;
+}
+
+//[ai: idea=GX-I295, reason="resolve CSS/layout once before picking and reuse in paint"]
+static gX_I0 gX_GUI_Update_ResolveLayouts(gX_I0) {
+    gX_GUI_Canvas *canvases = gui.canvases.data;
+    gX_Heap_Meta *canvasesMeta = gui.canvases.meta;
+    if (!canvases) return;
+    for (gX_U32 ri = 0; ri < gui.canvases.amount; ri++) {
+        if (!canvasesMeta || (!canvasesMeta[ri].UPDATE
+                && !canvasesMeta[ri].DRAW)) continue;
+        gX_GUI_CSS_ResolveCanvas(&canvases[ri]);
+        gX_GUI_Canvas_Layout_Resolve(&canvases[ri]);
+        canvases[ri].layoutResolved = 1;
+    }
 }
 
 //opencode: Reverse + early exit on first hit for correct topmost Z-order picking
@@ -354,6 +389,14 @@ static gX_I0 gX_GUI_OcclusionCheck_Update(gX_GUI_OcclusionCheck *oc) {
     }
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I295, reason="headless regression hook for resolve-before-pick ordering"]
+gX_I0 gX_GUI_Test_ResolveAndPick(gX_I0) {
+    gX_GUI_Update_ResolveLayouts();
+    gX_GUI_OcclusionCheck_Update(&gui.occlusion);
+}
+#endif
+
 extern gX_I0 gX_GUI_Respond(gX_I0);
 extern gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra);
 
@@ -402,6 +445,10 @@ gX_I0 gX_GUI_Update(gX_I0) {
     gX_GUI_Canvas *canvases = gui.canvases.data;
     if (!canvases && gui.canvases.amount > 0) return;
     gX_Heap_Meta *canvasesMeta = gui.canvases.meta;
+    if (canvases) {
+        for (gX_U32 ri = 0; ri < gui.canvases.amount; ri++)
+            canvases[ri].layoutResolved = 0;
+    }
     //ai: global editor chrome also owns native GUI input. ImGui's last-frame
     //   capture flags cover floating panels, menus and active text fields;
     //   the explicit host/report probes cover the first frame of an overlay.
@@ -707,6 +754,9 @@ gX_I0 gX_GUI_Update(gX_I0) {
         gX_GUI_Focus_First();
         gui.focusFirstPending = false;
     }
+
+    //[ai: idea=GX-I295, reason="resolve CSS/layout before picking so hit tests match paint"]
+    gX_GUI_Update_ResolveLayouts();
 
     GX_PROFILE_ZONE_BEGIN("gui:occlusion");
     gX_GUI_OcclusionCheck_Update(&gui.occlusion);

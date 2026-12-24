@@ -200,10 +200,15 @@ the `GFX_LAYOUT` fit row used by the narrow-layout gate.
   1024x768 and 1600x900 across 100/125/150/175% scale, and fails if
   `resources/settings.json` changes. `gui-layout-175-check` (and the
   `gui-layout-175` manifest gate) pins the common EscapeMenu/GuiTester/
-  Settings text fit at 175%.
-- `gui-text-metric` (manifest gate `gui-text-metric`) runs the Theme Lab
-  layout dump at 100/125/150/175% and fails when a draw-truth `textRect` is
-  missing, empty or escapes the `selectionRect` the editor highlights.
+  Settings text fit at 175% **tool UI (ImGui) scale only**; its layout trace
+  must carry matching forced-template/build identity and required rows.
+- <!-- [ai: idea=GX-I295, reason="native resolution sweep replaces tool-only metric claims"] -->
+  `gui-text-metric` (manifest gate `gui-text-metric`) runs the Theme Lab
+  layout dump at four **native resolutions** (640x480, 768x576, 896x672,
+  1024x768) and fails when a draw-truth `textRect` is missing, empty or
+  escapes the `selectionRect`, when native metrics stay constant across the
+  claimed sweep, or when the trace is malformed. `GX_UI_SCALE`/`--scale`
+  remains tool-only.
 
 ## Follow-up
 

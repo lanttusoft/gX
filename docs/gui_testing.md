@@ -68,7 +68,10 @@ Headless regressions pin persistence and failure behavior:
   refuses a lossy in-place save (original bytes unchanged, visible error) and
   supports a flat visual export to a separate path; every interactive save
   action shares the overwrite request and error dialog; and undo/redo history
-  is bound to its canvas and build generation; and
+  is bound to its canvas and build generation; markup loads reject totals
+  over 128, depth 9, or 33 children and staged template reloads keep prior
+  controls on malformed/over-limit files while `Layout_Begin` reports push
+  success; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -195,9 +198,13 @@ every row. The dump's `text` field is a boolean flag, not the string content.
 Renderer-only scenes can legitimately dump zero GUI canvases and are reported
 as such. Tool, scene-run and parse failures return nonzero; findings do not.
 
-The permanent `make gui-text-metric` gate runs the Theme Lab dump at 100, 125,
-150 and 175% and fails if a textRect is missing/empty or escapes its
-selectionRect. It uses the same draw-truth geometry as the text draw path.
+<!-- [ai: idea=GX-I295, reason="native resolution sweep and trace validation contract"] -->
+The permanent `make gui-text-metric` gate runs the Theme Lab dump at four
+native resolutions (640x480, 768x576, 896x672 and 1024x768) and fails if a
+textRect is missing/empty, escapes its selectionRect, or if the measured
+native text metrics stay constant across the claimed sweep. It uses the same
+draw-truth geometry as the text draw path. `GX_UI_SCALE`/`--scale` is the
+tool-only ImGui scale and does not serve as a native text-scale input.
 
 At 2026-10-22 on `--title` + `--themlab` at 1024x768 frame 8 the report saw
 2 canvases, 83 elements, 0 off-screen, 55 foreground + 81 full-screen
@@ -228,7 +235,11 @@ GUITRACE: modal-close canvas=-1 element=0 detail=""
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and
 state flags), which is what keeps the gate calibration template-owned. The
-trace is inert unless the environment variable is set.
+trace is inert unless the environment variable is set. The layout gate also
+validates the forced-template record and canvas 2 build before judging fit;
+missing/damaged records or wrong templates fail, required rows are enforced
+with an explicit blank `SCENE` fixture exemption, and `--scale` is documented
+as tool UI (ImGui) only while `--native-scale` drives native resolution.
 
 <!-- //ai: focused console layout/interaction coverage and gate rejection tests. -->
 `make console-check` applies the same element-owned click calibration to the
@@ -258,9 +269,12 @@ ellipsis) and returns the drawn bounds plus `wraps`, `truncated`, `overflow`,
 and the applied `shrinkScale`. The `GX_GUI_TRACE` element map carries that
 verdict per element (`textfit=W,H wraps=N truncated=N overflow=N shrink=S`),
 so `scripts/gui_layout_check.py` fails a template when a label clips,
-ellipsizes, or spills out of its box. Findings that are deliberate (the
+ellipsizes, or spills out of its box, or when the trace evidence is
+missing/malformed/wrong-template. Findings that are deliberate (the
 GuiTester 96 px font-scale demos) are allowlisted in the script with a
-rationale; every other finding is a defect to size, reflow, or shrink.
+rationale; every other finding is a defect to size, reflow, or shrink. The
+`--scale` option is tool UI (ImGui) only; `--native-scale` scales the actual
+native resolution for native text geometry.
 
 Shrinking is opt-in, not a global rule: `gX_GUI_Builder_Text_AutoShrink` (or
 the text module's `autoShrink` field) reduces the font size until the natural
