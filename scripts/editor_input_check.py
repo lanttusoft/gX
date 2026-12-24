@@ -723,10 +723,22 @@ def main():
                 failures.append(
                     "m8-redo: opening the report modal cleared GUI redo history")
 
-            #ai: GX-I299 M8 — Ctrl+Z behind the palette picker (text=0) must not
-            #   undo; palette open remains modal-owned.
+            #ai: GX-I299 M8 — palette picker owns input, Ctrl+Z behind it is
+            #   muted, and an existing redo entry survives to restore the exact
+            #   two-nudge geometry saved by the host command.
             with tempfile.TemporaryDirectory(prefix="gx-m8-palette-",
                                              dir="/tmp/opencode") as m8root:
+                reference = Path(m8root) / "m8-palette-ref.json"
+                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                                reference)
+                run_markup(reference,
+                    "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1",
+                    {"GX_EDITOR_HOST": "1",
+                     "GX_EDITOR_COMMAND_SEQUENCE": "160:editor.save"},
+                    frames=175)
+                expected = json.loads(reference.read_text(encoding="utf-8"))
+                expected_gx = next(item["gx"] for item in expected["elements"]
+                                   if item.get("name") == "hello")
                 markup = Path(m8root) / "m8-palette.json"
                 shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
                                 markup)
@@ -734,13 +746,15 @@ def main():
                 orig_gx = next(item["gx"] for item in original["elements"]
                                if item.get("name") == "hello")
                 palette_log = run_markup(markup,
-                    "1.0 move 500 450 200; 1.5 key 262; 2.8 key 90 0 1",
+                    "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1; "
+                    "2.1 key 90 0 1; 2.8 key 90 0 1",
                     {"GX_EDITOR_HOST": "1",
-                     "GX_EDITOR_PALETTE": "120",
+                     "GX_EDITOR_PALETTE": "150",
                      "GX_EDITOR_MODAL_TRACE": "1",
                      "GX_EDITOR_INPUT_TRACE": "1",
-                     "GX_EDITOR_COMMAND_SEQUENCE": "220:editor.save"},
-                    frames=235)
+                     "GX_EDITOR_COMMAND_SEQUENCE":
+                         "220:editor.redo; 230:editor.save"},
+                    frames=245)
                 saved = json.loads(markup.read_text(encoding="utf-8"))
                 saved_gx = next(item["gx"] for item in saved["elements"]
                                 if item.get("name") == "hello")
@@ -749,16 +763,20 @@ def main():
                     and "EDITOR_PALETTE: open" in palette_log
                     and "EDITOR_INPUT: owner=modal reason=picker mouse=1 "
                         "keyboard=1 text=0" in palette_log
-                    and "EDITOR_HOST: command frame=220 id=editor.save ok=1"
+                    and palette_log.count("Tools: undo canvas=") == 1
+                    and "EDITOR_HOST: command frame=220 id=editor.redo ok=1"
+                    in palette_log
+                    and "Tools: redo canvas=0" in palette_log
+                    and "EDITOR_HOST: command frame=230 id=editor.save ok=1"
                     in palette_log
                     and "Tools: markup saved" in palette_log
-                    and "Tools: undo canvas=" not in palette_log
-                    and saved_gx != orig_gx)
+                    and abs(saved_gx - expected_gx) < 1e-4
+                    and abs(saved_gx - orig_gx) > 1e-4)
             print(f"{'m8-palette':<12} {'PASS' if palette_ok else 'FAIL'}  "
-                  f"Ctrl+Z muted behind palette modal")
+                  f"Ctrl+Z muted and redo preserved behind palette modal")
             if not palette_ok:
                 failures.append(
-                    "m8-palette: a GUI shortcut fired behind the palette modal")
+                    "m8-palette: palette modal leaked a shortcut or cleared redo")
 
             #ai: GX-I297 H1 — palette command dispatch and current-editor
             #   selection preserve dirty Textwriter state.
@@ -901,36 +919,53 @@ def main():
             if not theme_ok:
                 failures.append("theme-open: Theme reopen targeted the default path")
 
-            #ai: GX-I299 M8 — Theme Ctrl+Z works normally but is muted behind
-            #   the global report modal.
+            #ai: GX-I299 M8 — Theme Ctrl+Z restores the actual token and dirty
+            #   state normally, but is muted behind the global report modal.
+            theme_probe_re = re.compile(
+                r"THEME_EDITOR: probe key=core\.buttonBase "
+                r"value=(\d+),(\d+),(\d+),(\d+) dirty=(\d)")
             theme_ctrl = run({
                 "GX_TOOLS_OPEN": "theme",
                 "GX_EDITOR_HOST": "1",
                 "GX_TOUR": "0",
                 "GX_DOCK_DISABLE": "1",
                 "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_THEME_EDIT_FRAME": "20",
+                "GX_THEME_PROBE": "core.buttonBase",
                 "GX_AI_INPUT": "1.0 key 90 0 1",
             }, frames=120)
+            theme_ctrl_probes = theme_probe_re.findall(theme_ctrl)
+            edited_probe = ("210", "120", "80", "255", "1")
             theme_ctrl_ok = (
                 "Tools: theme editor open" in theme_ctrl
-                and "THEME_EDITOR: undo" in theme_ctrl)
+                and "THEME_EDITOR: undo" in theme_ctrl
+                and edited_probe in theme_ctrl_probes
+                and theme_ctrl_probes.index(edited_probe) < len(theme_ctrl_probes) - 1
+                and theme_ctrl_probes[-1][:4] != ("210", "120", "80", "255")
+                and theme_ctrl_probes[-1][4] == "0")
             print(f"{'theme-undo':<12} {'PASS' if theme_ctrl_ok else 'FAIL'}  "
-                  f"Theme Ctrl+Z baseline")
+                  f"Theme Ctrl+Z restores token and dirty state")
             if not theme_ctrl_ok:
-                failures.append("theme-undo: Theme Ctrl+Z history did not run")
+                failures.append(
+                    "theme-undo: Theme Ctrl+Z did not restore token/dirty state")
             theme_modal = run({
                 "GX_TOOLS_OPEN": "theme",
                 "GX_EDITOR_HOST": "1",
                 "GX_TOUR": "0",
                 "GX_DOCK_DISABLE": "1",
                 "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_THEME_EDIT_FRAME": "20",
+                "GX_THEME_PROBE": "core.buttonBase",
                 "GX_AI_INPUT": "1.0 key 299 1; 1.5 key 90 0 1",
             }, frames=150)
+            theme_modal_probes = theme_probe_re.findall(theme_modal)
             theme_modal_ok = (
                 "BUG_REPORT: open global" in theme_modal
-                and "THEME_EDITOR: undo" not in theme_modal)
+                and "THEME_EDITOR: undo" not in theme_modal
+                and bool(theme_modal_probes)
+                and theme_modal_probes[-1] == edited_probe)
             print(f"{'theme-modal':<12} {'PASS' if theme_modal_ok else 'FAIL'}  "
-                  f"Theme Ctrl+Z muted behind report modal")
+                  f"Theme token/dirty unchanged behind report modal")
             if not theme_modal_ok:
                 failures.append(
                     "theme-modal: Theme shortcut fired behind the report modal")

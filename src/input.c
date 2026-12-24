@@ -1069,6 +1069,14 @@ static gX_I0 gX_AI_Input_Apply(gX_I0) {
         prevKeyAction = -1;
     }
 
+    //[ai: idea=GX-I299, reason="keep parked synthetic cursor over its target during key/wheel/pad actions"]
+    if (g_aiInput.hasPark && idx >= 0) {
+        const gX_AI_Action *active = &g_aiInput.actions[idx];
+        if (active->isKey || active->isPad || active->isWheel) {
+            input.mouse.coord.x = g_aiInput.parkX;
+            input.mouse.coord.y = g_aiInput.parkY;
+        }
+    }
     //opencode: drive only the synthesized button; release the others.
     gX_Input_State *states[3] = { &input.mouse.leftButton,
         &input.mouse.rightButton, &input.mouse.middleButton };

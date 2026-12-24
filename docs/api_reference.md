@@ -1046,10 +1046,13 @@ the not-in-slice list live in `docs/scripting.md`.
   inspector, asset, footer and renderer labs are registered first.
 - `gX_EditorInput_*` — internal per-frame input owner (GX-I043): `BeginFrame`,
   `Set`, `Update`, `Owner`, `Reason`, `CapturesMouse`, `CapturesKeyboard`,
-  `CapturesText`, `ModalOwned`. Precedence is modal > ImGui > native GUI >
-  game; `GX_EDITOR_INPUT_TRACE=1` logs transitions for gates. `ModalOwned`
-  combines the modal stack, global report and open ImGui popups for
-  editor-local shortcut/gesture isolation.
+  `CapturesText`, `ModalOwned`, `PopupOwned`. Precedence is modal > ImGui >
+  native GUI > game; `GX_EDITOR_INPUT_TRACE=1` logs transitions for gates.
+  `ModalOwned` covers foreign blocking chrome (the modal stack and global
+  report) used to disable editor panels and document menus. `PopupOwned`
+  additionally covers any open ImGui popup (menus, combos, color pickers and
+  modal popups) for shortcut/canvas-view suppression without disabling a
+  popup's own widgets.
 - `gX_EditorModal_*` — internal bounded modal stack (GX-I043): `Clear`, `Open`,
   `Close`, `Active`, `Top`, `Count`, `IsOpen`. The top ID is the input owner's
   modal reason; `GX_EDITOR_MODAL_TRACE=1` logs open/close.

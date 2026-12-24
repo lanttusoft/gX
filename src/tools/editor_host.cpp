@@ -53,6 +53,7 @@ extern "C" gX_I0 gX_Tools_Editor_Undo(gX_I0);
 extern "C" gX_I0 gX_Tools_Editor_Redo(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
 extern "C" gX_I1 gX_Module_ToolsAvailable(gX_I0);
+extern "C" gX_I1 gX_EditorInput_ModalOwned(gX_I0);
 #include "tools.h"
 #include "editor/editor_closeguard.h"
 #include "editor/editor_commands.h"
@@ -1205,8 +1206,8 @@ static gX_I0 host_panel_menu_item(gX_I32 index) {
     }
 }
 
-static gX_I0 host_editor_menu(const HostEditor *editor) {
-    if (!ImGui::BeginMenu(editor->label)) return;
+static gX_I0 host_editor_menu(const HostEditor *editor, gX_I1 enabled) {
+    if (!ImGui::BeginMenu(editor->label, enabled)) return;
     if (ImGui::MenuItem("Close")) {
         host_close_editor_and_bar();
     }
@@ -1306,8 +1307,9 @@ static gX_I0 host_draw_suite_tabs(void) {
 
 static gX_I0 host_draw_menu_bar(void) {
     if (!ImGui::BeginMainMenuBar()) return;
+    gX_I1 modalOwned = gX_EditorInput_ModalOwned();
 
-    if (ImGui::BeginMenu("gX")) {
+    if (ImGui::BeginMenu("gX", !modalOwned)) {
         if (ImGui::BeginMenu("Change Editor")) {
             for (gX_I32 i = 0; i < kEditorCount; i++) {
                 const HostEditor *editor = &kEditors[i];
@@ -1337,7 +1339,7 @@ static gX_I0 host_draw_menu_bar(void) {
         if (ImGui::MenuItem("Quit", "F4 twice")) maindata.close = 1;
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("File")) {
+    if (ImGui::BeginMenu("File", !modalOwned)) {
         if (ImGui::MenuItem("Save", "Ctrl+S", false,
                 host_gui_can_save(NULL)))
             host_cmd_save(NULL);
@@ -1347,7 +1349,7 @@ static gX_I0 host_draw_menu_bar(void) {
         if (ImGui::MenuItem("Quit", "F4 twice")) maindata.close = 1;
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Edit")) {
+    if (ImGui::BeginMenu("Edit", !modalOwned)) {
         if (ImGui::MenuItem("Undo", "Ctrl+Z", false,
                 host_gui_can_undo(NULL)))
             host_cmd_undo(NULL);
@@ -1358,7 +1360,7 @@ static gX_I0 host_draw_menu_bar(void) {
         ImGui::MenuItem("Preferences", NULL, false, false);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("View")) {
+    if (ImGui::BeginMenu("View", !modalOwned)) {
         ImGui::MenuItem("Editor Bar", "F9", false, false);
         if (ImGui::MenuItem("Reset Layout", NULL, false,
                 host_active_editor() != NULL))
@@ -1387,9 +1389,9 @@ static gX_I0 host_draw_menu_bar(void) {
     }
     {
         const HostEditor *active = host_active_editor();
-        if (active) host_editor_menu(active);
+        if (active) host_editor_menu(active, !modalOwned);
     }
-    if (ImGui::BeginMenu("Window")) {
+    if (ImGui::BeginMenu("Window", !modalOwned)) {
         for (gX_I32 i = 0; i < kEditorCount; i++) {
             const HostEditor *editor = &kEditors[i];
             if (!host_editor_available(editor)) continue;
@@ -1405,7 +1407,7 @@ static gX_I0 host_draw_menu_bar(void) {
         if (ImGui::MenuItem("Close All")) host_close_editor_and_bar();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Help")) {
+    if (ImGui::BeginMenu("Help", !modalOwned)) {
         if (ImGui::MenuItem("Shortcuts")) s_shortcutsOpen = 1;
         if (ImGui::MenuItem("About gX")) s_aboutOpen = 1;
         ImGui::EndMenu();

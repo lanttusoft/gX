@@ -234,13 +234,14 @@ remaining direct-manipulation/modality mismatches:
   `canvasAngle`; game->screen viewport conversion stays a separate final step.
   Wheel zoom anchors the buffer point under the cursor using the rotated
   center-pivot mapping instead of scaling from the top-left corner.
-- **Modal isolation (M8).** `gX_EditorInput_ModalOwned()` treats the modal
-  stack, offline report and any open ImGui popup as a blocking overlay. GUI
-  and Theme keyboard shortcuts (undo/redo, duplicate, delete, nudge, save, F1)
-  are suppressed while a foreign modal/picker/report is active. Gesture undo
-  snapshots are captured only when the active ImGui item belongs to the
-  editor's own focused window, so interacting with host chrome or a global
-  overlay cannot create unrelated history entries or clear redo.
+- **Modal isolation (M8).** `gX_EditorInput_ModalOwned()` covers foreign
+  blocking chrome (the modal stack, picker and offline report) for disabling
+  editor panels and document menus; `gX_EditorInput_PopupOwned()` also covers
+  any ordinary ImGui popup (menus, combos, color pickers and modal popups) so
+  GUI and Theme shortcuts (undo/redo, duplicate, delete, nudge, save, F1) and
+  canvas gestures are suppressed without disabling the popup's own widgets.
+  Per-widget property/token edits capture one pre-mutation undo snapshot and
+  commit it only when a real change occurs, coalescing continuous gestures.
 - **Host Save/Undo/Redo adapters (X2).** The active GUI document exports
   `gX_Tools_Editor_CanSave/SaveRequest`, `CanUndo/Undo` and `CanRedo/Redo` to
   the host. Host File > Save and Edit > Undo/Redo and the matching palette
@@ -267,18 +268,31 @@ retargeting a canvas now clears the opened markup/save identity so Save cannot
 overwrite the original file from a different canvas (host Save stays disabled
 until an explicit export path is entered), and the Canvas menu edits a
 temporary target index so the dirty guard can reject invalid/dirty retargets.
-All eight resize masks match their handles and selected handles win hit-test
-priority before element picking. Unbuffered canvases use identity mapping and
-refuse view gestures, degenerate buffered transforms reject picks/overlay, and
-the editor view transform is applied in `gX_Tools_Editor_PreDraw()` before
-native canvas compositing (while preserving non-uniform base scale). Foreign
-modals disable panel editing and cancel active canvas drags; gesture undo is
-scoped to focused property/token widgets and actual first drag movement.
-Theme reset-all/group/token actions push undo before mutation. The workflow
-gate now checks exact intermediate undo geometry and exact redo/reopen
-geometry; `editor-input-check` also pins report/palette redo preservation and
-Theme normal-vs-modal Ctrl+Z. The GUI and host Edit menus are no longer
-duplicated while the host bar is visible.
+All eight resize masks match their handles with selected-handle priority;
+handle hit-testing uses the displayed screen-space squares, left/top resize
+clamps keep the opposite edge anchored and untouched dimensions stable, and a
+zero-movement click never snaps or clears redo. Unbuffered canvases use
+identity mapping and refuse view gestures; saved base scale is immutable,
+degenerate transforms reject picks/handles, and the editor view transform is
+applied in `gX_Tools_Editor_PreDraw()` before native canvas compositing while
+preserving non-uniform base scale and rotation. Foreign modals disable panel
+editing and document menus; foreign modals and ordinary ImGui popups both
+suppress shortcuts/view gestures and cancel active canvas drags. PreDraw view
+input resolves
+current-frame pointer ownership (`gX_Tools_ImGui_PointerOwnedAt`) against live
+ImGui window rects and active items instead of the previous frame's
+`WantCaptureMouse`. Property and Theme token widgets snapshot pre-mutation
+state per widget only on change, coalescing active drags/popups; Theme reset
+actions share one baseline-diff implementation, no-op resets preserve redo,
+successful opens clear history only after the replacement succeeds, and group
+reset buttons have unique ImGui IDs. The workflow gate checks exact
+intermediate undo geometry with a save witness and exact redo/reopen geometry;
+`editor-input-check` pins report/palette redo preservation with exact geometry
+and Theme normal-vs-modal token/dirty restoration; `--test-only` pins
+degenerate base scale, screen-space handles at 0.5×/4×, rotated center drag,
+off-grid click snap/redo preservation, resize origin clamps and fixture
+history restoration. The GUI and host Edit menus are no longer duplicated
+while the host bar is visible.
 
 ### GUI editor tour scale (2026-11-09)
 

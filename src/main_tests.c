@@ -4205,6 +4205,44 @@ static gX_I32 gX_Tests_ThemeSaveBaseline(gX_I0) {
         gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: redo to B did not clear dirty");
         errors++;
     }
+    {
+        gX_Color colorE = { 30, 200, 120, 255 };
+        if (gX_Tools_Theme_TestEditColor((const gX_I8 *)"buttonBase",
+                30, 200, 120, 255) != 0
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: edit to E");
+            errors++;
+        }
+        if (gX_Tools_Theme_TestUndo() != 0
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)
+            || gX_Tools_Theme_TestDirty() != 0) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: undo E->B");
+            errors++;
+        }
+        if (gX_Tools_Theme_TestResetAll() != 0
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: no-op reset changed state");
+            errors++;
+        }
+        if (gX_Tools_Theme_TestRedo() != 1
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)
+            || gX_Tools_Theme_TestDirty() != 1) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: no-op reset cleared redo");
+            errors++;
+        }
+        if (gX_Tools_Theme_TestResetAll() != 0
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)
+            || gX_Tools_Theme_TestDirty() != 0) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: reset did not restore B");
+            errors++;
+        }
+        if (gX_Tools_Theme_TestUndo() != 1
+            || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)
+            || gX_Tools_Theme_TestDirty() != 1) {
+            gX_TraceLog(gX_LOG_INFO, "THEME SAVE BASELINE FAIL: changed reset did not push undo");
+            errors++;
+        }
+    }
     remove((char *)path);
     gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
     if (gX_GUI_Style_LoadDefault() != 0) {
@@ -4289,12 +4327,25 @@ static gX_I32 gX_Tests_ThemeOpenIdentity(gX_I0) {
         gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: failed explicit load changed state");
         errors++;
     }
+    if (gX_Tools_Theme_TestUndo() != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)
+        || gX_Tools_Theme_TestRedo() != 1
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: failed explicit load cleared history");
+        errors++;
+    }
     gX_Tools_Theme_Open(pathA);
     if (strcmp((const char *)gX_Tools_Theme_TestPath(), (const char *)pathA) != 0
         || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)pathA) != 0
         || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)
         || gX_Tools_Theme_TestDirty() != 0) {
         gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: explicit valid load");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestUndo() != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)
+        || gX_Tools_Theme_TestDirty() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: successful open did not clear history");
         errors++;
     }
     remove((char *)pathA);

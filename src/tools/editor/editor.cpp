@@ -52,6 +52,7 @@ extern "C" {
 extern "C" gX_I0 gX_Tools_ImGui_AccessibilityMenu(gX_I0);
 extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
 extern "C" gX_I1 gX_EditorHost_IsOpen(gX_I0);
+extern "C" gX_I1 gX_Tools_ImGui_PointerOwnedAt(gX_F32 screenX, gX_F32 screenY);
 
 #include <string.h>
 #include <stdio.h>
@@ -85,12 +86,14 @@ static gX_I1 s_pressCaptured = 0; //opencode: press-routing — gesture started 
 static gX_I1 s_editorOpened = 0;
 //[ai: idea=GX-I297, reason="track unsaved GUI document mutations for the shared close-guard registry"]
 static gX_I1 s_guiDirty = 0;
-static gX_I1 s_editorItemFocused = 0;
 static gX_I32 s_dragMode = 0;
 static gX_I32 s_dragSel = -1;
 static gX_I1 s_dragUndoPushed = 0;
+static gX_I1 s_dragMoved = 0;
 static gX_F32v2 s_dragStartMouse;
 static gX_Rectangle s_dragStartRect;
+//[ai: idea=GX-I299, reason="one undo snapshot per property-widget edit gesture, committed only on change"]
+static ImGuiID s_propertyEditGesture = 0;
 static gX_I1 s_confirmOverwrite = 0;
 //[ai: idea=GX-I294, reason="surface refused saves and keep the modal state explicit"]
 static gX_I8 s_saveError[256] = { 0 };
@@ -200,9 +203,10 @@ extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     s_canvasUnlocked = 0;
     s_editorOpened = 0;
     s_guiDirty = 0;
-    s_editorItemFocused = 0;
+    s_propertyEditGesture = 0;
     s_dragMode = 0;
     s_dragUndoPushed = 0;
+    s_dragMoved = 0;
     s_dragSel = -1;
     s_canvasArmed = 0;
     s_pressCaptured = 0;
@@ -323,6 +327,8 @@ static gX_I1 tools_retarget_canvas(gX_I32 canvasIndex) {
     s_pendingSelect = -1;
     s_dragMode = 0;
     s_dragSel = -1;
+    s_dragMoved = 0;
+    s_dragUndoPushed = 0;
     s_canvasArmed = 0;
     s_pressCaptured = 0;
     tools_edit_lock_set(canvasIndex);
@@ -605,7 +611,6 @@ static gX_I32 s_undoCount = 0;
 static gX_Tools_EditorSnap s_redo[GX_TOOLS_UNDO_MAX];
 static gX_I32 s_redoHead = 0;
 static gX_I32 s_redoCount = 0;
-static gX_I1  s_gestureCaptured = 0;
 
 //[ai: idea=GX-I294, reason="drop undo/redo when the target canvas or build revision changes"]
 static gX_I0 tools_history_clear(gX_I0) {
@@ -617,7 +622,7 @@ static gX_I0 tools_history_clear(gX_I0) {
     s_undoCount = 0;
     s_redoHead = 0;
     s_redoCount = 0;
-    s_gestureCaptured = 0;
+    s_propertyEditGesture = 0;
 }
 
 static gX_I1 tools_snap_identity_ok(const gX_Tools_EditorSnap *s, gX_GUI_Canvas *canvas) {
@@ -753,22 +758,6 @@ static gX_I32 tools_hit_test(gX_GUI_Canvas *canvas, gX_F32 x, gX_F32 y) {
     return -1;
 }
 
-static gX_I32 tools_resize_handle(const gX_GUI_Element *el, gX_F32 x, gX_F32 y) {
-    const gX_F32 g = 6.0f;
-    gX_F32 l = el->rect.x, r = el->rect.x + el->rect.width;
-    gX_F32 t = el->rect.y, b = el->rect.y + el->rect.height;
-    gX_I1 inX = x >= l && x <= r, inY = y >= t && y <= b;
-    if (fabsf(x - l) <= g && fabsf(y - t) <= g) return 2;
-    if (fabsf(x - r) <= g && fabsf(y - t) <= g) return 3;
-    if (fabsf(x - l) <= g && fabsf(y - b) <= g) return 4;
-    if (fabsf(x - r) <= g && fabsf(y - b) <= g) return 5;
-    if (fabsf(x - l) <= g && inY) return 6;
-    if (fabsf(x - r) <= g && inY) return 7;
-    if (fabsf(y - t) <= g && inX) return 8;
-    if (fabsf(y - b) <= g && inX) return 9;
-    return 0;
-}
-
 static gX_F32 tools_grid(gX_F32 v) {
     if (!s_snapOn) return v;
     return roundf(v / 8.0f) * 8.0f;
@@ -818,36 +807,80 @@ static gX_I1 tools_canvas_local(gX_GUI_Canvas *canvas, gX_F32 mx, gX_F32 my,
     return 1;
 }
 
-static gX_I0 tools_view_base_scale(gX_GUI_Canvas *canvas,
+static gX_I1 tools_scale_valid(gX_F32 scaleX, gX_F32 scaleY) {
+    return (isfinite(scaleX) && isfinite(scaleY)
+        && scaleX != 0.0f && scaleY != 0.0f) ? 1 : 0;
+}
+
+static gX_I0 tools_view_base_scale(const gX_GUI_Canvas *canvas,
     gX_F32 *scaleX, gX_F32 *scaleY) {
-    gX_F32 bx = 1.0f, by = 1.0f;
-    if (s_viewSaved && s_savedCanvasScale.x != 0.0f
-        && s_savedCanvasScale.y != 0.0f) {
-        bx = s_savedCanvasScale.x;
-        by = s_savedCanvasScale.y;
-    } else if (canvas && canvas->canvasScale.x != 0.0f
-        && canvas->canvasScale.y != 0.0f) {
-        bx = canvas->canvasScale.x;
-        by = canvas->canvasScale.y;
+    if (s_viewSaved) {
+        *scaleX = s_savedCanvasScale.x;
+        *scaleY = s_savedCanvasScale.y;
+        return;
     }
-    *scaleX = bx;
-    *scaleY = by;
+    if (canvas) {
+        *scaleX = canvas->canvasScale.x;
+        *scaleY = canvas->canvasScale.y;
+        return;
+    }
+    *scaleX = 1.0f;
+    *scaleY = 1.0f;
 }
 
 static gX_I0 tools_apply_view_transform(gX_GUI_Canvas *canvas) {
     if (!canvas || !canvas->buffer.loadingState.loaded) return;
     gX_F32 baseX = 1.0f, baseY = 1.0f;
     tools_view_base_scale(canvas, &baseX, &baseY);
+    if (!tools_scale_valid(baseX, baseY)) {
+        canvas->canvasOffset = s_savedCanvasOffset;
+        canvas->canvasScale = (gX_F32v2){baseX, baseY};
+        return;
+    }
+    gX_F32 scaledX = baseX * s_viewZoom;
+    gX_F32 scaledY = baseY * s_viewZoom;
+    if (!tools_scale_valid(scaledX, scaledY)) return;
     canvas->canvasOffset = s_viewPan;
-    canvas->canvasScale = (gX_F32v2){ baseX * s_viewZoom,
-        baseY * s_viewZoom };
+    canvas->canvasScale = (gX_F32v2){scaledX, scaledY};
+}
+
+static gX_I1 tools_canvas_transform_ok(const gX_GUI_Canvas *canvas) {
+    if (!canvas || !canvas->buffer.loadingState.loaded) return 0;
+    if (canvas->buffer.width <= 0 || canvas->buffer.height <= 0) return 0;
+    if (canvas->canvasBox.width <= 0.0f || canvas->canvasBox.height <= 0.0f)
+        return 0;
+    if (!tools_scale_valid(canvas->canvasScale.x, canvas->canvasScale.y))
+        return 0;
+    if (!isfinite(canvas->canvasAngle)
+        || !isfinite(canvas->canvasOffset.x)
+        || !isfinite(canvas->canvasOffset.y)) return 0;
+    return 1;
+}
+
+static gX_I32 tools_resize_handle(gX_GUI_Canvas *canvas,
+    const gX_GUI_Element *el, gX_F32 screenX, gX_F32 screenY) {
+    if (!canvas || !el) return 0;
+    const gX_F32 half = 5.0f;
+    gX_F32 l = el->rect.x, t = el->rect.y;
+    gX_F32 r = l + el->rect.width, b = t + el->rect.height;
+    gX_F32 mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
+    gX_F32 bx[8] = { l, r, l, r, l, r, mx, mx };
+    gX_F32 by[8] = { t, t, b, b, my, my, t, b };
+    for (gX_I32 i = 0; i < 8; i++) {
+        gX_F32 hx, hy;
+        if (!tools_buffer_to_screen(canvas, bx[i], by[i], &hx, &hy))
+            continue;
+        if (fabsf(screenX - hx) <= half && fabsf(screenY - hy) <= half)
+            return i + 2;
+    }
+    return 0;
 }
 
 static gX_I1 tools_view_pan_for_scale(gX_GUI_Canvas *canvas,
     gX_F32 mx, gX_F32 my, gX_F32 bx, gX_F32 by,
     gX_F32 scaleX, gX_F32 scaleY, gX_F32 *panX, gX_F32 *panY) {
     if (!canvas || !canvas->buffer.loadingState.loaded
-        || scaleX == 0.0f || scaleY == 0.0f) return 0;
+        || !tools_scale_valid(scaleX, scaleY)) return 0;
     gX_F32 bw = canvas->buffer.width > 0 ? (gX_F32)canvas->buffer.width : 0.0f;
     gX_F32 bh = canvas->buffer.height > 0 ? (gX_F32)canvas->buffer.height : 0.0f;
     gX_F32 dstW = canvas->canvasBox.width;
@@ -871,12 +904,7 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
     //   tree, report/host chrome) used to zoom or pan the scene underneath.
     if (!canvas || !canvas->buffer.loadingState.loaded) return;
     if (!ImGui::GetCurrentContext()) return;
-    if (ImGui::GetIO().WantCaptureMouse) {
-        const char *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
-        if (trace && trace[0])
-            gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=imgui");
-        return;
-    }
+    if (!tools_canvas_transform_ok(canvas)) return;
     gX_F32 mx = input.mouse.coord.x, my = input.mouse.coord.y;
     gX_Rectangle box = canvas->canvasBox;
     if (mx < box.x || my < box.y
@@ -884,6 +912,14 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
         const char *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
         if (trace && trace[0])
             gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=box");
+        return;
+    }
+    gX_Rectangle pointer = gX_GUI_GameToScreen(
+        (gX_Rectangle){mx, my, 0.0f, 0.0f});
+    if (gX_Tools_ImGui_PointerOwnedAt(pointer.x, pointer.y)) {
+        const char *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
+        if (trace && trace[0])
+            gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=imgui");
         return;
     }
     gX_F32 scroll = input.mouse.scroll;
@@ -898,7 +934,8 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
                 gX_F32 baseX, baseY;
                 tools_view_base_scale(canvas, &baseX, &baseY);
                 gX_F32 panX = 0.0f, panY = 0.0f;
-                if (tools_view_pan_for_scale(canvas, mx, my, bx, by,
+                if (tools_scale_valid(baseX, baseY)
+                    && tools_view_pan_for_scale(canvas, mx, my, bx, by,
                         baseX * newZoom, baseY * newZoom, &panX, &panY)) {
                     s_viewPan.x = panX;
                     s_viewPan.y = panY;
@@ -931,18 +968,26 @@ static gX_Rectangle tools_resize_rect(gX_Rectangle start, gX_I32 mode,
     gX_I1 right = (mode == 3 || mode == 5 || mode == 7) ? 1 : 0;
     gX_I1 top = (mode == 2 || mode == 3 || mode == 8) ? 1 : 0;
     gX_I1 bottom = (mode == 4 || mode == 5 || mode == 9) ? 1 : 0;
+    gX_F32 rightEdge = start.x + start.width;
+    gX_F32 bottomEdge = start.y + start.height;
     if (left) {
         r.x = tools_grid(start.x + dx);
-        r.width = start.x + start.width - r.x;
+        if (rightEdge - r.x < 8.0f) r.x = rightEdge - 8.0f;
+        r.width = rightEdge - r.x;
     }
-    if (right) r.width = tools_grid(start.width + dx);
+    if (right) {
+        r.width = tools_grid(start.width + dx);
+        if (r.width < 8.0f) r.width = 8.0f;
+    }
     if (top) {
         r.y = tools_grid(start.y + dy);
-        r.height = start.y + start.height - r.y;
+        if (bottomEdge - r.y < 8.0f) r.y = bottomEdge - 8.0f;
+        r.height = bottomEdge - r.y;
     }
-    if (bottom) r.height = tools_grid(start.height + dy);
-    if (r.width < 8.0f) r.width = 8.0f;
-    if (r.height < 8.0f) r.height = 8.0f;
+    if (bottom) {
+        r.height = tools_grid(start.height + dy);
+        if (r.height < 8.0f) r.height = 8.0f;
+    }
     return r;
 }
 
@@ -953,12 +998,12 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
     gX_I1 pressed = input.mouse.leftButton.PRESSED != 0;
     gX_I1 down = input.mouse.leftButton.DOWN != 0;
     if (!ImGui::GetCurrentContext()) return;
-    gX_I1 captured = ImGui::GetIO().WantCaptureMouse != 0;
-    if (gX_EditorInput_ModalOwned()) {
+    if (gX_EditorInput_PopupOwned()) {
         s_dragMode = 0;
         s_dragSel = -1;
         s_pressCaptured = 0;
         s_dragUndoPushed = 0;
+        s_dragMoved = 0;
         return;
     }
     if (!s_canvasUnlocked) {
@@ -966,6 +1011,7 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
         s_dragSel = -1;
         s_pressCaptured = 0;
         s_dragUndoPushed = 0;
+        s_dragMoved = 0;
         return;
     }
 
@@ -981,20 +1027,23 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
         //opencode: press routing — a press that starts on ImGui can never
         //   start a canvas gesture (no panel-click select/deselect), and a
         //   press outside the viewport (pillarbox void) is ignored outright.
+        gX_Rectangle sc = gX_GUI_GameToScreen((gX_Rectangle){mx, my, 0.0f, 0.0f});
+        gX_I1 captured = gX_Tools_ImGui_PointerOwnedAt(sc.x, sc.y);
         s_pressCaptured = captured;
         if (!captured) {
             gX_Rectangle vp = gX_GUI_ViewportBox_Get();
-            gX_Rectangle sc = gX_GUI_GameToScreen((gX_Rectangle){mx, my, 0.0f, 0.0f});
             if ((sc.x < vp.x) || (sc.y < vp.y)
                 || (sc.x > vp.x + vp.width) || (sc.y > vp.y + vp.height)) {
                 s_dragMode = 0;
                 s_dragSel = -1;
+                s_dragMoved = 0;
                 return;
             }
             gX_F32 lx, ly;
             if (!tools_canvas_local(canvas, mx, my, &lx, &ly)) {
                 s_dragMode = 0;
                 s_dragSel = -1;
+                s_dragMoved = 0;
                 return;
             }
             gX_I32 sel = -1;
@@ -1003,7 +1052,7 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
             if (selected >= 0) {
                 gX_GUI_Element *selectedEl = tools_selection_resolve(canvas);
                 if (selectedEl) {
-                    h = tools_resize_handle(selectedEl, lx, ly);
+                    h = tools_resize_handle(canvas, selectedEl, sc.x, sc.y);
                     if (h) sel = selected;
                 }
             }
@@ -1011,7 +1060,7 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
                 sel = tools_hit_test(canvas, lx, ly);
                 if (sel >= 0) {
                     gX_GUI_Element *el = &((gX_GUI_Element *)canvas->elements.data)[sel];
-                    h = tools_resize_handle(el, lx, ly);
+                    h = tools_resize_handle(canvas, el, sc.x, sc.y);
                 }
             }
             if (sel >= 0) {
@@ -1022,10 +1071,12 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
                 s_dragStartMouse = (gX_F32v2){ lx, ly };
                 s_dragStartRect = el->rect;
                 s_dragUndoPushed = 0;
+                s_dragMoved = 0;
             } else {
                 tools_selection_clear();
                 s_dragMode = 0;
                 s_dragSel = -1;
+                s_dragMoved = 0;
             }
         }
     }
@@ -1034,6 +1085,7 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
         s_dragMode = 0;
         s_pressCaptured = 0;
         s_dragUndoPushed = 0;
+        s_dragMoved = 0;
         return;
     }
     //opencode: gesture owned by canvas survives panel crossing (no mid-drag
@@ -1046,15 +1098,19 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
         if (!el) {
             s_dragMode = 0;
             s_dragUndoPushed = 0;
+            s_dragMoved = 0;
             return;
         }
         gX_F32 lx, ly;
         if (!tools_canvas_local(canvas, mx, my, &lx, &ly)) {
             s_dragMode = 0;
             s_dragUndoPushed = 0;
+            s_dragMoved = 0;
             return;
         }
         gX_F32 dx = lx - s_dragStartMouse.x, dy = ly - s_dragStartMouse.y;
+        if (dx != 0.0f || dy != 0.0f) s_dragMoved = 1;
+        if (!s_dragMoved) return;
         gX_Rectangle r = s_dragStartRect;
         if (s_dragMode == 1) {
             r.x = tools_grid(s_dragStartRect.x + dx);
@@ -1085,10 +1141,33 @@ extern "C" gX_I0 gX_Tools_Editor_PreDraw(gX_I0) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
     if (!canvas || !canvas->buffer.loadingState.loaded) return;
     tools_apply_view_transform(canvas);
-    if (!gX_EditorInput_ModalOwned()) {
+    if (!gX_EditorInput_PopupOwned()) {
         tools_canvas_view(canvas);
         tools_apply_view_transform(canvas);
     }
+}
+
+//[ai: idea=GX-I299, reason="headless ImGui frame helper for current-frame pointer ownership tests"]
+static gX_I0 tools_test_imgui_frame(const gX_I8 *coverName,
+    gX_F32 x0, gX_F32 y0, gX_F32 x1, gX_F32 y1) {
+    ImGuiIO &io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1024.0f, 768.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    if (!io.Fonts->IsBuilt()) {
+        unsigned char *pixels = NULL;
+        int width = 0, height = 0;
+        io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    }
+    ImGui::NewFrame();
+    if (coverName && coverName[0]) {
+        ImGui::SetNextWindowPos(ImVec2(x0, y0), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(x1 - x0, y1 - y0), ImGuiCond_Always);
+        ImGui::Begin((const char *)coverName, NULL,
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize
+            | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::End();
+    }
+    ImGui::Render();
 }
 
 //opencode: headless regression hook verifies that an ImGui-owned press cannot
@@ -1097,6 +1176,9 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     ImGuiContext *previousContext = ImGui::GetCurrentContext();
     ImGuiContext *testContext = ImGui::CreateContext();
     if (!testContext) return 1;
+    ImGui::SetCurrentContext(testContext);
+    ImGui::GetIO().IniFilename = NULL;
+    ImGui::GetIO().LogFilename = NULL;
 
     gX_I32 errors = 0;
     gX_I32 savedTargetCanvas = s_targetCanvas;
@@ -1112,15 +1194,30 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     gX_F32v2 savedMouse = input.mouse.coord;
     gX_I1 savedDirty = s_guiDirty;
     gX_I1 savedUndoPushed = s_dragUndoPushed;
+    gX_I1 savedDragMoved = s_dragMoved;
     gX_I1 savedPressed = input.mouse.leftButton.PRESSED;
     gX_I1 savedDown = input.mouse.leftButton.DOWN;
     gX_I1 savedReleased = input.mouse.leftButton.RELEASED;
     gX_I1 savedUp = input.mouse.leftButton.UP;
+    gX_I32 savedScreenW = maindata.screenWidth;
+    gX_I32 savedScreenH = maindata.screenHeight;
+    gX_Rectangle savedViewport = gui.viewportBox;
+    gX_I1 savedViewSaved = s_viewSaved;
+    gX_F32v2 savedSavedScale = s_savedCanvasScale;
+    gX_F32v2 savedSavedOffset = s_savedCanvasOffset;
+    gX_F32 savedZoom = s_viewZoom;
+    gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanMoved = s_panMoved;
+    ImGuiID savedPropertyGesture = s_propertyEditGesture;
     gX_GUI_Canvas canvas = {0};
     gX_Rectangle initialRect = {120.0f, 80.0f, 96.0f, 64.0f};
     tools_history_clear();
     s_guiDirty = 0;
     s_dragUndoPushed = 0;
+    s_dragMoved = 0;
+    maindata.screenWidth = 400;
+    maindata.screenHeight = 300;
+    gui.viewportBox = (gX_Rectangle){0.0f, 0.0f, 400.0f, 300.0f};
 
     s_targetCanvas = 0;
     s_pendingSelect = -1;
@@ -1138,7 +1235,10 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
         element->visible = true;
         tools_selection_set(&canvas, 0);
 
-        ImGui::GetIO().WantCaptureMouse = true;
+        tools_test_imgui_frame((const gX_I8 *)"Test panel",
+            0.0f, 0.0f, 300.0f, 200.0f);
+        tools_test_imgui_frame((const gX_I8 *)"Test panel",
+            0.0f, 0.0f, 300.0f, 200.0f);
         input.mouse.coord = (gX_F32v2){150.0f, 100.0f};
         input.mouse.leftButton.PRESSED = true;
         input.mouse.leftButton.DOWN = true;
@@ -1148,7 +1248,6 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
 
         input.mouse.coord = (gX_F32v2){220.0f, 180.0f};
         input.mouse.leftButton.PRESSED = false;
-        ImGui::GetIO().WantCaptureMouse = false;
         tools_canvas_drag(&canvas);
 
         if (tools_selection_index(&canvas) != 0
@@ -1168,12 +1267,13 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
         if (s_pressCaptured || s_dragMode != 0) errors++;
 
         //ai: v0.44.1 — the release arms gestures; a fresh press must drag.
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
         input.mouse.coord = (gX_F32v2){150.0f, 100.0f};
         input.mouse.leftButton.PRESSED = true;
         input.mouse.leftButton.DOWN = true;
         input.mouse.leftButton.RELEASED = false;
         input.mouse.leftButton.UP = false;
-        ImGui::GetIO().WantCaptureMouse = false;
         tools_canvas_drag(&canvas);
         if (s_dragMode != 1 || s_dragSel != 0) {
             gX_TraceLog(gX_LOG_INFO,
@@ -1197,6 +1297,42 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
         input.mouse.leftButton.RELEASED = true;
         tools_canvas_drag(&canvas);
         if (s_dragMode != 0 || s_pressCaptured) errors++;
+
+        // current pointer over a panel blocks view input in the same frame
+        canvas.buffer.loadingState.loaded = true;
+        canvas.buffer.width = 200;
+        canvas.buffer.height = 100;
+        canvas.canvasBox = (gX_Rectangle){0.0f, 0.0f, 400.0f, 300.0f};
+        canvas.canvasOffset = (gX_F32v2){0.0f, 0.0f};
+        canvas.canvasScale = (gX_F32v2){1.0f, 1.0f};
+        canvas.canvasAngle = 0.0f;
+        s_targetCanvas = 0;
+        s_viewSaved = 1;
+        s_savedCanvasOffset = (gX_F32v2){0.0f, 0.0f};
+        s_savedCanvasScale = (gX_F32v2){1.0f, 1.0f};
+        s_viewZoom = 1.0f;
+        s_viewPan = (gX_F32v2){0.0f, 0.0f};
+        tools_test_imgui_frame((const gX_I8 *)"View panel",
+            100.0f, 60.0f, 300.0f, 200.0f);
+        tools_test_imgui_frame((const gX_I8 *)"View panel",
+            100.0f, 60.0f, 300.0f, 200.0f);
+        input.mouse.coord = (gX_F32v2){150.0f, 100.0f};
+        input.mouse.scroll = 1.0f;
+        tools_canvas_view(&canvas);
+        gX_I1 blockedView = (s_viewZoom == 1.0f) ? 1 : 0;
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
+        input.mouse.coord = (gX_F32v2){250.0f, 200.0f};
+        input.mouse.scroll = 1.0f;
+        tools_canvas_view(&canvas);
+        if (!blockedView || fabsf(s_viewZoom - 1.1f) > 0.01f) {
+            gX_TraceLog(gX_LOG_INFO,
+                "IMGUI input fail D blocked=%d zoom=%.2f",
+                blockedView, s_viewZoom);
+            errors++;
+        }
+        input.mouse.scroll = 0.0f;
+        canvas.buffer.loadingState.loaded = false;
         gX_GUI_Canvas_Unload(&canvas);
     }
 
@@ -1212,12 +1348,23 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     s_canvasUnlocked = savedCanvasUnlocked;
     s_guiDirty = savedDirty;
     s_dragUndoPushed = savedUndoPushed;
+    s_dragMoved = savedDragMoved;
+    s_viewSaved = savedViewSaved;
+    s_savedCanvasScale = savedSavedScale;
+    s_savedCanvasOffset = savedSavedOffset;
+    s_viewZoom = savedZoom;
+    s_viewPan = savedPan;
+    s_panMoved = savedPanMoved;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gui.viewportBox = savedViewport;
     input.mouse.coord = savedMouse;
     input.mouse.leftButton.PRESSED = savedPressed;
     input.mouse.leftButton.DOWN = savedDown;
     input.mouse.leftButton.RELEASED = savedReleased;
     input.mouse.leftButton.UP = savedUp;
     tools_history_clear();
+    s_propertyEditGesture = savedPropertyGesture;
     ImGui::DestroyContext(testContext);
     ImGui::SetCurrentContext(previousContext);
     return errors;
@@ -1827,8 +1974,59 @@ static gX_U8 tools_color_byte(gX_F32 value) {
     return (gX_U8)(value * 255.0f + 0.5f);
 }
 
-static gX_I1 tools_color_edit4(const gX_I8 *label, gX_Color *color,
-    ImGuiColorEditFlags flags) {
+//[ai: idea=GX-I299, reason="per-widget history commits only after a real change and coalesces one active gesture"]
+static gX_I0 tools_property_begin_edit(gX_GUI_Canvas *canvas, ImGuiID key) {
+    if (!canvas) return;
+    if (s_propertyEditGesture != key) {
+        tools_undo_push(canvas);
+        s_propertyEditGesture = key;
+    }
+    tools_mark_dirty();
+}
+
+static gX_I0 tools_property_gesture_end_frame(gX_I0) {
+    if (!s_propertyEditGesture) return;
+    if (ImGui::IsAnyItemActive()) return;
+    if (ImGui::IsPopupOpen((const char *)0, (ImGuiPopupFlags)(
+            ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
+        return;
+    s_propertyEditGesture = 0;
+}
+
+static gX_I1 tools_property_drag_float(gX_GUI_Canvas *canvas,
+    const gX_I8 *label, gX_F32 *target, gX_F32 speed, gX_F32 min,
+    gX_F32 max, const char *format) {
+    if (!target) return 0;
+    float value = *target;
+    ImGuiID key = ImGui::GetID(label);
+    if (!ImGui::DragFloat(label, &value, speed, min, max, format)) return 0;
+    tools_property_begin_edit(canvas, key);
+    *target = (gX_F32)value;
+    return 1;
+}
+
+static gX_I1 tools_property_drag_int(gX_GUI_Canvas *canvas,
+    const gX_I8 *label, gX_I32 *target, gX_I32 speed, gX_I32 min,
+    gX_I32 max) {
+    if (!target) return 0;
+    gX_I32 value = *target;
+    ImGuiID key = ImGui::GetID(label);
+    if (!ImGui::DragInt(label, &value, speed, min, max)) return 0;
+    tools_property_begin_edit(canvas, key);
+    *target = value;
+    return 1;
+}
+
+static gX_I1 tools_property_checkbox(gX_GUI_Canvas *canvas,
+    const gX_I8 *label, bool *value) {
+    ImGuiID key = ImGui::GetID(label);
+    if (!ImGui::Checkbox(label, value)) return 0;
+    tools_property_begin_edit(canvas, key);
+    return 1;
+}
+
+static gX_I1 tools_color_edit4(gX_GUI_Canvas *canvas, const gX_I8 *label,
+    gX_Color *color, ImGuiColorEditFlags flags) {
     if (!color) return 0;
     float channels[4] = {
         color->r / 255.0f,
@@ -1836,13 +2034,14 @@ static gX_I1 tools_color_edit4(const gX_I8 *label, gX_Color *color,
         color->b / 255.0f,
         color->a / 255.0f,
     };
+    ImGuiID key = ImGui::GetID(label);
     gX_I1 changed = ImGui::ColorEdit4(label, channels, flags);
     if (changed) {
+        tools_property_begin_edit(canvas, key);
         color->r = tools_color_byte(channels[0]);
         color->g = tools_color_byte(channels[1]);
         color->b = tools_color_byte(channels[2]);
         color->a = tools_color_byte(channels[3]);
-        tools_mark_dirty();
     }
     return changed;
 }
@@ -1863,54 +2062,71 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         ImGui::Text("elements: %u", canvas->elements.amount);
         return;
     }
-    ImGui::InputTextWithHint("##name", "name", el->name, gX_GUI_ELEMENT_NAMEBFR_SIZE);
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-    ImGui::DragFloat("x", &el->rect.x, 1.0f, -2048.0f, 2048.0f, "%.0f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Left edge, canvas pixels. Arrows nudge; drag on canvas to move.");
-    ImGui::DragFloat("y", &el->rect.y, 1.0f, -2048.0f, 2048.0f, "%.0f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Top edge, canvas pixels.");
-    ImGui::DragFloat("w", &el->rect.width, 1.0f, 0.0f, 2048.0f, "%.0f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Width, canvas pixels. White squares on canvas resize.");
-    ImGui::DragFloat("h", &el->rect.height, 1.0f, 0.0f, 2048.0f, "%.0f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Height, canvas pixels.");
-    tools_color_edit4("color", &el->color,
+    {
+        gX_I8 nameBuf[gX_GUI_ELEMENT_NAMEBFR_SIZE];
+        snprintf((char *)nameBuf, sizeof(nameBuf), "%s",
+            (const char *)el->name);
+        ImGuiID nameKey = ImGui::GetID("##name");
+        if (ImGui::InputTextWithHint("##name", "name", (char *)nameBuf,
+                sizeof(nameBuf))) {
+            tools_property_begin_edit(canvas, nameKey);
+            strncpy((char *)el->name, (const char *)nameBuf,
+                sizeof(el->name) - 1);
+            el->name[sizeof(el->name) - 1] = '\0';
+        }
+    }
+    tools_property_drag_float(canvas, "x", &el->rect.x,
+        1.0f, -2048.0f, 2048.0f, "%.0f");
+    ImGui::SetItemTooltip("Left edge, canvas pixels. Arrows nudge; drag on canvas to move.");
+    tools_property_drag_float(canvas, "y", &el->rect.y,
+        1.0f, -2048.0f, 2048.0f, "%.0f");
+    ImGui::SetItemTooltip("Top edge, canvas pixels.");
+    tools_property_drag_float(canvas, "w", &el->rect.width,
+        1.0f, 0.0f, 2048.0f, "%.0f");
+    ImGui::SetItemTooltip("Width, canvas pixels. White squares on canvas resize.");
+    tools_property_drag_float(canvas, "h", &el->rect.height,
+        1.0f, 0.0f, 2048.0f, "%.0f");
+    ImGui::SetItemTooltip("Height, canvas pixels.");
+    tools_color_edit4(canvas, "color", &el->color,
         ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
-        ImGui::SetItemTooltip("Fill color + opacity. Transparent (A=0) hides the box but keeps children.");
-    ImGui::DragFloat("Scl", &el->params.scale.x, 0.01f, 0.1f, 10.0f, "%.2f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Size multiplier around center (1 = off). Used by hover pulse.");
-    el->params.scale.y = el->params.scale.x;
-    ImGui::DragFloat("Ang", &el->params.angle, 0.5f, -360.0f, 360.0f, "%.1f");
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Rotation, degrees.");
-    ImGui::Checkbox("visible", (bool *)&el->visible);
-    if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::SetItemTooltip("Uncheck to hide (stays in list, skipped by hit-test).");
+    ImGui::SetItemTooltip("Fill color + opacity. Transparent (A=0) hides the box but keeps children.");
+    if (tools_property_drag_float(canvas, "Scl", &el->params.scale.x,
+            0.01f, 0.1f, 10.0f, "%.2f"))
+        el->params.scale.y = el->params.scale.x;
+    ImGui::SetItemTooltip("Size multiplier around center (1 = off). Used by hover pulse.");
+    tools_property_drag_float(canvas, "Ang", &el->params.angle,
+        0.5f, -360.0f, 360.0f, "%.1f");
+    ImGui::SetItemTooltip("Rotation, degrees.");
+    {
+        bool visible = el->visible != 0;
+        if (tools_property_checkbox(canvas, "visible", &visible))
+            el->visible = visible ? 1 : 0;
+    }
+    ImGui::SetItemTooltip("Uncheck to hide (stays in list, skipped by hit-test).");
 
     gX_I32 layer = (gX_I32)el->layer;
-    if (ImGui::DragInt("Lyr", &layer, 1, 0, 255)) {
+    if (tools_property_drag_int(canvas, "Lyr", &layer, 1, 0, 255))
         el->layer = (gX_U8)layer;
-        tools_mark_dirty();
-    }
 
     //opencode: v0.6.8 — flag groups collapsed by default (declutter).
     if (ImGui::CollapsingHeader("state")) {
         gX_GUI_Element_State_Bitmask sb;
         sb.state = el->state;
         bool v;
-        v = sb.state.HOVERABLE;      if (ImGui::Checkbox("HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; tools_mark_dirty(); }
+        v = sb.state.HOVERABLE;
+        if (tools_property_checkbox(canvas, "HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; }
         ImGui::SetItemTooltip("Mouse-over highlights the element. Needed for tooltips.");
-        v = sb.state.FOCUSABLE;      if (ImGui::Checkbox("FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; tools_mark_dirty(); }
+        v = sb.state.FOCUSABLE;
+        if (tools_property_checkbox(canvas, "FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; }
         ImGui::SetItemTooltip("Keyboard/gamepad can focus it (Tab / focus ring).");
-        v = sb.state.CLICKABLE_LEFT; if (ImGui::Checkbox("CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; tools_mark_dirty(); }
+        v = sb.state.CLICKABLE_LEFT;
+        if (tools_property_checkbox(canvas, "CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; }
         ImGui::SetItemTooltip("Left-click runs its action. Without this, clicks pass through.");
-        v = sb.state.PRESSABLE_LEFT; if (ImGui::Checkbox("PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; tools_mark_dirty(); }
+        v = sb.state.PRESSABLE_LEFT;
+        if (tools_property_checkbox(canvas, "PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; }
         ImGui::SetItemTooltip("Hold-left shows the pressed (darkened) state.");
-        v = sb.state.DISABLED;       if (ImGui::Checkbox("DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; tools_mark_dirty(); }
+        v = sb.state.DISABLED;
+        if (tools_property_checkbox(canvas, "DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; }
         ImGui::SetItemTooltip("Greyed out at 40%% alpha; ignores input.");
     }
 
@@ -1918,27 +2134,41 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         gX_GUI_Element_Rendering_Bitmask rb;
         rb.rendering = el->stateRendering;
         bool v;
-        v = rb.rendering.TEXT_CENTER_X;   if (ImGui::Checkbox("TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
+        v = rb.rendering.TEXT_CENTER_X;
+        if (tools_property_checkbox(canvas, "TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; }
         ImGui::SetItemTooltip("Center text horizontally in the box.");
-        v = rb.rendering.TEXT_CENTER_Y;   if (ImGui::Checkbox("TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
+        v = rb.rendering.TEXT_CENTER_Y;
+        if (tools_property_checkbox(canvas, "TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; }
         ImGui::SetItemTooltip("Center text vertically in the box.");
-        v = rb.rendering.TEXT_SHADOW;     if (ImGui::Checkbox("TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
+        v = rb.rendering.TEXT_SHADOW;
+        if (tools_property_checkbox(canvas, "TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; }
         ImGui::SetItemTooltip("Soft dark copy behind text for readability.");
-        v = rb.rendering.RECT_DRAW_WIRE;  if (ImGui::Checkbox("RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
+        v = rb.rendering.RECT_DRAW_WIRE;
+        if (tools_property_checkbox(canvas, "RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; }
         ImGui::SetItemTooltip("Outline only, no fill. Good for guides and frames.");
-        v = rb.rendering.RECT_NO_DRAW;    if (ImGui::Checkbox("RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
+        v = rb.rendering.RECT_NO_DRAW;
+        if (tools_property_checkbox(canvas, "RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; }
         ImGui::SetItemTooltip("Skip the box; draw children only (text/shapes still show).");
     }
 
     if (ImGui::CollapsingHeader("text")) {
     if (el->texts.amount > 0 && el->texts.data) {
         gX_GUI_Element_Text *t = (gX_GUI_Element_Text *)el->texts.data;
-        ImGui::InputText("text", t->text, gX_GUI_ELEMENT_TEXT_MAX);
-        if (ImGui::IsItemEdited()) tools_mark_dirty();
-        ImGui::DragFloat("fontSize", &t->fontSize, 1.0f, 1.0f, 256.0f, "%.0f");
-        if (ImGui::IsItemEdited()) tools_mark_dirty();
+        gX_I8 textBuf[gX_GUI_ELEMENT_TEXT_MAX];
+        snprintf((char *)textBuf, sizeof(textBuf), "%s",
+            (const char *)t->text);
+        ImGuiID textKey = ImGui::GetID("text");
+        if (ImGui::InputText("text", (char *)textBuf, sizeof(textBuf))) {
+            tools_property_begin_edit(canvas, textKey);
+            strncpy((char *)t->text, (const char *)textBuf,
+                sizeof(t->text) - 1);
+            t->text[sizeof(t->text) - 1] = '\0';
+        }
+        tools_property_drag_float(canvas, "fontSize", &t->fontSize,
+            1.0f, 1.0f, 256.0f, "%.0f");
         ImGui::SetItemTooltip("Text height in pixels.");
-        tools_color_edit4("text color", &t->color, ImGuiColorEditFlags_NoInputs);
+        tools_color_edit4(canvas, "text color", &t->color,
+            ImGuiColorEditFlags_NoInputs);
         ImGui::SetItemTooltip("Text fill color + opacity.");
     } else {
         ImGui::TextDisabled("no text module (type RECT)");
@@ -2999,6 +3229,30 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
     gX_I1 savedPressed = input.mouse.leftButton.PRESSED;
     gX_I1 savedReleased = input.mouse.leftButton.RELEASED;
     gX_I1 savedUp = input.mouse.leftButton.UP;
+    gX_I1 savedDragMoved = s_dragMoved;
+    gX_I1 savedGridOn = s_gridOn;
+    gX_I1 savedOverlayOn = s_overlayOn;
+    gX_I1 savedViewSaved = s_viewSaved;
+    gX_F32v2 savedSavedScale = s_savedCanvasScale;
+    gX_F32v2 savedSavedOffset = s_savedCanvasOffset;
+    gX_F32 savedZoom = s_viewZoom;
+    gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanMoved = s_panMoved;
+    ImGuiID savedPropertyGesture = s_propertyEditGesture;
+    gX_Tools_EditorSnap savedUndo[GX_TOOLS_UNDO_MAX];
+    gX_Tools_EditorSnap savedRedo[GX_TOOLS_UNDO_MAX];
+    memcpy(savedUndo, s_undo, sizeof(s_undo));
+    memcpy(savedRedo, s_redo, sizeof(s_redo));
+    gX_I32 savedUndoHead = s_undoHead, savedUndoCount = s_undoCount;
+    gX_I32 savedRedoHead = s_redoHead, savedRedoCount = s_redoCount;
+    memset(s_undo, 0, sizeof(s_undo));
+    memset(s_redo, 0, sizeof(s_redo));
+    s_undoHead = 0;
+    s_undoCount = 0;
+    s_redoHead = 0;
+    s_redoCount = 0;
+    s_propertyEditGesture = 0;
+
     gX_I32 savedScreenW = maindata.screenWidth;
     gX_I32 savedScreenH = maindata.screenHeight;
     gX_Rectangle savedViewport = gui.viewportBox;
@@ -3066,23 +3320,26 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                     }
                 }
                 for (gX_I32 hi = 0; hi < 8; hi++) {
-                    gX_F32v2 game;
-                    if (!gX_GUI_Canvas_ToScreenPoint(&canvas,
-                            (gX_F32v2){handleX[hi], handleY[hi]}, &game)) {
+                    gX_F32 hx = 0.0f, hy = 0.0f;
+                    if (!tools_buffer_to_screen(&canvas, handleX[hi],
+                            handleY[hi], &hx, &hy)
+                        || !isfinite(hx) || !isfinite(hy)) {
                         errors++;
                         continue;
                     }
-                    gX_F32 lx = 0.0f, ly = 0.0f;
-                    if (!tools_canvas_local(&canvas, game.x, game.y, &lx, &ly)
-                        || !isfinite(lx) || !isfinite(ly)) {
-                        errors++;
-                        continue;
-                    }
-                    gX_I32 hit = tools_resize_handle(&element, lx, ly);
+                    gX_I32 hit = tools_resize_handle(&canvas, &element, hx, hy);
                     if (hit != hi + 2) {
                         gX_TraceLog(gX_LOG_INFO,
                             "EDITOR TRANSFORM FAIL: handle zoom=%.1f angle=%.0f idx=%d got=%d",
                             zooms[zi], angles[ai], hi, hit);
+                        errors++;
+                    }
+                    gX_I32 edgeHit = tools_resize_handle(&canvas, &element,
+                        hx + 4.0f, hy + 4.0f);
+                    if (edgeHit != hi + 2) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR TRANSFORM FAIL: handle square zoom=%.1f angle=%.0f idx=%d got=%d",
+                            zooms[zi], angles[ai], hi, edgeHit);
                         errors++;
                     }
                 }
@@ -3104,6 +3361,57 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                 }
             }
         }
+
+        // 4x handle priority must not steal clicks along an entire edge strip
+        canvas.canvasOffset = (gX_F32v2){12.0f, -7.0f};
+        canvas.canvasScale = (gX_F32v2){4.0f, 4.0f};
+        canvas.canvasAngle = 0.0f;
+        gX_F32 stripX = 0.0f, stripY = 0.0f;
+        if (!tools_buffer_to_screen(&canvas, 60.0f, 50.0f, &stripX, &stripY)
+            || tools_resize_handle(&canvas, &element,
+                stripX + 15.0f, stripY) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "EDITOR TRANSFORM FAIL: 4x edge strip stole handle priority");
+            errors++;
+        }
+
+        // saved base scale stays immutable and degenerate scales reject views
+        canvas.canvasOffset = (gX_F32v2){12.0f, -7.0f};
+        canvas.canvasScale = (gX_F32v2){7.0f, 7.0f};
+        canvas.canvasAngle = 0.0f;
+        s_viewSaved = 1;
+        s_savedCanvasOffset = (gX_F32v2){12.0f, -7.0f};
+        s_savedCanvasScale = (gX_F32v2){1.5f, 0.75f};
+        s_viewZoom = 2.0f;
+        s_viewPan = (gX_F32v2){5.0f, 6.0f};
+        tools_apply_view_transform(&canvas);
+        tools_apply_view_transform(&canvas);
+        if (fabsf(canvas.canvasScale.x - 3.0f) > 0.02f
+            || fabsf(canvas.canvasScale.y - 1.5f) > 0.02f
+            || fabsf(canvas.canvasOffset.x - 5.0f) > 0.02f
+            || fabsf(canvas.canvasOffset.y - 6.0f) > 0.02f) {
+            gX_TraceLog(gX_LOG_INFO,
+                "EDITOR TRANSFORM FAIL: base scale compounded %.2f,%.2f",
+                canvas.canvasScale.x, canvas.canvasScale.y);
+            errors++;
+        }
+        s_savedCanvasScale = (gX_F32v2){0.0f, 0.0f};
+        canvas.canvasOffset = (gX_F32v2){12.0f, -7.0f};
+        canvas.canvasScale = (gX_F32v2){7.0f, 7.0f};
+        tools_apply_view_transform(&canvas);
+        gX_F32 zx = 0.0f, zy = 0.0f;
+        if (canvas.canvasScale.x != 0.0f || canvas.canvasScale.y != 0.0f
+            || tools_canvas_local(&canvas, 77.0f, 44.0f, &zx, &zy)
+            || tools_buffer_to_screen(&canvas, 60.0f, 30.0f, &zx, &zy)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "EDITOR TRANSFORM FAIL: zero base scale became hittable");
+            errors++;
+        }
+        s_viewSaved = 0;
+        s_savedCanvasScale = (gX_F32v2){1.0f, 1.0f};
+        s_savedCanvasOffset = (gX_F32v2){0.0f, 0.0f};
+        s_viewZoom = 1.0f;
+        s_viewPan = (gX_F32v2){0.0f, 0.0f};
 
         // zoom keeps the buffer point under the cursor fixed with rotation
         canvas.canvasOffset = (gX_F32v2){17.0f, -9.0f};
@@ -3192,6 +3500,47 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                 errors++;
             }
         }
+        // left/top clamps keep the opposite edge anchored and untouched dims stable
+        {
+            gX_Rectangle got = tools_resize_rect(rect, 6, 200.0f, 5.0f);
+            if (fabsf(got.x - 132.0f) > 0.02f || fabsf(got.width - 8.0f) > 0.02f
+                || fabsf(got.y - 30.0f) > 0.02f || fabsf(got.height - 40.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: left resize clamp %.0f,%.0f,%.0f,%.0f",
+                    got.x, got.y, got.width, got.height);
+                errors++;
+            }
+            got = tools_resize_rect(rect, 8, 7.0f, 200.0f);
+            if (fabsf(got.y - 62.0f) > 0.02f || fabsf(got.height - 8.0f) > 0.02f
+                || fabsf(got.x - 60.0f) > 0.02f || fabsf(got.width - 80.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: top resize clamp %.0f,%.0f,%.0f,%.0f",
+                    got.x, got.y, got.width, got.height);
+                errors++;
+            }
+            got = tools_resize_rect(rect, 2, 200.0f, 200.0f);
+            if (fabsf(got.x - 132.0f) > 0.02f || fabsf(got.y - 62.0f) > 0.02f
+                || fabsf(got.width - 8.0f) > 0.02f || fabsf(got.height - 8.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: corner resize clamp %.0f,%.0f,%.0f,%.0f",
+                    got.x, got.y, got.width, got.height);
+                errors++;
+            }
+            got = tools_resize_rect(rect, 7, -200.0f, 0.0f);
+            if (fabsf(got.x - 60.0f) > 0.02f || fabsf(got.width - 8.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: right resize clamp %.0f,%.0f,%.0f,%.0f",
+                    got.x, got.y, got.width, got.height);
+                errors++;
+            }
+            got = tools_resize_rect(rect, 9, 0.0f, -200.0f);
+            if (fabsf(got.y - 30.0f) > 0.02f || fabsf(got.height - 8.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: bottom resize clamp %.0f,%.0f,%.0f,%.0f",
+                    got.x, got.y, got.width, got.height);
+                errors++;
+            }
+        }
 
         // displayed center picks and all eight handles resize through the transform
         s_targetCanvas = 0;
@@ -3216,8 +3565,6 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
             tools_selection_set(&canvas, 0);
             for (gX_I32 hi = 0; hi < 8; hi++) {
                 gX_F32 pressX = handleX[hi], pressY = handleY[hi];
-                if (handleY[hi] == 30.0f && handleX[hi] == 100.0f)
-                    pressY -= 5.0f;
                 el->rect = rect;
                 tools_selection_set(&canvas, 0);
                 tools_history_clear();
@@ -3266,6 +3613,149 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                 tools_canvas_drag(&canvas);
                 if (s_dragMode != 0 || s_pressCaptured) errors++;
             }
+            // rotated displayed-center drag regression
+            el->rect = rect;
+            tools_selection_set(&canvas, 0);
+            tools_history_clear();
+            s_dragMode = 0;
+            s_dragSel = -1;
+            s_pressCaptured = 0;
+            s_canvasArmed = 1;
+            s_dragUndoPushed = 0;
+            s_dragMoved = 0;
+            s_guiDirty = 0;
+            {
+                gX_F32v2 centerGame, movedGame;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){100.0f, 50.0f}, &centerGame);
+                input.mouse.coord = centerGame;
+                input.mouse.leftButton.PRESSED = 1;
+                input.mouse.leftButton.DOWN = 1;
+                input.mouse.leftButton.RELEASED = 0;
+                input.mouse.leftButton.UP = 0;
+                tools_canvas_drag(&canvas);
+                if (s_dragMode != 1 || s_dragSel != 0 || s_pressCaptured) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: center press mode=%d sel=%d",
+                        s_dragMode, s_dragSel);
+                    errors++;
+                }
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){110.0f, 62.0f}, &movedGame);
+                input.mouse.coord = movedGame;
+                input.mouse.leftButton.PRESSED = 0;
+                input.mouse.leftButton.DOWN = 1;
+                tools_canvas_drag(&canvas);
+                if (fabsf(el->rect.x - 70.0f) > 0.05f
+                    || fabsf(el->rect.y - 42.0f) > 0.05f
+                    || fabsf(el->rect.width - 80.0f) > 0.05f
+                    || fabsf(el->rect.height - 40.0f) > 0.05f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: center drag got=%.2f,%.2f,%.2f,%.2f",
+                        el->rect.x, el->rect.y, el->rect.width, el->rect.height);
+                    errors++;
+                }
+                input.mouse.leftButton.DOWN = 0;
+                input.mouse.leftButton.UP = 1;
+                input.mouse.leftButton.RELEASED = 1;
+                tools_canvas_drag(&canvas);
+            }
+            // 0.5x displayed handle square remains hittable on its outer pixel
+            el->rect = rect;
+            tools_selection_set(&canvas, 0);
+            tools_history_clear();
+            canvas.canvasOffset = (gX_F32v2){12.0f, -7.0f};
+            canvas.canvasScale = (gX_F32v2){0.5f, 0.5f};
+            canvas.canvasAngle = 0.0f;
+            {
+                gX_F32 hx = 0.0f, hy = 0.0f;
+                tools_buffer_to_screen(&canvas, 60.0f, 50.0f, &hx, &hy);
+                input.mouse.coord = (gX_F32v2){hx + 4.0f, hy};
+                input.mouse.leftButton.PRESSED = 1;
+                input.mouse.leftButton.DOWN = 1;
+                input.mouse.leftButton.RELEASED = 0;
+                input.mouse.leftButton.UP = 0;
+                s_dragMode = 0;
+                s_dragSel = -1;
+                s_pressCaptured = 0;
+                s_canvasArmed = 1;
+                s_dragUndoPushed = 0;
+                s_dragMoved = 0;
+                tools_canvas_drag(&canvas);
+                if (s_dragMode != 6 || s_dragSel != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: 0.5x outer handle pixel mode=%d",
+                        s_dragMode);
+                    errors++;
+                }
+                input.mouse.leftButton.DOWN = 0;
+                input.mouse.leftButton.UP = 1;
+                input.mouse.leftButton.RELEASED = 1;
+                tools_canvas_drag(&canvas);
+            }
+            // a click on an off-grid element must not snap or clear redo
+            tools_history_clear();
+            canvas.canvasOffset = (gX_F32v2){12.0f, -7.0f};
+            canvas.canvasScale = (gX_F32v2){1.5f, 1.5f};
+            canvas.canvasAngle = 30.0f;
+            el->rect = (gX_Rectangle){61.0f, 30.0f, 80.0f, 40.0f};
+            el->visible = 1;
+            tools_selection_set(&canvas, 0);
+            tools_undo_push(&canvas);
+            el->rect.x = 100.0f;
+            tools_undo_pop(&canvas);
+            el = &((gX_GUI_Element *)canvas.elements.data)[0];
+            tools_selection_set(&canvas, 0);
+            s_snapOn = 1;
+            s_dragMode = 0;
+            s_dragSel = -1;
+            s_pressCaptured = 0;
+            s_canvasArmed = 1;
+            s_dragUndoPushed = 0;
+            s_dragMoved = 0;
+            s_guiDirty = 0;
+            if (s_redoCount != 1 || fabsf(el->rect.x - 61.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: redo fixture count=%d x=%.2f",
+                    s_redoCount, el->rect.x);
+                errors++;
+            }
+            {
+                gX_F32v2 pressGame;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){101.0f, 50.0f}, &pressGame);
+                input.mouse.coord = pressGame;
+                input.mouse.leftButton.PRESSED = 1;
+                input.mouse.leftButton.DOWN = 1;
+                input.mouse.leftButton.RELEASED = 0;
+                input.mouse.leftButton.UP = 0;
+                tools_canvas_drag(&canvas);
+                input.mouse.leftButton.PRESSED = 0;
+                tools_canvas_drag(&canvas);
+                if (fabsf(el->rect.x - 61.0f) > 0.02f
+                    || s_redoCount != 1 || s_dragUndoPushed) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: click snapped x=%.2f redo=%d pushed=%d",
+                        el->rect.x, s_redoCount, s_dragUndoPushed);
+                    errors++;
+                }
+                gX_F32v2 movedGame;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){111.0f, 50.0f}, &movedGame);
+                input.mouse.coord = movedGame;
+                tools_canvas_drag(&canvas);
+                if (s_redoCount != 0 || !s_dragUndoPushed
+                    || fabsf(el->rect.x - 72.0f) > 0.02f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: snapped drag x=%.2f redo=%d pushed=%d",
+                        el->rect.x, s_redoCount, s_dragUndoPushed);
+                    errors++;
+                }
+                input.mouse.leftButton.DOWN = 0;
+                input.mouse.leftButton.UP = 1;
+                input.mouse.leftButton.RELEASED = 1;
+                tools_canvas_drag(&canvas);
+            }
             tools_history_clear();
         }
         tools_history_clear();
@@ -3280,12 +3770,21 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
     s_dragSel = savedDragSel;
     s_dragStartMouse = savedDragStartMouse;
     s_dragStartRect = savedDragStartRect;
+    s_dragMoved = savedDragMoved;
     s_canvasArmed = savedArmed;
     s_pressCaptured = savedPress;
     s_canvasUnlocked = savedUnlocked;
     s_snapOn = savedSnap;
+    s_gridOn = savedGridOn;
+    s_overlayOn = savedOverlayOn;
     s_guiDirty = savedDirty;
     s_dragUndoPushed = savedUndoPushed;
+    s_viewSaved = savedViewSaved;
+    s_savedCanvasScale = savedSavedScale;
+    s_savedCanvasOffset = savedSavedOffset;
+    s_viewZoom = savedZoom;
+    s_viewPan = savedPan;
+    s_panMoved = savedPanMoved;
     input.mouse.coord = savedMouse;
     input.mouse.leftButton.DOWN = savedDown;
     input.mouse.leftButton.PRESSED = savedPressed;
@@ -3295,6 +3794,14 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
         canvas.buffer.loadingState.loaded = false;
         gX_GUI_Canvas_Unload(&canvas);
     }
+    tools_history_clear();
+    memcpy(s_undo, savedUndo, sizeof(s_undo));
+    memcpy(s_redo, savedRedo, sizeof(s_redo));
+    s_undoHead = savedUndoHead;
+    s_undoCount = savedUndoCount;
+    s_redoHead = savedRedoHead;
+    s_redoCount = savedRedoCount;
+    s_propertyEditGesture = savedPropertyGesture;
     ImGui::DestroyContext(testContext);
     ImGui::SetCurrentContext(previousContext);
     if (errors == 0)
@@ -3317,8 +3824,11 @@ extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPat
     s_treeTraced = 0;
     s_editorOpened = 1;
     s_guiDirty = 0;
-    s_editorItemFocused = 0;
+    s_propertyEditGesture = 0;
     s_canvasArmed = 0;
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_dragMoved = 0;
     s_dragUndoPushed = 0;
     s_canvasUnlocked = 0;
     s_viewZoom = 1.0f;
@@ -3425,7 +3935,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
     //[ai: idea=GX-I297, reason="closed GUI editor chrome stops drawing even on the playground scene"]
     if (!*gX_Tools_RuntimeEditorFlag()) {
-        s_editorItemFocused = 0;
+        s_propertyEditGesture = 0;
         return;
     }
     gX_Tools_Editor_DeferredOpen();
@@ -3494,27 +4004,23 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
         s_pendingRedo = 0;
     }
 
-    //opencode: undo/redo hotkeys + gesture snapshot capture (unchanged)
+    //opencode: undo/redo hotkeys (property edits capture per-widget history)
     gX_I1 modalOwned = gX_EditorInput_ModalOwned();
+    gX_I1 popupOwned = gX_EditorInput_PopupOwned();
     {
         ImGuiIO &io = ImGui::GetIO();
-        //[ai: idea=GX-I297, reason="editor shortcuts and gesture capture yield to global modal chrome"]
-        if (!io.WantTextInput && !modalOwned) {
+        //[ai: idea=GX-I299, reason="editor shortcuts yield to foreign modals and ordinary ImGui popups"]
+        if (!io.WantTextInput && !popupOwned) {
             if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
                 if (io.KeyShift) tools_redo_pop(canvas);
                 else tools_undo_pop(canvas);
             }
             if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) tools_redo_pop(canvas);
         }
-        if (!modalOwned && s_editorItemFocused) {
-            if (!s_gestureCaptured) { tools_undo_push(canvas); s_gestureCaptured = 1; }
-        } else {
-            s_gestureCaptured = 0;
-        }
         //opencode: v0.6.6 — shortcuts (skipped only while actually typing in a
         //   text field; ImGui keyboard navigation otherwise swallows every
         //   editor shortcut even when no text entry is active).
-        if (canvas && !io.WantTextInput && !modalOwned) {
+        if (canvas && !io.WantTextInput && !popupOwned) {
             gX_I32 selectionIndex = tools_selection_index(canvas);
             gX_I1 hasSel = selectionIndex >= 0;
             if (ImGui::IsKeyPressed(ImGuiKey_Delete) && hasSel) s_confirmRemove = 1;
@@ -3554,8 +4060,6 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             }
         }
     }
-    gX_I1 editorItemOwned = 0;
-
     //opencode: v0.6.3 — studio layout. Fixed side panels leave the canvas
     //   viewport (fullscreen behind) clear in the center. FirstUseEver so a
     //   user arrangement persists via imgui.ini; headless has none.
@@ -3604,8 +4108,8 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
     //   (snap/overlay), Canvas (retarget). Deterministic, always on top.
     if (ImGui::BeginMainMenuBar()) {
         //opencode: keep accessibility preferences available in the markup editor.
-        gX_Tools_ImGui_AccessibilityMenu();
-        if (ImGui::BeginMenu("File")) {
+        if (!modalOwned) gX_Tools_ImGui_AccessibilityMenu();
+        if (ImGui::BeginMenu("File", !modalOwned)) {
             if (ImGui::MenuItem("Save markup") && canvas)
                 tools_save_request();
             if (ImGui::MenuItem("Reload canvas") && canvas) {
@@ -3625,12 +4129,12 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             ImGui::EndMenu();
         }
         //[ai: idea=GX-I299, reason="the visible host menu owns Undo/Redo while open"]
-        if (!gX_EditorHost_IsOpen() && ImGui::BeginMenu("Edit")) {
+        if (!gX_EditorHost_IsOpen() && ImGui::BeginMenu("Edit", !modalOwned)) {
             if (ImGui::MenuItem("Undo", "Ctrl+Z")) tools_undo_pop(canvas);
             if (ImGui::MenuItem("Redo", "Ctrl+Y")) tools_redo_pop(canvas);
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("View")) {
+        if (ImGui::BeginMenu("View", !modalOwned)) {
             bool sn = s_snapOn != 0;
             if (ImGui::Checkbox("Snap 8px", &sn)) s_snapOn = sn ? 1 : 0;
             bool gr = s_gridOn != 0;
@@ -3644,7 +4148,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             }
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Canvas")) {
+        if (ImGui::BeginMenu("Canvas", !modalOwned)) {
             gX_I32 targetEdit = s_targetCanvas;
             if (ImGui::InputInt("target", &targetEdit)
                 && targetEdit != s_targetCanvas) {
@@ -3659,7 +4163,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             else ImGui::TextDisabled("(missing)");
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Help")) {
+        if (ImGui::BeginMenu("Help", !modalOwned)) {
             bool hlp = s_helpOpen != 0;
             if (ImGui::Checkbox("Editor guide (F1)", &hlp)) s_helpOpen = hlp ? 1 : 0;
             if (ImGui::MenuItem("Restart tour")) s_tourStep = 0;
@@ -3786,10 +4290,6 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
         ImGui::BeginDisabled(modalOwned);
         if (canvas) tools_panel_properties(canvas);
         else ImGui::TextDisabled("no canvas");
-        if (!modalOwned && ImGui::IsAnyItemActive()
-            && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            editorItemOwned = 1;
-        }
         ImGui::EndDisabled();
     }
     ImGui::End();
@@ -3797,7 +4297,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
 
     if (!edOpen) {
         //ai: a panel X must route through the same guarded terminal close as Esc and host close.
-        s_editorItemFocused = 0;
+        s_propertyEditGesture = 0;
         gX_Tools_RequestClose();
         return;
     }
@@ -3958,5 +4458,5 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
         tools_solo_apply(canvas);
         tools_draw_overlay(canvas);
     }
-    s_editorItemFocused = (!modalOwned && editorItemOwned) ? 1 : 0;
+    tools_property_gesture_end_frame();
 }

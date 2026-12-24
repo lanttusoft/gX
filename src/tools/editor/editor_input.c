@@ -141,6 +141,12 @@ gX_I1 gX_EditorInput_ModalOwned(gX_I0)
 {
     if (gX_EditorModal_Active()) return 1;
     if (gX_Tools_BugReport_IsOpen()) return 1;
+    return 0;
+}
+
+gX_I1 gX_EditorInput_PopupOwned(gX_I0)
+{
+    if (gX_EditorInput_ModalOwned()) return 1;
     if (gX_Tools_ImGui_PopupOpen()) return 1;
     return 0;
 }

@@ -201,8 +201,8 @@ def main():
         return 1
     editor_source = (ROOT / "src/tools/editor/editor.cpp").read_text(
         encoding="utf-8")
-    file_menu_start = editor_source.index('ImGui::BeginMenu("File")')
-    file_menu_end = editor_source.index('ImGui::BeginMenu("Edit")',
+    file_menu_start = editor_source.index('ImGui::BeginMenu("File"')
+    file_menu_end = editor_source.index('ImGui::BeginMenu("Edit"',
         file_menu_start)
     file_menu = editor_source[file_menu_start:file_menu_end]
     require('ImGui::MenuItem("Save markup")' in file_menu
@@ -346,6 +346,8 @@ def main():
             "2.5 key 83 0 1")
         require("Tools: undo canvas=0" in undo_log,
             "undo-workflow: Ctrl+Z did not restore history")
+        require(f"Tools: markup saved '{undo_path}'" in undo_log,
+            "undo-workflow: Ctrl+S did not save the restored markup")
         undo_saved = json.loads(undo_path.read_text(encoding="utf-8"))
         undo_gx = next(e["gx"] for e in undo_saved["elements"]
             if e.get("name") == "hello")

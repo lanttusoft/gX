@@ -44,6 +44,7 @@ extern "C" {
 
 #include "rlImGui.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <math.h>
 
@@ -117,6 +118,27 @@ extern "C" gX_I1 gX_Tools_ImGui_PopupOpen(gX_I0) {
     if (!gX_Tools_ImGui_Live()) return 0;
     return ImGui::IsPopupOpen((const char *)0, (ImGuiPopupFlags)(
         ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ? 1 : 0;
+}
+//[ai: idea=GX-I299, reason="current-frame pointer ownership for PreDraw view input before ImGui NewFrame"]
+extern "C" gX_I1 gX_Tools_ImGui_PointerOwnedAt(gX_F32 screenX, gX_F32 screenY) {
+    ImGuiContext *ctx = ImGui::GetCurrentContext();
+    if (!ctx) return 0;
+    if (ImGui::IsPopupOpen((const char *)0, (ImGuiPopupFlags)(
+            ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
+        return 1;
+    if (ImGui::IsAnyItemActive()) return 1;
+    for (int i = 0; i < ctx->Windows.Size; i++) {
+        ImGuiWindow *window = ctx->Windows[i];
+        if (!window || !window->WasActive || window->Hidden
+            || window->SkipItems) continue;
+        if (window->Flags & ImGuiWindowFlags_NoMouseInputs) continue;
+        if (screenX >= window->Pos.x
+            && screenX <= window->Pos.x + window->Size.x
+            && screenY >= window->Pos.y
+            && screenY <= window->Pos.y + window->Size.y)
+            return 1;
+    }
+    return 0;
 }
 static gX_I1 s_themeMode = 0;
 //opencode: immutable reference style lets user scale changes avoid cumulative

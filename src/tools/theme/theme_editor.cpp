@@ -115,9 +115,8 @@ static gX_U8 *s_undoStack[GX_TOOLS_THEME_UNDO_MAX] = { 0 };
 static gX_I32 s_undoHead = 0, s_undoCount = 0;
 static gX_U8 *s_redoStack[GX_TOOLS_THEME_UNDO_MAX] = { 0 };
 static gX_I32 s_redoHead = 0, s_redoCount = 0;
-static gX_I1 s_gestureOn = 0;
-static gX_I1 s_themeItemFocused = 0;
-static gX_I1 s_themeTokenItemActive = 0;
+//[ai: idea=GX-I299, reason="one undo snapshot per token edit gesture, committed only on change"]
+static gX_I32 s_themeEditGesture = -1;
 //ai: panel-visible trace — the CLI and runtime open paths must both draw the
 //   editor, not just set the runtime flag.
 static gX_I1 s_panelTraced = 0;
@@ -163,6 +162,18 @@ static gX_U8 *theme_snap_alloc(gX_U8 **slot) {
     return *slot;
 }
 
+static gX_I0 theme_history_clear(gX_I0) {
+    for (gX_I32 i = 0; i < GX_TOOLS_THEME_UNDO_MAX; i++) {
+        if (s_undoStack[i]) { free(s_undoStack[i]); s_undoStack[i] = 0; }
+        if (s_redoStack[i]) { free(s_redoStack[i]); s_redoStack[i] = 0; }
+    }
+    s_undoHead = 0;
+    s_undoCount = 0;
+    s_redoHead = 0;
+    s_redoCount = 0;
+    s_themeEditGesture = -1;
+}
+
 static gX_I0 theme_undo_push(gX_I0) {
     gX_U8 *dst = theme_snap_alloc(&s_undoStack[s_undoHead]);
     if (dst) theme_snap_capture(dst);
@@ -199,10 +210,67 @@ static gX_I0 theme_redo_pop(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: redo");
 }
 
-static gX_I0 theme_reset_token(gX_I32 i) {
-    if (i < 0 || i >= s_baselineCount || s_baseSize[i] == 0) return;
+static gX_I1 theme_token_matches_filter(gX_I32 i);
+
+static gX_I1 theme_token_differs(gX_I32 i) {
+    if (i < 0 || i >= s_baselineCount || s_baseSize[i] == 0) return 0;
+    gX_I0 *ptr = gX_GUI_Style_TokenPtr(i);
+    if (!ptr) return 0;
+    return memcmp(ptr, s_baseline[i], s_baseSize[i]) != 0 ? 1 : 0;
+}
+
+static gX_I1 theme_reset_token(gX_I32 i) {
+    if (!theme_token_differs(i)) return 0;
     memcpy(gX_GUI_Style_TokenPtr(i), s_baseline[i], s_baseSize[i]);
     theme_refresh_dirty();
+    return 1;
+}
+
+//[ai: idea=GX-I299, reason="shared reset path pushes history only when a baseline value differs"]
+static gX_I1 theme_reset_tokens(const gX_I8 *group, gX_I1 useFilter,
+    gX_I1 pushHistory) {
+    gX_I32 count = gX_GUI_Style_TokenCount();
+    if (count > GX_TOOLS_THEME_MAXTOKENS) count = GX_TOOLS_THEME_MAXTOKENS;
+    if (count > s_baselineCount) count = s_baselineCount;
+    gX_I1 differs = 0;
+    for (gX_I32 i = 0; i < count; i++) {
+        const gX_I8 *tokenGroup = gX_GUI_Style_TokenGroup(i);
+        if (group && (!tokenGroup || strcmp(tokenGroup, group) != 0))
+            continue;
+        if (useFilter && !theme_token_matches_filter(i)) continue;
+        if (theme_token_differs(i)) { differs = 1; break; }
+    }
+    if (!differs) return 0;
+    if (pushHistory) theme_undo_push();
+    gX_I1 changed = 0;
+    for (gX_I32 i = 0; i < count; i++) {
+        const gX_I8 *tokenGroup = gX_GUI_Style_TokenGroup(i);
+        if (group && (!tokenGroup || strcmp(tokenGroup, group) != 0))
+            continue;
+        if (useFilter && !theme_token_matches_filter(i)) continue;
+        if (theme_reset_token(i)) changed = 1;
+    }
+    if (changed) {
+        theme_refresh_dirty();
+        gX_GUI_Style_MarkRefresh();
+    }
+    return changed;
+}
+
+//[ai: idea=GX-I299, reason="per-token gesture capture uses pre-mutation snapshots"]
+static gX_I0 theme_edit_begin(gX_I32 tokenIndex) {
+    if (s_themeEditGesture == tokenIndex) return;
+    theme_undo_push();
+    s_themeEditGesture = tokenIndex;
+}
+
+static gX_I0 theme_edit_end_frame(gX_I0) {
+    if (s_themeEditGesture < 0) return;
+    if (ImGui::IsAnyItemActive()) return;
+    if (ImGui::IsPopupOpen((const char *)0, (ImGuiPopupFlags)(
+            ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
+        return;
+    s_themeEditGesture = -1;
 }
 
 static gX_I1 theme_token_matches_filter(gX_I32 i) {
@@ -365,8 +433,7 @@ static const gX_I8 *theme_token_desc(const gX_I8 *group, const gX_I8 *key) {
     return 0;
 }
 
-static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label,
-    gX_I1 modalOwned) {
+static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label) {
     //opencode: v0.6.8 — collapsed by default (declutter; ~119 rows hid
     //   the canvas). A non-empty search forces groups open so matches show.
     bool forceOpen = s_search[0] != '\0';
@@ -386,14 +453,12 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label,
         return;
     }
 
-    if (ImGui::SmallButton("Reset group")) {
-        theme_undo_push();
-        for (gX_I32 i = 0; i < count; i++) {
-            const gX_I8 *g = gX_GUI_Style_TokenGroup(i);
-            if (g && strcmp(g, group) == 0 && theme_token_matches_filter(i))
-                theme_reset_token(i);
-        }
-        if (shown > 0) gX_GUI_Style_MarkRefresh();
+    {
+        gX_I8 resetLabel[64];
+        snprintf((char *)resetLabel, sizeof(resetLabel),
+            "Reset group##reset-%s", (const char *)group);
+        if (ImGui::SmallButton((const char *)resetLabel))
+            theme_reset_tokens(group, 1, 1);
     }
 
     for (gX_I32 i = 0; i < count; i++) {
@@ -414,6 +479,7 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label,
                 float col[4] = { c->r / 255.0f, c->g / 255.0f, c->b / 255.0f, c->a / 255.0f };
                 changed = ImGui::ColorEdit4(labelBuf, col, ImGuiColorEditFlags_AlphaBar);
                 if (changed) {
+                    theme_edit_begin(i);
                     c->r = (gX_U8)(col[0] * 255.0f + 0.5f);
                     c->g = (gX_U8)(col[1] * 255.0f + 0.5f);
                     c->b = (gX_U8)(col[2] * 255.0f + 0.5f);
@@ -421,39 +487,55 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label,
                 }
                 break;
             }
-            case gX_DATATYPE_F32:
-                changed = ImGui::DragFloat(labelBuf, (float *)ptr, 0.01f, -1024.0f, 1024.0f, "%.3f");
+            case gX_DATATYPE_F32: {
+                float v = *(float *)ptr;
+                changed = ImGui::DragFloat(labelBuf, &v, 0.01f, -1024.0f, 1024.0f, "%.3f");
+                if (changed) {
+                    theme_edit_begin(i);
+                    *(float *)ptr = v;
+                }
                 break;
+            }
             case gX_DATATYPE_I32: {
                 gX_I32 v = *(gX_I32 *)ptr;
                 changed = ImGui::DragInt(labelBuf, &v, 1, -1024, 1024);
-                if (changed) *(gX_I32 *)ptr = v;
+                if (changed) {
+                    theme_edit_begin(i);
+                    *(gX_I32 *)ptr = v;
+                }
                 break;
             }
             case gX_DATATYPE_I8: {
                 gX_I32 v = *(gX_I8 *)ptr;
                 changed = ImGui::DragInt(labelBuf, &v, 1, -1024, 1024);
-                if (changed) *(gX_I8 *)ptr = (gX_I8)v;
+                if (changed) {
+                    theme_edit_begin(i);
+                    *(gX_I8 *)ptr = (gX_I8)v;
+                }
                 break;
             }
             case gX_DATATYPE_I16: {
                 gX_I32 v = *(gX_I16 *)ptr;
                 changed = ImGui::DragInt(labelBuf, &v, 1, -1024, 1024);
-                if (changed) *(gX_I16 *)ptr = (gX_I16)v;
+                if (changed) {
+                    theme_edit_begin(i);
+                    *(gX_I16 *)ptr = (gX_I16)v;
+                }
                 break;
             }
             case gX_DATATYPE_I1: {
                 bool b = *((gX_I1 *)ptr) != 0;
                 changed = ImGui::Checkbox(labelBuf, &b);
-                if (changed) *((gX_I1 *)ptr) = b ? 1 : 0;
+                if (changed) {
+                    theme_edit_begin(i);
+                    *((gX_I1 *)ptr) = b ? 1 : 0;
+                }
                 break;
             }
             default:
                 ImGui::TextDisabled("%s (type %u)", key, dt);
                 break;
         }
-        if (!modalOwned && ImGui::IsItemActive())
-            s_themeTokenItemActive = 1;
         {
             const gX_I8 *td = theme_token_desc(group, key);
             if (ImGui::IsItemHovered())
@@ -464,9 +546,11 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label,
             char rl[16];
             snprintf(rl, sizeof(rl), "R##%s-%i", group, i);
             if (ImGui::SmallButton(rl)) {
-                theme_undo_push();
-                theme_reset_token(i);
-                changed = true;
+                if (theme_token_differs(i)) {
+                    theme_undo_push();
+                    theme_reset_token(i);
+                    changed = true;
+                }
             }
         }
         if (changed) {
@@ -485,11 +569,6 @@ extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
 extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath) {
     //[ai: idea=GX-I297, reason="display and baseline follow the active style path; explicit loads must succeed first"]
     s_lastError[0] = '\0';
-    s_undoHead = 0;
-    s_undoCount = 0;
-    s_redoHead = 0;
-    s_redoCount = 0;
-    s_gestureOn = 0;
     const gX_I8 *activePath = gX_GUI_Style_GetThemePath();
     if (!activePath || !activePath[0])
         activePath = (const gX_I8 *)GX_GUI_STYLE_DEFAULT_PATH;
@@ -504,12 +583,16 @@ extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath) {
             strncpy(s_themePath, activePath, sizeof(s_themePath) - 1);
             s_themePath[sizeof(s_themePath) - 1] = '\0';
             theme_capture_baseline();
+            theme_refresh_dirty();
         }
     } else {
         strncpy(s_themePath, activePath, sizeof(s_themePath) - 1);
         s_themePath[sizeof(s_themePath) - 1] = '\0';
         theme_capture_baseline();
+        theme_refresh_dirty();
     }
+    //[ai: idea=GX-I299, reason="failed explicit opens keep existing undo/redo history"]
+    if (ready) theme_history_clear();
     gX_TraceLog(gX_LOG_INFO, "Tools: theme editor open — theme '%s'",
         s_themePath[0] ? s_themePath : "(none)");
     gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: open displayed=%s active=%s ready=%d",
@@ -531,8 +614,13 @@ extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath) {
                 s_pendingEditColor[2] = (gX_U8)b;
                 s_pendingEditColor[3] = (gX_U8)a;
                 s_pendingEditSet = 1;
-                theme_undo_push();
-                theme_apply_pending_edit();
+                const char *editFrame = getenv("GX_THEME_EDIT_FRAME");
+                const gX_I32 editAt = (editFrame && editFrame[0])
+                    ? atoi((const char *)editFrame) : 0;
+                if (editAt <= 0) {
+                    theme_undo_push();
+                    theme_apply_pending_edit();
+                }
             } else {
                 gX_TraceLog(gX_LOG_WARNING,
                     "Tools: GX_THEME_EDIT expects '<key>=<r,g,b,a>' — got '%s'", editEnv);
@@ -601,31 +689,42 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: test dirty");
         }
     }
+    {
+        //[ai: idea=GX-I299, reason="delayed edit hook applies GX_THEME_EDIT after startup settings load"]
+        const gX_I8 *editFrame = getenv("GX_THEME_EDIT_FRAME");
+        if (editFrame && editFrame[0]) {
+            static gX_I1 delayedEditDone = 0;
+            const gX_I32 editAt = atoi((const char *)editFrame);
+            if (!delayedEditDone && editAt > 0
+                && maindata.frameCount >= (gX_U64)editAt
+                && s_pendingEditSet) {
+                delayedEditDone = 1;
+                theme_undo_push();
+                theme_apply_pending_edit();
+            }
+        }
+    }
 #endif
     ImGui::PushItemWidth(-FLT_MIN);
     gX_I1 modalOwned = gX_EditorInput_ModalOwned();
+    gX_I1 popupOwned = gX_EditorInput_PopupOwned();
     bool thOpen = (*gX_Tools_RuntimeThemeFlag()) != 0;
     const char *themeTitle = gui.viewportDocked
         ? "gX Tools - Theme###theme_editor"
         : "gX Tools - Theme Editor###theme_editor";
     if (!thOpen) {
-        s_themeItemFocused = 0;
-        s_themeTokenItemActive = 0;
-        s_gestureOn = 0;
+        s_themeEditGesture = -1;
         gX_Tools_RequestClose();
         return;
     }
     if (!ImGui::Begin(themeTitle, &thOpen)) {
-        s_themeItemFocused = 0;
-        s_themeTokenItemActive = 0;
-        s_gestureOn = 0;
+        s_themeEditGesture = -1;
         ImGui::End();
         ImGui::PopItemWidth();
         if (!thOpen) gX_Tools_RequestClose();
         return;
     }
     ImGui::BeginDisabled(modalOwned);
-    s_themeTokenItemActive = 0;
     static gX_I1 topTraced = 0;
     if (!topTraced && getenv("GX_TOOLS_LAYOUT_TRACE")) {
         topTraced = 1;
@@ -655,39 +754,31 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Close the theme editor and its preview, return to the title.");
     ImGui::InputTextWithHint("##search", "filter tokens... (R = reset)", s_search, sizeof(s_search));
-    if (ImGui::SmallButton("Reset all") && s_baselineCount > 0) {
-        theme_undo_push();
-        for (gX_I32 i = 0; i < s_baselineCount; i++) theme_reset_token(i);
-        gX_GUI_Style_MarkRefresh();
-    }
+    if (ImGui::SmallButton("Reset all"))
+        theme_reset_tokens(NULL, 0, 1);
     ImGui::Separator();
 
-    //opencode: v0.6.6 — undo gesture + hotkeys (skip while typing so the
-    //   search field keeps its own text undo).
+    //opencode: v0.6.6 — undo hotkeys (skip while typing so the search field
+    //   keeps its own text undo).
     {
         ImGuiIO &tio = ImGui::GetIO();
-        //[ai: idea=GX-I297, reason="theme shortcuts and gesture capture yield to global modal chrome"]
-        if (!tio.WantTextInput && !modalOwned) {
+        //[ai: idea=GX-I299, reason="theme shortcuts yield to foreign modals and ordinary ImGui popups"]
+        if (!tio.WantTextInput && !popupOwned) {
             if (tio.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
                 if (tio.KeyShift) theme_redo_pop();
                 else theme_undo_pop();
             }
             if (tio.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) theme_redo_pop();
         }
-        if (!modalOwned && s_themeItemFocused) {
-            if (!s_gestureOn) { theme_undo_push(); s_gestureOn = 1; }
-        } else {
-            s_gestureOn = 0;
-        }
     }
     ImGui::TextWrapped("Edits apply live. R resets a token. Ctrl+Z undoes.");
-    theme_panel_group("title2", "title2", modalOwned);
-    theme_panel_group("blueprint", "blueprint", modalOwned);
-    theme_panel_group("core", "core", modalOwned);
-    theme_panel_group("shared", "shared", modalOwned);
-    theme_panel_group("escape", "escape", modalOwned);
-    theme_panel_group("battle", "battle", modalOwned);
-    theme_panel_group("a11y", "a11y", modalOwned);
+    theme_panel_group("title2", "title2");
+    theme_panel_group("blueprint", "blueprint");
+    theme_panel_group("core", "core");
+    theme_panel_group("shared", "shared");
+    theme_panel_group("escape", "escape");
+    theme_panel_group("battle", "battle");
+    theme_panel_group("a11y", "a11y");
 
     ImGui::Separator();
     ImGui::TextWrapped("Compare presets (undoable via Ctrl+Z):");
@@ -727,7 +818,50 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "unsaved changes");
     }
-    s_themeItemFocused = (!modalOwned && s_themeTokenItemActive) ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I299, reason="headless probe asserts actual token/dirty restoration"]
+    {
+        const gX_I8 *probe = getenv("GX_THEME_PROBE");
+        if (probe && probe[0]) {
+            gX_I32 count = gX_GUI_Style_TokenCount();
+            gX_I32 probeIdx = -1;
+            for (gX_I32 i = 0; i < count; i++) {
+                const gX_I8 *key = gX_GUI_Style_TokenKey(i);
+                const gX_I8 *group = gX_GUI_Style_TokenGroup(i);
+                if (!key) continue;
+                if (strcmp(key, probe) == 0) { probeIdx = i; break; }
+                if (group && probe[0]) {
+                    gX_I8 full[128];
+                    snprintf((char *)full, sizeof(full), "%s.%s", group, key);
+                    if (strcmp(full, probe) == 0) { probeIdx = i; break; }
+                }
+            }
+            if (probeIdx >= 0) {
+                gX_U8 bytes[4] = { 0, 0, 0, 0 };
+                gX_U32 sz = theme_token_size(
+                    gX_GUI_Style_TokenDatatype(probeIdx));
+                if (sz > 4) sz = 4;
+                gX_I0 *ptr = gX_GUI_Style_TokenPtr(probeIdx);
+                if (ptr && sz > 0) memcpy(bytes, ptr, sz);
+                static gX_U8 lastBytes[4] = { 0, 0, 0, 0 };
+                static gX_I1 haveLast = 0;
+                static gX_I32 lastDirty = -1;
+                gX_I32 nowDirty = s_edited ? 1 : 0;
+                if (!haveLast || memcmp(lastBytes, bytes, 4) != 0
+                    || lastDirty != nowDirty) {
+                    memcpy(lastBytes, bytes, 4);
+                    haveLast = 1;
+                    lastDirty = nowDirty;
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEME_EDITOR: probe key=%s value=%u,%u,%u,%u dirty=%d",
+                        probe, bytes[0], bytes[1], bytes[2], bytes[3],
+                        nowDirty);
+                }
+            }
+        }
+    }
+#endif
+    theme_edit_end_frame();
     ImGui::EndDisabled();
     ImGui::End();
     ImGui::PopItemWidth();
@@ -782,8 +916,7 @@ extern "C" gX_I32 gX_Tools_Theme_TestSave(const gX_I8 *path) {
 }
 
 extern "C" gX_I32 gX_Tools_Theme_TestResetAll(gX_I0) {
-    for (gX_I32 i = 0; i < s_baselineCount; i++) theme_reset_token(i);
-    if (s_baselineCount > 0) gX_GUI_Style_MarkRefresh();
+    theme_reset_tokens(NULL, 0, 1);
     return s_edited ? 1 : 0;
 }
 
