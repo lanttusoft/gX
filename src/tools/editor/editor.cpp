@@ -1643,14 +1643,35 @@ static gX_I0 tools_string_copy(gX_I8 *destination, gX_U32 capacity,
 }
 
 //[ai: idea=GX-I300, reason="canonical path comparison prevents authored-save and overwrite guard bypasses"]
+static gX_I1 tools_path_real(char *resolved, gX_U32 capacity,
+    const char *path) {
+#if defined(_WIN32)
+    return _fullpath(resolved, path, (size_t)capacity) != NULL ? 1 : 0;
+#else
+    (void)capacity;
+    return realpath(path, resolved) != NULL ? 1 : 0;
+#endif
+}
+
+static gX_I0 tools_path_slashes(gX_I8 *path) {
+#if defined(_WIN32)
+    if (!path) return;
+    for (gX_U32 i = 0; path[i]; i++)
+        if (path[i] == '\\') path[i] = '/';
+#else
+    (void)path;
+#endif
+}
+
 static gX_I0 tools_path_normalize(const gX_I8 *path, gX_I8 *out,
     gX_U32 capacity) {
     if (!out || capacity == 0) return;
     out[0] = '\0';
     if (!path || !path[0]) return;
     char resolved[4096];
-    if (realpath((const char *)path, resolved)) {
+    if (tools_path_real(resolved, (gX_U32)sizeof(resolved), (const char *)path)) {
         tools_string_copy(out, capacity, (const gX_I8 *)resolved);
+        tools_path_slashes(out);
         return;
     }
     const char *raw = (const char *)path;
@@ -1672,14 +1693,17 @@ static gX_I0 tools_path_normalize(const gX_I8 *path, gX_I8 *out,
         strcpy(parent, ".");
     }
     char parentReal[4096];
-    if (parent[0] && base[0] && realpath(parent, parentReal)) {
+    if (parent[0] && base[0]
+        && tools_path_real(parentReal, (gX_U32)sizeof(parentReal), parent)) {
         if (strcmp(parentReal, "/") == 0)
             snprintf((char *)out, capacity, "/%s", base);
         else
             snprintf((char *)out, capacity, "%s/%s", parentReal, base);
+        tools_path_slashes(out);
         return;
     }
     tools_string_copy(out, capacity, path);
+    tools_path_slashes(out);
 }
 
 static gX_I1 tools_path_same(const gX_I8 *a, const gX_I8 *b) {
@@ -1696,7 +1720,8 @@ static gX_I1 tools_path_under_resources(const gX_I8 *path) {
     if (strncmp((const char *)path, "resources/", 10) == 0) return 1;
     gX_I8 norm[4096], cwd[4096], prefix[4300];
     tools_path_normalize(path, norm, sizeof(norm));
-    if (!norm[0] || !getcwd(cwd, sizeof(cwd))) return 0;
+    tools_path_normalize((const gX_I8 *)".", cwd, sizeof(cwd));
+    if (!norm[0] || !cwd[0]) return 0;
     snprintf((char *)prefix, sizeof(prefix), "%s/resources/", cwd);
     size_t n = strlen((const char *)prefix);
     return strncmp((const char *)norm, (const char *)prefix, n) == 0 ? 1 : 0;
