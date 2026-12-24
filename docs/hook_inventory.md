@@ -525,8 +525,8 @@ tests are excluded from references to avoid self-references.
 | `GX_TEXTWRITER_TEST_EDIT` | `gate-only` | `src/tools/textwriter/textwriter_editor.cpp:159` | `scripts/editor_input_check.py` | - |
 | `GX_THEME` | `documented` | `src/main_parse.c:973` | - | `docs/dogfooding.md` |
 | `GX_THEME_EDIT` | `documented` | `src/main_tests.c:4022,4283`, `src/tools/theme/theme_editor.cpp:606` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/theme_editor_tutorial.md` (+1) |
-| `GX_THEME_EDIT_FRAME` | `documented` | `src/tools/theme/theme_editor.cpp:617,694` | `scripts/editor_input_check.py` | `docs/gui_testing.md` |
-| `GX_THEME_PROBE` | `documented` | `src/tools/theme/theme_editor.cpp:824` | `scripts/editor_input_check.py` | `docs/gui_testing.md` |
+| `GX_THEME_EDIT_FRAME` | `documented` | `src/tools/theme/theme_editor.cpp:617,694` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_THEME_PROBE` | `documented` | `src/tools/theme/theme_editor.cpp:824` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_THEME_SAVE` | `internal-unreferenced` | `src/main_tests.c:4284`, `src/tools/theme/theme_editor.cpp:629` | - | - |
 | `GX_THEME_TEST_EDIT` | `gate-only` | `src/tools/theme/theme_editor.cpp:685` | `scripts/editor_input_check.py` | - |
 | `GX_THEME_TEST_SAVE_ACTIVE` | `documented` | `src/main_tests.c:4285`, `src/tools/theme/theme_editor.cpp:634` | `scripts/editor_input_check.py` | `docs/editors.md`, `docs/ideas.md` |
