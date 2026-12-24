@@ -259,7 +259,26 @@ remaining direct-manipulation/modality mismatches:
   `--test-only` adds `EDITOR TRANSFORM ALIGNMENT` at 0.5×/1×/2×, pan and
   rotation for center/corner mapping, handle hit positions, zoom anchoring and
   a displayed-center drag. `GX_EDITOR_COMMAND_SEQUENCE=<frame:id;...>` is the
-  headless command dispatch hook used by the GUI workflow gate.
+  headless command dispatch hook used by the GUI workflow gate (restricted to
+  safe editor document/layout commands).
+
+An independent GPT-6.3 Astra read-only review drove a follow-up hardening pass:
+retargeting a canvas now clears the opened markup/save identity so Save cannot
+overwrite the original file from a different canvas (host Save stays disabled
+until an explicit export path is entered), and the Canvas menu edits a
+temporary target index so the dirty guard can reject invalid/dirty retargets.
+All eight resize masks match their handles and selected handles win hit-test
+priority before element picking. Unbuffered canvases use identity mapping and
+refuse view gestures, degenerate buffered transforms reject picks/overlay, and
+the editor view transform is applied in `gX_Tools_Editor_PreDraw()` before
+native canvas compositing (while preserving non-uniform base scale). Foreign
+modals disable panel editing and cancel active canvas drags; gesture undo is
+scoped to focused property/token widgets and actual first drag movement.
+Theme reset-all/group/token actions push undo before mutation. The workflow
+gate now checks exact intermediate undo geometry and exact redo/reopen
+geometry; `editor-input-check` also pins report/palette redo preservation and
+Theme normal-vs-modal Ctrl+Z. The GUI and host Edit menus are no longer
+duplicated while the host bar is visible.
 
 ### GUI editor tour scale (2026-11-09)
 

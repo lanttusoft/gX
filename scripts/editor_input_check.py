@@ -687,6 +687,42 @@ def main():
                 failures.append(
                     "m8-report: a GUI shortcut fired behind the report modal")
 
+            #ai: GX-I299 M8 — opening/report interaction must preserve an
+            #   existing redo entry; only the pre-report undo runs.
+            with tempfile.TemporaryDirectory(prefix="gx-m8-redo-",
+                                             dir="/tmp/opencode") as m8root:
+                markup = Path(m8root) / "m8-redo.json"
+                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                                markup)
+                original = json.loads(markup.read_text(encoding="utf-8"))
+                orig_gx = next(item["gx"] for item in original["elements"]
+                               if item.get("name") == "hello")
+                redo_log = run_markup(markup,
+                    "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
+                    "2.3 key 299 1; 2.8 key 90 0 1",
+                    {"GX_EDITOR_HOST": "1",
+                     "GX_EDITOR_COMMAND_SEQUENCE":
+                         "200:editor.redo; 210:editor.save"},
+                    frames=225)
+                saved = json.loads(markup.read_text(encoding="utf-8"))
+                saved_gx = next(item["gx"] for item in saved["elements"]
+                                if item.get("name") == "hello")
+                redo_ok = (
+                    "BUG_REPORT: open global" in redo_log
+                    and redo_log.count("Tools: undo canvas=") == 1
+                    and "EDITOR_HOST: command frame=200 id=editor.redo ok=1"
+                    in redo_log
+                    and "Tools: redo canvas=0" in redo_log
+                    and "EDITOR_HOST: command frame=210 id=editor.save ok=1"
+                    in redo_log
+                    and "Tools: markup saved" in redo_log
+                    and abs(saved_gx - orig_gx) > 1e-6)
+            print(f"{'m8-redo':<12} {'PASS' if redo_ok else 'FAIL'}  "
+                  f"redo survives report modal")
+            if not redo_ok:
+                failures.append(
+                    "m8-redo: opening the report modal cleared GUI redo history")
+
             #ai: GX-I299 M8 — Ctrl+Z behind the palette picker (text=0) must not
             #   undo; palette open remains modal-owned.
             with tempfile.TemporaryDirectory(prefix="gx-m8-palette-",
@@ -864,6 +900,40 @@ def main():
                   f"reopened Theme saves active path only")
             if not theme_ok:
                 failures.append("theme-open: Theme reopen targeted the default path")
+
+            #ai: GX-I299 M8 — Theme Ctrl+Z works normally but is muted behind
+            #   the global report modal.
+            theme_ctrl = run({
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_AI_INPUT": "1.0 key 90 0 1",
+            }, frames=120)
+            theme_ctrl_ok = (
+                "Tools: theme editor open" in theme_ctrl
+                and "THEME_EDITOR: undo" in theme_ctrl)
+            print(f"{'theme-undo':<12} {'PASS' if theme_ctrl_ok else 'FAIL'}  "
+                  f"Theme Ctrl+Z baseline")
+            if not theme_ctrl_ok:
+                failures.append("theme-undo: Theme Ctrl+Z history did not run")
+            theme_modal = run({
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_AI_INPUT": "1.0 key 299 1; 1.5 key 90 0 1",
+            }, frames=150)
+            theme_modal_ok = (
+                "BUG_REPORT: open global" in theme_modal
+                and "THEME_EDITOR: undo" not in theme_modal)
+            print(f"{'theme-modal':<12} {'PASS' if theme_modal_ok else 'FAIL'}  "
+                  f"Theme Ctrl+Z muted behind report modal")
+            if not theme_modal_ok:
+                failures.append(
+                    "theme-modal: Theme shortcut fired behind the report modal")
 
             #ai: GX-I297 F9 — leaving the open toolbar with a dirty editor
             #   consults the guard instead of hiding chrome under the editor.

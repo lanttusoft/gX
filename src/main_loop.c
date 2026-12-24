@@ -196,6 +196,11 @@ static gX_I32 gX_Loop_Draw(gX_I0) {
             gX_GL_State_Diff(&rendererBefore, &rendererAfter, "renderer_draw");
         }
 #endif
+        {
+            //[ai: idea=GX-I299, reason="editor view transform updates before native canvas compositing"]
+            extern gX_I0 gX_Tools_Editor_PreDraw(gX_I0);
+            gX_Tools_Editor_PreDraw();
+        }
         GX_PROFILER_CHECK( gX_GUI_Draw(),                                     "gui draw" );
         //opencode: module draw hooks run after the GUI so tour overlays and
         //   captions sit on top of every layer.

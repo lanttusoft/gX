@@ -856,6 +856,14 @@ static gX_I0 host_cmd_redo(gX_I0 *user) {
     gX_Tools_Editor_Redo();
 }
 
+static gX_I1 host_sequence_command_safe(const gX_I8 *id) {
+    if (!id) return 0;
+    return strcmp((const char *)id, "editor.save") == 0
+        || strcmp((const char *)id, "editor.undo") == 0
+        || strcmp((const char *)id, "editor.redo") == 0
+        || strcmp((const char *)id, "editor.layout.reset") == 0;
+}
+
 static gX_I0 host_cmd_open_gui(gX_I0 *user) {
     (void)user;
     host_open_editor(0);
@@ -1135,6 +1143,12 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
                     gX_U64 targetFrame = (gX_U64)strtoull(token, NULL, 10);
                     if (targetFrame != maindata.frameCount) continue;
                     const gX_I8 *command = (const gX_I8 *)(colon + 1);
+                    if (!host_sequence_command_safe(command)) {
+                        gX_TraceLog(gX_LOG_WARNING,
+                            "EDITOR_HOST: command skipped frame=%llu id=%s",
+                            (unsigned long long)targetFrame, command);
+                        continue;
+                    }
                     gX_I1 ran = gX_EditorCommands_Run(command);
                     gX_TraceLog(gX_LOG_INFO,
                         "EDITOR_HOST: command frame=%llu id=%s ok=%d",

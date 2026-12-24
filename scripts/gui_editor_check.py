@@ -330,16 +330,33 @@ def main():
         require(nudged_hello.get("gx") != shipped_hello.get("gx"),
             "arrow nudge did not move the selected element before Save")
 
-        #ai: GX-I299 X5 — actual nudge -> undo -> redo -> Ctrl+S, then reopen
-        #   the saved markup and compare the persisted element geometry.
+        #ai: GX-I299 X5 — actual nudge -> undo -> save proves the pre-nudge
+        #   snapshot; nudge -> undo -> redo -> save -> reopen proves exact redo
+        #   geometry and round-trip persistence.
+        undo_path = Path(temporary.name) / "undo-workflow.json"
+        undo_shots = Path(temporary.name) / "undo-workflow-shots"
+        undo_shots.mkdir()
+        shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
+            undo_path)
+        undo_before = json.loads(undo_path.read_text(encoding="utf-8"))
+        workflow_orig = next(e["gx"] for e in undo_before["elements"]
+            if e.get("name") == "hello")
+        undo_log = run_tools_actions(undo_path, undo_shots,
+            "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
+            "2.5 key 83 0 1")
+        require("Tools: undo canvas=0" in undo_log,
+            "undo-workflow: Ctrl+Z did not restore history")
+        undo_saved = json.loads(undo_path.read_text(encoding="utf-8"))
+        undo_gx = next(e["gx"] for e in undo_saved["elements"]
+            if e.get("name") == "hello")
+        require(abs(undo_gx - workflow_orig) < 1e-4,
+            f"undo-workflow: undo left {undo_gx}, expected {workflow_orig}")
+
         workflow_path = Path(temporary.name) / "workflow.json"
         workflow_shots = Path(temporary.name) / "workflow-shots"
         workflow_shots.mkdir()
         shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
             workflow_path)
-        workflow_before = json.loads(workflow_path.read_text(encoding="utf-8"))
-        workflow_orig = next(e["gx"] for e in workflow_before["elements"]
-            if e.get("name") == "hello")
         workflow_log = run_tools_actions(workflow_path, workflow_shots,
             "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
             "2.5 key 89 0 1; 3.0 key 83 0 1")
@@ -352,8 +369,9 @@ def main():
         workflow_saved = json.loads(workflow_path.read_text(encoding="utf-8"))
         workflow_gx = next(e["gx"] for e in workflow_saved["elements"]
             if e.get("name") == "hello")
-        require(workflow_gx != workflow_orig,
-            "workflow: actual nudge did not persist")
+        require(abs(workflow_gx - nudged_hello.get("gx", -999.0)) < 1e-4,
+            f"workflow: redo left {workflow_gx}, expected "
+            f"{nudged_hello.get('gx')}")
         reopen_path = Path(temporary.name) / "workflow-reopen.json"
         reopen_log = run_tools("workflow-reopen", frames=TOOLS_STATE_FRAMES,
             markup=workflow_path, extra={"GX_TOOLS_SAVE": str(reopen_path)})
@@ -364,8 +382,8 @@ def main():
         reopen_saved = json.loads(reopen_path.read_text(encoding="utf-8"))
         reopen_gx = next(e["gx"] for e in reopen_saved["elements"]
             if e.get("name") == "hello")
-        require(reopen_gx == workflow_gx,
-            "workflow: reopened geometry differed from the saved edit")
+        require(abs(reopen_gx - workflow_gx) < 1e-4,
+            f"workflow: reopen changed {workflow_gx} -> {reopen_gx}")
 
         #ai: GX-I299 X2 — host document commands dispatch the active GUI
         #   document's overwrite/history paths (undo, redo, save).

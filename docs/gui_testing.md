@@ -82,9 +82,11 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
 `EDITOR TRANSFORM ALIGNMENT tests`) and feed the GUI scoreboard. The GUI
 editor directed-workflow gate (`gui-editor-check`) additionally performs a
-real nudge → undo → redo → save → reopen → compare cycle and dispatches the
-host `editor.undo`/`editor.redo`/`editor.save` commands; `editor-input-check`
-pins GUI/Theme shortcut suppression behind the report and palette modals.
+real nudge → undo → save (exact original geometry) and nudge → undo → redo →
+save → reopen → compare (exact nudged geometry) cycles and dispatches the host
+`editor.undo`/`editor.redo`/`editor.save` commands; `editor-input-check` pins
+GUI/Theme shortcut suppression behind the report and palette modals plus redo
+preservation across the report modal.
 
 ## Generic image review tools
 
