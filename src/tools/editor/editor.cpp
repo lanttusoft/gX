@@ -47,6 +47,7 @@ extern "C" {
 
 #include "../imgui/imgui.h"
 #include "../tools.h"
+#include "../tools_ui_id.h"
 #include "editor_input.h"
 
 extern "C" gX_I0 gX_Tools_ImGui_AccessibilityMenu(gX_I0);
@@ -70,6 +71,58 @@ typedef struct gX_Tools_Editor_Handle {
 } gX_Tools_Editor_Handle;
 static gX_Tools_Editor_Handle s_selection = { -1, 0, 0 };
 static gX_I32 s_pendingSelect = -1;
+//[ai: idea=GX-I300, reason="outline uses the compact geometry the canvas painted this frame, not post-panel mutations"]
+typedef struct gX_Tools_EditorVisual {
+    gX_Rectangle rect;
+    gX_F32 scaleX, scaleY, angle;
+    gX_I1 textured;
+    gX_I1 hidden;
+} gX_Tools_EditorVisual;
+static gX_Tools_EditorVisual s_paintedVisual;
+static gX_Tools_Editor_Handle s_paintedHandle = { -1, 0, 0 };
+static gX_I1 s_paintedValid = 0;
+static gX_GUI_Element *tools_selection_resolve(gX_GUI_Canvas *canvas);
+static gX_I0 tools_visual_from_element(const gX_GUI_Element *el,
+    gX_Tools_EditorVisual *visual) {
+    if (!visual) return;
+    memset(visual, 0, sizeof(*visual));
+    if (!el) return;
+    visual->rect = el->rect;
+    gX_F32 sx = 1.0f, sy = 1.0f;
+    if (isfinite(el->params.scale.x) && fabsf(el->params.scale.x) > 0.0001f)
+        sx = el->params.scale.x;
+    if (isfinite(el->params.scale.y) && fabsf(el->params.scale.y) > 0.0001f)
+        sy = el->params.scale.y;
+    visual->scaleX = sx;
+    visual->scaleY = sy;
+    visual->angle = (el->textures.amount > 0 && isfinite(el->params.angle))
+        ? el->params.angle : 0.0f;
+    visual->textured = el->textures.amount > 0 ? 1 : 0;
+    visual->hidden = (el->stateRendering.RECT_NO_DRAW
+        || el->color.a == 0) ? 1 : 0;
+}
+static gX_I0 tools_capture_painted_selection(gX_GUI_Canvas *canvas) {
+    s_paintedValid = 0;
+    gX_GUI_Element *el = tools_selection_resolve(canvas);
+    if (!el) return;
+    tools_visual_from_element(el, &s_paintedVisual);
+    s_paintedHandle = s_selection;
+    s_paintedValid = 1;
+}
+static gX_I1 tools_painted_visual(gX_GUI_Canvas *canvas,
+    gX_Tools_EditorVisual *visual) {
+    gX_GUI_Element *live = tools_selection_resolve(canvas);
+    if (!live) return 0;
+    if (s_paintedValid
+        && s_selection.canvasIndex == s_paintedHandle.canvasIndex
+        && s_selection.elementIndex == s_paintedHandle.elementIndex
+        && s_selection.generation == s_paintedHandle.generation) {
+        *visual = s_paintedVisual;
+        return 1;
+    }
+    tools_visual_from_element(live, visual);
+    return 1;
+}
 //ai: v0.45.0 — locked-by-default preview. The canvas view is editor-local and
 //   restored on close; locked mode only pans/zooms, never moves elements.
 static gX_I1 s_canvasUnlocked = 0;
@@ -78,6 +131,7 @@ static gX_F32v2 s_viewPan = {0.0f, 0.0f};
 static gX_F32v2 s_savedCanvasOffset = {0.0f, 0.0f};
 static gX_F32v2 s_savedCanvasScale = {1.0f, 1.0f};
 static gX_I1 s_viewSaved = 0;
+static gX_I1 s_panOwned = 0;
 static gX_I1 s_panMoved = 0;
 //ai: v0.44.1 — ignore the mouse press that opened the editor; arm canvas
 //   gestures only after a release, then require a fresh press.
@@ -199,6 +253,7 @@ extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     s_viewSaved = 0;
     s_viewZoom = 1.0f;
     s_viewPan = (gX_F32v2){0.0f, 0.0f};
+    s_panOwned = 0;
     s_panMoved = 0;
     s_canvasUnlocked = 0;
     s_editorOpened = 0;
@@ -238,7 +293,6 @@ static gX_I0 tools_solo_restore(gX_GUI_Canvas *canvas) {
     if (s_soloStash) {
         gX_GUI_Canvas *owner = gX_GUI_Canvas_FromIndex(s_soloCanvas);
         if (owner) canvas = owner;
-        else canvas = NULL;
     }
     if (!s_soloStash || !canvas) {
         if (s_soloStash) {
@@ -321,6 +375,7 @@ static gX_I1 tools_retarget_canvas(gX_I32 canvasIndex) {
     s_viewSaved = 1;
     s_viewZoom = 1.0f;
     s_viewPan = (gX_F32v2){0.0f, 0.0f};
+    s_panOwned = 0;
     s_panMoved = 0;
     tools_history_clear();
     tools_selection_clear();
@@ -400,9 +455,23 @@ typedef struct gX_Tools_EditorSnap {
     gX_Tools_EditorSubSnap *subs;  // amount*13 (null data/meta when empty)
 } gX_Tools_EditorSnap;
 
-static gX_I0 tools_element_deep_copy(gX_GUI_Element *dst, const gX_GUI_Element *src) {
+static gX_I0 tools_element_sub_free(gX_GUI_Element *element) {
+    if (!element) return;
+    for (gX_I32 k = 0; k < GX_TOOLS_EDITOR_SUBHEAPS; k++) {
+        gX_Heap *h = tools_element_sub(element, k);
+        if (h->data) free(h->data);
+        if (h->meta) free(h->meta);
+        *h = (gX_Heap){0};
+    }
+}
+
+static gX_I1 tools_element_deep_copy(gX_GUI_Element *dst,
+    const gX_GUI_Element *src) {
+    if (!dst || !src) return 0;
+    gX_U32 id = dst->id;
     gX_U32 generation = dst->generation;
     *dst = *src;
+    dst->id = id;
     dst->generation = generation;
     for (gX_I32 k = 0; k < GX_TOOLS_EDITOR_SUBHEAPS; k++) {
         gX_Heap *dh = tools_element_sub(dst, k);
@@ -412,18 +481,24 @@ static gX_I0 tools_element_deep_copy(gX_GUI_Element *dst, const gX_GUI_Element *
         dh->amount = 0;
         dh->blockSize = sh->blockSize;
         dh->max = sh->amount;
-        if (sh->amount > 0 && sh->data && sh->blockSize > 0) {
-            dh->data = (gX_U8 *)malloc((size_t)sh->amount * sh->blockSize);
-            if (dh->data) {
-                memcpy(dh->data, sh->data, (size_t)sh->amount * sh->blockSize);
-                dh->amount = sh->amount;
-            }
+        if (sh->amount == 0) continue;
+        if (!sh->data || !sh->meta || sh->blockSize == 0) {
+            tools_element_sub_free(dst);
+            return 0;
         }
-        if (sh->amount > 0 && sh->meta) {
-            dh->meta = (gX_Heap_Meta *)malloc((size_t)sh->amount * sizeof(gX_Heap_Meta));
-            if (dh->meta) memcpy(dh->meta, sh->meta, (size_t)sh->amount * sizeof(gX_Heap_Meta));
+        size_t dataBytes = (size_t)sh->amount * sh->blockSize;
+        size_t metaBytes = (size_t)sh->amount * sizeof(gX_Heap_Meta);
+        dh->data = (gX_U8 *)malloc(dataBytes);
+        dh->meta = (gX_Heap_Meta *)malloc(metaBytes);
+        if (!dh->data || !dh->meta) {
+            tools_element_sub_free(dst);
+            return 0;
         }
+        memcpy(dh->data, sh->data, dataBytes);
+        memcpy(dh->meta, sh->meta, metaBytes);
+        dh->amount = sh->amount;
     }
+    return 1;
 }
 
 static gX_I0 tools_snap_free(gX_Tools_EditorSnap *s) {
@@ -486,6 +561,17 @@ static gX_I1 tools_snap_capture(gX_Tools_EditorSnap *s, gX_GUI_Canvas *canvas) {
         }
     }
     return 1;
+}
+
+//[ai: idea=GX-I300, reason="solo visibility is transient view state and must not enter undo snapshots"]
+static gX_I1 tools_snap_capture_document(gX_Tools_EditorSnap *s,
+    gX_GUI_Canvas *canvas) {
+    gX_I1 soloActive = (s_soloOn && s_soloStash
+        && s_soloCanvas == s_targetCanvas) ? 1 : 0;
+    if (soloActive) tools_solo_restore(canvas);
+    gX_I1 ok = tools_snap_capture(s, canvas);
+    if (soloActive) tools_solo_apply(canvas);
+    return ok;
 }
 
 static gX_I0 tools_prepared_free(gX_Tools_EditorSubSnap *subs, gX_U32 amount) {
@@ -654,7 +740,7 @@ static gX_I1 tools_history_ensure(gX_GUI_Canvas *canvas) {
 static gX_I0 tools_undo_push_raw(gX_GUI_Canvas *canvas) {
     if (!tools_history_ensure(canvas)) return;
     gX_Tools_EditorSnap snap;
-    if (!tools_snap_capture(&snap, canvas)) {
+    if (!tools_snap_capture_document(&snap, canvas)) {
         tools_snap_free(&snap);
         gX_TraceLog(gX_LOG_WARNING, "Tools: undo snapshot allocation failed — history unchanged");
         return;
@@ -675,6 +761,15 @@ static gX_I0 tools_undo_push(gX_GUI_Canvas *canvas) {
     s_redoCount = 0;
 }
 
+static gX_I0 tools_cancel_active_gestures(gX_I0) {
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_pressCaptured = 0;
+    s_dragUndoPushed = 0;
+    s_dragMoved = 0;
+    s_propertyEditGesture = 0;
+}
+
 static gX_I0 tools_undo_pop(gX_GUI_Canvas *canvas) {
     if (!tools_history_ensure(canvas) || s_undoCount == 0) return;
     gX_I32 top = (s_undoHead - 1 + GX_TOOLS_UNDO_MAX) % GX_TOOLS_UNDO_MAX;
@@ -682,14 +777,19 @@ static gX_I0 tools_undo_pop(gX_GUI_Canvas *canvas) {
         tools_history_clear();
         return;
     }
+    //[ai: idea=GX-I300, reason="cancel active gestures and exclude transient solo flags from undo data"]
+    tools_cancel_active_gestures();
+    tools_solo_restore(canvas);
     gX_Tools_EditorSnap redoSnap;
-    if (!tools_snap_capture(&redoSnap, canvas)) {
+    if (!tools_snap_capture_document(&redoSnap, canvas)) {
         tools_snap_free(&redoSnap);
+        tools_solo_apply(canvas);
         gX_TraceLog(gX_LOG_WARNING, "Tools: redo snapshot allocation failed — undo cancelled");
         return;
     }
     if (!tools_snap_restore(&s_undo[top], canvas)) {
         tools_snap_free(&redoSnap);
+        tools_solo_apply(canvas);
         gX_TraceLog(gX_LOG_WARNING, "Tools: undo restore rejected — canvas unchanged");
         return;
     }
@@ -704,6 +804,7 @@ static gX_I0 tools_undo_pop(gX_GUI_Canvas *canvas) {
     s_undoHead = top;
     s_undoCount--;
     tools_mark_dirty();
+    tools_solo_apply(canvas);
     gX_TraceLog(gX_LOG_INFO, "Tools: undo canvas=%d generation=%u",
         s_targetCanvas, canvas->buildGeneration);
 }
@@ -715,14 +816,18 @@ static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
         tools_history_clear();
         return;
     }
+    tools_cancel_active_gestures();
+    tools_solo_restore(canvas);
     gX_Tools_EditorSnap undoSnap;
-    if (!tools_snap_capture(&undoSnap, canvas)) {
+    if (!tools_snap_capture_document(&undoSnap, canvas)) {
         tools_snap_free(&undoSnap);
+        tools_solo_apply(canvas);
         gX_TraceLog(gX_LOG_WARNING, "Tools: undo snapshot allocation failed — redo cancelled");
         return;
     }
     if (!tools_snap_restore(&s_redo[top], canvas)) {
         tools_snap_free(&undoSnap);
+        tools_solo_apply(canvas);
         gX_TraceLog(gX_LOG_WARNING, "Tools: redo restore rejected — canvas unchanged");
         return;
     }
@@ -737,6 +842,7 @@ static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
     s_redoHead = top;
     s_redoCount--;
     tools_mark_dirty();
+    tools_solo_apply(canvas);
     gX_TraceLog(gX_LOG_INFO, "Tools: redo canvas=%d generation=%u",
         s_targetCanvas, canvas->buildGeneration);
 }
@@ -746,14 +852,78 @@ static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
 //   when the ImGui window is not hovered (WantCaptureMouse false).
 //=============================================================================
 
+//[ai: idea=GX-I300, reason="editor pick, handles and overlay share the element-local scale/rotation mapping"]
+static gX_I0 tools_visual_local_to_buffer(const gX_Tools_EditorVisual *v,
+    gX_F32 lx, gX_F32 ly, gX_F32 *ox, gX_F32 *oy) {
+    if (!v || !ox || !oy) return;
+    gX_F32 cx = v->rect.x + v->rect.width * 0.5f;
+    gX_F32 cy = v->rect.y + v->rect.height * 0.5f;
+    gX_F32 dx = (lx - cx) * v->scaleX;
+    gX_F32 dy = (ly - cy) * v->scaleY;
+    gX_F32 angle = v->angle * (gX_PI / 180.0f);
+    gX_F32 c = cosf(angle), s = sinf(angle);
+    *ox = cx + dx * c - dy * s;
+    *oy = cy + dx * s + dy * c;
+}
+
+static gX_I0 tools_visual_buffer_to_local(const gX_Tools_EditorVisual *v,
+    gX_F32 bx, gX_F32 by, gX_F32 *lx, gX_F32 *ly) {
+    if (!v || !lx || !ly) return;
+    gX_F32 cx = v->rect.x + v->rect.width * 0.5f;
+    gX_F32 cy = v->rect.y + v->rect.height * 0.5f;
+    gX_F32 dx = bx - cx;
+    gX_F32 dy = by - cy;
+    gX_F32 angle = v->angle * (gX_PI / 180.0f);
+    gX_F32 c = cosf(angle), s = sinf(angle);
+    gX_F32 ux = dx * c + dy * s;
+    gX_F32 uy = -dx * s + dy * c;
+    *lx = cx + ux / v->scaleX;
+    *ly = cy + uy / v->scaleY;
+}
+
+static gX_I0 tools_visual_delta_to_local(const gX_Tools_EditorVisual *v,
+    gX_F32 dx, gX_F32 dy, gX_F32 *ldx, gX_F32 *ldy) {
+    if (!v || !ldx || !ldy) return;
+    gX_F32 angle = v->angle * (gX_PI / 180.0f);
+    gX_F32 c = cosf(angle), s = sinf(angle);
+    gX_F32 ux = dx * c + dy * s;
+    gX_F32 uy = -dx * s + dy * c;
+    *ldx = ux / v->scaleX;
+    *ldy = uy / v->scaleY;
+}
+
+static gX_I0 tools_element_local_to_buffer(const gX_GUI_Element *el,
+    gX_F32 lx, gX_F32 ly, gX_F32 *ox, gX_F32 *oy) {
+    gX_Tools_EditorVisual v;
+    tools_visual_from_element(el, &v);
+    tools_visual_local_to_buffer(&v, lx, ly, ox, oy);
+}
+
+static gX_I0 tools_element_delta_to_local(const gX_GUI_Element *el,
+    gX_F32 dx, gX_F32 dy, gX_F32 *ldx, gX_F32 *ldy) {
+    gX_Tools_EditorVisual v;
+    tools_visual_from_element(el, &v);
+    tools_visual_delta_to_local(&v, dx, dy, ldx, ldy);
+}
+
 static gX_I32 tools_hit_test(gX_GUI_Canvas *canvas, gX_F32 x, gX_F32 y) {
+    if (!canvas || !canvas->elements.data) return -1;
+    gX_U32 order[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+    gX_U32 count = 0;
+    gX_GUI_Canvas_BuildDrawOrder(canvas, order,
+        gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS, &count);
     const gX_GUI_Element *elems = (const gX_GUI_Element *)canvas->elements.data;
-    for (gX_I32 i = (gX_I32)canvas->elements.amount - 1; i >= 0; i--) {
+    for (gX_U32 k = count; k > 0; k--) {
+        gX_U32 i = order[k - 1];
         const gX_GUI_Element *el = &elems[i];
-        if (!el->visible) continue;
-        if (x >= el->rect.x && x <= el->rect.x + el->rect.width &&
-            y >= el->rect.y && y <= el->rect.y + el->rect.height)
-            return i;
+        if (!el->visible || el->state.IGNORE_OCCLUSION) continue;
+        gX_Tools_EditorVisual v;
+        tools_visual_from_element(el, &v);
+        gX_F32 lx = 0.0f, ly = 0.0f;
+        tools_visual_buffer_to_local(&v, x, y, &lx, &ly);
+        if (lx >= el->rect.x && lx <= el->rect.x + el->rect.width &&
+            ly >= el->rect.y && ly <= el->rect.y + el->rect.height)
+            return (gX_I32)i;
     }
     return -1;
 }
@@ -828,19 +998,34 @@ static gX_I0 tools_view_base_scale(const gX_GUI_Canvas *canvas,
     *scaleY = 1.0f;
 }
 
+static gX_I0 tools_view_base_offset(const gX_GUI_Canvas *canvas,
+    gX_F32 *offsetX, gX_F32 *offsetY) {
+    (void)canvas;
+    if (s_viewSaved) {
+        *offsetX = s_savedCanvasOffset.x;
+        *offsetY = s_savedCanvasOffset.y;
+        return;
+    }
+    *offsetX = 0.0f;
+    *offsetY = 0.0f;
+}
+
 static gX_I0 tools_apply_view_transform(gX_GUI_Canvas *canvas) {
     if (!canvas || !canvas->buffer.loadingState.loaded) return;
     gX_F32 baseX = 1.0f, baseY = 1.0f;
+    gX_F32 baseOffX = 0.0f, baseOffY = 0.0f;
     tools_view_base_scale(canvas, &baseX, &baseY);
+    tools_view_base_offset(canvas, &baseOffX, &baseOffY);
     if (!tools_scale_valid(baseX, baseY)) {
-        canvas->canvasOffset = s_savedCanvasOffset;
+        canvas->canvasOffset = (gX_F32v2){baseOffX, baseOffY};
         canvas->canvasScale = (gX_F32v2){baseX, baseY};
         return;
     }
     gX_F32 scaledX = baseX * s_viewZoom;
     gX_F32 scaledY = baseY * s_viewZoom;
     if (!tools_scale_valid(scaledX, scaledY)) return;
-    canvas->canvasOffset = s_viewPan;
+    canvas->canvasOffset = (gX_F32v2){baseOffX + s_viewPan.x,
+        baseOffY + s_viewPan.y};
     canvas->canvasScale = (gX_F32v2){scaledX, scaledY};
 }
 
@@ -861,14 +1046,18 @@ static gX_I32 tools_resize_handle(gX_GUI_Canvas *canvas,
     const gX_GUI_Element *el, gX_F32 screenX, gX_F32 screenY) {
     if (!canvas || !el) return 0;
     const gX_F32 half = 5.0f;
-    gX_F32 l = el->rect.x, t = el->rect.y;
-    gX_F32 r = l + el->rect.width, b = t + el->rect.height;
+    gX_Tools_EditorVisual visual;
+    tools_visual_from_element(el, &visual);
+    gX_F32 l = visual.rect.x, t = visual.rect.y;
+    gX_F32 r = l + visual.rect.width, b = t + visual.rect.height;
     gX_F32 mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
     gX_F32 bx[8] = { l, r, l, r, l, r, mx, mx };
     gX_F32 by[8] = { t, t, b, b, my, my, t, b };
     for (gX_I32 i = 0; i < 8; i++) {
+        gX_F32 vbx = 0.0f, vby = 0.0f;
+        tools_visual_local_to_buffer(&visual, bx[i], by[i], &vbx, &vby);
         gX_F32 hx, hy;
-        if (!tools_buffer_to_screen(canvas, bx[i], by[i], &hx, &hy))
+        if (!tools_buffer_to_screen(canvas, vbx, vby, &hx, &hy))
             continue;
         if (fabsf(screenX - hx) <= half && fabsf(screenY - hy) <= half)
             return i + 2;
@@ -878,6 +1067,7 @@ static gX_I32 tools_resize_handle(gX_GUI_Canvas *canvas,
 
 static gX_I1 tools_view_pan_for_scale(gX_GUI_Canvas *canvas,
     gX_F32 mx, gX_F32 my, gX_F32 bx, gX_F32 by,
+    gX_F32 baseOffsetX, gX_F32 baseOffsetY,
     gX_F32 scaleX, gX_F32 scaleY, gX_F32 *panX, gX_F32 *panY) {
     if (!canvas || !canvas->buffer.loadingState.loaded
         || !tools_scale_valid(scaleX, scaleY)) return 0;
@@ -894,8 +1084,8 @@ static gX_I1 tools_view_pan_for_scale(gX_GUI_Canvas *canvas,
     gX_F32 uy = ry * scaleY;
     gX_F32 qx = ux * cosA - uy * sinA;
     gX_F32 qy = ux * sinA + uy * cosA;
-    *panX = mx - canvas->canvasBox.x - dstW * 0.5f - qx;
-    *panY = my - canvas->canvasBox.y - dstH * 0.5f - qy;
+    *panX = mx - canvas->canvasBox.x - baseOffsetX - dstW * 0.5f - qx;
+    *panY = my - canvas->canvasBox.y - baseOffsetY - dstH * 0.5f - qy;
     return 1;
 }
 
@@ -904,24 +1094,47 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
     //   tree, report/host chrome) used to zoom or pan the scene underneath.
     if (!canvas || !canvas->buffer.loadingState.loaded) return;
     if (!ImGui::GetCurrentContext()) return;
-    if (!tools_canvas_transform_ok(canvas)) return;
+    if (!tools_canvas_transform_ok(canvas)) {
+        s_panOwned = 0;
+        s_panMoved = 0;
+        return;
+    }
     gX_F32 mx = input.mouse.coord.x, my = input.mouse.coord.y;
     gX_Rectangle box = canvas->canvasBox;
-    if (mx < box.x || my < box.y
-        || mx > box.x + box.width || my > box.y + box.height) {
-        const char *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
-        if (trace && trace[0])
-            gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=box");
-        return;
-    }
+    gX_I1 insideBox = (mx >= box.x && my >= box.y
+        && mx <= box.x + box.width && my <= box.y + box.height) ? 1 : 0;
     gX_Rectangle pointer = gX_GUI_GameToScreen(
         (gX_Rectangle){mx, my, 0.0f, 0.0f});
-    if (gX_Tools_ImGui_PointerOwnedAt(pointer.x, pointer.y)) {
+    gX_I1 overUi = gX_Tools_ImGui_PointerOwnedAt(pointer.x, pointer.y);
+    gX_I1 blocked = (!insideBox || overUi) ? 1 : 0;
+    if (blocked) {
         const char *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
         if (trace && trace[0])
-            gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=imgui");
-        return;
+            gX_TraceLog(gX_LOG_INFO, "EDITOR_SYSTEM: view blocked=%s",
+                insideBox ? "imgui" : "box");
     }
+    if (input.mouse.middleButton.PRESSED && !blocked) {
+        s_panOwned = 1;
+        s_panMoved = 0;
+    }
+    if (s_panOwned) {
+        if (!input.mouse.middleButton.DOWN) {
+            if (s_panMoved) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR_SYSTEM: view pan=%.0f,%.0f",
+                    s_viewPan.x, s_viewPan.y);
+            }
+            s_panOwned = 0;
+            s_panMoved = 0;
+        } else {
+            //ai: coordPrev is frame-stable for both physical and scripted input;
+            //   coordDelta is the raw OS delta and stays zero under GX_AI_INPUT.
+            s_viewPan.x += input.mouse.coord.x - input.mouse.coordPrev.x;
+            s_viewPan.y += input.mouse.coord.y - input.mouse.coordPrev.y;
+            s_panMoved = 1;
+        }
+    }
+    if (blocked) return;
     gX_F32 scroll = input.mouse.scroll;
     if (scroll != 0.0f) {
         gX_F32 oldZoom = s_viewZoom;
@@ -931,11 +1144,13 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
         if (newZoom != oldZoom) {
             gX_F32 bx, by;
             if (tools_canvas_local(canvas, mx, my, &bx, &by)) {
-                gX_F32 baseX, baseY;
+                gX_F32 baseX, baseY, baseOffX, baseOffY;
                 tools_view_base_scale(canvas, &baseX, &baseY);
+                tools_view_base_offset(canvas, &baseOffX, &baseOffY);
                 gX_F32 panX = 0.0f, panY = 0.0f;
                 if (tools_scale_valid(baseX, baseY)
                     && tools_view_pan_for_scale(canvas, mx, my, bx, by,
+                        baseOffX, baseOffY,
                         baseX * newZoom, baseY * newZoom, &panX, &panY)) {
                     s_viewPan.x = panX;
                     s_viewPan.y = panY;
@@ -946,18 +1161,6 @@ static gX_I0 tools_canvas_view(gX_GUI_Canvas *canvas) {
                 }
             }
         }
-    }
-    if (input.mouse.middleButton.DOWN) {
-        //ai: coordPrev is frame-stable for both physical and scripted input;
-        //   coordDelta is the raw OS delta and stays zero under GX_AI_INPUT.
-        s_viewPan.x += input.mouse.coord.x - input.mouse.coordPrev.x;
-        s_viewPan.y += input.mouse.coord.y - input.mouse.coordPrev.y;
-        s_panMoved = 1;
-    }
-    if (input.mouse.middleButton.RELEASED && s_panMoved) {
-        s_panMoved = 0;
-        gX_TraceLog(gX_LOG_INFO,
-            "EDITOR_SYSTEM: view pan=%.0f,%.0f", s_viewPan.x, s_viewPan.y);
     }
 }
 
@@ -976,7 +1179,8 @@ static gX_Rectangle tools_resize_rect(gX_Rectangle start, gX_I32 mode,
         r.width = rightEdge - r.x;
     }
     if (right) {
-        r.width = tools_grid(start.width + dx);
+        gX_F32 edge = tools_grid(rightEdge + dx);
+        r.width = edge - start.x;
         if (r.width < 8.0f) r.width = 8.0f;
     }
     if (top) {
@@ -985,10 +1189,18 @@ static gX_Rectangle tools_resize_rect(gX_Rectangle start, gX_I32 mode,
         r.height = bottomEdge - r.y;
     }
     if (bottom) {
-        r.height = tools_grid(start.height + dy);
+        gX_F32 edge = tools_grid(bottomEdge + dy);
+        r.height = edge - start.y;
         if (r.height < 8.0f) r.height = 8.0f;
     }
     return r;
+}
+
+static gX_I0 tools_canvas_end_drag(gX_I0) {
+    s_dragMode = 0;
+    s_pressCaptured = 0;
+    s_dragUndoPushed = 0;
+    s_dragMoved = 0;
 }
 
 static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
@@ -999,22 +1211,15 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
     gX_I1 down = input.mouse.leftButton.DOWN != 0;
     if (!ImGui::GetCurrentContext()) return;
     if (gX_EditorInput_PopupOwned()) {
-        s_dragMode = 0;
         s_dragSel = -1;
-        s_pressCaptured = 0;
-        s_dragUndoPushed = 0;
-        s_dragMoved = 0;
+        tools_canvas_end_drag();
         return;
     }
     if (!s_canvasUnlocked) {
-        s_dragMode = 0;
         s_dragSel = -1;
-        s_pressCaptured = 0;
-        s_dragUndoPushed = 0;
-        s_dragMoved = 0;
+        tools_canvas_end_drag();
         return;
     }
-
     if (!s_canvasArmed) {
         if (down) {
             s_pressCaptured = 1;
@@ -1022,7 +1227,6 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
         }
         s_canvasArmed = 1;
     }
-
     if (pressed) {
         //opencode: press routing — a press that starts on ImGui can never
         //   start a canvas gesture (no panel-click select/deselect), and a
@@ -1034,16 +1238,14 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
             gX_Rectangle vp = gX_GUI_ViewportBox_Get();
             if ((sc.x < vp.x) || (sc.y < vp.y)
                 || (sc.x > vp.x + vp.width) || (sc.y > vp.y + vp.height)) {
-                s_dragMode = 0;
                 s_dragSel = -1;
-                s_dragMoved = 0;
+                tools_canvas_end_drag();
                 return;
             }
             gX_F32 lx, ly;
             if (!tools_canvas_local(canvas, mx, my, &lx, &ly)) {
-                s_dragMode = 0;
                 s_dragSel = -1;
-                s_dragMoved = 0;
+                tools_canvas_end_drag();
                 return;
             }
             gX_I32 sel = -1;
@@ -1074,65 +1276,58 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
                 s_dragMoved = 0;
             } else {
                 tools_selection_clear();
-                s_dragMode = 0;
                 s_dragSel = -1;
-                s_dragMoved = 0;
+                tools_canvas_end_drag();
             }
         }
     }
-
-    if (!down) {
-        s_dragMode = 0;
-        s_pressCaptured = 0;
-        s_dragUndoPushed = 0;
-        s_dragMoved = 0;
+    if (s_pressCaptured) {
+        if (!down) tools_canvas_end_drag();
         return;
     }
-    //opencode: gesture owned by canvas survives panel crossing (no mid-drag
-    //   kill); gestures born on ImGui never reach the canvas.
-    if (s_pressCaptured) return;
-
     if (s_dragMode && s_dragSel >= 0
         && tools_selection_index(canvas) == s_dragSel) {
         gX_GUI_Element *el = tools_selection_resolve(canvas);
         if (!el) {
-            s_dragMode = 0;
-            s_dragUndoPushed = 0;
-            s_dragMoved = 0;
+            tools_canvas_end_drag();
             return;
         }
         gX_F32 lx, ly;
         if (!tools_canvas_local(canvas, mx, my, &lx, &ly)) {
-            s_dragMode = 0;
-            s_dragUndoPushed = 0;
-            s_dragMoved = 0;
+            tools_canvas_end_drag();
             return;
         }
         gX_F32 dx = lx - s_dragStartMouse.x, dy = ly - s_dragStartMouse.y;
         if (dx != 0.0f || dy != 0.0f) s_dragMoved = 1;
-        if (!s_dragMoved) return;
-        gX_Rectangle r = s_dragStartRect;
-        if (s_dragMode == 1) {
-            r.x = tools_grid(s_dragStartRect.x + dx);
-            r.y = tools_grid(s_dragStartRect.y + dy);
-        } else if (s_dragMode >= 2 && s_dragMode <= 9) {
-            r = tools_resize_rect(s_dragStartRect, s_dragMode, dx, dy);
-        }
-        if (r.x != el->rect.x || r.y != el->rect.y
-            || r.width != el->rect.width || r.height != el->rect.height) {
-            if (!s_dragUndoPushed) {
-                tools_undo_push(canvas);
-                s_dragUndoPushed = 1;
+        if (s_dragMoved) {
+            gX_Rectangle r = s_dragStartRect;
+            if (s_dragMode == 1) {
+                r.x = tools_grid(s_dragStartRect.x + dx);
+                r.y = tools_grid(s_dragStartRect.y + dy);
+            } else if (s_dragMode >= 2 && s_dragMode <= 9) {
+                gX_F32 localDx = dx, localDy = dy;
+                tools_element_delta_to_local(el, dx, dy,
+                    &localDx, &localDy);
+                r = tools_resize_rect(s_dragStartRect, s_dragMode,
+                    localDx, localDy);
             }
-            el->rect = r;
-        }
-        if (el->rect.x != s_dragStartRect.x
-            || el->rect.y != s_dragStartRect.y
-            || el->rect.width != s_dragStartRect.width
-            || el->rect.height != s_dragStartRect.height) {
-            tools_mark_dirty();
+            if (r.x != el->rect.x || r.y != el->rect.y
+                || r.width != el->rect.width || r.height != el->rect.height) {
+                if (!s_dragUndoPushed) {
+                    tools_undo_push(canvas);
+                    s_dragUndoPushed = 1;
+                }
+                el->rect = r;
+            }
+            if (el->rect.x != s_dragStartRect.x
+                || el->rect.y != s_dragStartRect.y
+                || el->rect.width != s_dragStartRect.width
+                || el->rect.height != s_dragStartRect.height) {
+                tools_mark_dirty();
+            }
         }
     }
+    if (!down) tools_canvas_end_drag();
 }
 
 //[ai: idea=GX-I299, reason="apply and update the editor view before native canvas compositing"]
@@ -1144,6 +1339,9 @@ extern "C" gX_I0 gX_Tools_Editor_PreDraw(gX_I0) {
     if (!gX_EditorInput_PopupOwned()) {
         tools_canvas_view(canvas);
         tools_apply_view_transform(canvas);
+    } else {
+        s_panOwned = 0;
+        s_panMoved = 0;
     }
 }
 
@@ -1207,6 +1405,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     gX_F32v2 savedSavedOffset = s_savedCanvasOffset;
     gX_F32 savedZoom = s_viewZoom;
     gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanOwned = s_panOwned;
     gX_I1 savedPanMoved = s_panMoved;
     ImGuiID savedPropertyGesture = s_propertyEditGesture;
     gX_GUI_Canvas canvas = {0};
@@ -1332,6 +1531,60 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
             errors++;
         }
         input.mouse.scroll = 0.0f;
+        //[ai: idea=GX-I300, reason="MMB pan owns its gesture even when the pointer crosses an ImGui panel"]
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
+        tools_test_imgui_frame(NULL, 0.0f, 0.0f, 0.0f, 0.0f);
+        tools_test_imgui_frame((const gX_I8 *)"View panel",
+            100.0f, 60.0f, 300.0f, 200.0f);
+        s_viewZoom = 1.0f;
+        s_viewPan = (gX_F32v2){0.0f, 0.0f};
+        s_panOwned = 0;
+        s_panMoved = 0;
+        input.mouse.coord = (gX_F32v2){250.0f, 250.0f};
+        input.mouse.coordPrev = input.mouse.coord;
+        input.mouse.middleButton.PRESSED = 1;
+        input.mouse.middleButton.DOWN = 1;
+        tools_canvas_view(&canvas);
+        if (!s_panOwned) {
+            gX_TraceLog(gX_LOG_INFO,
+                "IMGUI input fail E: canvas pan did not capture MMB press");
+            errors++;
+        }
+        input.mouse.middleButton.PRESSED = 0;
+        input.mouse.coordPrev = input.mouse.coord;
+        input.mouse.coord = (gX_F32v2){150.0f, 100.0f};
+        tools_canvas_view(&canvas);
+        if (fabsf(s_viewPan.x - (-100.0f)) > 0.02f
+            || fabsf(s_viewPan.y - (-150.0f)) > 0.02f || !s_panMoved) {
+            gX_TraceLog(gX_LOG_INFO,
+                "IMGUI input fail F: pan lost across panel crossing %.1f,%.1f",
+                s_viewPan.x, s_viewPan.y);
+            errors++;
+        }
+        input.mouse.middleButton.DOWN = 0;
+        input.mouse.middleButton.RELEASED = 1;
+        tools_canvas_view(&canvas);
+        if (s_panOwned || s_panMoved) {
+            gX_TraceLog(gX_LOG_INFO,
+                "IMGUI input fail G: pan stayed owned after release");
+            errors++;
+        }
+        input.mouse.middleButton.RELEASED = 0;
+        input.mouse.middleButton.UP = 1;
+        input.mouse.coordPrev = input.mouse.coord;
+        input.mouse.coord = (gX_F32v2){250.0f, 250.0f};
+        tools_canvas_view(&canvas);
+        if (fabsf(s_viewPan.x - (-100.0f)) > 0.02f
+            || fabsf(s_viewPan.y - (-150.0f)) > 0.02f) {
+            gX_TraceLog(gX_LOG_INFO,
+                "IMGUI input fail H: released pan still moved %.1f,%.1f",
+                s_viewPan.x, s_viewPan.y);
+            errors++;
+        }
+        s_viewZoom = 1.0f;
+        s_viewPan = (gX_F32v2){0.0f, 0.0f};
+        s_panOwned = 0;
+        s_panMoved = 0;
         canvas.buffer.loadingState.loaded = false;
         gX_GUI_Canvas_Unload(&canvas);
     }
@@ -1354,6 +1607,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     s_savedCanvasOffset = savedSavedOffset;
     s_viewZoom = savedZoom;
     s_viewPan = savedPan;
+    s_panOwned = savedPanOwned;
     s_panMoved = savedPanMoved;
     maindata.screenWidth = savedScreenW;
     maindata.screenHeight = savedScreenH;
@@ -1388,6 +1642,72 @@ static gX_I0 tools_string_copy(gX_I8 *destination, gX_U32 capacity,
     destination[i] = '\0';
 }
 
+//[ai: idea=GX-I300, reason="canonical path comparison prevents authored-save and overwrite guard bypasses"]
+static gX_I0 tools_path_normalize(const gX_I8 *path, gX_I8 *out,
+    gX_U32 capacity) {
+    if (!out || capacity == 0) return;
+    out[0] = '\0';
+    if (!path || !path[0]) return;
+    char resolved[4096];
+    if (realpath((const char *)path, resolved)) {
+        tools_string_copy(out, capacity, (const gX_I8 *)resolved);
+        return;
+    }
+    const char *raw = (const char *)path;
+    const char *slash = strrchr(raw, '/');
+    char parent[4096];
+    const char *base = raw;
+    if (slash) {
+        size_t dirLen = (size_t)(slash - raw);
+        if (dirLen == 0) {
+            strcpy(parent, "/");
+        } else if (dirLen < sizeof(parent)) {
+            memcpy(parent, raw, dirLen);
+            parent[dirLen] = '\0';
+        } else {
+            parent[0] = '\0';
+        }
+        base = slash + 1;
+    } else {
+        strcpy(parent, ".");
+    }
+    char parentReal[4096];
+    if (parent[0] && base[0] && realpath(parent, parentReal)) {
+        if (strcmp(parentReal, "/") == 0)
+            snprintf((char *)out, capacity, "/%s", base);
+        else
+            snprintf((char *)out, capacity, "%s/%s", parentReal, base);
+        return;
+    }
+    tools_string_copy(out, capacity, path);
+}
+
+static gX_I1 tools_path_same(const gX_I8 *a, const gX_I8 *b) {
+    if (!a || !b || !a[0] || !b[0]) return 0;
+    gX_I8 na[4096], nb[4096];
+    tools_path_normalize(a, na, sizeof(na));
+    tools_path_normalize(b, nb, sizeof(nb));
+    return (na[0] && nb[0] && strcmp((const char *)na, (const char *)nb) == 0)
+        ? 1 : 0;
+}
+
+static gX_I1 tools_path_under_resources(const gX_I8 *path) {
+    if (!path || !path[0]) return 0;
+    if (strncmp((const char *)path, "resources/", 10) == 0) return 1;
+    gX_I8 norm[4096], cwd[4096], prefix[4300];
+    tools_path_normalize(path, norm, sizeof(norm));
+    if (!norm[0] || !getcwd(cwd, sizeof(cwd))) return 0;
+    snprintf((char *)prefix, sizeof(prefix), "%s/resources/", cwd);
+    size_t n = strlen((const char *)prefix);
+    return strncmp((const char *)norm, (const char *)prefix, n) == 0 ? 1 : 0;
+}
+
+static gX_I0 tools_text_sync_length(gX_GUI_Element_Text *text) {
+    if (!text) return;
+    text->text[sizeof(text->text) - 1] = '\0';
+    text->length = (gX_U32)strlen((const char *)text->text);
+}
+
 //opencode: canonical lowercase markup type — the enum String() returns
 //   uppercase (BUTTON); the markup schema is lowercase, and a case mismatch
 //   rebuilt typed elements as plain rects.
@@ -1400,27 +1720,94 @@ static gX_I0 tools_type_lower(gX_I8 *destination, gX_U32 capacity,
     }
 }
 
+static gX_U32 tools_live_text_count(const gX_GUI_Element *el) {
+    if (!el || !el->texts.data || el->texts.amount == 0) return 0;
+    gX_U32 count = 0;
+    for (gX_U32 i = 0; i < el->texts.amount; i++) {
+        if (el->texts.meta && !el->texts.meta[i].USED) continue;
+        count++;
+    }
+    return count;
+}
+
+static const gX_GUI_Element_Text *tools_first_live_text(
+    const gX_GUI_Element *el) {
+    if (!el || !el->texts.data || el->texts.amount == 0) return NULL;
+    const gX_GUI_Element_Text *texts =
+        (const gX_GUI_Element_Text *)el->texts.data;
+    for (gX_U32 i = 0; i < el->texts.amount; i++) {
+        if (el->texts.meta && !el->texts.meta[i].USED) continue;
+        return &texts[i];
+    }
+    return NULL;
+}
+
 static gX_I0 tools_snapshot_element(const gX_GUI_Element *el, gX_MarkupElement *me,
                                     gX_F32 gxDiv, gX_F32 gyDiv) {
     memset(me, 0, sizeof(*me));
     const gX_I8 *ts = gX_GUI_Element_Type_String((gX_I32)el->type);
     tools_type_lower(me->type, sizeof(me->type), ts ? ts : "rect");
     strncpy(me->name, el->name, sizeof(me->name) - 1);
+    strncpy(me->description, el->description, sizeof(me->description) - 1);
     strncpy(me->cssClass, el->cssClass, sizeof(me->cssClass) - 1);
     strncpy(me->cssStyle, el->cssStyle, sizeof(me->cssStyle) - 1);
+    for (gX_U32 mi = 0; mi < 4; mi++) me->margin[mi] = el->margin[mi];
+    me->flexGrow = el->flexGrow;
+    me->flexMin[0] = el->flexMin[0];
+    me->flexMin[1] = el->flexMin[1];
+    me->flexMax[0] = el->flexMax[0];
+    me->flexMax[1] = el->flexMax[1];
+    me->tag = el->tag;
+    me->cornerRadius = el->cornerRadius;
+    me->extrasPresent = 1;
     me->gx = el->rect.x / gxDiv;
     me->gy = el->rect.y / gyDiv;
     me->gw = el->rect.width / gxDiv;
     me->gh = el->rect.height / gyDiv;
     me->color = el->color;
+    me->colorPresent = 1;
+    if (el->textures.amount > 0 && el->textures.data) {
+        const gX_GUI_Element_Texture *tx = (const gX_GUI_Element_Texture *)el->textures.data;
+        if (tx->texturePath[0]) tools_string_copy(me->texture, sizeof(me->texture), tx->texturePath);
+    }
+    if (el->shaders.amount > 0 && el->shaders.data) {
+        const gX_GUI_Element_Shader *sh = (const gX_GUI_Element_Shader *)el->shaders.data;
+        if (sh->fragPath[0]) tools_string_copy(me->shader, sizeof(me->shader), sh->fragPath);
+    }
     me->layer = el->layer;
     me->visible = el->visible ? 1 : 0;
-    if (el->texts.amount > 0 && el->texts.data) {
-        const gX_GUI_Element_Text *t = (const gX_GUI_Element_Text *)el->texts.data;
+    me->scaleX = el->params.scale.x;
+    me->scaleY = el->params.scale.y;
+    me->angle = el->params.angle;
+    me->transformPresent = 1;
+    {
+        gX_GUI_Element_State_Bitmask sb;
+        sb.state = el->state;
+        me->stateBits = sb.bits;
+        me->statePresent = 1;
+        gX_GUI_Element_Rendering_Bitmask rb;
+        rb.rendering = el->stateRendering;
+        me->renderBits = rb.bits;
+        me->renderPresent = 1;
+    }
+    {
+        const gX_GUI_Element_Text *t = tools_first_live_text(el);
+        if (t) {
         tools_string_copy(me->text, sizeof(me->text), t->text);
         me->fontSize = t->fontSize;
+        me->textColor = t->color;
+        me->textOffsetX = t->offset.x;
+        me->textOffsetY = t->offset.y;
+        me->textSpacing = t->spacing;
+        me->textLineSpacing = t->lineSpacing;
+        me->textWrap = t->wrap ? 1 : 0;
+        me->textSdf = t->sdf ? 1 : 0;
+        me->textAutoShrink = t->autoShrink ? 1 : 0;
+        me->textDraw = t->draw ? 1 : 0;
+        me->textPresent = 1;
         me->centerX = el->stateRendering.TEXT_CENTER_X ? 1 : 0;
         me->centerY = el->stateRendering.TEXT_CENTER_Y ? 1 : 0;
+        }
     }
 }
 
@@ -1429,9 +1816,12 @@ static gX_I1 tools_snapshot_children(const gX_GUI_Element *el, gX_MarkupElement 
                                      gX_F32 gxDiv, gX_F32 gyDiv) {
     (void)gxDiv;
     (void)gyDiv;
-    for (gX_U32 i = 1; i < el->texts.amount; i++) {
+    gX_I1 skippedFirst = 0;
+    for (gX_U32 i = 0; i < el->texts.amount; i++) {
         gX_GUI_Element_Text *t = gX_GUI_Element_Text_Get((gX_GUI_Element *)el, i);
-        if (!t || !t->text[0]) continue;
+        if (!t) continue;
+        if (!skippedFirst) { skippedFirst = 1; continue; }
+        if (!t->text[0]) continue;
         if (!me->children.state.INITIALIZED) {
             gX_Heap_Zero(&me->children);
             gX_Heap_SetBlockSize(&me->children, (gX_U32)sizeof(gX_MarkupElement));
@@ -1523,7 +1913,7 @@ static gX_I1 tools_canvas_unsupported(const gX_GUI_Canvas *canvas) {
             || el->shaders.amount || el->shapes.amount || el->sounds.amount
             || el->textures.amount || el->timers.amount || el->textinputs.amount)
             return 1;
-        if (el->texts.amount > 1) return 1;
+        if (tools_live_text_count(el) > 1) return 1;
     }
     return 0;
 }
@@ -1548,7 +1938,7 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
     //ai: the GUI-editor save path also honors the harness guard. Without this
     //   a gate-launched editor could rewrite the shipped markup it verifies.
     if (getenv("GX_NO_SETTINGS_SAVE")
-        && strncmp((const char *)s_savePath, "resources/", 10) == 0) {
+        && tools_path_under_resources(s_savePath)) {
         gX_I8 guardError[384];
         snprintf((char *)guardError, sizeof(guardError),
             "Tools: refusing to overwrite shipped GUI markup under the harness guard: %s",
@@ -1561,13 +1951,45 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
         tools_save_error((const gX_I8 *)"Tools: no target canvas");
         return 1;
     }
+    gX_I1 sameDocument = (s_markupPath[0] && tools_path_same(s_savePath, s_markupPath)) ? 1 : 0;
+    gX_I1 inPlace = sameDocument;
+    //[ai: idea=GX-I300, reason="refuse flat-save inputs the markup builder cannot reconstruct losslessly"]
+    {
+        const gX_GUI_Element *live = (const gX_GUI_Element *)canvas->elements.data;
+        for (gX_U32 i = 0; live && i < canvas->elements.amount; i++) {
+            if (canvas->elements.meta && !canvas->elements.meta[i].USED) continue;
+            const gX_GUI_Element *el = &live[i];
+            if (!inPlace && tools_live_text_count(el) > 1) {
+                tools_save_error((const gX_I8 *)"Tools: save refused — multiple text modules are not representable in flat markup");
+                return 1;
+            }
+            if (!inPlace && (el->layouts.amount > 0 || el->type == gX_GUI_ELEMENT_TYPE_CONTAINER)) {
+                tools_save_error((const gX_I8 *)"Tools: save refused — layout containers are not representable in flat markup");
+                return 1;
+            }
+            if (!isfinite(el->rect.x) || !isfinite(el->rect.y)
+                || !isfinite(el->rect.width) || !isfinite(el->rect.height)
+                || el->rect.x < 0.0f || el->rect.y < 0.0f
+                || el->rect.width <= 0.0f || el->rect.height <= 0.0f) {
+                tools_save_error((const gX_I8 *)"Tools: save refused — off-grid negative or zero-size geometry cannot round-trip through grid markup");
+                return 1;
+            }
+        }
+    }
     gX_Markup markup;
     if (!tools_snapshot_canvas(canvas, &markup)) {
         gX_GUI_Markup_Clear(&markup);
         tools_save_error((const gX_I8 *)"Tools: snapshot failed (128-element limit or allocation error) — file unchanged");
         return 1;
     }
-    gX_I1 inPlace = (s_markupPath[0] && strcmp((const char *)s_savePath, (const char *)s_markupPath) == 0) ? 1 : 0;
+    {
+        gX_U32 total = 0;
+        if (!gX_GUI_Markup_Validate(&markup, &total)) {
+            gX_GUI_Markup_Clear(&markup);
+            tools_save_error((const gX_I8 *)"Tools: snapshot failed (invalid nested markup total/depth) — file unchanged");
+            return 1;
+        }
+    }
     if (inPlace) {
         if (tools_canvas_unsupported(canvas)) {
             gX_GUI_Markup_Clear(&markup);
@@ -1598,8 +2020,18 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
         tools_save_error((const gX_I8 *)"Tools: markup save failed");
         return 1;
     }
-    if (s_guiDirty) gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor saved clean");
-    s_guiDirty = 0;
+    if (!sameDocument && !s_markupPath[0]) {
+        tools_string_copy(s_markupPath, sizeof(s_markupPath), s_savePath);
+        sameDocument = 1;
+    }
+    if (sameDocument) {
+        if (s_guiDirty) gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor saved clean");
+        s_guiDirty = 0;
+    } else {
+        gX_TraceLog(gX_LOG_INFO,
+            "Tools: GUI editor exported flat snapshot; opened document remains %s",
+            s_guiDirty ? "dirty" : "clean");
+    }
     return 0;
 }
 
@@ -1631,11 +2063,12 @@ extern "C" gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0) {
         gX_Color color;
         gX_U32 layer;
     };
-    const struct Fixture fixture[4] = {
+    const struct Fixture fixture[5] = {
         {"snap-panel", gX_GUI_ELEMENT_TYPE_PANEL, {100, 100, 400, 300}, "", 1, {10, 20, 30, 255}, 3},
         {"snap-title", gX_GUI_ELEMENT_TYPE_LABEL, {120, 120, 360, 40}, "Snapshot title", 1, {200, 210, 220, 255}, 2},
         {"snap-button", gX_GUI_ELEMENT_TYPE_BUTTON, {120, 180, 200, 60}, "Press", 1, {40, 80, 160, 255}, 1},
         {"snap-hidden", gX_GUI_ELEMENT_TYPE_RECT, {520, 100, 100, 100}, "", 0, {90, 0, 0, 255}, 0},
+        {"snap-rich", gX_GUI_ELEMENT_TYPE_RECT, {123.5f, 234.25f, 111.1f, 77.7f}, "", 1, {0, 0, 0, 0}, 5},
     };
 
     if (gX_GUI_Canvas_Load(&source) != 0) {
@@ -1643,8 +2076,8 @@ extern "C" gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0) {
         return 1;
     }
     sourceLoaded = true;
-    source.canvasBox = (gX_Rectangle){0, 0, 1024, 768};
-    for (gX_U32 i = 0; i < 4; i++) {
+    source.canvasBox = (gX_Rectangle){0, 0, 1001, 701};
+    for (gX_U32 i = 0; i < 5; i++) {
         gX_I32 slot = gX_GUI_Canvas_Add_Element(&source);
         if (slot < 0) { errors++; continue; }
         gX_GUI_Element *element = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(&source.elements, (gX_U32)slot);
@@ -1659,6 +2092,53 @@ extern "C" gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0) {
             if (gX_GUI_Element_Add_Text(element) == 0) {
                 gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(element, 0);
                 if (text) tools_string_copy(text->text, sizeof(text->text), fixture[i].text);
+            } else {
+                errors++;
+            }
+        }
+        if (strcmp(fixture[i].name, "snap-rich") == 0) {
+            tools_string_copy(element->description, sizeof(element->description),
+                (const gX_I8 *)"rich authoring note");
+            element->margin[0] = 0.25f;
+            element->margin[1] = 0.5f;
+            element->margin[2] = 0.75f;
+            element->margin[3] = 1.0f;
+            element->flexGrow = 2.0f;
+            element->flexMin[0] = 0.5f;
+            element->flexMin[1] = 0.25f;
+            element->flexMax[0] = 6.0f;
+            element->flexMax[1] = 4.0f;
+            element->tag = 42;
+            element->cornerRadius = 7.5f;
+            element->params.scale = (gX_F32v2){1.5f, 0.75f};
+            element->params.angle = 27.5f;
+            element->state.HOVERABLE = 1;
+            element->state.FOCUSABLE = 1;
+            element->state.IGNORE_OCCLUSION = 1;
+            element->stateRendering.RECT_NO_DRAW = 0;
+            element->stateRendering.RECT_DRAW_WIRE = 1;
+            element->stateRendering.TEXT_SHADOW = 1;
+            element->stateRendering.TEXT_CENTER_X = 1;
+            element->stateRendering.GRADIENT_ENABLE = 1;
+            element->stateRendering.GRADIENT_STATE = 2;
+            element->stateRendering.SURFACE_DEPTH = 3;
+            element->stateRendering.TOOLTIP_CURSOR_ONLY = 1;
+            if (gX_GUI_Element_Add_Text(element) == 0) {
+                gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(element, 0);
+                if (text) {
+                    text->text[0] = '\0';
+                    text->fontSize = 19.5f;
+                    text->color = (gX_Color){12, 34, 56, 78};
+                    text->colorOriginal = text->color;
+                    text->offset = (gX_F32v2){-7.25f, 11.5f};
+                    text->spacing = 3;
+                    text->lineSpacing = 1.25f;
+                    text->wrap = 1;
+                    text->sdf = 1;
+                    text->autoShrink = 1;
+                    text->draw = 0;
+                    tools_text_sync_length(text);
+                }
             } else {
                 errors++;
             }
@@ -1711,10 +2191,10 @@ extern "C" gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0) {
                     wanted->name, (gX_I32)found->type, (gX_I32)wanted->type);
                 errors++;
             }
-            if (fabsf(found->rect.x - wanted->rect.x) > 1.0f
-                || fabsf(found->rect.y - wanted->rect.y) > 1.0f
-                || fabsf(found->rect.width - wanted->rect.width) > 1.0f
-                || fabsf(found->rect.height - wanted->rect.height) > 1.0f) {
+            if (fabsf(found->rect.x - wanted->rect.x) > 0.25f
+                || fabsf(found->rect.y - wanted->rect.y) > 0.25f
+                || fabsf(found->rect.width - wanted->rect.width) > 0.25f
+                || fabsf(found->rect.height - wanted->rect.height) > 0.25f) {
                 gX_TraceLog(gX_LOG_INFO, "GUI SNAPSHOT roundtrip FAIL: '%s' rect (%.0f,%.0f,%.0f,%.0f) != (%.0f,%.0f,%.0f,%.0f)",
                     wanted->name, found->rect.x, found->rect.y, found->rect.width, found->rect.height,
                     wanted->rect.x, wanted->rect.y, wanted->rect.width, wanted->rect.height);
@@ -1752,6 +2232,63 @@ extern "C" gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0) {
                     errors++;
                 }
             }
+            if (strcmp(wanted->name, "snap-rich") == 0) {
+                gX_I1 richOk = 1;
+                if (fabsf(found->params.scale.x - wanted->params.scale.x) > 0.001f
+                    || fabsf(found->params.scale.y - wanted->params.scale.y) > 0.001f
+                    || fabsf(found->params.angle - wanted->params.angle) > 0.001f
+                    || strcmp((const char *)found->description,
+                        (const char *)wanted->description) != 0
+                    || fabsf(found->margin[0] - wanted->margin[0]) > 0.001f
+                    || fabsf(found->margin[1] - wanted->margin[1]) > 0.001f
+                    || fabsf(found->margin[2] - wanted->margin[2]) > 0.001f
+                    || fabsf(found->margin[3] - wanted->margin[3]) > 0.001f
+                    || fabsf(found->flexGrow - wanted->flexGrow) > 0.001f
+                    || fabsf(found->flexMin[0] - wanted->flexMin[0]) > 0.001f
+                    || fabsf(found->flexMin[1] - wanted->flexMin[1]) > 0.001f
+                    || fabsf(found->flexMax[0] - wanted->flexMax[0]) > 0.001f
+                    || fabsf(found->flexMax[1] - wanted->flexMax[1]) > 0.001f
+                    || found->tag != wanted->tag
+                    || fabsf(found->cornerRadius - wanted->cornerRadius) > 0.001f)
+                    richOk = 0;
+                if (found->state.HOVERABLE != wanted->state.HOVERABLE
+                    || found->state.FOCUSABLE != wanted->state.FOCUSABLE
+                    || found->state.IGNORE_OCCLUSION != wanted->state.IGNORE_OCCLUSION
+                    || found->state.DISABLED != wanted->state.DISABLED)
+                    richOk = 0;
+                gX_GUI_Element_Rendering_Bitmask fb, wb;
+                fb.rendering = found->stateRendering;
+                wb.rendering = wanted->stateRendering;
+                if (fb.bits != wb.bits) richOk = 0;
+                if (found->texts.amount != 1 || !found->texts.data)
+                    richOk = 0;
+                else if (wanted->texts.amount == 1 && wanted->texts.data) {
+                    const gX_GUI_Element_Text *ft = (const gX_GUI_Element_Text *)found->texts.data;
+                    const gX_GUI_Element_Text *wt = (const gX_GUI_Element_Text *)wanted->texts.data;
+                    if (strcmp((const char *)ft->text, (const char *)wt->text) != 0
+                        || ft->length != wt->length
+                        || fabsf(ft->fontSize - wt->fontSize) > 0.001f
+                        || fabsf(ft->offset.x - wt->offset.x) > 0.001f
+                        || fabsf(ft->offset.y - wt->offset.y) > 0.001f
+                        || ft->spacing != wt->spacing
+                        || fabsf(ft->lineSpacing - wt->lineSpacing) > 0.001f
+                        || (ft->wrap != 0) != (wt->wrap != 0)
+                        || (ft->sdf != 0) != (wt->sdf != 0)
+                        || (ft->autoShrink != 0) != (wt->autoShrink != 0)
+                        || (ft->draw != 0) != (wt->draw != 0)
+                        || ft->color.r != wt->color.r || ft->color.g != wt->color.g
+                        || ft->color.b != wt->color.b || ft->color.a != wt->color.a
+                        || ft->colorOriginal.r != wt->colorOriginal.r
+                        || ft->colorOriginal.a != wt->colorOriginal.a)
+                        richOk = 0;
+                }
+                if (!richOk) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI SNAPSHOT roundtrip FAIL: rich properties lost (render %u/%u)",
+                        (unsigned)fb.bits, (unsigned)wb.bits);
+                    errors++;
+                }
+            }
         }
     }
 
@@ -1779,12 +2316,55 @@ static gX_I0 tools_add_element(gX_I32 kind) {
     if (!el) return;
     el->rect = (gX_Rectangle){ 200, 200, 300, 60 };
     el->visible = 1;
+    const gX_I8 *defaultName = (const gX_I8 *)"rect";
+    const gX_I8 *defaultText = NULL;
     switch (kind) {
-        case 1: el->type = gX_GUI_ELEMENT_TYPE_LABEL;  break;
-        case 2: el->type = gX_GUI_ELEMENT_TYPE_BUTTON; gX_GUI_Element_MakeClickable(el); break;
-        case 3: el->type = gX_GUI_ELEMENT_TYPE_PANEL;  break;
-        case 4: el->type = gX_GUI_ELEMENT_TYPE_TEXTURE; break;
-        default: el->type = gX_GUI_ELEMENT_TYPE_RECT;  break;
+        case 1:
+            el->type = gX_GUI_ELEMENT_TYPE_LABEL;
+            defaultName = (const gX_I8 *)"label";
+            defaultText = (const gX_I8 *)"Label";
+            break;
+        case 2:
+            el->type = gX_GUI_ELEMENT_TYPE_BUTTON;
+            gX_GUI_Element_MakeClickable(el);
+            defaultName = (const gX_I8 *)"button";
+            defaultText = (const gX_I8 *)"Button";
+            el->stateRendering.TEXT_CENTER_X = true;
+            el->stateRendering.TEXT_CENTER_Y = true;
+            break;
+        case 3:
+            el->type = gX_GUI_ELEMENT_TYPE_PANEL;
+            defaultName = (const gX_I8 *)"panel";
+            break;
+        case 4:
+            el->type = gX_GUI_ELEMENT_TYPE_TEXTURE;
+            defaultName = (const gX_I8 *)"texture";
+            break;
+        case 5:
+            el->type = gX_GUI_ELEMENT_TYPE_CONTAINER;
+            defaultName = (const gX_I8 *)"container";
+            el->rect.width = 320.0f;
+            el->rect.height = 200.0f;
+            if (gX_GUI_Element_Add_Layout(el) != 0) {
+                gX_GUI_Canvas_Remove_Element(canvas, (gX_U32)idx);
+                return;
+            }
+            break;
+        default:
+            el->type = gX_GUI_ELEMENT_TYPE_RECT;
+            break;
+    }
+    tools_string_copy(el->name, sizeof(el->name), defaultName);
+    if (defaultText) {
+        if (gX_GUI_Element_Add_Text(el) != 0) {
+            gX_GUI_Canvas_Remove_Element(canvas, (gX_U32)idx);
+            return;
+        }
+        gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(el, 0);
+        if (text) {
+            tools_string_copy(text->text, sizeof(text->text), defaultText);
+            tools_text_sync_length(text);
+        }
     }
     tools_selection_set(canvas, idx);
     tools_mark_dirty();
@@ -1806,16 +2386,25 @@ static gX_I0 tools_duplicate_element(gX_I32 idx) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
     if (!canvas) return;
     if (idx < 0 || (gX_U32)idx >= canvas->elements.amount) return;
-    gX_GUI_Element *src = &((gX_GUI_Element *)canvas->elements.data)[idx];
+    gX_GUI_Element *src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)idx);
+    if (!src || !canvas->elements.meta || !canvas->elements.meta[idx].USED)
+        return;
     tools_undo_push(canvas);
     gX_I32 nidx = gX_GUI_Canvas_Add_Element(canvas);
     if (nidx < 0) return;
-    gX_GUI_Element *dst = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(&canvas->elements, (gX_U32)nidx);
-    if (!dst) return;
-    //opencode: v0.6.7 — clone struct + deep-copy ALL sub-heaps (+16px).
-    //   The old texts-only copy aliased shapes/shaders (editing the copy
-    //   edited the original); generic copy also makes undo teardown safe.
-    tools_element_deep_copy(dst, src);
+    //[ai: idea=GX-I300, reason="heap growth on Add invalidates the source pointer; reacquire both slots"]
+    src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)idx);
+    gX_GUI_Element *dst = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)nidx);
+    if (!src || !dst || !tools_element_deep_copy(dst, src)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "Tools: duplicate failed (allocation) element %i", idx);
+        if (dst) tools_element_sub_free(dst);
+        gX_GUI_Canvas_Remove_Element(canvas, (gX_U32)nidx);
+        return;
+    }
     dst->rect.x += 16.0f;
     dst->rect.y += 16.0f;
     tools_selection_set(canvas, nidx);
@@ -1831,7 +2420,13 @@ static gX_I0 tools_panel_tree(gX_GUI_Canvas *canvas) {
     gX_I32 selectionIndex = tools_selection_index(canvas);
     if (!ImGui::CollapsingHeader("Elements", ImGuiTreeNodeFlags_DefaultOpen)) return;
     const gX_GUI_Element *elems = (const gX_GUI_Element *)canvas->elements.data;
-    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+    //[ai: idea=GX-I300, reason="tree lists live slots in topmost draw order, never dead heap holes"]
+    gX_U32 order[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+    gX_U32 count = 0;
+    gX_GUI_Canvas_BuildDrawOrder(canvas, order,
+        gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS, &count);
+    for (gX_U32 oi = count; oi > 0; oi--) {
+        gX_U32 i = order[oi - 1];
         const gX_GUI_Element *el = &elems[i];
         //opencode: v0.6.6 — substring filter (empty matches all)
         if (s_treeFilter[0]) {
@@ -1856,7 +2451,7 @@ static gX_I0 tools_panel_tree(gX_GUI_Canvas *canvas) {
             const gX_GUI_Element_Text *text =
                 (const gX_GUI_Element_Text *)el->texts.data;
             if (text->text[0]) {
-                snprintf((char *)fallbackName, sizeof(fallbackName), "\"%s\"",
+                snprintf((char *)fallbackName, sizeof(fallbackName), "\"%.110s\"",
                     (const char *)text->text);
                 displayName = fallbackName;
             }
@@ -2046,6 +2641,42 @@ static gX_I1 tools_color_edit4(gX_GUI_Canvas *canvas, const gX_I8 *label,
     return changed;
 }
 
+static gX_I1 tools_property_text_field(gX_GUI_Canvas *canvas,
+    const gX_I8 *label, const gX_I8 *hint, gX_I8 *target, gX_U32 capacity) {
+    if (!target || capacity == 0) return 0;
+    gX_I8 buffer[256];
+    gX_U32 cap = capacity;
+    if (cap > sizeof(buffer)) cap = (gX_U32)sizeof(buffer);
+    tools_string_copy(buffer, cap, target);
+    ImGuiID key = ImGui::GetID(label);
+    gX_I1 changed = hint
+        ? ImGui::InputTextWithHint(label, hint, (char *)buffer, cap)
+        : ImGui::InputText(label, (char *)buffer, cap);
+    if (!changed) return 0;
+    tools_property_begin_edit(canvas, key);
+    tools_string_copy(target, capacity, buffer);
+    return 1;
+}
+
+static const gX_GUI_Element *tools_layout_parent(const gX_GUI_Canvas *canvas,
+    const gX_GUI_Element *el) {
+    if (!canvas || !el || !canvas->elements.data) return NULL;
+    const gX_GUI_Element *elements = (const gX_GUI_Element *)canvas->elements.data;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (canvas->elements.meta && !canvas->elements.meta[i].USED) continue;
+        const gX_GUI_Element *parent = &elements[i];
+        if (parent == el || parent->layouts.amount == 0 || !parent->layouts.data)
+            continue;
+        const gX_GUI_Element_Layout *layout =
+            (const gX_GUI_Element_Layout *)parent->layouts.data;
+        for (gX_U32 c = 0; c < layout->childCount
+            && c < gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN; c++) {
+            if ((gX_U32)layout->children[c] == el->id) return parent;
+        }
+    }
+    return NULL;
+}
+
 static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
     gX_GUI_Element *el = tools_selection_resolve(canvas);
     //ai: the slim 175% dock clips "Properties"; keep a readable header.
@@ -2063,116 +2694,347 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         return;
     }
     {
-        gX_I8 nameBuf[gX_GUI_ELEMENT_NAMEBFR_SIZE];
-        snprintf((char *)nameBuf, sizeof(nameBuf), "%s",
-            (const char *)el->name);
-        ImGuiID nameKey = ImGui::GetID("##name");
-        if (ImGui::InputTextWithHint("##name", "name", (char *)nameBuf,
-                sizeof(nameBuf))) {
-            tools_property_begin_edit(canvas, nameKey);
-            strncpy((char *)el->name, (const char *)nameBuf,
-                sizeof(el->name) - 1);
-            el->name[sizeof(el->name) - 1] = '\0';
+        ToolsUIIdScope core("props.core");
+        const gX_I8 *typeName = gX_GUI_Element_Type_String((gX_I32)el->type);
+        ImGui::TextDisabled("type: %s  id: %u",
+            typeName ? (const char *)typeName : "UNKNOWN", el->id);
+        if (canvas->cssSheetCount > 0 || el->cssClass[0] || el->cssStyle[0]) {
+            ImGui::TextDisabled("CSS active: live values may be overridden");
+            ImGui::SetItemTooltip("%u sheet(s)%s%s. CSS resolves every frame; inline style beats class rules.",
+                canvas->cssSheetCount,
+                el->cssClass[0] ? ", class matched" : "",
+                el->cssStyle[0] ? ", inline style present" : "");
+        }
+        if (el->type == gX_GUI_ELEMENT_TYPE_CONTAINER || el->layouts.amount > 0) {
+            ImGui::TextDisabled("Layout container: children resolve positions");
+            ImGui::SetItemTooltip("Flat markup export is unavailable for layout containers.");
+        }
+        tools_property_text_field(canvas, "##name", "name",
+            el->name, sizeof(el->name));
+        tools_property_text_field(canvas, "##desc", "description",
+            el->description, sizeof(el->description));
+        tools_property_text_field(canvas, "##class", "class",
+            el->cssClass, sizeof(el->cssClass));
+        tools_property_text_field(canvas, "##style", "style",
+            el->cssStyle, sizeof(el->cssStyle));
+        tools_property_drag_float(canvas, "x", &el->rect.x,
+            1.0f, -2048.0f, 2048.0f, "%.0f");
+        ImGui::SetItemTooltip("Left edge, canvas pixels. Arrows nudge; drag on canvas to move.");
+        tools_property_drag_float(canvas, "y", &el->rect.y,
+            1.0f, -2048.0f, 2048.0f, "%.0f");
+        ImGui::SetItemTooltip("Top edge, canvas pixels.");
+        tools_property_drag_float(canvas, "w", &el->rect.width,
+            1.0f, 0.0f, 2048.0f, "%.0f");
+        ImGui::SetItemTooltip("Width, canvas pixels. White squares on canvas resize.");
+        tools_property_drag_float(canvas, "h", &el->rect.height,
+            1.0f, 0.0f, 2048.0f, "%.0f");
+        ImGui::SetItemTooltip("Height, canvas pixels.");
+        const gX_GUI_Element *layoutParent = tools_layout_parent(canvas, el);
+        if (layoutParent) {
+            ImGui::TextDisabled("layout child of %s: x/y/w/h resolve in container",
+                layoutParent->name[0] ? (const char *)layoutParent->name : "(container)");
+            ImGui::SetItemTooltip("Container layout rewrites this child's rect each frame; edit the container or margins in Layout.");
+        }
+        gX_F32 gxDiv = canvas->canvasBox.width > 0.0f
+            ? canvas->canvasBox.width / 8.0f : 1.0f;
+        gX_F32 gyDiv = canvas->canvasBox.height > 0.0f
+            ? canvas->canvasBox.height / 8.0f : 1.0f;
+        ImGui::TextDisabled("grid: %.2f, %.2f  %.2f x %.2f",
+            el->rect.x / gxDiv, el->rect.y / gyDiv,
+            el->rect.width / gxDiv, el->rect.height / gyDiv);
+        ImGui::SetItemTooltip("Markup gx, gy, gw, gh (8x8 grid units).");
+        tools_color_edit4(canvas, "color", &el->color,
+            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
+        ImGui::SetItemTooltip("Fill color + opacity. Transparent (A=0) hides the box but keeps children.");
+        tools_property_drag_float(canvas, "Scl X", &el->params.scale.x,
+            0.01f, 0.1f, 10.0f, "%.2f");
+        ImGui::SetItemTooltip("Horizontal size multiplier around center (1 = off). Rects, SDF surfaces and textures scale; text layout does not.");
+        tools_property_drag_float(canvas, "Scl Y", &el->params.scale.y,
+            0.01f, 0.1f, 10.0f, "%.2f");
+        ImGui::SetItemTooltip("Vertical size multiplier around center (1 = off).");
+        tools_property_drag_float(canvas, "Ang", &el->params.angle,
+            0.5f, -360.0f, 360.0f, "%.1f");
+        ImGui::SetItemTooltip("Rotation in degrees. Texture elements rotate; scripts can read params.angle.");
+        {
+            bool visible = el->visible != 0;
+            if (tools_property_checkbox(canvas, "visible", &visible))
+                el->visible = visible ? 1 : 0;
+        }
+        ImGui::SetItemTooltip("Uncheck to hide (stays in list, skipped by hit-test).");
+        gX_I32 layer = (gX_I32)el->layer;
+        if (tools_property_drag_int(canvas, "Lyr", &layer, 1, 0, 255))
+            el->layer = (gX_U8)layer;
+        tools_property_drag_float(canvas, "cornerRadius", &el->cornerRadius,
+            0.25f, -1.0f, 64.0f, "%.1f");
+        ImGui::SetItemTooltip("-1 inherits theme corner radius; >= 0 overrides SDF corners.");
+        tools_property_drag_int(canvas, "tag", &el->tag, 1, 0, 65535);
+        ImGui::SetItemTooltip("User-defined group tag (0 = unset).");
+    }
+
+    {
+        ToolsUIIdScope section("props.layout");
+        if (ImGui::CollapsingHeader("layout")) {
+            ImGui::TextDisabled("Box-model values in grid units (8x8 grid).");
+            tools_property_drag_float(canvas, "margin top", &el->margin[0],
+                0.05f, -8.0f, 8.0f, "%.2f");
+            tools_property_drag_float(canvas, "margin right", &el->margin[1],
+                0.05f, -8.0f, 8.0f, "%.2f");
+            tools_property_drag_float(canvas, "margin bottom", &el->margin[2],
+                0.05f, -8.0f, 8.0f, "%.2f");
+            tools_property_drag_float(canvas, "margin left", &el->margin[3],
+                0.05f, -8.0f, 8.0f, "%.2f");
+            tools_property_drag_float(canvas, "flex grow", &el->flexGrow,
+                0.05f, 0.0f, 32.0f, "%.2f");
+            tools_property_drag_float(canvas, "flex min w", &el->flexMin[0],
+                0.05f, 0.0f, 64.0f, "%.2f");
+            tools_property_drag_float(canvas, "flex min h", &el->flexMin[1],
+                0.05f, 0.0f, 64.0f, "%.2f");
+            tools_property_drag_float(canvas, "flex max w", &el->flexMax[0],
+                0.05f, 0.0f, 64.0f, "%.2f");
+            tools_property_drag_float(canvas, "flex max h", &el->flexMax[1],
+                0.05f, 0.0f, 64.0f, "%.2f");
+            ImGui::SetItemTooltip("Flex values apply only inside layout containers.");
+            gX_GUI_Element_Layout *layout = NULL;
+            if (el->layouts.amount > 0 && el->layouts.data)
+                layout = gX_GUI_Element_Layout_Get(el, 0);
+            if (layout) {
+                ImGui::Separator();
+                ImGui::TextDisabled("Container layout (not flat-exportable)");
+                const char *displayNames[] = { "Block", "Flex row", "Flex column" };
+                gX_I32 displayIdx = layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW
+                    ? 1 : (layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL ? 2 : 0);
+                if (ImGui::Combo("display", &displayIdx, displayNames, 3)) {
+                    tools_property_begin_edit(canvas, ImGui::GetID("display"));
+                    layout->display = displayIdx == 1 ? gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW
+                        : (displayIdx == 2 ? gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL
+                        : gX_GUI_ELEMENT_LAYOUT_DISPLAY_BLOCK);
+                }
+                const char *justifyNames[] = { "Start", "Center", "End", "Space between" };
+                gX_I32 justifyIdx = layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER ? 1
+                    : (layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_END ? 2
+                    : (layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_SPACE_BETWEEN ? 3 : 0));
+                if (ImGui::Combo("justify", &justifyIdx, justifyNames, 4)) {
+                    tools_property_begin_edit(canvas, ImGui::GetID("justify"));
+                    layout->justify = justifyIdx == 1 ? gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER
+                        : (justifyIdx == 2 ? gX_GUI_ELEMENT_LAYOUT_JUSTIFY_END
+                        : (justifyIdx == 3 ? gX_GUI_ELEMENT_LAYOUT_JUSTIFY_SPACE_BETWEEN
+                        : gX_GUI_ELEMENT_LAYOUT_JUSTIFY_START));
+                }
+                const char *alignNames[] = { "Start", "Center", "End", "Stretch" };
+                gX_I32 alignIdx = layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_CENTER ? 1
+                    : (layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_END ? 2
+                    : (layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH ? 3 : 0));
+                if (ImGui::Combo("align", &alignIdx, alignNames, 4)) {
+                    tools_property_begin_edit(canvas, ImGui::GetID("align"));
+                    layout->align = alignIdx == 1 ? gX_GUI_ELEMENT_LAYOUT_ALIGN_CENTER
+                        : (alignIdx == 2 ? gX_GUI_ELEMENT_LAYOUT_ALIGN_END
+                        : (alignIdx == 3 ? gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH
+                        : gX_GUI_ELEMENT_LAYOUT_ALIGN_START));
+                }
+                tools_property_drag_float(canvas, "gap", &layout->gap,
+                    0.05f, 0.0f, 32.0f, "%.2f");
+                tools_property_drag_float(canvas, "padding top", &layout->padding[0],
+                    0.05f, 0.0f, 32.0f, "%.2f");
+                tools_property_drag_float(canvas, "padding right", &layout->padding[1],
+                    0.05f, 0.0f, 32.0f, "%.2f");
+                tools_property_drag_float(canvas, "padding bottom", &layout->padding[2],
+                    0.05f, 0.0f, 32.0f, "%.2f");
+                tools_property_drag_float(canvas, "padding left", &layout->padding[3],
+                    0.05f, 0.0f, 32.0f, "%.2f");
+                bool wrap = layout->wrap != 0;
+                if (tools_property_checkbox(canvas, "wrap", &wrap))
+                    layout->wrap = wrap ? 1 : 0;
+            }
         }
     }
-    tools_property_drag_float(canvas, "x", &el->rect.x,
-        1.0f, -2048.0f, 2048.0f, "%.0f");
-    ImGui::SetItemTooltip("Left edge, canvas pixels. Arrows nudge; drag on canvas to move.");
-    tools_property_drag_float(canvas, "y", &el->rect.y,
-        1.0f, -2048.0f, 2048.0f, "%.0f");
-    ImGui::SetItemTooltip("Top edge, canvas pixels.");
-    tools_property_drag_float(canvas, "w", &el->rect.width,
-        1.0f, 0.0f, 2048.0f, "%.0f");
-    ImGui::SetItemTooltip("Width, canvas pixels. White squares on canvas resize.");
-    tools_property_drag_float(canvas, "h", &el->rect.height,
-        1.0f, 0.0f, 2048.0f, "%.0f");
-    ImGui::SetItemTooltip("Height, canvas pixels.");
-    tools_color_edit4(canvas, "color", &el->color,
-        ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
-    ImGui::SetItemTooltip("Fill color + opacity. Transparent (A=0) hides the box but keeps children.");
-    if (tools_property_drag_float(canvas, "Scl", &el->params.scale.x,
-            0.01f, 0.1f, 10.0f, "%.2f"))
-        el->params.scale.y = el->params.scale.x;
-    ImGui::SetItemTooltip("Size multiplier around center (1 = off). Used by hover pulse.");
-    tools_property_drag_float(canvas, "Ang", &el->params.angle,
-        0.5f, -360.0f, 360.0f, "%.1f");
-    ImGui::SetItemTooltip("Rotation, degrees.");
-    {
-        bool visible = el->visible != 0;
-        if (tools_property_checkbox(canvas, "visible", &visible))
-            el->visible = visible ? 1 : 0;
-    }
-    ImGui::SetItemTooltip("Uncheck to hide (stays in list, skipped by hit-test).");
-
-    gX_I32 layer = (gX_I32)el->layer;
-    if (tools_property_drag_int(canvas, "Lyr", &layer, 1, 0, 255))
-        el->layer = (gX_U8)layer;
 
     //opencode: v0.6.8 — flag groups collapsed by default (declutter).
-    if (ImGui::CollapsingHeader("state")) {
-        gX_GUI_Element_State_Bitmask sb;
-        sb.state = el->state;
-        bool v;
-        v = sb.state.HOVERABLE;
-        if (tools_property_checkbox(canvas, "HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; }
-        ImGui::SetItemTooltip("Mouse-over highlights the element. Needed for tooltips.");
-        v = sb.state.FOCUSABLE;
-        if (tools_property_checkbox(canvas, "FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; }
-        ImGui::SetItemTooltip("Keyboard/gamepad can focus it (Tab / focus ring).");
-        v = sb.state.CLICKABLE_LEFT;
-        if (tools_property_checkbox(canvas, "CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; }
-        ImGui::SetItemTooltip("Left-click runs its action. Without this, clicks pass through.");
-        v = sb.state.PRESSABLE_LEFT;
-        if (tools_property_checkbox(canvas, "PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; }
-        ImGui::SetItemTooltip("Hold-left shows the pressed (darkened) state.");
-        v = sb.state.DISABLED;
-        if (tools_property_checkbox(canvas, "DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; }
-        ImGui::SetItemTooltip("Greyed out at 40%% alpha; ignores input.");
-    }
-
-    if (ImGui::CollapsingHeader("Render")) {
-        gX_GUI_Element_Rendering_Bitmask rb;
-        rb.rendering = el->stateRendering;
-        bool v;
-        v = rb.rendering.TEXT_CENTER_X;
-        if (tools_property_checkbox(canvas, "TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; }
-        ImGui::SetItemTooltip("Center text horizontally in the box.");
-        v = rb.rendering.TEXT_CENTER_Y;
-        if (tools_property_checkbox(canvas, "TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; }
-        ImGui::SetItemTooltip("Center text vertically in the box.");
-        v = rb.rendering.TEXT_SHADOW;
-        if (tools_property_checkbox(canvas, "TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; }
-        ImGui::SetItemTooltip("Soft dark copy behind text for readability.");
-        v = rb.rendering.RECT_DRAW_WIRE;
-        if (tools_property_checkbox(canvas, "RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; }
-        ImGui::SetItemTooltip("Outline only, no fill. Good for guides and frames.");
-        v = rb.rendering.RECT_NO_DRAW;
-        if (tools_property_checkbox(canvas, "RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; }
-        ImGui::SetItemTooltip("Skip the box; draw children only (text/shapes still show).");
-    }
-
-    if (ImGui::CollapsingHeader("text")) {
-    if (el->texts.amount > 0 && el->texts.data) {
-        gX_GUI_Element_Text *t = (gX_GUI_Element_Text *)el->texts.data;
-        gX_I8 textBuf[gX_GUI_ELEMENT_TEXT_MAX];
-        snprintf((char *)textBuf, sizeof(textBuf), "%s",
-            (const char *)t->text);
-        ImGuiID textKey = ImGui::GetID("text");
-        if (ImGui::InputText("text", (char *)textBuf, sizeof(textBuf))) {
-            tools_property_begin_edit(canvas, textKey);
-            strncpy((char *)t->text, (const char *)textBuf,
-                sizeof(t->text) - 1);
-            t->text[sizeof(t->text) - 1] = '\0';
+    {
+        ToolsUIIdScope section("props.state");
+        if (ImGui::CollapsingHeader("state")) {
+            gX_GUI_Element_State_Bitmask sb;
+            sb.state = el->state;
+            bool v;
+            v = sb.state.HOVERABLE;
+            if (tools_property_checkbox(canvas, "HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Mouse-over highlights the element. Needed for tooltips.");
+            v = sb.state.TOGGLEABLE;
+            if (tools_property_checkbox(canvas, "TOGGLEABLE", &v)) { sb.state.TOGGLEABLE = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Click toggles the element's toggled state.");
+            v = sb.state.FOCUSABLE;
+            if (tools_property_checkbox(canvas, "FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Keyboard/gamepad can focus it (Tab / focus ring).");
+            v = sb.state.CLICKABLE_LEFT;
+            if (tools_property_checkbox(canvas, "CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Left-click runs its action. Without this, clicks pass through.");
+            v = sb.state.PRESSABLE_LEFT;
+            if (tools_property_checkbox(canvas, "PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Hold-left shows the pressed (darkened) state.");
+            v = sb.state.DRAGGABLE_LEFT;
+            if (tools_property_checkbox(canvas, "DRAGGABLE_LEFT", &v)) { sb.state.DRAGGABLE_LEFT = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Left-drag can move the element.");
+            v = sb.state.IGNORE_OCCLUSION;
+            if (tools_property_checkbox(canvas, "IGNORE_OCCLUSION", &v)) { sb.state.IGNORE_OCCLUSION = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Pointer picking skips this element's rect.");
+            v = sb.state.DISABLED;
+            if (tools_property_checkbox(canvas, "DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; }
+            ImGui::SetItemTooltip("Greyed out at 40%% alpha; ignores input.");
         }
-        tools_property_drag_float(canvas, "fontSize", &t->fontSize,
-            1.0f, 1.0f, 256.0f, "%.0f");
-        ImGui::SetItemTooltip("Text height in pixels.");
-        tools_color_edit4(canvas, "text color", &t->color,
-            ImGuiColorEditFlags_NoInputs);
-        ImGui::SetItemTooltip("Text fill color + opacity.");
-    } else {
-        ImGui::TextDisabled("no text module (type RECT)");
     }
+
+    {
+        ToolsUIIdScope section("props.render");
+        if (ImGui::CollapsingHeader("Render")) {
+            gX_GUI_Element_Rendering_Bitmask rb;
+            rb.rendering = el->stateRendering;
+            bool v;
+            v = rb.rendering.RECT_NO_DRAW;
+            if (tools_property_checkbox(canvas, "RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Skip the box; draw children only (text/shapes still show).");
+            v = rb.rendering.RECT_DRAW_WIRE;
+            if (tools_property_checkbox(canvas, "RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Outline only, no fill. Good for guides and frames.");
+            v = rb.rendering.RECT_SDF_SURFACE;
+            if (tools_property_checkbox(canvas, "RECT_SDF_SURFACE", &v)) { rb.rendering.RECT_SDF_SURFACE = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Render the rect through the SDF widget shader.");
+            v = rb.rendering.RECT_AUTO_WIDTH;
+            if (tools_property_checkbox(canvas, "RECT_AUTO_WIDTH", &v)) { rb.rendering.RECT_AUTO_WIDTH = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Auto-size element width to text content.");
+            v = rb.rendering.RECT_AUTO_HEIGHT;
+            if (tools_property_checkbox(canvas, "RECT_AUTO_HEIGHT", &v)) { rb.rendering.RECT_AUTO_HEIGHT = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Auto-size element height to text content.");
+            v = rb.rendering.TEXT_CENTER_X;
+            if (tools_property_checkbox(canvas, "TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Center text horizontally in the box.");
+            v = rb.rendering.TEXT_CENTER_Y;
+            if (tools_property_checkbox(canvas, "TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Center text vertically in the box.");
+            v = rb.rendering.TEXT_SHADOW;
+            if (tools_property_checkbox(canvas, "TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Soft dark copy behind text for readability.");
+            v = rb.rendering.TEXT_SIZE_RELATIVE;
+            if (tools_property_checkbox(canvas, "TEXT_SIZE_RELATIVE", &v)) { rb.rendering.TEXT_SIZE_RELATIVE = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Scale text with element size.");
+            v = rb.rendering.GRADIENT_ENABLE;
+            if (tools_property_checkbox(canvas, "GRADIENT_ENABLE", &v)) { rb.rendering.GRADIENT_ENABLE = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Enable the element gradient fill.");
+            const char *gradNames[] = { "Vertical", "Horizontal", "Four point" };
+            gX_I32 gradState = (gX_I32)rb.rendering.GRADIENT_STATE;
+            if (gradState < 0 || gradState > 2) gradState = 0;
+            if (ImGui::Combo("Gradient", &gradState, gradNames, 3)) {
+                tools_property_begin_edit(canvas, ImGui::GetID("Gradient"));
+                rb.rendering.GRADIENT_STATE = (gX_U32)gradState;
+                el->stateRendering = rb.rendering;
+            }
+            const char *depthNames[] = {
+                "Inherit theme", "None", "Horizon", "Metallic"
+            };
+            gX_I32 depthMode = (gX_I32)rb.rendering.SURFACE_DEPTH;
+            if (depthMode < 0 || depthMode > 3) depthMode = 0;
+            if (ImGui::Combo("Surface depth", &depthMode, depthNames, 4)) {
+                tools_property_begin_edit(canvas, ImGui::GetID("Surface depth"));
+                rb.rendering.SURFACE_DEPTH = (gX_U32)depthMode;
+                el->stateRendering = rb.rendering;
+            }
+            ImGui::SetItemTooltip("Per-element surface depth profile override.");
+            v = rb.rendering.TEXTURE_3D;
+            if (tools_property_checkbox(canvas, "TEXTURE_3D", &v)) { rb.rendering.TEXTURE_3D = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Texture module uses the 3D transform path.");
+            v = rb.rendering.TEXTURE_CUSTOM_PARAMS;
+            if (tools_property_checkbox(canvas, "TEXTURE_CUSTOM_PARAMS", &v)) { rb.rendering.TEXTURE_CUSTOM_PARAMS = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Texture module uses per-texture draw parameters.");
+            v = rb.rendering.SHAPE_PARENTCOLOR;
+            if (tools_property_checkbox(canvas, "SHAPE_PARENTCOLOR", &v)) { rb.rendering.SHAPE_PARENTCOLOR = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Shape tint follows the parent element color.");
+            v = rb.rendering.TOOLTIP_CURSOR_ONLY;
+            if (tools_property_checkbox(canvas, "TOOLTIP_CURSOR_ONLY", &v)) { rb.rendering.TOOLTIP_CURSOR_ONLY = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Tooltip shows for pointer hover only, not keyboard focus.");
+            v = rb.rendering.USE_MATRIX;
+            if (tools_property_checkbox(canvas, "USE_MATRIX", &v)) { rb.rendering.USE_MATRIX = v; el->stateRendering = rb.rendering; }
+            ImGui::SetItemTooltip("Use the element matrix for 3D texture draws.");
+        }
+    }
+
+    {
+        ToolsUIIdScope section("props.text");
+        if (ImGui::CollapsingHeader("text")) {
+            ToolsUIIdScope body("body");
+            if (el->texts.amount == 0 || !el->texts.data) {
+                ImGui::TextDisabled("no text module (type RECT)");
+            } else {
+                gX_U32 liveTexts = tools_live_text_count(el);
+                for (gX_U32 ti = 0; ti < el->texts.amount; ti++) {
+                    gX_GUI_Element_Text *t = gX_GUI_Element_Text_Get(el, ti);
+                    if (!t) continue;
+                    ToolsUIIdScope module((gX_I32)ti);
+                    if (liveTexts > 1)
+                        ImGui::TextDisabled("text module %u", ti + 1);
+                    //[ai: idea=GX-I300, reason="keep derived text length and original color in sync with property edits"]
+                    if (tools_property_text_field(canvas, "text", NULL,
+                            t->text, sizeof(t->text)))
+                        tools_text_sync_length(t);
+                    tools_property_drag_float(canvas, "fontSize", &t->fontSize,
+                        1.0f, 1.0f, 256.0f, "%.0f");
+                    ImGui::SetItemTooltip("Text height in pixels.");
+                    if (tools_color_edit4(canvas, "text color", &t->color,
+                            ImGuiColorEditFlags_NoInputs))
+                        t->colorOriginal = t->color;
+                    ImGui::SetItemTooltip("Text fill color + opacity.");
+                    tools_property_drag_float(canvas, "offset x", &t->offset.x,
+                        0.5f, -512.0f, 512.0f, "%.1f");
+                    tools_property_drag_float(canvas, "offset y", &t->offset.y,
+                        0.5f, -512.0f, 512.0f, "%.1f");
+                    ImGui::SetItemTooltip("Text offset from the element rect origin.");
+                    gX_I32 spacing = t->spacing;
+                    if (tools_property_drag_int(canvas, "spacing", &spacing,
+                            1, -64, 64))
+                        t->spacing = spacing;
+                    tools_property_drag_float(canvas, "lineSpacing", &t->lineSpacing,
+                        0.01f, 0.0f, 4.0f, "%.2f");
+                    ImGui::SetItemTooltip("Extra line height multiplier (0 = default).");
+                    bool draw = t->draw != 0;
+                    if (tools_property_checkbox(canvas, "draw", &draw))
+                        t->draw = draw ? 1 : 0;
+                    ImGui::SetItemTooltip("Draw this text module.");
+                    bool wrap = t->wrap != 0;
+                    if (tools_property_checkbox(canvas, "wrap", &wrap))
+                        t->wrap = wrap ? 1 : 0;
+                    ImGui::SetItemTooltip("Word-wrap text to the element width.");
+                    bool sdf = t->sdf != 0;
+                    if (tools_property_checkbox(canvas, "sdf", &sdf))
+                        t->sdf = sdf ? 1 : 0;
+                    ImGui::SetItemTooltip("Render with the SDF font twin.");
+                    bool autoShrink = t->autoShrink != 0;
+                    if (tools_property_checkbox(canvas, "autoShrink", &autoShrink))
+                        t->autoShrink = autoShrink ? 1 : 0;
+                    ImGui::SetItemTooltip("Shrink-to-fit before wrap or truncation.");
+                    if (liveTexts > 1
+                        && ImGui::SmallButton("Remove module")) {
+                        tools_undo_push(canvas);
+                        gX_GUI_Element_Remove_Text(el, ti);
+                        tools_mark_dirty();
+                        break;
+                    }
+                    if (ti + 1 < el->texts.amount) ImGui::Separator();
+                }
+            }
+            if (ImGui::SmallButton("Add text module")) {
+                tools_undo_push(canvas);
+                if (gX_GUI_Element_Add_Text(el) == 0) {
+                    for (gX_U32 ti = el->texts.amount; ti > 0; ti--) {
+                        gX_GUI_Element_Text *t = gX_GUI_Element_Text_Get(el, ti - 1);
+                        if (t) {
+                            tools_text_sync_length(t);
+                            break;
+                        }
+                    }
+                    tools_mark_dirty();
+                } else {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "Tools: could not add text module to element %u", el->id);
+                }
+            }
+        }
     }
 }
 
@@ -2292,14 +3154,18 @@ static gX_I0 tools_panel_actions(void) {
 //   mapping as WidgetSDF (offset/scale/angle), then game->screen separately.
 //   The outline, grid and eight resize handles rotate with the canvas.
 //=============================================================================
-static gX_I1 tools_rect_corners_screen(gX_GUI_Canvas *canvas, gX_Rectangle r,
-    ImVec2 out[4]) {
-    gX_F32 l = r.x, t = r.y, rr = r.x + r.width, bb = r.y + r.height;
+static gX_I1 tools_visual_corners_screen(gX_GUI_Canvas *canvas,
+    const gX_Tools_EditorVisual *v, ImVec2 out[4]) {
+    if (!v) return 0;
+    gX_F32 l = v->rect.x, t = v->rect.y;
+    gX_F32 rr = l + v->rect.width, bb = t + v->rect.height;
     gX_F32 bx[4] = { l, rr, rr, l };
     gX_F32 by[4] = { t, t, bb, bb };
     for (gX_I32 i = 0; i < 4; i++) {
+        gX_F32 vbx = 0.0f, vby = 0.0f;
+        tools_visual_local_to_buffer(v, bx[i], by[i], &vbx, &vby);
         gX_F32 sx, sy;
-        if (!tools_buffer_to_screen(canvas, bx[i], by[i], &sx, &sy))
+        if (!tools_buffer_to_screen(canvas, vbx, vby, &sx, &sy))
             return 0;
         out[i] = ImVec2(sx, sy);
     }
@@ -2338,12 +3204,12 @@ static gX_I0 tools_draw_drag_guides(gX_GUI_Canvas *canvas) {
     if (!s_gridOn || !s_dragMode || s_dragSel < 0
         || (gX_U32)s_dragSel >= canvas->elements.amount) return;
     if (tools_selection_index(canvas) != s_dragSel) return;
-    gX_GUI_Element *el = tools_selection_resolve(canvas);
-    if (!el) return;
+    gX_Tools_EditorVisual v;
+    if (!tools_painted_visual(canvas, &v)) return;
     gX_F32 bw, bh;
     tools_canvas_buffer_size(canvas, &bw, &bh);
-    gX_F32 l = el->rect.x, t = el->rect.y;
-    gX_F32 r = l + el->rect.width, b = t + el->rect.height;
+    gX_F32 l = v.rect.x, t = v.rect.y;
+    gX_F32 r = l + v.rect.width, b = t + v.rect.height;
     gX_F32 mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     gX_U32 col = IM_COL32(120, 180, 240, 140);
@@ -2370,16 +3236,17 @@ static gX_I0 tools_draw_drag_guides(gX_GUI_Canvas *canvas) {
 }
 
 static gX_I0 tools_draw_overlay(gX_GUI_Canvas *canvas) {
-    gX_GUI_Element *el = tools_selection_resolve(canvas);
+    gX_Tools_EditorVisual v;
+    gX_I1 hasVisual = tools_painted_visual(canvas, &v);
     tools_draw_grid(canvas);
     tools_draw_drag_guides(canvas);
-    if (!s_overlayOn || !el) return;
+    if (!s_overlayOn || !hasVisual) return;
     ImVec2 corner[4];
-    if (!tools_rect_corners_screen(canvas, el->rect, corner)) return;
+    if (!tools_visual_corners_screen(canvas, &v, corner)) return;
     //opencode: invisible elements (NO_DRAW render flag or zero alpha) get a
     //   yellow marker + tag instead of white — the rect is real and editable,
     //   but nothing draws there, so a white box reads as misaligned.
-    gX_I1 hidden = (el->stateRendering.RECT_NO_DRAW || (el->color.a == 0)) ? 1 : 0;
+    gX_I1 hidden = v.hidden;
     gX_U32 lineCol = hidden ? IM_COL32(255, 210, 90, 255) : IM_COL32(255, 255, 255, 255);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     dl->AddPolyline(corner, 4, IM_COL32(10, 10, 12, 255), ImDrawFlags_Closed, 5.0f);
@@ -2393,14 +3260,16 @@ static gX_I0 tools_draw_overlay(gX_GUI_Canvas *canvas) {
         dl->AddText(ImVec2(corner[0].x + 4.0f, corner[0].y - 19.0f),
             IM_COL32(20, 20, 20, 255), "hidden");
     }
-    gX_F32 l = el->rect.x, t = el->rect.y;
-    gX_F32 r = l + el->rect.width, b = t + el->rect.height;
+    gX_F32 l = v.rect.x, t = v.rect.y;
+    gX_F32 r = l + v.rect.width, b = t + v.rect.height;
     gX_F32 mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
     gX_F32 bx[8] = { l, r, l, r, l, r, mx, mx };
     gX_F32 by[8] = { t, t, b, b, my, my, t, b };
     for (gX_I32 i = 0; i < 8; i++) {
+        gX_F32 vbx = 0.0f, vby = 0.0f;
+        tools_visual_local_to_buffer(&v, bx[i], by[i], &vbx, &vby);
         gX_F32 hx, hy;
-        if (!tools_buffer_to_screen(canvas, bx[i], by[i], &hx, &hy))
+        if (!tools_buffer_to_screen(canvas, vbx, vby, &hx, &hy))
             continue;
         gX_U32 fill = (s_dragMode == i + 2)
             ? IM_COL32(120, 180, 240, 255) : IM_COL32(40, 45, 60, 255);
@@ -2433,7 +3302,7 @@ static gX_I0 tools_save_request(gX_I0) {
         s_saveErrorOpen = 1;
         return;
     }
-    gX_I1 sameAsOpen = (s_markupPath[0] && strcmp((const char *)s_savePath, (const char *)s_markupPath) == 0) ? 1 : 0;
+    gX_I1 sameAsOpen = (s_markupPath[0] && tools_path_same(s_savePath, s_markupPath)) ? 1 : 0;
     if (!sameAsOpen) {
         FILE *f = fopen((const char *)s_savePath, "rb");
         if (f) { fclose(f); s_confirmOverwrite = 1; return; }
@@ -2640,9 +3509,20 @@ extern "C" gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0) {
     gX_Tools_Editor_Handle savedSelection = s_selection;
     gX_I32 savedDragMode = s_dragMode;
     gX_I32 savedDragSel = s_dragSel;
+    gX_I1 savedDragUndoPushed = s_dragUndoPushed;
+    gX_I1 savedDragMoved = s_dragMoved;
     gX_I1 savedArmed = s_canvasArmed;
     gX_I1 savedPress = s_pressCaptured;
     gX_I1 savedDirty = s_guiDirty;
+    gX_I1 savedSoloOn = s_soloOn;
+    gX_I1 *savedSoloStash = s_soloStash;
+    gX_U32 savedSoloAmount = s_soloAmount;
+    gX_I32 savedSoloSel = s_soloSel;
+    gX_I32 savedSoloCanvas = s_soloCanvas;
+    s_soloStash = NULL;
+    s_soloAmount = 0;
+    s_soloSel = -2;
+    s_soloCanvas = -1;
     s_guiDirty = 0;
     gX_GUI_Canvas canvasA = {0};
     gX_GUI_Canvas canvasB = {0};
@@ -2712,6 +3592,60 @@ extern "C" gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "HISTORY ISOLATION FAIL: rebuilt canvas A accepted old undo");
             errors++;
         }
+        //[ai: idea=GX-I300, reason="undo cancels an in-flight drag gesture"]
+        tools_history_clear();
+        if (!tools_test_add_named(&canvasA, (const gX_I8 *)"drag-a", 20.0f)) errors++;
+        tools_undo_push(&canvasA);
+        gX_GUI_Element *dragEl = tools_test_find_named(&canvasA, (const gX_I8 *)"drag-a");
+        if (dragEl) dragEl->rect.x = 200.0f;
+        s_dragMode = 1;
+        s_dragSel = 0;
+        s_pressCaptured = 1;
+        s_dragUndoPushed = 1;
+        s_dragMoved = 1;
+        tools_undo_pop(&canvasA);
+        dragEl = tools_test_find_named(&canvasA, (const gX_I8 *)"drag-a");
+        if (!dragEl || dragEl->rect.x != 20.0f || s_dragMode != 0
+            || s_dragSel != -1 || s_pressCaptured != 0
+            || s_dragUndoPushed != 0 || s_dragMoved != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "HISTORY ISOLATION FAIL: undo did not cancel active drag");
+            errors++;
+        }
+        //[ai: idea=GX-I300, reason="solo DRAW mask stays transient across undo/redo snapshots"]
+        if (!tools_test_add_named(&canvasA, (const gX_I8 *)"solo-b", 30.0f)) errors++;
+        gX_U32 soloCount = canvasA.elements.amount;
+        for (gX_U32 si = 0; si < soloCount; si++)
+            if (canvasA.elements.meta[si].USED) canvasA.elements.meta[si].DRAW = true;
+        gX_GUI_Element *soloA = tools_test_find_named(&canvasA, (const gX_I8 *)"drag-a");
+        gX_GUI_Element *soloB = tools_test_find_named(&canvasA, (const gX_I8 *)"solo-b");
+        gX_I32 soloSlotA = soloA ? (gX_I32)(soloA - (gX_GUI_Element *)canvasA.elements.data) : -1;
+        gX_I32 soloSlotB = soloB ? (gX_I32)(soloB - (gX_GUI_Element *)canvasA.elements.data) : -1;
+        if (soloSlotA < 0 || soloSlotB < 0) {
+            errors++;
+        } else {
+            s_soloOn = 1;
+            tools_selection_set(&canvasA, soloSlotA);
+            tools_solo_apply(&canvasA);
+            tools_history_clear();
+            tools_undo_push(&canvasA);
+            soloA = &((gX_GUI_Element *)canvasA.elements.data)[soloSlotA];
+            soloA->rect.x = 999.0f;
+            tools_undo_pop(&canvasA);
+            soloA = &((gX_GUI_Element *)canvasA.elements.data)[soloSlotA];
+            gX_I1 masked = (canvasA.elements.meta[soloSlotA].DRAW
+                && !canvasA.elements.meta[soloSlotB].DRAW) ? 1 : 0;
+            tools_solo_restore(&canvasA);
+            gX_I1 restored = (canvasA.elements.meta[soloSlotA].DRAW
+                && canvasA.elements.meta[soloSlotB].DRAW) ? 1 : 0;
+            if (soloA->rect.x != 20.0f || !masked || !restored) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "HISTORY ISOLATION FAIL: solo/undo rect=%.0f masked=%d restored=%d",
+                    soloA->rect.x, masked, restored);
+                errors++;
+            }
+            s_soloOn = 0;
+        }
         s_targetCanvas = 3;
         gX_Tools_EditorSnap snap;
         memset(&snap, 0, sizeof(snap));
@@ -2774,10 +3708,311 @@ extern "C" gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0) {
     s_selection = savedSelection;
     s_dragMode = savedDragMode;
     s_dragSel = savedDragSel;
+    s_dragUndoPushed = savedDragUndoPushed;
+    s_dragMoved = savedDragMoved;
     s_canvasArmed = savedArmed;
     s_pressCaptured = savedPress;
     s_guiDirty = savedDirty;
+    if (s_soloStash && s_soloStash != savedSoloStash) free(s_soloStash);
+    s_soloOn = savedSoloOn;
+    s_soloStash = savedSoloStash;
+    s_soloAmount = savedSoloAmount;
+    s_soloSel = savedSoloSel;
+    s_soloCanvas = savedSoloCanvas;
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "EDITOR HISTORY ISOLATION tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I300, reason="headless regressions for duplicate heap growth, layer picking and Properties ID scopes"]
+extern "C" gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0) {
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedTarget = s_targetCanvas;
+    gX_Tools_Editor_Handle savedSelection = s_selection;
+    gX_I1 savedDirty = s_guiDirty;
+    gX_I32 savedDragMode = s_dragMode;
+    gX_I32 savedDragSel = s_dragSel;
+    gX_I1 savedDragUndoPushed = s_dragUndoPushed;
+    gX_I1 savedDragMoved = s_dragMoved;
+    gX_I1 savedArmed = s_canvasArmed;
+    gX_I1 savedPress = s_pressCaptured;
+    tools_history_clear();
+    s_guiDirty = 0;
+    s_dragMode = 0;
+    s_dragSel = -1;
+    s_canvasArmed = 0;
+    s_pressCaptured = 0;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 4);
+    gX_Heap_SetAmount(&gui.canvases, 1);
+    if (gX_Heap_Init(&gui.canvases) != 0) {
+        errors++;
+    } else {
+        gX_GUI_Canvas *mock = (gX_GUI_Canvas *)gui.canvases.data;
+        if (!mock || gX_GUI_Canvas_Load(mock) != 0) {
+            errors++;
+        } else {
+            s_targetCanvas = 0;
+            mock->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+            gX_I32 srcIdx = gX_GUI_Canvas_Add_Element(mock);
+            if (srcIdx != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                    &mock->elements, 0);
+                if (!src) {
+                    errors++;
+                } else {
+                    tools_string_copy(src->name, sizeof(src->name), (const gX_I8 *)"src");
+                    src->type = gX_GUI_ELEMENT_TYPE_LABEL;
+                    src->rect = (gX_Rectangle){100.0f, 100.0f, 80.0f, 40.0f};
+                    src->color = (gX_Color){17, 34, 51, 204};
+                    src->layer = 2;
+                    src->params.scale = (gX_F32v2){1.25f, 0.75f};
+                    src->params.angle = 12.5f;
+                    if (gX_GUI_Element_Add_Text(src) == 0) {
+                        gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(src, 0);
+                        if (text) {
+                            tools_string_copy(text->text, sizeof(text->text),
+                                (const gX_I8 *)"dup payload");
+                            text->fontSize = 17.0f;
+                            text->color = (gX_Color){1, 2, 3, 4};
+                            tools_text_sync_length(text);
+                        }
+                    }
+                }
+            }
+            gX_U32 srcGeneration = 0;
+            gX_U8 *srcTextData = NULL;
+            gX_GUI_Element *src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 0);
+            if (src) {
+                srcGeneration = src->generation;
+                srcTextData = (gX_U8 *)src->texts.data;
+            }
+            tools_duplicate_element(0);
+            src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(&mock->elements, 0);
+            gX_GUI_Element *dst = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 1);
+            if (!src || !dst || mock->elements.amount != 2) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LIFECYCLE FAIL: duplicate growth allocation");
+                errors++;
+            } else {
+                const gX_GUI_Element_Text *dstText = NULL;
+                if (dst->texts.amount == 1 && dst->texts.data)
+                    dstText = gX_GUI_Element_Text_Get(dst, 0);
+                if (strcmp((const char *)src->name, "src") != 0
+                    || fabsf(src->rect.x - 100.0f) > 0.001f
+                    || src->generation != srcGeneration
+                    || src->texts.data != srcTextData
+                    || dst->id != 1
+                    || dst->generation == 0
+                    || dst->generation == src->generation
+                    || fabsf(dst->rect.x - 116.0f) > 0.001f
+                    || fabsf(dst->rect.y - 116.0f) > 0.001f
+                    || fabsf(dst->params.scale.x - 1.25f) > 0.001f
+                    || fabsf(dst->params.scale.y - 0.75f) > 0.001f
+                    || fabsf(dst->params.angle - 12.5f) > 0.001f
+                    || dst->color.r != src->color.r
+                    || dst->layer != src->layer
+                    || !dstText
+                    || strcmp((const char *)dstText->text, "dup payload") != 0
+                    || dstText->length != 11
+                    || dst->texts.data == src->texts.data) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: duplicate content/id lost srcId=%u dstId=%u",
+                        src->id, dst->id);
+                    errors++;
+                }
+            }
+            tools_undo_pop(mock);
+            if (mock->elements.amount != 1
+                || tools_test_find_named(mock, (const gX_I8 *)"src") == NULL) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LIFECYCLE FAIL: duplicate undo did not restore dense source");
+                errors++;
+            }
+            tools_history_clear();
+            //[ai: idea=GX-I300, reason="duplicate into a reused hole must keep the hole slot id"]
+            if (gX_GUI_Canvas_Add_Element(mock) != 1) errors++;
+            gX_GUI_Element *filler = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 1);
+            if (filler) {
+                tools_string_copy(filler->name, sizeof(filler->name),
+                    (const gX_I8 *)"filler");
+                filler->rect = (gX_Rectangle){100.0f, 100.0f, 80.0f, 40.0f};
+                filler->layer = 10;
+            }
+            gX_GUI_Element *base = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 0);
+            if (base) {
+                base->rect = (gX_Rectangle){100.0f, 100.0f, 80.0f, 40.0f};
+                base->layer = 1;
+            }
+            if (gX_GUI_Canvas_Remove_Element(mock, 0) != 0) errors++;
+            tools_duplicate_element(1);
+            dst = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(&mock->elements, 0);
+            src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(&mock->elements, 1);
+            if (!dst || !src || !mock->elements.meta[0].USED
+                || !mock->elements.meta[1].USED
+                || dst->id != 0
+                || dst->generation == src->generation
+                || fabsf(dst->rect.x - 116.0f) > 0.001f
+                || fabsf(src->rect.x - 100.0f) > 0.001f
+                || tools_selection_index(mock) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LIFECYCLE FAIL: hole-reuse duplicate dstId=%u",
+                    dst ? dst->id : 999u);
+                errors++;
+            }
+            // layer-order hit testing across live slots
+            if (gX_GUI_Canvas_Add_Element(mock) != 2) errors++;
+            gX_GUI_Element *top = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 2);
+            if (top && src) {
+                tools_string_copy(top->name, sizeof(top->name), (const gX_I8 *)"top");
+                top->rect = src->rect;
+                top->visible = 1;
+                top->layer = 5;
+                src->visible = 1;
+                src->layer = 10;
+                if (tools_hit_test(mock, 110.0f, 110.0f) != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: layer-order hit did not pick layer 10");
+                    errors++;
+                }
+                top->layer = 20;
+                if (tools_hit_test(mock, 110.0f, 110.0f) != 2) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: layer-order hit did not pick slot 2");
+                    errors++;
+                }
+                top->state.IGNORE_OCCLUSION = 1;
+                if (tools_hit_test(mock, 110.0f, 110.0f) != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: ignored-occlusion element was picked");
+                    errors++;
+                }
+            }
+            //[ai: idea=GX-I300, reason="overlay reads painted geometry, not same-frame panel mutations"]
+            tools_selection_set(mock, 1);
+            tools_capture_painted_selection(mock);
+            {
+                gX_GUI_Element *liveSel = tools_selection_resolve(mock);
+                gX_Tools_EditorVisual painted;
+                gX_I1 hasPainted = tools_painted_visual(mock, &painted);
+                gX_F32 paintedX = painted.rect.x;
+                if (!liveSel || !hasPainted) {
+                    errors++;
+                } else {
+                    liveSel->rect.x = paintedX + 50.0f;
+                    hasPainted = tools_painted_visual(mock, &painted);
+                    if (!hasPainted || fabsf(painted.rect.x - paintedX) > 0.001f) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "LIFECYCLE FAIL: outline read mutated rect in same frame");
+                        errors++;
+                    }
+                    liveSel->rect.x = paintedX;
+                }
+            }
+            // Properties panel uses balanced scoped IDs (header vs field "text").
+            tools_selection_set(mock, 1);
+            ImGuiContext *previousContext = ImGui::GetCurrentContext();
+            ImGuiContext *testContext = ImGui::CreateContext();
+            if (!testContext) {
+                errors++;
+            } else {
+                ImGui::SetCurrentContext(testContext);
+                ImGuiIO &io = ImGui::GetIO();
+                io.IniFilename = NULL;
+                io.LogFilename = NULL;
+                io.DisplaySize = ImVec2(1024.0f, 768.0f);
+                io.DeltaTime = 1.0f / 60.0f;
+                unsigned char *pixels = NULL;
+                int width = 0, height = 0;
+                io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+                ImGui::NewFrame();
+                ImGui::Begin("props-id-test");
+                ImGuiID probeBefore = ImGui::GetID("probe");
+                ImGui::PushID("props.text");
+                ImGuiID headerId = ImGui::GetID("text");
+                ImGui::PushID("body");
+                ImGuiID fieldId = ImGui::GetID("text");
+                ImGui::PopID();
+                ImGui::PopID();
+                if (headerId == fieldId) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: properties section/field ID collision");
+                    errors++;
+                }
+                tools_panel_properties(mock);
+                ImGuiID probeAfter = ImGui::GetID("probe");
+                if (probeBefore != probeAfter) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LIFECYCLE FAIL: Properties panel leaked an ImGui ID scope");
+                    errors++;
+                }
+                ImGui::End();
+                ImGui::Render();
+                ImGui::DestroyContext(testContext);
+                ImGui::SetCurrentContext(previousContext);
+            }
+            //[ai: idea=GX-I300, reason="creation presets author typed text/container defaults"]
+            tools_selection_clear();
+            gX_I32 labelIdx = gX_GUI_Canvas_Add_Element(mock);
+            if (labelIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)labelIdx);
+            tools_add_element(1);
+            gX_GUI_Element *label = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, (gX_U32)labelIdx);
+            gX_I32 buttonIdx = gX_GUI_Canvas_Add_Element(mock);
+            if (buttonIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)buttonIdx);
+            tools_add_element(2);
+            gX_GUI_Element *button = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, (gX_U32)buttonIdx);
+            gX_I32 containerIdx = gX_GUI_Canvas_Add_Element(mock);
+            if (containerIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)containerIdx);
+            tools_add_element(5);
+            gX_GUI_Element *container = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, (gX_U32)containerIdx);
+            gX_GUI_Element_Text *labelText = label ? gX_GUI_Element_Text_Get(label, 0) : NULL;
+            gX_GUI_Element_Text *buttonText = button ? gX_GUI_Element_Text_Get(button, 0) : NULL;
+            if (!label || label->type != gX_GUI_ELEMENT_TYPE_LABEL
+                || !labelText || strcmp((const char *)labelText->text, "Label") != 0
+                || labelText->length != 5
+                || !button || button->type != gX_GUI_ELEMENT_TYPE_BUTTON
+                || !button->state.CLICKABLE_LEFT
+                || !buttonText || strcmp((const char *)buttonText->text, "Button") != 0
+                || !button->stateRendering.TEXT_CENTER_X
+                || !button->stateRendering.TEXT_CENTER_Y
+                || !container || container->type != gX_GUI_ELEMENT_TYPE_CONTAINER
+                || container->layouts.amount != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LIFECYCLE FAIL: creation presets missing typed modules");
+                errors++;
+            }
+        }
+        if (gui.canvases.data) {
+            gX_GUI_Canvas *cs = (gX_GUI_Canvas *)gui.canvases.data;
+            if (gui.canvases.amount > 0) gX_GUI_Canvas_Unload(&cs[0]);
+        }
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    s_targetCanvas = savedTarget;
+    s_selection = savedSelection;
+    s_guiDirty = savedDirty;
+    s_dragMode = savedDragMode;
+    s_dragSel = savedDragSel;
+    s_dragUndoPushed = savedDragUndoPushed;
+    s_dragMoved = savedDragMoved;
+    s_canvasArmed = savedArmed;
+    s_pressCaptured = savedPress;
+    tools_history_clear();
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR LIFECYCLE tests: all passed");
     return errors;
 }
 
@@ -2889,7 +4124,11 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
             }
             s_targetCanvas = 0;
             tools_string_copy(s_markupPath, sizeof(s_markupPath), authoredPath);
-            tools_string_copy(s_savePath, sizeof(s_savePath), authoredPath);
+            gX_I8 altAuthoredBuf[256];
+            snprintf((char *)altAuthoredBuf, sizeof(altAuthoredBuf),
+                "/tmp/../tmp/gx_test_%ld_editor_authored.json", (long)getpid());
+            //[ai: idea=GX-I300, reason="normalized path identity must still detect authored in-place save"]
+            tools_string_copy(s_savePath, sizeof(s_savePath), altAuthoredBuf);
             s_saveErrorOpen = 0;
             if (gX_Tools_Editor_SaveSnapshot() == 0) {
                 gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: scripted in-place save succeeded");
@@ -2916,10 +4155,17 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
             }
             s_saveErrorOpen = 0;
             tools_string_copy(s_savePath, sizeof(s_savePath), exportPath);
+            s_guiDirty = 1;
             if (gX_Tools_Editor_SaveSnapshot() != 0) {
                 gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: visual export to separate path failed");
                 errors++;
             } else {
+                if (s_guiDirty != 1
+                    || strcmp((const char *)s_markupPath, (const char *)authoredPath) != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: export cleared dirty or replaced opened document");
+                    errors++;
+                }
                 gX_U8 exported[2048];
                 size_t exportedLen = 0;
                 if (!tools_test_file_bytes(exportPath, exported, sizeof(exported) - 1, &exportedLen)) {
@@ -2957,10 +4203,66 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
             tools_string_copy(s_markupPath, sizeof(s_markupPath), exportPath);
             tools_string_copy(s_savePath, sizeof(s_savePath), exportPath);
             s_confirmOverwrite = 0;
+            s_guiDirty = 1;
             tools_save_request();
             if (s_confirmOverwrite != 0 || s_saveErrorOpen != 0) {
                 gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: opened-file save prompted unexpectedly");
                 errors++;
+            }
+            if (s_guiDirty != 0) {
+                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: same-document save did not clear dirty");
+                errors++;
+            }
+            tools_string_copy(s_markupPath, sizeof(s_markupPath), (const gX_I8 *)"");
+            tools_string_copy(s_savePath, sizeof(s_savePath), openedPath);
+            s_guiDirty = 1;
+            if (gX_Tools_Editor_SaveSnapshot() != 0 || s_guiDirty != 0
+                || strcmp((const char *)s_markupPath, (const char *)openedPath) != 0) {
+                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: new document path was not adopted");
+                errors++;
+            }
+            //[ai: idea=GX-I300, reason="unsaveable multi-text and negative geometry refuse without touching the file"]
+            if (flatEl && gX_GUI_Element_Add_Text(flatEl) == 0) {
+                gX_GUI_Element_Text *extra = gX_GUI_Element_Text_Get(flatEl, 1);
+                if (extra) {
+                    tools_string_copy(extra->text, sizeof(extra->text),
+                        (const gX_I8 *)"second text");
+                    tools_text_sync_length(extra);
+                }
+                tools_string_copy(s_markupPath, sizeof(s_markupPath), openedPath);
+                tools_string_copy(s_savePath, sizeof(s_savePath), keepPath);
+                s_guiDirty = 1;
+                s_saveError[0] = '\0';
+                if (gX_Tools_Editor_SaveSnapshot() == 0
+                    || !strstr((const char *)s_saveError, "multiple text")) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: multi-text export was not refused");
+                    errors++;
+                }
+                gX_U8 afterKeep[128];
+                size_t afterKeepLen = 0;
+                tools_test_file_bytes(keepPath, afterKeep, sizeof(afterKeep), &afterKeepLen);
+                if (afterKeepLen != beforeTargetLen
+                    || memcmp(afterKeep, beforeTarget, beforeTargetLen) != 0
+                    || s_guiDirty != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: refused multi-text export touched file or dirty");
+                    errors++;
+                }
+            } else {
+                errors++;
+            }
+            if (flatEl) {
+                gX_GUI_Element_Remove_Text(flatEl, 1);
+                flatEl->rect.x = -4.0f;
+                s_saveError[0] = '\0';
+                if (gX_Tools_Editor_SaveSnapshot() == 0
+                    || !strstr((const char *)s_saveError, "negative or zero-size")) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: negative geometry export not refused");
+                    errors++;
+                }
+                flatEl->rect.x = 16.0f;
             }
             tools_string_copy(s_markupPath, sizeof(s_markupPath), (const gX_I8 *)"");
             tools_string_copy(s_savePath, sizeof(s_savePath), keepPath);
@@ -3018,6 +4320,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0) {
     gX_I1 savedViewSaved = s_viewSaved;
     gX_F32 savedZoom = s_viewZoom;
     gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanOwned = s_panOwned;
     gX_I1 savedPanMoved = s_panMoved;
     gX_I1 savedOpened = s_editorOpened;
     gX_I1 savedSoloOn = s_soloOn;
@@ -3179,6 +4482,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0) {
     s_viewSaved = savedViewSaved;
     s_viewZoom = savedZoom;
     s_viewPan = savedPan;
+    s_panOwned = savedPanOwned;
     s_panMoved = savedPanMoved;
     s_editorOpened = savedOpened;
     s_soloOn = savedSoloOn;
@@ -3237,6 +4541,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
     gX_F32v2 savedSavedOffset = s_savedCanvasOffset;
     gX_F32 savedZoom = s_viewZoom;
     gX_F32v2 savedPan = s_viewPan;
+    gX_I1 savedPanOwned = s_panOwned;
     gX_I1 savedPanMoved = s_panMoved;
     ImGuiID savedPropertyGesture = s_propertyEditGesture;
     gX_Tools_EditorSnap savedUndo[GX_TOOLS_UNDO_MAX];
@@ -3388,8 +4693,8 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
         tools_apply_view_transform(&canvas);
         if (fabsf(canvas.canvasScale.x - 3.0f) > 0.02f
             || fabsf(canvas.canvasScale.y - 1.5f) > 0.02f
-            || fabsf(canvas.canvasOffset.x - 5.0f) > 0.02f
-            || fabsf(canvas.canvasOffset.y - 6.0f) > 0.02f) {
+            || fabsf(canvas.canvasOffset.x - 17.0f) > 0.02f
+            || fabsf(canvas.canvasOffset.y - (-1.0f)) > 0.02f) {
             gX_TraceLog(gX_LOG_INFO,
                 "EDITOR TRANSFORM FAIL: base scale compounded %.2f,%.2f",
                 canvas.canvasScale.x, canvas.canvasScale.y);
@@ -3424,7 +4729,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
         }
         gX_F32 panX = 0.0f, panY = 0.0f;
         if (!tools_view_pan_for_scale(&canvas, cursor.x, cursor.y,
-                anchorX, anchorY, 2.0f, 2.0f, &panX, &panY)
+                anchorX, anchorY, 0.0f, 0.0f, 2.0f, 2.0f, &panX, &panY)
             || !isfinite(panX) || !isfinite(panY)) {
             errors++;
         } else {
@@ -3440,6 +4745,100 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                     anchorX, anchorY, checkX, checkY);
                 errors++;
             }
+        }
+        // zoom anchor with a non-zero base canvas offset preserves the point
+        canvas.canvasOffset = (gX_F32v2){17.0f, -9.0f};
+        canvas.canvasScale = (gX_F32v2){1.0f, 1.0f};
+        canvas.canvasAngle = 25.0f;
+        gX_F32 baseAnchorX = 0.0f, baseAnchorY = 0.0f;
+        if (!tools_canvas_local(&canvas, cursor.x, cursor.y,
+                &baseAnchorX, &baseAnchorY)) {
+            errors++;
+        }
+        gX_F32 basePanX = 0.0f, basePanY = 0.0f;
+        if (!tools_view_pan_for_scale(&canvas, cursor.x, cursor.y,
+                baseAnchorX, baseAnchorY, 17.0f, -9.0f,
+                2.0f, 2.0f, &basePanX, &basePanY)
+            || !isfinite(basePanX) || !isfinite(basePanY)) {
+            errors++;
+        } else {
+            canvas.canvasOffset = (gX_F32v2){17.0f + basePanX,
+                -9.0f + basePanY};
+            canvas.canvasScale = (gX_F32v2){2.0f, 2.0f};
+            gX_F32 checkX = 0.0f, checkY = 0.0f;
+            if (!tools_canvas_local(&canvas, cursor.x, cursor.y, &checkX, &checkY)
+                || !isfinite(checkX) || !isfinite(checkY)
+                || fabsf(checkX - baseAnchorX) > 0.05f
+                || fabsf(checkY - baseAnchorY) > 0.05f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: base-offset zoom anchor moved %.3f,%.3f -> %.3f,%.3f",
+                    baseAnchorX, baseAnchorY, checkX, checkY);
+                errors++;
+            }
+        }
+
+        // element-local scale/rotation mapping drives pick, handles and deltas
+        canvas.canvasOffset = (gX_F32v2){0.0f, 0.0f};
+        canvas.canvasScale = (gX_F32v2){1.0f, 1.0f};
+        canvas.canvasAngle = 0.0f;
+        gX_I32 localSlot = gX_GUI_Canvas_Add_Element(&canvas);
+        if (localSlot != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *cel = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &canvas.elements, 0);
+            if (!cel) {
+                errors++;
+            } else {
+                cel->rect = (gX_Rectangle){100.0f, 100.0f, 80.0f, 40.0f};
+                cel->visible = 1;
+                cel->params.scale = (gX_F32v2){2.0f, 0.5f};
+                cel->params.angle = 0.0f;
+                if (tools_hit_test(&canvas, 70.0f, 120.0f) != 0
+                    || tools_hit_test(&canvas, 130.0f, 100.0f) != -1
+                    || tools_hit_test(&canvas, 20.0f, 20.0f) != -1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: scaled element hit mapping");
+                    errors++;
+                }
+                gX_F32 hx2 = 0.0f, hy2 = 0.0f;
+                if (!tools_buffer_to_screen(&canvas, 60.0f, 110.0f, &hx2, &hy2)
+                    || tools_resize_handle(&canvas, cel, hx2, hy2) != 2) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: scaled element handle mapping");
+                    errors++;
+                }
+                gX_F32 localDx = 0.0f, localDy = 0.0f;
+                tools_element_delta_to_local(cel, 20.0f, 10.0f,
+                    &localDx, &localDy);
+                if (fabsf(localDx - 10.0f) > 0.01f
+                    || fabsf(localDy - 20.0f) > 0.01f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: scaled resize delta %.2f,%.2f",
+                        localDx, localDy);
+                    errors++;
+                }
+                if (gX_GUI_Element_Add_Texture(cel) == 0) {
+                    cel->params.scale = (gX_F32v2){1.0f, 1.0f};
+                    cel->params.angle = 90.0f;
+                    if (tools_hit_test(&canvas, 150.0f, 100.0f) != 0
+                        || tools_hit_test(&canvas, 105.0f, 120.0f) != -1) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR TRANSFORM FAIL: rotated element hit mapping");
+                        errors++;
+                    }
+                    if (!tools_buffer_to_screen(&canvas, 160.0f, 80.0f,
+                            &hx2, &hy2)
+                        || tools_resize_handle(&canvas, cel, hx2, hy2) != 2) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR TRANSFORM FAIL: rotated element handle mapping");
+                        errors++;
+                    }
+                } else {
+                    errors++;
+                }
+            }
+            gX_GUI_Canvas_Remove_Element(&canvas, 0);
         }
 
         // unbuffered canvases use identity mapping; degenerate buffers reject
@@ -3476,6 +4875,23 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
         canvas.buffer.width = 200;
         canvas.buffer.height = 100;
 
+        //[ai: idea=GX-I300, reason="resize snapping anchors the dragged edge, not the start size"]
+        s_snapOn = 1;
+        {
+            gX_Rectangle rightSnapped = tools_resize_rect(rect, 7, 5.0f, 0.0f);
+            gX_Rectangle cornerSnapped = tools_resize_rect(rect, 3, 5.0f, 3.0f);
+            if (fabsf(rightSnapped.width - 84.0f) > 0.02f
+                || fabsf(rightSnapped.x - 60.0f) > 0.02f
+                || fabsf(cornerSnapped.width - 84.0f) > 0.02f
+                || fabsf(cornerSnapped.y - 32.0f) > 0.02f
+                || fabsf(cornerSnapped.height - 38.0f) > 0.02f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR TRANSFORM FAIL: edge snap right=%.1f corner=%.1f,%.1f,%.1f",
+                    rightSnapped.width, cornerSnapped.y,
+                    cornerSnapped.width, cornerSnapped.height);
+                errors++;
+            }
+        }
         // all eight resize handles obey their edge masks
         s_snapOn = 0;
         gX_Rectangle expectedRects[8] = {
@@ -3756,6 +5172,56 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
                 input.mouse.leftButton.RELEASED = 1;
                 tools_canvas_drag(&canvas);
             }
+            //[ai: idea=GX-I300, reason="the release frame still applies its final pointer delta"]
+            s_snapOn = 0;
+            canvas.canvasOffset = (gX_F32v2){0.0f, 0.0f};
+            canvas.canvasScale = (gX_F32v2){1.0f, 1.0f};
+            canvas.canvasAngle = 0.0f;
+            gX_GUI_Element *relEl = &((gX_GUI_Element *)canvas.elements.data)[0];
+            relEl->rect = (gX_Rectangle){40.0f, 20.0f, 80.0f, 40.0f};
+            relEl->params.scale = (gX_F32v2){1.0f, 1.0f};
+            relEl->params.angle = 0.0f;
+            relEl->visible = 1;
+            tools_selection_set(&canvas, 0);
+            s_canvasUnlocked = 1;
+            s_canvasArmed = 1;
+            s_dragMode = 0;
+            s_dragSel = -1;
+            s_pressCaptured = 0;
+            s_dragUndoPushed = 0;
+            s_dragMoved = 0;
+            s_guiDirty = 0;
+            {
+                gX_F32v2 game;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){50.0f, 25.0f}, &game);
+                input.mouse.coord = game;
+                input.mouse.leftButton.PRESSED = 1;
+                input.mouse.leftButton.DOWN = 1;
+                input.mouse.leftButton.RELEASED = 0;
+                input.mouse.leftButton.UP = 0;
+                tools_canvas_drag(&canvas);
+                input.mouse.leftButton.PRESSED = 0;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){60.0f, 35.0f}, &game);
+                input.mouse.coord = game;
+                tools_canvas_drag(&canvas);
+                input.mouse.leftButton.DOWN = 0;
+                input.mouse.leftButton.UP = 1;
+                input.mouse.leftButton.RELEASED = 1;
+                gX_GUI_Canvas_ToScreenPoint(&canvas,
+                    (gX_F32v2){70.0f, 45.0f}, &game);
+                input.mouse.coord = game;
+                tools_canvas_drag(&canvas);
+                if (fabsf(relEl->rect.x - 60.0f) > 0.02f
+                    || fabsf(relEl->rect.y - 40.0f) > 0.02f
+                    || s_dragMode != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR TRANSFORM FAIL: release endpoint x=%.1f y=%.1f mode=%d",
+                        relEl->rect.x, relEl->rect.y, s_dragMode);
+                    errors++;
+                }
+            }
             tools_history_clear();
         }
         tools_history_clear();
@@ -3784,6 +5250,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0) {
     s_savedCanvasOffset = savedSavedOffset;
     s_viewZoom = savedZoom;
     s_viewPan = savedPan;
+    s_panOwned = savedPanOwned;
     s_panMoved = savedPanMoved;
     input.mouse.coord = savedMouse;
     input.mouse.leftButton.DOWN = savedDown;
@@ -3824,6 +5291,7 @@ extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPat
     s_treeTraced = 0;
     s_editorOpened = 1;
     s_guiDirty = 0;
+    gX_GUI_Viewport_SetRightInset(340.0f);
     s_propertyEditGesture = 0;
     s_canvasArmed = 0;
     s_dragMode = 0;
@@ -3833,6 +5301,7 @@ extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPat
     s_canvasUnlocked = 0;
     s_viewZoom = 1.0f;
     s_viewPan = (gX_F32v2){0.0f, 0.0f};
+    s_panOwned = 0;
     s_panMoved = 0;
     {
         const char *unlockEnv = getenv("GX_TOOLS_CANVAS_UNLOCK");
@@ -3940,14 +5409,22 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
     }
     gX_Tools_Editor_DeferredOpen();
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
+    if (canvas) tools_capture_painted_selection(canvas);
+    else s_paintedValid = 0;
     if (s_editorOpened && canvas) {
         tools_history_ensure(canvas);
     }
     if (s_editorOpened && canvas && canvas->elements.amount > 0 && !s_treeTraced) {
         gX_U32 named = 0;
         gX_U32 labeled = 0;
+        gX_U32 used = 0;
+        const gX_I8 *first = (const gX_I8 *)"(none)";
         gX_GUI_Element *elements = (gX_GUI_Element *)canvas->elements.data;
         for (gX_U32 ei = 0; ei < canvas->elements.amount; ei++) {
+            if (canvas->elements.meta && !canvas->elements.meta[ei].USED) continue;
+            used++;
+            if (!first[0] || strcmp((const char *)first, "(none)") == 0)
+                first = elements[ei].name[0] ? elements[ei].name : first;
             if (elements[ei].name[0]
                 && strcmp(elements[ei].name, "unnamed") != 0) {
                 named++;
@@ -3959,11 +5436,9 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
                 if (text->text[0]) labeled++;
             }
         }
-        const gX_I8 *first = elements[0].name[0]
-            ? elements[0].name : (const gX_I8 *)"(none)";
         gX_TraceLog(gX_LOG_INFO,
             "GUI_EDITOR_TREE: canvas=%d elements=%u named=%u labeled=%u first=%s",
-            s_targetCanvas, canvas->elements.amount, named, labeled,
+            s_targetCanvas, used, named, labeled,
             (const char *)first);
         s_treeTraced = 1;
     }
@@ -4038,16 +5513,18 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
                 gX_I1 down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
                 gX_GUI_Element *el = tools_selection_resolve(canvas);
                 if (el && (left || right || up || down)) {
-                    tools_undo_push(canvas);
-                    if (left) el->rect.x -= step;
-                    if (right) el->rect.x += step;
-                    if (up) el->rect.y -= step;
-                    if (down) el->rect.y += step;
-                    if (s_snapOn) {
-                        el->rect.x = tools_grid(el->rect.x);
-                        el->rect.y = tools_grid(el->rect.y);
+                    gX_Rectangle next = el->rect;
+                    if (left) next.x -= step;
+                    if (right) next.x += step;
+                    if (up) next.y -= step;
+                    if (down) next.y += step;
+                    if (next.x != el->rect.x || next.y != el->rect.y
+                        || next.width != el->rect.width
+                        || next.height != el->rect.height) {
+                        tools_undo_push(canvas);
+                        el->rect = next;
+                        tools_mark_dirty();
                     }
-                    tools_mark_dirty();
                     //ai: GUI-M1 — moving a live element does not require a
                     //   template rebuild; requesting one cleared the
                     //   canvas before the next Save.
@@ -4088,6 +5565,17 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
     }
     gX_F32 leftW = docked ? dockL : 300.0f;
     gX_F32 rightW = docked ? dockR : 340.0f;
+    gX_F32 rightTarget = 340.0f;
+    //[ai: idea=GX-I300, reason="reserve the right inspector width so docked Properties never covers the scene"]
+    gX_GUI_Viewport_SetRightInset(rightTarget);
+    if (docked) {
+        dockL = gui.viewportBox.x;
+        dockR = scrW - (gui.viewportBox.x + gui.viewportBox.width);
+        if (dockL < 160) dockL = 160;
+        if (dockR < 160) dockR = 160;
+        leftW = dockL;
+        rightW = dockR;
+    }
     //opencode: docked panels pin every frame (a mid-run widen races
     //   FirstUseEver, misplacing them); overlay stays user-movable.
     ImGuiCond dockCond = docked ? ImGuiCond_Always : ImGuiCond_FirstUseEver;

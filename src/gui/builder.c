@@ -93,16 +93,20 @@ gX_GUI_Builder gX_GUI_Builder_New(gX_GUI_Canvas *canvas, const gX_I8 *name, cons
     b.canvas = canvas;
     b.elementIndex = -1;
 
-    //opencode: use canvas box dimensions for grid math.
-    if (canvas->canvasBox.width > 0 && canvas->canvasBox.height > 0) {
+    //opencode: use canvas box dimensions for grid math. Keep grid units
+    //   fractional so markup/CSS/layout all use the same canvasBox/8 mapping
+    //   on windows whose dimensions are not divisible by 8.
+    if (canvas->canvasBox.width > 0.0f && canvas->canvasBox.height > 0.0f) {
+        b.widthDiv  = canvas->canvasBox.width / (gX_F32)gX_GUI_BUILDER_DIVISIONS;
+        b.heightDiv = canvas->canvasBox.height / (gX_F32)gX_GUI_BUILDER_DIVISIONS;
         b.width     = (gX_I32)canvas->canvasBox.width;
         b.height    = (gX_I32)canvas->canvasBox.height;
     } else {
         b.width     = maindata.screenWidth;
         b.height    = maindata.screenHeight;
+        b.widthDiv  = (gX_F32)b.width / (gX_F32)gX_GUI_BUILDER_DIVISIONS;
+        b.heightDiv = (gX_F32)b.height / (gX_F32)gX_GUI_BUILDER_DIVISIONS;
     }
-    b.widthDiv  = b.width / gX_GUI_BUILDER_DIVISIONS;
-    b.heightDiv = b.height / gX_GUI_BUILDER_DIVISIONS;
     b.aspRatio  = (gX_F32)b.width / (gX_F32)b.height;
 
     gX_GUI_Canvas_Add_Name(canvas, name);
@@ -179,16 +183,16 @@ gX_I0 gX_GUI_Builder_RectGrid(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_F32 gw
     //   With a Layout container active, elements position relative to its grid-space rect.
     //   gw=0 fills remaining container width after gx offset; same for gh=0.
     //   gx < 0 positions from the container's right edge (e.g. gx=-1 = 1 unit from right).
-    gX_F32 baseX = 0.0f, baseY = 0.0f, baseW = (gX_F32)b->widthDiv * 8.0f, baseH = (gX_F32)b->heightDiv * 8.0f;
+    gX_F32 baseX = 0.0f, baseY = 0.0f, baseW = b->widthDiv * 8.0f, baseH = b->heightDiv * 8.0f;
     if (b->layoutDepth > 0) {
         gX_Rectangle *c = &b->layoutStack[b->layoutDepth - 1];
-        baseX = c->x * (gX_F32)b->widthDiv;
-        baseY = c->y * (gX_F32)b->heightDiv;
-        baseW = c->width  * (gX_F32)b->widthDiv;
-        baseH = c->height * (gX_F32)b->heightDiv;
+        baseX = c->x * b->widthDiv;
+        baseY = c->y * b->heightDiv;
+        baseW = c->width  * b->widthDiv;
+        baseH = c->height * b->heightDiv;
     }
-    gX_F32 gu = (gX_F32)b->widthDiv;   // grid unit in pixels (canonical X unit)
-    gX_F32 gv = (gX_F32)b->heightDiv;  // grid unit in pixels (canonical Y unit)
+    gX_F32 gu = b->widthDiv;   // grid unit in pixels (canonical X unit)
+    gX_F32 gv = b->heightDiv;  // grid unit in pixels (canonical Y unit)
     // Element position: positive = from container left/top; negative = from right/bottom
     gX_F32 ex = (gx >= 0.0f) ? baseX + gx * gu : baseX + baseW + gx * gu;
     gX_F32 ey = (gy >= 0.0f) ? baseY + gy * gv : baseY + baseH + gy * gv;
@@ -211,17 +215,17 @@ gX_I0 gX_GUI_Builder_RectAnchored(gX_GUI_Builder *b, gX_F32 gridW, gX_F32 gridH,
     gX_F32 baseX = 0.0f, baseY = 0.0f, baseW = 0.0f, baseH = 0.0f;
     gX_F32 gu = 0.0f, gv = 0.0f, ew = 0.0f, eh = 0.0f, ex = 0.0f, ey = 0.0f;
     if (!b || !b->currentElement) return;
-    baseW = (gX_F32)b->widthDiv * 8.0f;
-    baseH = (gX_F32)b->heightDiv * 8.0f;
+    baseW = b->widthDiv * 8.0f;
+    baseH = b->heightDiv * 8.0f;
     if (b->layoutDepth > 0) {
         gX_Rectangle *c = &b->layoutStack[b->layoutDepth - 1];
-        baseX = c->x * (gX_F32)b->widthDiv;
-        baseY = c->y * (gX_F32)b->heightDiv;
-        baseW = c->width  * (gX_F32)b->widthDiv;
-        baseH = c->height * (gX_F32)b->heightDiv;
+        baseX = c->x * b->widthDiv;
+        baseY = c->y * b->heightDiv;
+        baseW = c->width  * b->widthDiv;
+        baseH = c->height * b->heightDiv;
     }
-    gu = (gX_F32)b->widthDiv;
-    gv = (gX_F32)b->heightDiv;
+    gu = b->widthDiv;
+    gv = b->heightDiv;
     ew = gridW * gu;
     eh = gridH * gv;
     if (hAnchor == GX_GUI_ANCHOR_CENTER) ex = baseX + (baseW - ew) * 0.5f;
@@ -238,14 +242,14 @@ gX_I0 gX_GUI_Builder_RectPercent(gX_GUI_Builder *b, gX_F32 xFrac, gX_F32 yFrac,
     gX_F32 wFrac, gX_F32 hFrac) {
     gX_F32 baseX = 0.0f, baseY = 0.0f, baseW = 0.0f, baseH = 0.0f;
     if (!b || !b->currentElement) return;
-    baseW = (gX_F32)b->widthDiv * 8.0f;
-    baseH = (gX_F32)b->heightDiv * 8.0f;
+    baseW = b->widthDiv * 8.0f;
+    baseH = b->heightDiv * 8.0f;
     if (b->layoutDepth > 0) {
         gX_Rectangle *c = &b->layoutStack[b->layoutDepth - 1];
-        baseX = c->x * (gX_F32)b->widthDiv;
-        baseY = c->y * (gX_F32)b->heightDiv;
-        baseW = c->width  * (gX_F32)b->widthDiv;
-        baseH = c->height * (gX_F32)b->heightDiv;
+        baseX = c->x * b->widthDiv;
+        baseY = c->y * b->heightDiv;
+        baseW = c->width  * b->widthDiv;
+        baseH = c->height * b->heightDiv;
     }
     b->currentElement->rect = (gX_Rectangle){
         baseX + xFrac * baseW, baseY + yFrac * baseH,
@@ -543,6 +547,26 @@ gX_I0 gX_GUI_Builder_Text_Offset(gX_GUI_Builder *b, gX_F32 x, gX_F32 y) {
 gX_I0 gX_GUI_Builder_Text_Spacing(gX_GUI_Builder *b, gX_I32 spacing) {
     if (!b->curText) return;
     b->curText->spacing = spacing;
+}
+
+gX_I0 gX_GUI_Builder_Text_LineSpacing(gX_GUI_Builder *b, gX_F32 lineSpacing) {
+    if (!b->curText) return;
+    b->curText->lineSpacing = lineSpacing;
+}
+
+gX_I0 gX_GUI_Builder_Text_Wrap(gX_GUI_Builder *b, gX_I1 enable) {
+    if (!b->curText) return;
+    b->curText->wrap = enable ? 1 : 0;
+}
+
+gX_I0 gX_GUI_Builder_Text_Sdf(gX_GUI_Builder *b, gX_I1 enable) {
+    if (!b->curText) return;
+    b->curText->sdf = enable ? 1 : 0;
+}
+
+gX_I0 gX_GUI_Builder_Text_Draw(gX_GUI_Builder *b, gX_I1 enable) {
+    if (!b->curText) return;
+    b->curText->draw = enable ? 1 : 0;
 }
 
 gX_I0 gX_GUI_Builder_Text_Color(gX_GUI_Builder *b, gX_Color color) {

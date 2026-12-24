@@ -146,6 +146,8 @@ extern gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0);
 //[ai: idea=GX-I294] headless editor regression hooks.
 extern gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0);
+//[ai: idea=GX-I300] Properties persistence, duplicate safety and ImGui scope lifecycle hook.
+extern gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0);
 //[ai: idea=GX-I294] headless theme reload/transaction regression hooks.
@@ -8358,6 +8360,10 @@ gX_I32 gX_Tests(gX_I0) {
     if (saveErrors != 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR SAVE ISOLATION tests: %d errors", saveErrors);
     errors += saveErrors;
+    gX_I32 lifecycleErrors = gX_Tools_Editor_TestElementLifecycle();
+    if (lifecycleErrors != 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR LIFECYCLE tests: %d errors", lifecycleErrors);
+    errors += lifecycleErrors;
     gX_I32 retargetErrors = gX_Tools_Editor_TestRetargetIsolation();
     if (retargetErrors != 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR RETARGET ISOLATION tests: %d errors", retargetErrors);

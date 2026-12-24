@@ -63,8 +63,8 @@ typedef struct gX_GUI_Builder {
 
     gX_I32              width;
     gX_I32              height;
-    gX_I32              widthDiv;
-    gX_I32              heightDiv;
+    gX_F32              widthDiv;
+    gX_F32              heightDiv;
     gX_F32              aspRatio;
 
     //resource pointers (set once at New, used by Begin_* helpers)
@@ -191,6 +191,10 @@ gX_I0 gX_GUI_Builder_Text_AutoShrink(gX_GUI_Builder *b, gX_I1 enable);
 gX_I0 gX_GUI_Builder_Text_Shadow(gX_GUI_Builder *b, gX_I1 enable);
 gX_I0 gX_GUI_Builder_Text_Offset(gX_GUI_Builder *b, gX_F32 x, gX_F32 y);
 gX_I0 gX_GUI_Builder_Text_Spacing(gX_GUI_Builder *b, gX_I32 spacing);
+gX_I0 gX_GUI_Builder_Text_LineSpacing(gX_GUI_Builder *b, gX_F32 lineSpacing);
+gX_I0 gX_GUI_Builder_Text_Wrap(gX_GUI_Builder *b, gX_I1 enable);
+gX_I0 gX_GUI_Builder_Text_Sdf(gX_GUI_Builder *b, gX_I1 enable);
+gX_I0 gX_GUI_Builder_Text_Draw(gX_GUI_Builder *b, gX_I1 enable);
 gX_I0 gX_GUI_Builder_Text_Color(gX_GUI_Builder *b, gX_Color color);
 gX_I0 gX_GUI_Builder_Text_CenterX(gX_GUI_Builder *b);
 gX_I0 gX_GUI_Builder_Text_CenterY(gX_GUI_Builder *b);

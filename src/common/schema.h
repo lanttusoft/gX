@@ -78,7 +78,8 @@ typedef struct gX_SchemaField gX_SchemaField;
 // the field (or for heap callbacks, the struct that owns the heap).
 // ---------------------------------------------------------------------------
 typedef struct gX_SchemaField {
-    gX_I8              key[64];          // JSON/YAML key name
+    //[ai: idea=GX-I300, reason="string-literal key pointer shrinks every schema table and preserves markup field budget"]
+    const gX_I8       *key;              // JSON/YAML key name (static string literal)
     gX_SchemaFieldType fieldType;        // SCALAR, BOOL, ENUM, OBJECT, HEAP
     gX_I32             datatype;         // gX_DATATYPE_* for scalars
     gX_U32             offset;           // offsetof(parent_struct, field)

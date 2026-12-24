@@ -209,6 +209,16 @@ def main():
         and "tools_save_request();" in file_menu
         and "gX_Tools_Editor_SaveSnapshot" not in file_menu,
         "File menu Save markup bypasses the shared overwrite request")
+    props_start = editor_source.index("static gX_I0 tools_panel_properties")
+    props_end = editor_source.index("static const gX_I8 *tools_add_type_name", props_start)
+    props_source = editor_source[props_start:props_end]
+    for scope in ('props.core', 'props.state', 'props.render', 'props.text', 'props.layout'):
+        require(f'ToolsUIIdScope section("{scope}")' in props_source
+            or f'ToolsUIIdScope core("{scope}")' in props_source,
+            f"Properties section {scope} is missing its scoped ImGui ID")
+    require('ImGui::InputText("text"' not in props_source
+        and 'ImGui::GetID("text")' not in props_source,
+        "Properties still has the legacy unscoped text header/field collision")
     SCRATCH.mkdir(parents=True, exist_ok=True)
     temporary = tempfile.TemporaryDirectory(prefix="run_", dir=SCRATCH)
     try:
@@ -224,6 +234,11 @@ def main():
         require(save_path.is_file(), "editor snapshot file missing")
         snapshot = json.loads(save_path.read_text(encoding="utf-8"))
         require(snapshot.get("elements"), "editor snapshot has no elements")
+        first_saved = snapshot["elements"][0]
+        for key in ("statePresent", "renderPresent", "colorPresent",
+                    "extrasPresent"):
+            require(first_saved.get(key) is True,
+                f"editor snapshot dropped property contract field {key}")
 
         #ai: the shipped --tools route must open after the markup canvas is
         #   built and expose the named demo elements (not UNKNOWN rows).
@@ -250,8 +265,8 @@ def main():
         check_tour("tour", tour, 1.0)
         tour175 = run("tour-175", {"GX_TOUR": "force", "GX_UI_SCALE": "1.75"})
         require("GUI_EDITOR_TITLE: left=Editor - Elements###editor_elements "
-                "right=Props###editor_properties" in tour175,
-                "175% inspector title did not shorten to Props")
+                "right=Properties###editor_properties" in tour175,
+                "175% inspector did not keep a full unclipped title in the reserved dock")
         require("Tools: editor tour opened step=0" in tour175,
             "175% editor tour did not open")
         check_tour("tour-175", tour175, 1.75)
@@ -369,11 +384,16 @@ def main():
         require(f"Tools: markup saved '{workflow_path}'" in workflow_log,
             "workflow: Ctrl+S did not save the edited markup")
         workflow_saved = json.loads(workflow_path.read_text(encoding="utf-8"))
-        workflow_gx = next(e["gx"] for e in workflow_saved["elements"]
+        workflow_hello = next(e for e in workflow_saved["elements"]
             if e.get("name") == "hello")
+        workflow_gx = workflow_hello["gx"]
         require(abs(workflow_gx - nudged_hello.get("gx", -999.0)) < 1e-4,
             f"workflow: redo left {workflow_gx}, expected "
             f"{nudged_hello.get('gx')}")
+        for key in ("textPresent", "statePresent", "renderPresent",
+                    "colorPresent", "extrasPresent"):
+            require(workflow_hello.get(key) is True,
+                f"workflow: saved element missing property contract flag {key}")
         reopen_path = Path(temporary.name) / "workflow-reopen.json"
         reopen_log = run_tools("workflow-reopen", frames=TOOLS_STATE_FRAMES,
             markup=workflow_path, extra={"GX_TOOLS_SAVE": str(reopen_path)})
@@ -382,10 +402,19 @@ def main():
         require("headless snapshot saved" in reopen_log,
             "workflow: reopened markup was not re-exported")
         reopen_saved = json.loads(reopen_path.read_text(encoding="utf-8"))
-        reopen_gx = next(e["gx"] for e in reopen_saved["elements"]
+        reopen_hello = next(e for e in reopen_saved["elements"]
             if e.get("name") == "hello")
+        reopen_gx = reopen_hello["gx"]
         require(abs(reopen_gx - workflow_gx) < 1e-4,
             f"workflow: reopen changed {workflow_gx} -> {reopen_gx}")
+        for key in ("stateBits", "renderBits", "textPresent", "textColor",
+                    "textOffsetX", "textOffsetY", "textSpacing",
+                    "textLineSpacing", "textWrap", "textSdf",
+                    "textAutoShrink", "textDraw", "scaleX", "scaleY",
+                    "angle", "cornerRadius", "extrasPresent"):
+            require(reopen_hello.get(key) == workflow_hello.get(key),
+                f"workflow: reopen changed persisted property {key}: "
+                f"{workflow_hello.get(key)!r} -> {reopen_hello.get(key)!r}")
 
         #ai: GX-I299 X2 — host document commands dispatch the active GUI
         #   document's overwrite/history paths (undo, redo, save).

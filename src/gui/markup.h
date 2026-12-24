@@ -51,12 +51,31 @@ typedef struct gX_Markup gX_Markup;
 typedef struct gX_MarkupElement {
     gX_I8   type[32];        // rect / text / button / panel / texture / shader / container
     gX_I8   name[128];       // #id (element name)
+    gX_I8   description[256]; // authoring note
     gX_I8   cssClass[64];    // class (space-separated)
     gX_I8   cssStyle[256];   // inline style
     gX_F32  gx, gy, gw, gh;  // grid rect (position/size)
     gX_Color color;          // background (optional; default = builder default)
     gX_I8   text[256];       // text content
     gX_F32  fontSize;        // text font size (0 = default)
+    //[ai: idea=GX-I300, reason="optional Properties persistence fields use presence gates for explicit false/zero"]
+    gX_Color textColor;      // text foreground (optional; default = white)
+    gX_F32  textOffsetX, textOffsetY;
+    gX_I32  textSpacing;
+    gX_F32  textLineSpacing;
+    gX_I1   textWrap, textSdf, textAutoShrink, textDraw;
+    gX_I1   textPresent;     // explicit text module (even empty text)
+    gX_F32  margin[4];       // top, right, bottom, left (grid units)
+    gX_F32  flexGrow;
+    gX_F32  flexMin[2];
+    gX_F32  flexMax[2];
+    gX_I32  tag;
+    gX_F32  cornerRadius;
+    gX_F32  scaleX, scaleY, angle;
+    gX_I1   transformPresent;
+    gX_I1   extrasPresent;
+    gX_U32  stateBits, renderBits;
+    gX_I1   statePresent, renderPresent, colorPresent;
     gX_I8   texture[128];    // texture file path (texture type)
     gX_I8   shader[128];     // shader frag file (shader type / shader-index)
     gX_I8   display[16];     // container display: block/flex-row/flex-col

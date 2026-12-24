@@ -63,15 +63,21 @@ Headless regressions pin persistence and failure behavior:
 
 - the GUI editor snapshot path (canvas -> markup file -> load -> rebuild) must
   preserve named element attributes and extra text children up to the
-  128-element canvas limit, including sparse slots; snapshot capture fails
-  cleanly instead of truncating; authored CSS/script/nested/callback markup
-  refuses a lossy in-place save (original bytes unchanged, visible error) and
-  supports a flat visual export to a separate path; every interactive save
-  action shares the overwrite request and error dialog; and undo/redo history
-  is bound to its canvas and build generation; markup loads reject totals
-  over 128, depth 9, or 33 children and staged template reloads keep prior
-  controls on malformed/over-limit files while `Layout_Begin` reports push
-  success; and
+  128-element canvas limit, including sparse slots; every Properties-edited
+  field (text module values, transform, state/render flags, margins, flex,
+  tag, corner radius, description) round-trips through presence-gated markup
+  fields at fractional grid coordinates; snapshot capture fails cleanly instead
+  of truncating; authored CSS/script/nested/callback markup refuses a lossy
+  in-place save (original bytes unchanged, visible error, normalized path
+  identity) and supports a flat visual export to a separate path while
+  unsaveable multi-text/negative/zero-size inputs refuse without touching the
+  file; exports to another path keep the opened document dirty; every
+  interactive save action shares the overwrite request and error dialog; and
+  undo/redo history is bound to its canvas and build generation, cancels
+  active drags and excludes transient solo visibility from snapshots; markup
+  loads reject totals over 128, depth 9, or 33 children and staged template
+  reloads keep prior controls on malformed/over-limit files while
+  `Layout_Begin` reports push success; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -80,19 +86,27 @@ Headless regressions pin persistence and failure behavior:
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
 `EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
-`EDITOR TRANSFORM ALIGNMENT tests`) and feed the GUI scoreboard. The GUI
-editor directed-workflow gate (`gui-editor-check`) additionally performs a
-real nudge → undo → save (exact original geometry with a save-path witness) and
-nudge → undo → redo → save → reopen → compare (exact nudged geometry) cycles
-and dispatches the host `editor.undo`/`editor.redo`/`editor.save` commands;
+`EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
+GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
+hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
+scope balance and header/field separation, painted-outline snapshot
+isolation, and typed Label/Button/Container presets. The GUI editor
+directed-workflow gate (`gui-editor-check`) additionally performs a real nudge
+→ undo → save (exact original geometry with a save-path witness) and nudge →
+undo → redo → save → reopen → compare (all newly persisted Properties fields
+included) cycles and dispatches the host
+`editor.undo`/`editor.redo`/`editor.save` commands;
 `editor-input-check` pins GUI/Theme shortcut suppression behind the report and
 palette modals, exact redo geometry preservation through both palettes, and
 Theme normal-vs-modal token/dirty restoration (`GX_THEME_PROBE=<token>` logs
 `THEME_EDITOR: probe` on value/dirty changes; `GX_THEME_EDIT_FRAME=<frame>`
 delays the headless `GX_THEME_EDIT` write past startup settings loading). The transform unit fixture
 covers degenerate base scale, screen-space handle hit squares, rotated center
-drag, off-grid click snap/redo preservation and resize origin clamps without
-clearing caller history.
+drag, off-grid click snap/redo preservation, element-local scale/rotation
+pick and handle mapping, edge-anchored resize snapping, release-frame final
+deltas and resize origin clamps without clearing caller history. The input
+unit fixture covers MMB pan ownership across panel crossings, current-frame
+pointer ownership, press/drag routing and view-transform anchor invariants.
 
 ## Generic image review tools
 

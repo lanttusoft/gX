@@ -140,9 +140,9 @@
     gX_I32 elementIndex = -1; \
     gX_I32 width = maindata.screenWidth; \
     gX_I32 height = maindata.screenHeight; \
-    gX_I32 widthDiv = width/GUI_TEMPLATE_DIVISION_FACTOR; \
-    gX_I32 heightDiv = height/GUI_TEMPLATE_DIVISION_FACTOR; \
-    gX_F32 aspRatio = (gX_F32)widthDiv/(gX_F32)heightDiv; \
+    gX_F32 widthDiv = (gX_F32)width/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
+    gX_F32 heightDiv = (gX_F32)height/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
+    gX_F32 aspRatio = (gX_F32)width/(gX_F32)height; \
     (gX_I0)aspRatio; \
     gX_GUI_Canvas_Add_Name(canvas, #name); \
     gX_GUI_Canvas_Add_Description(canvas, desc); \

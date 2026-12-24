@@ -1059,8 +1059,8 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
             }
         }
         if (trackRect.width > 0.0f && trackRect.height > 0.0f) {
-            gX_Rectangle listRect = {trackRect.x - listW * (gX_F32)b->widthDiv,
-                trackRect.y, listW * (gX_F32)b->widthDiv + trackRect.width,
+            gX_Rectangle listRect = {trackRect.x - listW * b->widthDiv,
+                trackRect.y, listW * b->widthDiv + trackRect.width,
                 trackRect.height};
             gX_U32 li = 0;
             gX_I1 found = false;
@@ -1402,7 +1402,7 @@ gX_F32 gX_GUI_Builder_Widget_Section(gX_GUI_Builder *b,
     const gX_I8 *label, gX_F32 labelSize)
 {
     gX_F32 dividerH = gui.style.sectionDividerH;
-    gX_F32 labelH = labelSize / (gX_F32)b->heightDiv * 2.0f + 0.1f;
+    gX_F32 labelH = labelSize / b->heightDiv * 2.0f + 0.1f;
 
     // Divider line
     gX_GUI_Builder_Element_Begin(b);

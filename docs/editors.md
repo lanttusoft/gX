@@ -294,6 +294,62 @@ off-grid click snap/redo preservation, resize origin clamps and fixture
 history restoration. The GUI and host Edit menus are no longer duplicated
 while the host bar is visible.
 
+### GUI editor Properties, serialization and coordinates (2026-12-24)
+
+[`GX-I300`](ideas.md) completes the Properties inspector and closes the
+remaining coordinate/persistence review findings on the GUI editor:
+
+- **Authoring surface.** `src/tools/tools_ui_id.h` adds a small RAII
+  `ToolsUIIdScope` helper; Properties wraps every section, module row and
+  multi-module text block in scoped IDs, removing the
+  `CollapsingHeader("text")` / `InputText("text")` collision and similar
+  repeated-row collisions. Properties now edits name, description, class,
+  style, geometry, color, scale, rotation, visibility, layer, corner radius,
+  tag, all editable state/render flags, per-module text fields, box-model
+  margins/flex and container layout settings. Elements without text expose an
+  **Add text module** action; multi-module elements add/remove modules
+  undoably. Label/button presets create default text modules, and the
+  Container preset creates its layout module.
+- **Persistence contract.** The markup schema gains optional property fields
+  (`description`, text color/offset/spacing/line-spacing/wrap/SDF/auto-shrink/
+  draw flags, transform scale/angle, state/render bitmasks, margins, flex,
+  tag, corner radius) gated by presence flags (`textPresent`,
+  `transformPresent`, `statePresent`, `renderPresent`, `colorPresent`,
+  `extrasPresent`) so explicit zero/false values and empty text modules
+  round-trip while older markup files keep their defaults. `gX_MarkupElement`
+  rebuild applies the same values; textures/shaders keep their stable path
+  strings. Derived text `length` and `colorOriginal` stay in sync with
+  Properties edits. Texture/shader type names rebuild as their real types.
+  Rich snapshot round-trip coverage checks fractional/non-8-divisible grid
+  coordinates, transparent color, empty text modules, transform, state/render
+  flags and all new fields.
+- **Save honesty.** In-place saves resolve paths canonically before the
+  authored-markup refusal/overwrite check; exports use the same identity
+  check, refuse multi-text/lossy/negative/zero-size snapshots with a visible
+  error without touching the file, validate the nested total, and keep the
+  opened document dirty when exporting a different path. A new document path
+  is adopted only on a successful save. Dirty state clears only for a save to
+  the opened document.
+- **Coordinates and history.** Picking follows the canvas draw order and live
+  slots; the element tree lists live slots in topmost draw order rather than
+  dead heap holes. Editor picking, handles, resizing and overlay follow the
+  element-local scale (and texture rotation) around the rect center; resize
+  snapping anchors the dragged edge; keyboard nudge moves only the pressed
+  axis without snapping the other axis; the release frame applies its final
+  delta; MMB pan keeps ownership across ImGui panel crossings; the docked
+  right inspector reserves its width through the viewport right inset. Undo
+  cancels an active drag and temporarily removes solo visibility before
+  capturing/restoring snapshots so transient DRAW masks never enter history.
+  Selection overlay geometry is snapshotted before panel mutations so the
+  outline always matches the canvas frame that was just painted.
+- **Tests.** `--test-only` adds `EDITOR LIFECYCLE tests` and extends snapshot
+  round-trip, history isolation, save isolation and transform alignment
+  coverage (dense heap growth/hole-reuse duplicate identity, Properties ID
+  balance, layer-order pick, solo/drag undo, normalized path/dirty export,
+  multi-text/negative refusal, edge snap, release endpoint, local scale/rotation
+  pick+handles, pan ownership). `gui-editor-check` verifies saved property
+  contract flags and exact reopen persistence across all authored fields.
+
 ### GUI editor tour scale (2026-11-09)
 
 The first-run tour card scales with the tool UI at 100–175%; its Back/Next/

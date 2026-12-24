@@ -194,7 +194,8 @@ this source beta.
 - `gX_SchemaField` / `GX_SCHEMA_*` — offset-based JSON descriptors. Partial
   objects retain initialized values; missing keys warn by default, required
   fields can report errors without aborting the load, and sparse fields can
-  suppress omission diagnostics (`gX_SchemaMissingSeverity`). Use
+  suppress omission diagnostics (`gX_SchemaMissingSeverity`). `key` points to a
+  static string literal so descriptor tables stay compact. Use
   `gX_Schema_JSON_LoadFromObjPath` to prefix diagnostics for nested/external
   structs.
 - `gX_String_*`, `gX_Log_*` (log config) / `gX_TraceLog_*` (module log
@@ -707,7 +708,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   beyond 8 containers, or more than 32 children per node before a reload
   clears a canvas; `gX_GUI_Markup_Build` reports build success and the
   registered-markup template stages replacement (keeping prior controls on
-  rejection)
+  rejection). `gX_MarkupElement` carries optional authoring fields for
+  description, text layout/color/flags, transform scale/angle, state/render
+  bitmasks, margins/flex, tag and corner radius; presence flags
+  (`textPresent`, `transformPresent`, `statePresent`, `renderPresent`,
+  `colorPresent`, `extrasPresent`) keep explicit false/zero/empty values
+  lossless while old markup retains defaults
 - `gX_GUI_Template_*` — registry (Example/Demo/Demo2/Scene/EscapeMenu/
   Message/DebugDisplay)
 - `gX_GUI_OnClick` / `gX_Widget_*` — click callbacks
@@ -1083,7 +1089,10 @@ the not-in-slice list live in `docs/scripting.md`.
   `CanSave`/`SaveRequest`, `CanUndo`/`Undo`, `CanRedo`/`Redo`. They dispatch
   the active GUI document's shared save request and canvas-bound history for
   the host File/Edit menus and `editor.save`/`editor.undo`/`editor.redo`
-  palette commands.
+  palette commands. GX-I300 extends the editor with canonical document-path
+  save identity, dirty-preserving flat exports, the presence-gated Properties
+  serialization contract and scoped ImGui IDs; the internal header-only
+  `ToolsUIIdScope` helper in `src/tools/tools_ui_id.h` is editor-only.
 - `gX_Tools_RuntimeActive` — any in-app tool open (draw gate)
 - `gX_Tools_Toolgun_*` — the shared crosshair/tool mode for in-engine
   editors (open a tool table, step the input each frame, draw the crosshair

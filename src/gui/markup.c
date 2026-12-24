@@ -52,7 +52,7 @@
 // schema — element fields (shared by root + nested children heaps)
 //=============================================================================
 
-#define GX_MARKUP_ELEMENT_FIELD_COUNT 20
+#define GX_MARKUP_ELEMENT_FIELD_COUNT 52
 
 static gX_U32 gX_MarkupElement_Children_Count(gX_I0 *base) {
     gX_MarkupElement *e = (gX_MarkupElement*)base;
@@ -112,6 +112,7 @@ static gX_I32 gX_Markup_Elements_Add(gX_I0 *base) {
 static gX_SchemaField gX_markupElementFields[GX_MARKUP_ELEMENT_FIELD_COUNT] = {
     GX_SCHEMA_REQUIRED_STRING("type", gX_MarkupElement, type),
     GX_SCHEMA_STRING("name",    gX_MarkupElement, name),
+    GX_SCHEMA_STRING_EMPTY("description", gX_MarkupElement, description),
     GX_SCHEMA_STRING("class",   gX_MarkupElement, cssClass),
     GX_SCHEMA_STRING("style",   gX_MarkupElement, cssStyle),
     GX_SCHEMA_F32("gx",        gX_MarkupElement, gx),
@@ -121,6 +122,42 @@ static gX_SchemaField gX_markupElementFields[GX_MARKUP_ELEMENT_FIELD_COUNT] = {
     GX_SCHEMA_COLOR("color",   gX_MarkupElement, color),
     GX_SCHEMA_STRING("text",   gX_MarkupElement, text),
     GX_SCHEMA_F32("fontSize",  gX_MarkupElement, fontSize),
+    //[ai: idea=GX-I300, reason="optional property fields preserve old markup and explicit false/zero values via present flags"]
+    GX_SCHEMA_COLOR_DEF("textColor", gX_MarkupElement, textColor, 0, 0, 0, 0),
+    GX_SCHEMA_F32_DEF("textOffsetX", gX_MarkupElement, textOffsetX, 0.0),
+    GX_SCHEMA_F32_DEF("textOffsetY", gX_MarkupElement, textOffsetY, 0.0),
+    GX_SCHEMA_I32_DEF("textSpacing", gX_MarkupElement, textSpacing, 0),
+    GX_SCHEMA_F32_DEF("textLineSpacing", gX_MarkupElement, textLineSpacing, 0.0),
+    GX_SCHEMA_BOOL_DEF("textWrap", gX_MarkupElement, textWrap, 0),
+    GX_SCHEMA_BOOL_DEF("textSdf", gX_MarkupElement, textSdf, 0),
+    GX_SCHEMA_BOOL_DEF("textAutoShrink", gX_MarkupElement, textAutoShrink, 0),
+    GX_SCHEMA_BOOL_DEF("textDraw", gX_MarkupElement, textDraw, 0),
+    GX_SCHEMA_BOOL_DEF("textPresent", gX_MarkupElement, textPresent, 0),
+    GX_SCHEMA_F32_DEF("marginTop", gX_MarkupElement, margin[0], 0.0),
+    GX_SCHEMA_F32_DEF("marginRight", gX_MarkupElement, margin[1], 0.0),
+    GX_SCHEMA_F32_DEF("marginBottom", gX_MarkupElement, margin[2], 0.0),
+    GX_SCHEMA_F32_DEF("marginLeft", gX_MarkupElement, margin[3], 0.0),
+    GX_SCHEMA_F32_DEF("flexGrow", gX_MarkupElement, flexGrow, 0.0),
+    GX_SCHEMA_F32_DEF("flexMinW", gX_MarkupElement, flexMin[0], 0.0),
+    GX_SCHEMA_F32_DEF("flexMinH", gX_MarkupElement, flexMin[1], 0.0),
+    GX_SCHEMA_F32_DEF("flexMaxW", gX_MarkupElement, flexMax[0], 0.0),
+    GX_SCHEMA_F32_DEF("flexMaxH", gX_MarkupElement, flexMax[1], 0.0),
+    GX_SCHEMA_I32_DEF("tag", gX_MarkupElement, tag, 0),
+    GX_SCHEMA_F32_DEF("cornerRadius", gX_MarkupElement, cornerRadius, 0.0),
+    GX_SCHEMA_BOOL_DEF("extrasPresent", gX_MarkupElement, extrasPresent, 0),
+    GX_SCHEMA_F32_DEF("scaleX", gX_MarkupElement, scaleX, 0.0),
+    GX_SCHEMA_F32_DEF("scaleY", gX_MarkupElement, scaleY, 0.0),
+    GX_SCHEMA_F32_DEF("angle", gX_MarkupElement, angle, 0.0),
+    GX_SCHEMA_BOOL_DEF("transformPresent", gX_MarkupElement, transformPresent, 0),
+    { .key = "stateBits", .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_U32,
+      .offset = offsetof(gX_MarkupElement, stateBits),
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    { .key = "renderBits", .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_U32,
+      .offset = offsetof(gX_MarkupElement, renderBits),
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_BOOL_DEF("statePresent", gX_MarkupElement, statePresent, 0),
+    GX_SCHEMA_BOOL_DEF("renderPresent", gX_MarkupElement, renderPresent, 0),
+    GX_SCHEMA_BOOL_DEF("colorPresent", gX_MarkupElement, colorPresent, 0),
     GX_SCHEMA_STRING("texture",gX_MarkupElement, texture),
     GX_SCHEMA_STRING("shader", gX_MarkupElement, shader),
     GX_SCHEMA_STRING("display",gX_MarkupElement, display),
@@ -310,6 +347,63 @@ static gX_I1 gX_Markup_TypeIs(const gX_MarkupElement *e, const gX_I8 *t) {
 
 static gX_I8 gX_markupBuildScriptPath[128] = {0};
 
+static gX_U32 gX_Markup_StateCapMask(gX_I0) {
+    gX_GUI_Element_State_Bitmask mask;
+    memset(&mask, 0, sizeof(mask));
+    mask.state.HOVERABLE = 1;
+    mask.state.TOGGLEABLE = 1;
+    mask.state.CLICKABLE_LEFT = 1;
+    mask.state.PRESSABLE_LEFT = 1;
+    mask.state.DRAGGABLE_LEFT = 1;
+    mask.state.IGNORE_OCCLUSION = 1;
+    mask.state.FOCUSABLE = 1;
+    mask.state.DISABLED = 1;
+    return mask.bits;
+}
+
+static gX_I0 gX_Markup_ApplyExtras(gX_MarkupElement *e,
+    gX_GUI_Element *element) {
+    if (!e || !element) return;
+    if (e->description[0]) {
+        strncpy((char *)element->description, (const char *)e->description,
+            sizeof(element->description) - 1);
+        element->description[sizeof(element->description) - 1] = '\0';
+    } else {
+        element->description[0] = '\0';
+    }
+    for (gX_U32 i = 0; i < 4; i++) element->margin[i] = e->margin[i];
+    element->flexGrow = e->flexGrow;
+    element->flexMin[0] = e->flexMin[0];
+    element->flexMin[1] = e->flexMin[1];
+    element->flexMax[0] = e->flexMax[0];
+    element->flexMax[1] = e->flexMax[1];
+    element->tag = e->tag;
+    if (e->extrasPresent || e->cornerRadius != 0.0f)
+        element->cornerRadius = e->cornerRadius;
+}
+
+static gX_I0 gX_Markup_ApplyVisual(gX_MarkupElement *e,
+    gX_GUI_Element *element) {
+    if (!e || !element) return;
+    gX_Markup_ApplyExtras(e, element);
+    if (e->transformPresent) {
+        element->params.scale = (gX_F32v2){e->scaleX, e->scaleY};
+        element->params.angle = e->angle;
+    }
+    if (e->statePresent) {
+        gX_U32 capMask = gX_Markup_StateCapMask();
+        gX_GUI_Element_State_Bitmask sb;
+        sb.state = element->state;
+        sb.bits = (sb.bits & ~capMask) | (e->stateBits & capMask);
+        element->state = sb.state;
+    }
+    if (e->renderPresent) {
+        gX_GUI_Element_Rendering_Bitmask rb;
+        rb.bits = e->renderBits;
+        element->stateRendering = rb.rendering;
+    }
+}
+
 static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     gX_GUI_Builder *b, gX_I1 parentVisible) {
     if (!e) return 0;
@@ -332,9 +426,11 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
         if (e->cssClass[0]) gX_GUI_Builder_Class(b, e->cssClass);
         if (e->cssStyle[0]) gX_GUI_Builder_Style(b, e->cssStyle);
         if (e->layer != 0)  ce->layer = (gX_U8)e->layer;
-        if (e->color.r != 0 || e->color.g != 0 || e->color.b != 0 || e->color.a != 0) {
+        if (e->colorPresent
+            || e->color.r != 0 || e->color.g != 0 || e->color.b != 0 || e->color.a != 0) {
             ce->color = e->color;
         }
+        gX_Markup_ApplyVisual(e, ce);
         if (e->display[0]) {
             if (strcmp(e->display, "row") == 0 || strcmp(e->display, "flex-row") == 0)
                 gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW);
@@ -366,7 +462,8 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     if (e->layer != 0)     b->currentElement->layer = (gX_U8)e->layer;
     b->currentElement->visible = visible;
     //opencode: default background — only when the markup explicitly set one
-    if (e->color.r != 0 || e->color.g != 0 || e->color.b != 0 || e->color.a != 0) {
+    if (e->colorPresent
+        || e->color.r != 0 || e->color.g != 0 || e->color.b != 0 || e->color.a != 0) {
         b->currentElement->color = e->color;
     }
     
@@ -377,6 +474,10 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
         b->currentElement->type = gX_GUI_ELEMENT_TYPE_PANEL;
     } else if (gX_Markup_TypeIs(e, "label") || gX_Markup_TypeIs(e, "text")) {
         b->currentElement->type = gX_GUI_ELEMENT_TYPE_LABEL;
+    } else if (gX_Markup_TypeIs(e, "texture")) {
+        b->currentElement->type = gX_GUI_ELEMENT_TYPE_TEXTURE;
+    } else if (gX_Markup_TypeIs(e, "shader")) {
+        b->currentElement->type = gX_GUI_ELEMENT_TYPE_SHADER;
     } else {
         //opencode: v0.4.0 — explicit RECT (was UNKNOWN): the tools editor
         //   relies on a truthful type for the element tree + snapshot round-trip
@@ -391,11 +492,21 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
         gX_GUI_Builder_Shader_End(b);
     }
     
-    //opencode: text content
-    if (e->text[0]) {
+    //opencode: text content (explicit text module can legitimately be empty)
+    if (e->textPresent || e->text[0]) {
         gX_GUI_Builder_Text_Begin(b);
             gX_GUI_Builder_Text_Set(b, e->text);
             if (e->fontSize > 0.0f) gX_GUI_Builder_Text_FontSize(b, e->fontSize);
+            if (e->textPresent) {
+                gX_GUI_Builder_Text_Color(b, e->textColor);
+                gX_GUI_Builder_Text_Offset(b, e->textOffsetX, e->textOffsetY);
+                gX_GUI_Builder_Text_Spacing(b, e->textSpacing);
+                gX_GUI_Builder_Text_LineSpacing(b, e->textLineSpacing);
+                gX_GUI_Builder_Text_Wrap(b, e->textWrap);
+                gX_GUI_Builder_Text_Sdf(b, e->textSdf);
+                gX_GUI_Builder_Text_AutoShrink(b, e->textAutoShrink);
+                gX_GUI_Builder_Text_Draw(b, e->textDraw);
+            }
             if (e->centerX) b->currentElement->stateRendering.TEXT_CENTER_X = true;
             if (e->centerY) b->currentElement->stateRendering.TEXT_CENTER_Y = true;
         gX_GUI_Builder_Text_End(b);
@@ -413,6 +524,7 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     if (e->onclick[0]) {
         gX_Markup_BindOnClick(b->currentElement, gX_markupBuildScriptPath, e->onclick);
     }
+    gX_Markup_ApplyVisual(e, b->currentElement);
     
     gX_GUI_Builder_Element_End(b);
     return 1;
