@@ -7,7 +7,10 @@
 #   canvas wheel zoom and middle-drag pan only run inside the free viewport.
 #ai: GX-I255 — derive per-script frame budgets from deterministic input times.
 import hashlib
+import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -65,6 +68,35 @@ def run(environment, frames=None, shot_frame=180, screenshot=None,
             scene, base, width=1024, height=768, fps=None,
             frames=frames, shot_frame=shot_frame,
             screenshot_dir=screenshot, timeout=180)
+    return audit.strip_ansi(result.stdout or "")
+
+
+def run_markup(markup, actions, extra=None, frames=240):
+    environment = audit.scene_env({
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_SKIP_TESTS": "1",
+        "GX_AUDIT_WINDOW": "hidden",
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": str(frames),
+        "GX_UI_SCALE": "1.00",
+        "GX_TOOLS_SELECT": "1",
+        "GX_TOOLS_CANVAS_UNLOCK": "1",
+        "GX_TOUR": "0",
+        "GX_DOCK_DISABLE": "1",
+        "GX_AI_INPUT": actions,
+    }, clean=True)
+    if extra:
+        environment.update({key: str(value) for key, value in extra.items()})
+    with audit.engine_default_settings():
+        result = subprocess.run(
+            [str(audit.BIN), "--tools", str(markup),
+             "--screenWidth", "1024", "--screenHeight", "768"],
+            cwd=str(audit.ROOT), env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"markup probe exited {result.returncode}: "
+            f"{(result.stdout or '')[-500:]}")
     return audit.strip_ansi(result.stdout or "")
 
 
@@ -622,6 +654,75 @@ def main():
                   f"dirty GUI blocks Theme switch")
             if not gui_dirty_ok:
                 failures.append("gui-dirty: dirty GUI edits were not protected")
+
+            #ai: GX-I299 M8 — Ctrl+Z behind the global report modal must not
+            #   undo the GUI edit; the scheduled host Save still writes the edit.
+            with tempfile.TemporaryDirectory(prefix="gx-m8-report-",
+                                             dir="/tmp/opencode") as m8root:
+                markup = Path(m8root) / "m8-report.json"
+                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                                markup)
+                original = json.loads(markup.read_text(encoding="utf-8"))
+                orig_gx = next(item["gx"] for item in original["elements"]
+                               if item.get("name") == "hello")
+                report_log = run_markup(markup,
+                    "1.0 move 500 450 200; 1.5 key 262; 2.0 key 299 1; "
+                    "2.8 key 90 0 1",
+                    {"GX_EDITOR_HOST": "1",
+                     "GX_EDITOR_COMMAND_SEQUENCE": "220:editor.save"},
+                    frames=235)
+                saved = json.loads(markup.read_text(encoding="utf-8"))
+                saved_gx = next(item["gx"] for item in saved["elements"]
+                                if item.get("name") == "hello")
+                report_ok = (
+                    "BUG_REPORT: open global" in report_log
+                    and "EDITOR_HOST: command frame=220 id=editor.save ok=1"
+                    in report_log
+                    and "Tools: markup saved" in report_log
+                    and "Tools: undo canvas=" not in report_log
+                    and saved_gx != orig_gx)
+            print(f"{'m8-report':<12} {'PASS' if report_ok else 'FAIL'}  "
+                  f"Ctrl+Z muted behind report modal")
+            if not report_ok:
+                failures.append(
+                    "m8-report: a GUI shortcut fired behind the report modal")
+
+            #ai: GX-I299 M8 — Ctrl+Z behind the palette picker (text=0) must not
+            #   undo; palette open remains modal-owned.
+            with tempfile.TemporaryDirectory(prefix="gx-m8-palette-",
+                                             dir="/tmp/opencode") as m8root:
+                markup = Path(m8root) / "m8-palette.json"
+                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                                markup)
+                original = json.loads(markup.read_text(encoding="utf-8"))
+                orig_gx = next(item["gx"] for item in original["elements"]
+                               if item.get("name") == "hello")
+                palette_log = run_markup(markup,
+                    "1.0 move 500 450 200; 1.5 key 262; 2.8 key 90 0 1",
+                    {"GX_EDITOR_HOST": "1",
+                     "GX_EDITOR_PALETTE": "120",
+                     "GX_EDITOR_MODAL_TRACE": "1",
+                     "GX_EDITOR_INPUT_TRACE": "1",
+                     "GX_EDITOR_COMMAND_SEQUENCE": "220:editor.save"},
+                    frames=235)
+                saved = json.loads(markup.read_text(encoding="utf-8"))
+                saved_gx = next(item["gx"] for item in saved["elements"]
+                                if item.get("name") == "hello")
+                palette_ok = (
+                    "EDITOR_MODAL: open id=picker" in palette_log
+                    and "EDITOR_PALETTE: open" in palette_log
+                    and "EDITOR_INPUT: owner=modal reason=picker mouse=1 "
+                        "keyboard=1 text=0" in palette_log
+                    and "EDITOR_HOST: command frame=220 id=editor.save ok=1"
+                    in palette_log
+                    and "Tools: markup saved" in palette_log
+                    and "Tools: undo canvas=" not in palette_log
+                    and saved_gx != orig_gx)
+            print(f"{'m8-palette':<12} {'PASS' if palette_ok else 'FAIL'}  "
+                  f"Ctrl+Z muted behind palette modal")
+            if not palette_ok:
+                failures.append(
+                    "m8-palette: a GUI shortcut fired behind the palette modal")
 
             #ai: GX-I297 H1 — palette command dispatch and current-editor
             #   selection preserve dirty Textwriter state.

@@ -116,7 +116,8 @@ def run(tag, extra, frames=TOUR_FRAMES):
     return log
 
 
-def run_tools(tag, frames=140):
+def run_tools(tag, frames=140, markup="resources/tools/tools_demo.json",
+              extra=None):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -126,10 +127,13 @@ def run_tools(tag, frames=140):
         "GX_FRAMES": str(frames),
         "GX_TOUR": "0",
         "GX_SYNTH_MUTE": "1",
+        "GX_AUDIO_MUTE": "1",
     })
     environment.pop("GX_TOOLS_OPEN", None)
+    if extra:
+        environment.update({key: str(value) for key, value in extra.items()})
     result = gate_profile.run(
-        [str(BIN), "--tools", "resources/tools/tools_demo.json"],
+        [str(BIN), "--tools", str(markup)],
         label=f"gui-editor-tools:{tag}",
         cwd=str(ROOT), env=environment, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=120)
@@ -326,6 +330,88 @@ def main():
         require(nudged_hello.get("gx") != shipped_hello.get("gx"),
             "arrow nudge did not move the selected element before Save")
 
+        #ai: GX-I299 X5 — actual nudge -> undo -> redo -> Ctrl+S, then reopen
+        #   the saved markup and compare the persisted element geometry.
+        workflow_path = Path(temporary.name) / "workflow.json"
+        workflow_shots = Path(temporary.name) / "workflow-shots"
+        workflow_shots.mkdir()
+        shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
+            workflow_path)
+        workflow_before = json.loads(workflow_path.read_text(encoding="utf-8"))
+        workflow_orig = next(e["gx"] for e in workflow_before["elements"]
+            if e.get("name") == "hello")
+        workflow_log = run_tools_actions(workflow_path, workflow_shots,
+            "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
+            "2.5 key 89 0 1; 3.0 key 83 0 1")
+        require("Tools: undo canvas=0" in workflow_log,
+            "workflow: Ctrl+Z did not restore the nudged element")
+        require("Tools: redo canvas=0" in workflow_log,
+            "workflow: Ctrl+Y did not reapply the nudged element")
+        require(f"Tools: markup saved '{workflow_path}'" in workflow_log,
+            "workflow: Ctrl+S did not save the edited markup")
+        workflow_saved = json.loads(workflow_path.read_text(encoding="utf-8"))
+        workflow_gx = next(e["gx"] for e in workflow_saved["elements"]
+            if e.get("name") == "hello")
+        require(workflow_gx != workflow_orig,
+            "workflow: actual nudge did not persist")
+        reopen_path = Path(temporary.name) / "workflow-reopen.json"
+        reopen_log = run_tools("workflow-reopen", frames=TOOLS_STATE_FRAMES,
+            markup=workflow_path, extra={"GX_TOOLS_SAVE": str(reopen_path)})
+        require("GUI_EDITOR_TREE: canvas=0 elements=4 named=4 labeled=4"
+            in reopen_log, "workflow: reopened markup did not expose 4 named rows")
+        require("headless snapshot saved" in reopen_log,
+            "workflow: reopened markup was not re-exported")
+        reopen_saved = json.loads(reopen_path.read_text(encoding="utf-8"))
+        reopen_gx = next(e["gx"] for e in reopen_saved["elements"]
+            if e.get("name") == "hello")
+        require(reopen_gx == workflow_gx,
+            "workflow: reopened geometry differed from the saved edit")
+
+        #ai: GX-I299 X2 — host document commands dispatch the active GUI
+        #   document's overwrite/history paths (undo, redo, save).
+        host_undo_path = Path(temporary.name) / "host-undo.json"
+        shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
+            host_undo_path)
+        host_undo_log = run_tools("host-undo", frames=80,
+            markup=host_undo_path, extra={
+                "GX_EDITOR_HOST": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_COMMAND_SEQUENCE":
+                    "20:editor.undo; 40:editor.save",
+            })
+        require("EDITOR_HOST: command frame=20 id=editor.undo ok=1"
+            in host_undo_log, "host-undo: editor.undo command did not run")
+        require("EDITOR_HOST: command frame=40 id=editor.save ok=1"
+            in host_undo_log, "host-undo: editor.save command did not run")
+        require("Tools: undo canvas=0" in host_undo_log,
+            "host-undo: editor.undo did not pop GUI history")
+        require(f"Tools: markup saved '{host_undo_path}'" in host_undo_log,
+            "host-undo: editor.save did not write the markup")
+        host_undo_saved = json.loads(host_undo_path.read_text(encoding="utf-8"))
+        require(len(host_undo_saved.get("elements", [])) == 4,
+            "host-undo: saved file did not reflect the undone add")
+        require({e.get("name") for e in host_undo_saved["elements"]}
+            == {"bg", "hello", "stripe", "gradient"},
+            "host-undo: original element names were not restored")
+
+        host_redo_path = Path(temporary.name) / "host-redo.json"
+        shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
+            host_redo_path)
+        host_redo_log = run_tools("host-redo", frames=90,
+            markup=host_redo_path, extra={
+                "GX_EDITOR_HOST": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_COMMAND_SEQUENCE":
+                    "20:editor.undo; 35:editor.redo; 50:editor.save",
+            })
+        require("EDITOR_HOST: command frame=35 id=editor.redo ok=1"
+            in host_redo_log, "host-redo: editor.redo command did not run")
+        require("Tools: redo canvas=0" in host_redo_log,
+            "host-redo: editor.redo did not restore GUI history")
+        host_redo_saved = json.loads(host_redo_path.read_text(encoding="utf-8"))
+        require(len(host_redo_saved.get("elements", [])) == 5,
+            "host-redo: saved file did not reflect the redone add")
+
         #ai: GUI-H2 regression — authored nested markup refuses in-place save,
         #   keeps original bytes, and reports a visible error.
         nested_path = Path(temporary.name) / "nested-authored.json"
@@ -405,7 +491,8 @@ def main():
             probe.unlink(missing_ok=True)
 
         print("GUI_EDITOR_CHECK: PASS open/save, tour, add, remove+undo, "
-              "authored-refusal, and shipped-markup harness guard")
+              "workflow reopen, host commands, authored-refusal, and "
+              "shipped-markup harness guard")
         return 0
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
         print(f"GUI_EDITOR_CHECK: FAIL — {error}", file=sys.stderr)

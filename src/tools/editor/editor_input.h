@@ -38,6 +38,8 @@ const gX_I8 *gX_EditorInput_Reason(gX_I0);
 gX_I1 gX_EditorInput_CapturesMouse(gX_I0);
 gX_I1 gX_EditorInput_CapturesKeyboard(gX_I0);
 gX_I1 gX_EditorInput_CapturesText(gX_I0);
+//[ai: idea=GX-I299, reason="editor-local shortcuts/gesture capture must yield to global modal chrome"]
+gX_I1 gX_EditorInput_ModalOwned(gX_I0);
 
 #ifdef __cplusplus
 }

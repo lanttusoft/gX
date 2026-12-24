@@ -222,6 +222,45 @@ Ctrl+Z/Ctrl+Y cover value and structural edits, Ctrl+D duplicates, Ctrl+S
 saves, Esc deselects, and F1 opens the guide. First run also shows the
 five-step tour.
 
+### GUI editor transform, modal and host integration (2026-12-24)
+
+The GUI editor flagships the first active-document host adapters and fixes the
+remaining direct-manipulation/modality mismatches:
+
+- **Composite transform parity (M3).** Picking, drag/resize deltas, the snap
+  grid, drag guides, selection outline and all eight resize handles now use the
+  same `gX_GUI_Canvas_ToBufferPoint`/`ToScreenPoint` center-pivot transform as
+  the native canvas composite, including `canvasScale`, `canvasOffset` and
+  `canvasAngle`; game->screen viewport conversion stays a separate final step.
+  Wheel zoom anchors the buffer point under the cursor using the rotated
+  center-pivot mapping instead of scaling from the top-left corner.
+- **Modal isolation (M8).** `gX_EditorInput_ModalOwned()` treats the modal
+  stack, offline report and any open ImGui popup as a blocking overlay. GUI
+  and Theme keyboard shortcuts (undo/redo, duplicate, delete, nudge, save, F1)
+  are suppressed while a foreign modal/picker/report is active. Gesture undo
+  snapshots are captured only when the active ImGui item belongs to the
+  editor's own focused window, so interacting with host chrome or a global
+  overlay cannot create unrelated history entries or clear redo.
+- **Host Save/Undo/Redo adapters (X2).** The active GUI document exports
+  `gX_Tools_Editor_CanSave/SaveRequest`, `CanUndo/Undo` and `CanRedo/Redo` to
+  the host. Host File > Save and Edit > Undo/Redo and the matching palette
+  commands (`editor.save`, `editor.undo`, `editor.redo`) are enabled only when
+  the GUI document supports them; Save uses the existing overwrite/refusal
+  request and Undo/Redo use the canvas-generation-bound history. The host
+  Shortcuts window now builds its shortcut rows from currently enabled
+  commands instead of a fixed four-line list. Save As remains a disabled
+  placeholder for a later document dialog.
+- **Edit workflow and undo order.** Arrow-key nudges push their pre-move undo
+  snapshot before mutation (matching add/remove/duplicate), so an actual nudge
+  can be undone and redone. `gui-editor-check` now runs a real nudge →
+  Ctrl+Z → Ctrl+Y → Ctrl+S → reopen → compare workflow and host
+  `editor.undo`/`editor.redo`/`editor.save` dispatch; `editor-input-check`
+  pins Ctrl+Z suppression behind both the report and palette modals.
+  `--test-only` adds `EDITOR TRANSFORM ALIGNMENT` at 0.5×/1×/2×, pan and
+  rotation for center/corner mapping, handle hit positions, zoom anchoring and
+  a displayed-center drag. `GX_EDITOR_COMMAND_SEQUENCE=<frame:id;...>` is the
+  headless command dispatch hook used by the GUI workflow gate.
+
 ### GUI editor tour scale (2026-11-09)
 
 The first-run tour card scales with the tool UI at 100–175%; its Back/Next/

@@ -46,6 +46,7 @@ extern "C" {
 #include "../imgui/imgui.h"
 #include "../tools_ui_scale.h"
 #include "../tools.h"
+#include "../editor/editor_input.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -115,6 +116,7 @@ static gX_I32 s_undoHead = 0, s_undoCount = 0;
 static gX_U8 *s_redoStack[GX_TOOLS_THEME_UNDO_MAX] = { 0 };
 static gX_I32 s_redoHead = 0, s_redoCount = 0;
 static gX_I1 s_gestureOn = 0;
+static gX_I1 s_themeItemFocused = 0;
 //ai: panel-visible trace — the CLI and runtime open paths must both draw the
 //   editor, not just set the runtime flag.
 static gX_I1 s_panelTraced = 0;
@@ -592,10 +594,14 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         ? "gX Tools - Theme###theme_editor"
         : "gX Tools - Theme Editor###theme_editor";
     if (!thOpen) {
+        s_themeItemFocused = 0;
+        s_gestureOn = 0;
         gX_Tools_RequestClose();
         return;
     }
     if (!ImGui::Begin(themeTitle, &thOpen)) {
+        s_themeItemFocused = 0;
+        s_gestureOn = 0;
         ImGui::End();
         ImGui::PopItemWidth();
         if (!thOpen) gX_Tools_RequestClose();
@@ -638,16 +644,18 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
 
     //opencode: v0.6.6 — undo gesture + hotkeys (skip while typing so the
     //   search field keeps its own text undo).
+    gX_I1 modalOwned = gX_EditorInput_ModalOwned();
     {
         ImGuiIO &tio = ImGui::GetIO();
-        if (!tio.WantTextInput) {
+        //[ai: idea=GX-I297, reason="theme shortcuts and gesture capture yield to global modal chrome"]
+        if (!tio.WantTextInput && !modalOwned) {
             if (tio.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
                 if (tio.KeyShift) theme_redo_pop();
                 else theme_undo_pop();
             }
             if (tio.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) theme_redo_pop();
         }
-        if (ImGui::IsAnyItemActive()) {
+        if (!modalOwned && s_themeItemFocused) {
             if (!s_gestureOn) { theme_undo_push(); s_gestureOn = 1; }
         } else {
             s_gestureOn = 0;
@@ -700,6 +708,8 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "unsaved changes");
     }
+    s_themeItemFocused = (!modalOwned && ImGui::IsAnyItemActive()
+        && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) ? 1 : 0;
     ImGui::End();
     ImGui::PopItemWidth();
 }

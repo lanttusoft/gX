@@ -1046,8 +1046,10 @@ the not-in-slice list live in `docs/scripting.md`.
   inspector, asset, footer and renderer labs are registered first.
 - `gX_EditorInput_*` — internal per-frame input owner (GX-I043): `BeginFrame`,
   `Set`, `Update`, `Owner`, `Reason`, `CapturesMouse`, `CapturesKeyboard`,
-  `CapturesText`. Precedence is modal > ImGui > native GUI > game;
-  `GX_EDITOR_INPUT_TRACE=1` logs transitions for gates.
+  `CapturesText`, `ModalOwned`. Precedence is modal > ImGui > native GUI >
+  game; `GX_EDITOR_INPUT_TRACE=1` logs transitions for gates. `ModalOwned`
+  combines the modal stack, global report and open ImGui popups for
+  editor-local shortcut/gesture isolation.
 - `gX_EditorModal_*` — internal bounded modal stack (GX-I043): `Clear`, `Open`,
   `Close`, `Active`, `Top`, `Count`, `IsOpen`. The top ID is the input owner's
   modal reason; `GX_EDITOR_MODAL_TRACE=1` logs open/close.
@@ -1074,6 +1076,11 @@ the not-in-slice list live in `docs/scripting.md`.
   `Label` (Models/Sky/World/FX/Lights/Render/Water; bit order matches the
   panel list). `GX_GFX_PANEL_LABS=<mask>` pins the mask for captures and the
   host suites persist it.
+- `gX_Tools_Editor_*` — GUI-document host adapters (GX-I299):
+  `CanSave`/`SaveRequest`, `CanUndo`/`Undo`, `CanRedo`/`Redo`. They dispatch
+  the active GUI document's shared save request and canvas-bound history for
+  the host File/Edit menus and `editor.save`/`editor.undo`/`editor.redo`
+  palette commands.
 - `gX_Tools_RuntimeActive` — any in-app tool open (draw gate)
 - `gX_Tools_Toolgun_*` — the shared crosshair/tool mode for in-engine
   editors (open a tool table, step the input each frame, draw the crosshair

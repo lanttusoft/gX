@@ -45,6 +45,12 @@ extern "C" {
 
 extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0);
 extern "C" gX_I1 gX_Tools_Editor_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Editor_CanSave(gX_I0);
+extern "C" gX_I0 gX_Tools_Editor_SaveRequest(gX_I0);
+extern "C" gX_I1 gX_Tools_Editor_CanUndo(gX_I0);
+extern "C" gX_I1 gX_Tools_Editor_CanRedo(gX_I0);
+extern "C" gX_I0 gX_Tools_Editor_Undo(gX_I0);
+extern "C" gX_I0 gX_Tools_Editor_Redo(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
 extern "C" gX_I1 gX_Module_ToolsAvailable(gX_I0);
 #include "tools.h"
@@ -820,6 +826,36 @@ static gX_I0 host_cmd_report(gX_I0 *user) {
     gX_Tools_BugReport_OpenGlobal();
 }
 
+static gX_I1 host_gui_can_save(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Editor_CanSave();
+}
+
+static gX_I1 host_gui_can_undo(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Editor_CanUndo();
+}
+
+static gX_I1 host_gui_can_redo(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Editor_CanRedo();
+}
+
+static gX_I0 host_cmd_save(gX_I0 *user) {
+    (void)user;
+    gX_Tools_Editor_SaveRequest();
+}
+
+static gX_I0 host_cmd_undo(gX_I0 *user) {
+    (void)user;
+    gX_Tools_Editor_Undo();
+}
+
+static gX_I0 host_cmd_redo(gX_I0 *user) {
+    (void)user;
+    gX_Tools_Editor_Redo();
+}
+
 static gX_I0 host_cmd_open_gui(gX_I0 *user) {
     (void)user;
     host_open_editor(0);
@@ -857,6 +893,12 @@ static gX_I0 host_register_commands(gX_I0) {
           NULL, host_cmd_open_theme, NULL },
         { "editor.open.themlab", "Open Theme Lab", NULL,
           NULL, host_cmd_open_themlab, NULL },
+        { "editor.save", "Save active document", "Ctrl+S",
+          host_gui_can_save, host_cmd_save, NULL },
+        { "editor.undo", "Undo", "Ctrl+Z",
+          host_gui_can_undo, host_cmd_undo, NULL },
+        { "editor.redo", "Redo", "Ctrl+Y",
+          host_gui_can_redo, host_cmd_redo, NULL },
         { "editor.layout.reset", "Reset panel layout", NULL,
           host_cmd_reset_enabled, host_cmd_reset, NULL },
     };
@@ -1077,6 +1119,29 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
                         "EDITOR_HOST: switch command failed '%s'", (const char *)target);
             }
         }
+        //[ai: idea=GX-I299, reason="headless frame-scheduled command dispatch for editor adapter tests"]
+        {
+            const gX_I8 *sequence = getenv("GX_EDITOR_COMMAND_SEQUENCE");
+            if (sequence && sequence[0]) {
+                gX_I8 buffer[512];
+                snprintf((char *)buffer, sizeof(buffer), "%s",
+                    (const char *)sequence);
+                char *save = NULL;
+                for (char *token = strtok_r((char *)buffer, ";", &save);
+                     token; token = strtok_r(NULL, ";", &save)) {
+                    char *colon = strchr(token, ':');
+                    if (!colon) continue;
+                    *colon = '\0';
+                    gX_U64 targetFrame = (gX_U64)strtoull(token, NULL, 10);
+                    if (targetFrame != maindata.frameCount) continue;
+                    const gX_I8 *command = (const gX_I8 *)(colon + 1);
+                    gX_I1 ran = gX_EditorCommands_Run(command);
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR_HOST: command frame=%llu id=%s ok=%d",
+                        (unsigned long long)targetFrame, command, (gX_I32)ran);
+                }
+            }
+        }
     }
     {
         //ai: headless panel controls run after the pending workspace applies,
@@ -1259,7 +1324,9 @@ static gX_I0 host_draw_menu_bar(void) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("File")) {
-        ImGui::MenuItem("Save", NULL, false, false);
+        if (ImGui::MenuItem("Save", "Ctrl+S", false,
+                host_gui_can_save(NULL)))
+            host_cmd_save(NULL);
         ImGui::MenuItem("Save As", NULL, false, false);
         ImGui::Separator();
         if (ImGui::MenuItem("Close Editor")) host_close_editor_and_bar();
@@ -1267,8 +1334,12 @@ static gX_I0 host_draw_menu_bar(void) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        ImGui::MenuItem("Undo", "Ctrl+Z", false, false);
-        ImGui::MenuItem("Redo", "Ctrl+Y", false, false);
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false,
+                host_gui_can_undo(NULL)))
+            host_cmd_undo(NULL);
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false,
+                host_gui_can_redo(NULL)))
+            host_cmd_redo(NULL);
         ImGui::Separator();
         ImGui::MenuItem("Preferences", NULL, false, false);
         ImGui::EndMenu();
@@ -1371,10 +1442,23 @@ static gX_I0 host_draw_windows(void) {
         ImGui::SetNextWindowSize(ImVec2(380, 0), ImGuiCond_Appearing);
         if (ImGui::Begin("Shortcuts", &s_shortcutsOpen,
                 ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("F9    summon/hide the editor toolbar");
-            ImGui::TextUnformatted("F10   console");
-            ImGui::TextUnformatted("F4    exit confirmation (twice quits)");
-            ImGui::TextUnformatted("F12   screenshot");
+            //[ai: idea=GX-I299, reason="shortcut reference reflects currently available commands"]
+            gX_I1 listed = 0;
+            gX_I32 count = gX_EditorCommands_Count();
+            for (gX_I32 i = 0; i < count; i++) {
+                const gX_EditorCommand *command = gX_EditorCommands_At(i);
+                if (!command || !command->shortcut || !command->shortcut[0]
+                    || !gX_EditorCommands_Enabled(command->id))
+                    continue;
+                ImGui::Text("%-10s %s", (const char *)command->shortcut,
+                    command->label ? (const char *)command->label : command->id);
+                listed = 1;
+            }
+            if (listed) ImGui::Separator();
+            ImGui::TextUnformatted("Ctrl+P    command palette");
+            ImGui::TextUnformatted("F10       console");
+            ImGui::TextUnformatted("F4        exit confirmation (twice quits)");
+            ImGui::TextUnformatted("F12       screenshot");
         }
         ImGui::End();
     }

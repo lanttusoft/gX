@@ -23,6 +23,7 @@ extern gX_I1 gX_Tools_BugReport_IsOpen(gX_I0);
 extern gX_I1 gX_Tools_ImGui_WantsMouse(gX_I0);
 extern gX_I1 gX_Tools_ImGui_WantsKeyboard(gX_I0);
 extern gX_I1 gX_Tools_ImGui_WantsTextInput(gX_I0);
+extern gX_I1 gX_Tools_ImGui_PopupOpen(gX_I0);
 extern gX_I1 gX_EditorHost_Active(gX_I0);
 extern gX_I1 gX_EditorPicker_IsOpen(gX_I0);
 
@@ -134,4 +135,12 @@ gX_I1 gX_EditorInput_CapturesKeyboard(gX_I0)
 gX_I1 gX_EditorInput_CapturesText(gX_I0)
 {
     return s_captureText;
+}
+
+gX_I1 gX_EditorInput_ModalOwned(gX_I0)
+{
+    if (gX_EditorModal_Active()) return 1;
+    if (gX_Tools_BugReport_IsOpen()) return 1;
+    if (gX_Tools_ImGui_PopupOpen()) return 1;
+    return 0;
 }
