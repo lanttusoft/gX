@@ -10,7 +10,8 @@
 #   - GFX editor = UI/tool (the editor owns the pointer)
 #   - host over a captured scene = UI/editor-host, then CAPTURED/scene on close
 #   - physics free camera = CAPTURED/physics-freecam, UI/tool after Esc
-#   - host over free camera = UI/editor-host wins, CAPTURED again on close
+#   - host over free camera = UI/editor-host wins over freecam; F9 leaving
+#     closes the active Physics editor and returns to title UI/scene (GX-I297)
 #   - automated runs never lock the OS pointer (applied hidden=0)
 #   Traces are enabled with GX_CURSOR_TRACE=1.
 
@@ -117,8 +118,10 @@ def main():
         if not has_state(log, "UI", "editor-host"):
             raise RuntimeError("host did not outrank the free camera")
         if not has_state(log, "CAPTURED", "physics-freecam"):
-            raise RuntimeError("free camera did not reclaim the cursor")
-        if last_state(log) != ("CAPTURED", "physics-freecam"):
+            raise RuntimeError("free camera did not claim the cursor first")
+        if "Tools: runtime tools closed" not in log:
+            raise RuntimeError("F9 did not close the active Physics editor")
+        if last_state(log) != ("UI", "scene"):
             raise RuntimeError(
                 f"host over freecam exit state {last_state(log)}")
         assert_automation_safe(log)
