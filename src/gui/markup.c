@@ -521,7 +521,9 @@ gX_I0 gX_GUI_Markup_CheckReload(gX_I0) {
     if (gui.canvases.data) {
         gX_GUI_Canvas *canvases = gui.canvases.data;
         for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
-            if (canvases[i].templateID == GX_GUI_TEMPLATE_MARKUP) {
+            //[ai: idea=GX-I297, reason="external markup reload cannot rebuild the canvas the GUI editor is editing"]
+            if (canvases[i].templateID == GX_GUI_TEMPLATE_MARKUP
+                && !canvases[i].editLock) {
                 canvases[i].refresh = true;
             }
         }

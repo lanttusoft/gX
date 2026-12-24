@@ -693,6 +693,8 @@ gX_I0 gX_GUI_Style_MarkRefresh(gX_I0) {
     gX_GUI_CSS_BuildDefaultSheet();
     gX_GUI_Canvas *canvases = gui.canvases.data;
     for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
+        //[ai: idea=GX-I297, reason="a live GUI-editor target keeps its edited elements across style refreshes"]
+        if (canvases[i].editLock) continue;
         canvases[i].refresh = true;
     }
     gui.refresh = true;

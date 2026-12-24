@@ -3079,7 +3079,16 @@ static gX_I0 gfx_preset_close_prompt(gX_RendererGFX *gfx) {
         gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: close prompt");
     }
     if (!ImGui::BeginPopupModal("Unsaved GFX preset changes", NULL,
-            ImGuiWindowFlags_AlwaysAutoResize)) return;
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+        //[ai: idea=GX-I297, reason="reconcile a lost root popup without discarding the dirty document"]
+        if (gX_EditorModal_IsOpen((const gX_I8 *)"gfx.close")) {
+            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
+            s_presetCloseRequested = 0;
+            gX_TraceLog(gX_LOG_WARNING,
+                "GFX_PRESET: close prompt lost; modal registration reconciled");
+        }
+        return;
+    }
     ImGui::TextWrapped("The preset has unsaved changes.");
     ImGui::Text("File: %s", s_presetPath);
     gX_I1 replacing = gfx_preset_file_exists(s_presetPath);

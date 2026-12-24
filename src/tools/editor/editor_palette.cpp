@@ -13,6 +13,7 @@
 //   the shared picker owns search, keyboard/mouse selection and geometry.
 #include "editor_palette.h"
 #include "editor_commands.h"
+#include "editor_modal.h"
 #include "editor_picker.h"
 #include "../../common/log.h"
 
@@ -32,6 +33,12 @@ static gX_I0 editor_palette_accept(const gX_I8 *path, gX_I0 *user)
 
 gX_I0 gX_EditorPalette_Open(gX_I0)
 {
+    //[ai: idea=GX-I297, reason="the global palette must not displace an active blocking modal"]
+    if (gX_EditorModal_Active()) {
+        gX_TraceLog(gX_LOG_INFO, "EDITOR_PALETTE: blocked modal=%s",
+            gX_EditorModal_Top());
+        return;
+    }
     if (gX_EditorPicker_IsOpen()) return;
     gX_I32 count = gX_EditorCommands_Count();
     if (count <= 0) {

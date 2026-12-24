@@ -460,6 +460,57 @@ def main():
             raise RuntimeError(
                 f"toolbar did not hide on the second F9 (delta {closed_delta:.2f})")
 
+        #ai: GX-I297 F9 — a remembered workspace must not auto-open an editor
+        #   when F9 only summons the toolbar on the title.
+        with tempfile.TemporaryDirectory(prefix="editor_host_state_",
+                                         dir="/tmp/opencode") as state_dir:
+            (Path(state_dir) / "gx_editor_workspace.txt").write_text(
+                "GUI\n", encoding="utf-8")
+            remember_code, remember_log, _ = run("f9-remembered", "--title", {
+                "GX_EDITOR_STATE_DIR": state_dir,
+                "GX_NO_SETTINGS_SAVE": "0",
+                "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
+            }, frames=150, shot=110)
+        if remember_code != 0:
+            raise RuntimeError(f"F9 remembered-workspace run failed ({remember_code})")
+        remember_ok = (
+            "EDITOR_HOST: open=1" in remember_log
+            and "EDITOR_HOST: open=0" in remember_log
+            and "EDITOR_HOST: remembered workspace=GUI idle" in remember_log
+            and "EDITOR_HOST: workspace=GUI" not in remember_log
+            and "Tools: GUI editor opened at runtime" not in remember_log
+            and "EDITOR_HOST: active=none" in remember_log)
+        print(f"{'f9-remember':<12} {'PASS' if remember_ok else 'FAIL'}  "
+              f"F9 does not auto-open remembered workspace")
+        if not remember_ok:
+            raise RuntimeError(
+                "F9 auto-opened a persisted workspace instead of only the toolbar")
+
+        #ai: GX-I297 F9 — leaving an open toolbar with an active editor closes
+        #   it through the guarded terminal path and returns to a bare toolbar.
+        close_code, close_log, _ = run("f9-editor-close", "--title", {
+            "GX_TOOLS_OPEN": "editor",
+            "GX_EDITOR_HOST": "1",
+            "GX_TOUR": "0",
+            "GX_DOCK_DISABLE": "1",
+            "GX_EDITOR_CLOSE_TRACE": "1",
+            "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
+        }, frames=160, shot=120)
+        if close_code != 0:
+            raise RuntimeError(f"F9 active-editor run failed ({close_code})")
+        close_ok = (
+            "Tools: GUI editor opened at runtime" in close_log
+            and close_log.count("EDITOR_HOST: open=1") >= 2
+            and "EDITOR_HOST: open=0" in close_log
+            and "Tools: runtime tools closed" in close_log
+            and "TOOLS_SESSION: end" in close_log
+            and "EDITOR_HOST: active=none" in close_log)
+        print(f"{'f9-close':<12} {'PASS' if close_ok else 'FAIL'}  "
+              f"F9 closes active editor and reopens bare toolbar")
+        if not close_ok:
+            raise RuntimeError(
+                "F9 hid the toolbar while the active editor stayed running")
+
         gfx_code, gfx_log, _ = run("gfx", "--gfx", {"GX_EDITOR_HOST": "1"},
                                    frames=30, shot=20)
         if gfx_code != 0 or "EDITOR_HOST: open=1" not in gfx_log:
@@ -720,6 +771,7 @@ def main():
         print(f"EDITOR_HOST_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("EDITOR_HOST_CHECK: PASS toolbar in title/gfx, F9 open+close, "
+          "F9 remembered-workspace/editor-close guards, "
           "Sky/Background/Default workspaces, tab hit boxes sane, GFX hosted "
           "below the bars, scene/inspector panels summonable, "
           "GFX/GFX Focus suite masks, aux asset/footer panels, "

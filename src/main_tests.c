@@ -160,6 +160,7 @@ extern gX_I32 gX_Tools_Theme_TestSave(const gX_I8 *path);
 extern gX_I32 gX_Tools_Theme_TestResetAll(gX_I0);
 extern gX_I32 gX_Tools_Theme_TestUndo(gX_I0);
 extern gX_I32 gX_Tools_Theme_TestRedo(gX_I0);
+extern const gX_I8 *gX_Tools_Theme_TestPath(gX_I0);
 extern gX_I0 gX_GUI_Test_ResolveAndPick(gX_I0);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
@@ -4214,6 +4215,104 @@ static gX_I32 gX_Tests_ThemeSaveBaseline(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I297, reason="theme reopen follows the active style path and failed explicit loads keep identity/edits"]
+static gX_I32 gX_Tests_ThemeOpenIdentity(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 pathABuf[192], pathBBuf[192], pathCBuf[192];
+    gX_Tests_TempPath("theme_open_a.json", pathABuf, sizeof(pathABuf));
+    gX_Tests_TempPath("theme_open_b.json", pathBBuf, sizeof(pathBBuf));
+    gX_Tests_TempPath("theme_open_c.json", pathCBuf, sizeof(pathCBuf));
+    const gX_I8 *pathA = pathABuf;
+    const gX_I8 *pathB = pathBBuf;
+    const gX_I8 *pathC = pathCBuf;
+    remove((char *)pathA);
+    remove((char *)pathB);
+    remove((char *)pathC);
+    const gX_I8 *textA = (const gX_I8 *)
+        "{\"core\":{\"buttonBase\":[10,20,30,255],\"textColor\":[9,8,7,255]}}";
+    const gX_I8 *textB = (const gX_I8 *)
+        "{\"core\":{\"buttonBase\":[210,120,80,255],\"textColor\":[7,8,9,255]}}";
+    const gX_I8 *textC = (const gX_I8 *)"{\"core\":{\"buttonBase\":[";
+    gX_Color colorA = { 10, 20, 30, 255 };
+    gX_Color colorB = { 210, 120, 80, 255 };
+    gX_Color colorE = { 30, 200, 120, 255 };
+    if (!gX_Tests_WriteFile(pathA, textA) || !gX_Tests_WriteFile(pathB, textB)
+        || !gX_Tests_WriteFile(pathC, textC)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: fixtures");
+        return 1;
+    }
+    const gX_I8 *editEnv = getenv("GX_THEME_EDIT");
+    const gX_I8 *saveEnv = getenv("GX_THEME_SAVE");
+    const gX_I8 *saveActiveEnv = getenv("GX_THEME_TEST_SAVE_ACTIVE");
+    const gX_I8 *themeEnv = getenv("GX_GUI_THEME");
+    unsetenv("GX_THEME_EDIT");
+    unsetenv("GX_THEME_SAVE");
+    unsetenv("GX_THEME_TEST_SAVE_ACTIVE");
+    unsetenv("GX_GUI_THEME");
+    gX_GUI_Style_SetThemePath(pathB);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: load B");
+        errors++;
+    }
+    gX_Tools_Theme_Open(NULL);
+    if (strcmp((const char *)gX_Tools_Theme_TestPath(), (const char *)pathB) != 0
+        || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)pathB) != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorB)
+        || gX_Tools_Theme_TestDirty() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: active path reopen");
+        errors++;
+    }
+    gX_U8 baseline[4] = {0};
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != colorB.r || baseline[1] != colorB.g
+        || baseline[2] != colorB.b || baseline[3] != colorB.a) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: B baseline");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestEditColor((const gX_I8 *)"buttonBase",
+            30, 200, 120, 255) != 0
+        || gX_Tools_Theme_TestDirty() != 1
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: edit B");
+        errors++;
+    }
+    gX_Tools_Theme_Open(pathC);
+    memset(baseline, 0, sizeof(baseline));
+    if (strcmp((const char *)gX_Tools_Theme_TestPath(), (const char *)pathB) != 0
+        || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)pathB) != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorE)
+        || gX_Tools_Theme_TestDirty() != 1
+        || gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != colorB.r || baseline[1] != colorB.g
+        || baseline[2] != colorB.b || baseline[3] != colorB.a) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: failed explicit load changed state");
+        errors++;
+    }
+    gX_Tools_Theme_Open(pathA);
+    if (strcmp((const char *)gX_Tools_Theme_TestPath(), (const char *)pathA) != 0
+        || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)pathA) != 0
+        || !gX_Tests_ColorEquals(gui.style.buttonBase, colorA)
+        || gX_Tools_Theme_TestDirty() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: explicit valid load");
+        errors++;
+    }
+    remove((char *)pathA);
+    remove((char *)pathB);
+    remove((char *)pathC);
+    gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY FAIL: default restore");
+        errors++;
+    }
+    if (editEnv) setenv("GX_THEME_EDIT", (const char *)editEnv, 1);
+    if (saveEnv) setenv("GX_THEME_SAVE", (const char *)saveEnv, 1);
+    if (saveActiveEnv) setenv("GX_THEME_TEST_SAVE_ACTIVE", (const char *)saveActiveEnv, 1);
+    if (themeEnv) setenv("GX_GUI_THEME", (const char *)themeEnv, 1);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "THEME OPEN IDENTITY tests: all passed");
+    return errors;
+}
+
 //opencode: interaction foundation tests — modal scope, exclusive focus,
 //   and drag capture on the live canvas heap (headless, restored on exit).
 static gX_I32 gX_Tests_GUI_Interaction(gX_I0)
@@ -7988,12 +8087,14 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
     maindata.masterIndexSwitch = 0;
     maindata.masterIndexSwitched = 0;
     gX_Tools_Session_Update();
-    if (maindata.masterIndex != gX_SCENE_RENDERER_GFX
-        || maindata.masterIndexSwitch) {
+    if (maindata.masterIndex != gX_SCENE_TITLE
+        || !maindata.masterIndexSwitch) {
         gX_TraceLog(gX_LOG_INFO,
-            "EDITOR SESSION FAIL: unguarded GUI restored over live work");
+            "EDITOR SESSION FAIL: guarded GUI did not restore Title");
         errors++;
     }
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
 
     maindata.masterIndex = gX_SCENE_TITLE;
     maindata.masterIndexSwitch = 0;
@@ -8161,6 +8262,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_StyleRoundTrip();
     errors += gX_Tests_GUIReloadIsolation();
     errors += gX_Tests_ThemeSaveBaseline();
+    errors += gX_Tests_ThemeOpenIdentity();
     errors += gX_Tests_GUI_CoreAudit();
     errors += gX_Tests_GUI_Interaction();
     errors += gX_Tests_GUI_TitleKeyboardBack();

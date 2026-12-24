@@ -104,10 +104,16 @@ static gX_I32 gX_Loop_Update(gX_I0) {
         extern gX_I1 gX_EditorInput_CapturesText(gX_I0);
         gX_I1 ctrlDown = input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.DOWN
             || input.keyboard.keys[gX_KEY_RIGHT_CONTROL].state.DOWN;
+        //[ai: idea=GX-I297, reason="headless palette requests can target a frame after a modal opens"]
+        const gX_I8 *paletteEnv = getenv("GX_EDITOR_PALETTE");
+        gX_U64 paletteFrame = 2;
+        if (paletteEnv && paletteEnv[0]) {
+            gX_I32 parsedFrame = atoi((const char *)paletteEnv);
+            if (parsedFrame > 2) paletteFrame = (gX_U64)parsedFrame;
+        }
         if ((ctrlDown && input.keyboard.keys[gX_KEY_P].state.PRESSED
              && !gX_EditorInput_CapturesText())
-            || (maindata.frameCount == 2
-                && getenv("GX_EDITOR_PALETTE")))
+            || (paletteEnv && maindata.frameCount == paletteFrame))
             gX_EditorPalette_OpenGlobal();
     }
     GX_PROFILER_CHECK( gX_ConsolePlayback_Update(),                           "playback" );

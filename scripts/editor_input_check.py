@@ -6,6 +6,7 @@
 #ai: editor-input gate — ImGui owns the pointer/keys over its windows, while
 #   canvas wheel zoom and middle-drag pan only run inside the free viewport.
 #ai: GX-I255 — derive per-script frame budgets from deterministic input times.
+import hashlib
 import re
 import sys
 import tempfile
@@ -47,7 +48,8 @@ def frames_for_script(script):
     return max(MIN_FRAMES, min(DEFAULT_FRAMES, frames))
 
 
-def run(environment, frames=None, shot_frame=180, screenshot=None):
+def run(environment, frames=None, shot_frame=180, screenshot=None,
+        scene="--title"):
     if frames is None:
         frames = frames_for_script(environment.get("GX_AI_INPUT"))
     base = {
@@ -60,7 +62,7 @@ def run(environment, frames=None, shot_frame=180, screenshot=None):
     base.update(environment)
     with audit.engine_default_settings():
         result = audit.run_scene(
-            "--title", base, width=1024, height=768, fps=None,
+            scene, base, width=1024, height=768, fps=None,
             frames=frames, shot_frame=shot_frame,
             screenshot_dir=screenshot, timeout=180)
     return audit.strip_ansi(result.stdout or "")
@@ -581,6 +583,223 @@ def main():
                 if not synth_failed_ok:
                     failures.append(
                         "synth-save-fail: a failed Synth save cleared the guard")
+
+            #ai: GX-I297 H1/H2 — dirty GUI edits guard editor switches; selecting
+            #   the same editor is a no-op, and switching to Theme cannot wipe it.
+            gui_noop = run({
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "GUI",
+            }, frames=55)
+            gui_noop_ok = (
+                "Tools: GUI editor modified" in gui_noop
+                and "TOOLS_EDITOR: active=0 switch=noop" in gui_noop
+                and gui_noop.count("Tools: GUI editor opened at runtime") == 1)
+            print(f"{'gui-noop':<12} {'PASS' if gui_noop_ok else 'FAIL'}  "
+                  f"current editor switch is a no-op")
+            if not gui_noop_ok:
+                failures.append("gui-noop: selecting the active GUI editor reset it")
+
+            gui_dirty = run({
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Theme",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            gui_dirty_ok = (
+                "Tools: GUI editor modified" in gui_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=gui.document" in gui_dirty
+                and "EDITOR_HOST: close decision label=GUI editor" in gui_dirty
+                and "TOOLS_EDITOR: switch blocked active=0 target=1" in gui_dirty
+                and "Tools: theme editor opened at runtime" not in gui_dirty)
+            print(f"{'gui-dirty':<12} {'PASS' if gui_dirty_ok else 'FAIL'}  "
+                  f"dirty GUI blocks Theme switch")
+            if not gui_dirty_ok:
+                failures.append("gui-dirty: dirty GUI edits were not protected")
+
+            #ai: GX-I297 H1 — palette command dispatch and current-editor
+            #   selection preserve dirty Textwriter state.
+            tw_noop = run({
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Textwriter",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=80)
+            tw_noop_ok = (
+                "TOOLS_EDITOR: active=6 switch=noop" in tw_noop
+                and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc" in tw_noop
+                and "EDITOR_HOST: close decision label=Textwriter editor" in tw_noop
+                and "Tools: runtime tools closed" not in tw_noop)
+            print(f"{'tw-noop':<12} {'PASS' if tw_noop_ok else 'FAIL'}  "
+                  f"current Textwriter switch keeps dirty guard")
+            if not tw_noop_ok:
+                failures.append("tw-noop: selecting Textwriter cleared its dirty state")
+
+            tw_command = run({
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_COMMAND": "editor.open.gui",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            tw_command_ok = (
+                "EDITOR_COMMAND: run editor.open.gui" in tw_command
+                and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc" in tw_command
+                and "TOOLS_EDITOR: switch blocked active=6 target=0" in tw_command
+                and "Tools: GUI editor opened at runtime" not in tw_command)
+            print(f"{'tw-command':<12} {'PASS' if tw_command_ok else 'FAIL'}  "
+                  f"palette command path honors dirty guard")
+            if not tw_command_ok:
+                failures.append("tw-command: palette command bypassed Textwriter guard")
+
+            gfx_switch = run({
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GFX_PRESET_TOUCH": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Theme",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, scene="--gfx", frames=60)
+            gfx_switch_ok = (
+                "GFX_PRESET: document touched" in gfx_switch
+                and "EDITOR_CLOSE_GUARD: veto id=gfx.preset" in gfx_switch
+                and "TOOLS_EDITOR: switch blocked active=2 target=1" in gfx_switch
+                and "Tools: theme editor opened at runtime" not in gfx_switch)
+            print(f"{'gfx-switch':<12} {'PASS' if gfx_switch_ok else 'FAIL'}  "
+                  f"dirty GFX blocks Theme switch")
+            if not gfx_switch_ok:
+                failures.append("gfx-switch: dirty GFX preset was not protected")
+
+            synth_switch = run({
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "GUI",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            synth_switch_ok = (
+                "SYNTH_LAB: test dirty" in synth_switch
+                and "EDITOR_CLOSE_GUARD: veto id=synth.patch" in synth_switch
+                and "TOOLS_EDITOR: switch blocked active=5 target=0" in synth_switch
+                and "Tools: GUI editor opened at runtime" not in synth_switch)
+            print(f"{'synth-switch':<12} {'PASS' if synth_switch_ok else 'FAIL'}  "
+                  f"dirty Synth patch blocks GUI switch")
+            if not synth_switch_ok:
+                failures.append("synth-switch: dirty Synth patch was not protected")
+
+            #ai: GX-I297 H3 — a global palette request while the GFX dirty-close
+            #   modal owns input must be rejected, not replace the popup.
+            gfx_modal = run({
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GFX_PRESET_TOUCH": "1",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_PALETTE": "70",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, scene="--gfx", frames=110)
+            gfx_modal_ok = (
+                "EDITOR_MODAL: open id=gfx.close" in gfx_modal
+                and "EDITOR_INPUT: owner=modal reason=gfx.close" in gfx_modal
+                and "EDITOR_PALETTE: blocked modal=gfx.close" in gfx_modal
+                and "EDITOR_PICKER: open id=editor.palette" not in gfx_modal
+                and "EDITOR_MODAL: close id=gfx.close" not in gfx_modal
+                and "Tools: runtime tools closed" not in gfx_modal)
+            print(f"{'gfx-modal':<12} {'PASS' if gfx_modal_ok else 'FAIL'}  "
+                  f"palette rejected during dirty modal")
+            if not gfx_modal_ok:
+                failures.append("gfx-modal: palette displaced the dirty GFX modal")
+
+            #ai: GX-I297 H4 — reopening Theme binds to the active style path;
+            #   saving the reopened document leaves the default theme untouched.
+            with tempfile.TemporaryDirectory(prefix="gx-theme-open-",
+                                             dir="/tmp/opencode") as theme_root:
+                theme_dir = Path(theme_root)
+                theme_b = theme_dir / "theme_b.json"
+                source_theme = audit.ROOT / "resources/style/theme_blueprint.json"
+                source_bytes = source_theme.read_bytes()
+                theme_b.write_bytes(source_bytes)
+                default_theme = audit.ROOT / "resources/style/theme.json"
+                default_before = hashlib.sha256(default_theme.read_bytes()).hexdigest()
+                theme_log = run({
+                    "GX_TOOLS_OPEN": "theme",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_GUI_THEME": str(theme_b),
+                    "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                    "GX_THEME_TEST_SAVE_ACTIVE": "1",
+                    "GX_EDITOR_STATE_DIR": str(theme_dir),
+                }, frames=70)
+                default_after = hashlib.sha256(default_theme.read_bytes()).hexdigest()
+                theme_b_bytes = theme_b.read_bytes()
+                theme_ok = (
+                    f"Tools: theme editor open — theme '{theme_b}'" in theme_log
+                    and f"THEME_EDITOR: open displayed={theme_b} active={theme_b} ready=1"
+                    in theme_log
+                    and f"Tools: theme saved '{theme_b}'" in theme_log
+                    and default_before == default_after
+                    and theme_b_bytes != source_bytes)
+            print(f"{'theme-open':<12} {'PASS' if theme_ok else 'FAIL'}  "
+                  f"reopened Theme saves active path only")
+            if not theme_ok:
+                failures.append("theme-open: Theme reopen targeted the default path")
+
+            #ai: GX-I297 F9 — leaving the open toolbar with a dirty editor
+            #   consults the guard instead of hiding chrome under the editor.
+            f9_dirty = run({
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_THEME_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 298 1",
+            }, frames=90)
+            f9_dirty_ok = (
+                "EDITOR_CLOSE_GUARD: veto id=theme.preset" in f9_dirty
+                and "EDITOR_HOST: close decision label=Theme editor" in f9_dirty
+                and "EDITOR_HOST: open=0" not in f9_dirty
+                and "Tools: runtime tools closed" not in f9_dirty)
+            print(f"{'f9-dirty':<12} {'PASS' if f9_dirty_ok else 'FAIL'}  "
+                  f"F9 leaving vetoed by dirty editor")
+            if not f9_dirty_ok:
+                failures.append("f9-dirty: F9 hid the toolbar over a dirty editor")
+
+            #ai: GX-I297 M3 — switching a captured editor workspace to Default
+            #   ends the session and restores the origin scene.
+            default_switch = run({
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_EDITOR_SUITE_SWITCH": "Default",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=140)
+            default_switch_ok = (
+                "TOOLS_SESSION: end restore=1 target=TITLE" in default_switch
+                and "TOOLS_SESSION: restoring scene=TITLE" in default_switch
+                and "EDITOR_HOST: active=none" in default_switch
+                and "EDITOR_HOST: workspace=Default" in default_switch)
+            print(f"{'ws-default':<12} {'PASS' if default_switch_ok else 'FAIL'}  "
+                  f"Default workspace restores origin")
+            if not default_switch_ok:
+                failures.append("ws-default: switching to Default stranded the session")
 
             palette = run({
                 "GX_EDITOR_PALETTE": "1",

@@ -473,40 +473,67 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label) {
 
 extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
 extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath) {
+    //[ai: idea=GX-I297, reason="display and baseline follow the active style path; explicit loads must succeed first"]
     s_lastError[0] = '\0';
-    if (themePath && themePath[0])
-        strncpy(s_themePath, themePath, sizeof(s_themePath) - 1);
+    const gX_I8 *activePath = gX_GUI_Style_GetThemePath();
+    if (!activePath || !activePath[0])
+        activePath = (const gX_I8 *)GX_GUI_STYLE_DEFAULT_PATH;
+    const gX_I8 *requested = (themePath && themePath[0]) ? themePath : activePath;
+    gX_I1 ready = 1;
+    if (strcmp((const char *)requested, (const char *)activePath) != 0) {
+        ready = theme_load_path(requested);
+        if (ready) {
+            strncpy(s_themePath, requested, sizeof(s_themePath) - 1);
+            s_themePath[sizeof(s_themePath) - 1] = '\0';
+        } else if (!s_themePath[0]) {
+            strncpy(s_themePath, activePath, sizeof(s_themePath) - 1);
+            s_themePath[sizeof(s_themePath) - 1] = '\0';
+            theme_capture_baseline();
+        }
+    } else {
+        strncpy(s_themePath, activePath, sizeof(s_themePath) - 1);
+        s_themePath[sizeof(s_themePath) - 1] = '\0';
+        theme_capture_baseline();
+    }
     gX_TraceLog(gX_LOG_INFO, "Tools: theme editor open — theme '%s'",
         s_themePath[0] ? s_themePath : "(none)");
+    gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: open displayed=%s active=%s ready=%d",
+        s_themePath[0] ? (const char *)s_themePath : "(none)",
+        (const char *)activePath, (gX_I32)ready);
 
-    //opencode: reset baseline = the FILE state, captured before any
-    //   headless edit applies
-    theme_capture_baseline();
-
-    //opencode: headless hooks — GX_THEME_EDIT=<key>=<r,g,b,a> applies a token
-    //   write-through (capture verification of live re-skin),
-    //   GX_THEME_SAVE=<path> writes the theme file once at open
-    const char *editEnv = getenv("GX_THEME_EDIT");
-    if (editEnv && editEnv[0]) {
-        char key[64] = { 0 };
-        unsigned r = 0, g = 0, b = 0, a = 0;
-        if (sscanf(editEnv, "%63[^=]=%u,%u,%u,%u", key, &r, &g, &b, &a) == 5) {
-            strncpy(s_pendingEditKey, key, sizeof(s_pendingEditKey) - 1);
-            s_pendingEditColor[0] = (gX_U8)r;
-            s_pendingEditColor[1] = (gX_U8)g;
-            s_pendingEditColor[2] = (gX_U8)b;
-            s_pendingEditColor[3] = (gX_U8)a;
-            s_pendingEditSet = 1;
-            theme_apply_pending_edit();
-        } else {
-            gX_TraceLog(gX_LOG_WARNING,
-                "Tools: GX_THEME_EDIT expects '<key>=<r,g,b,a>' — got '%s'", editEnv);
+    if (ready) {
+        //opencode: headless hooks — GX_THEME_EDIT=<key>=<r,g,b,a> applies a token
+        //   write-through (capture verification of live re-skin),
+        //   GX_THEME_SAVE=<path> writes the theme file once at open
+        const char *editEnv = getenv("GX_THEME_EDIT");
+        if (editEnv && editEnv[0]) {
+            char key[64] = { 0 };
+            unsigned r = 0, g = 0, b = 0, a = 0;
+            if (sscanf(editEnv, "%63[^=]=%u,%u,%u,%u", key, &r, &g, &b, &a) == 5) {
+                strncpy(s_pendingEditKey, key, sizeof(s_pendingEditKey) - 1);
+                s_pendingEditColor[0] = (gX_U8)r;
+                s_pendingEditColor[1] = (gX_U8)g;
+                s_pendingEditColor[2] = (gX_U8)b;
+                s_pendingEditColor[3] = (gX_U8)a;
+                s_pendingEditSet = 1;
+                theme_apply_pending_edit();
+            } else {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "Tools: GX_THEME_EDIT expects '<key>=<r,g,b,a>' — got '%s'", editEnv);
+            }
         }
+        const char *saveEnv = getenv("GX_THEME_SAVE");
+        if (saveEnv && saveEnv[0])
+            strncpy(s_pendingSave, saveEnv, sizeof(s_pendingSave) - 1);
+        if (s_pendingSave[0]) theme_save(s_pendingSave);
+#ifndef GX_LEAN_RELEASE
+        const char *saveActive = getenv("GX_THEME_TEST_SAVE_ACTIVE");
+        if (saveActive && saveActive[0] && saveActive[0] != '0'
+            && s_themePath[0]) {
+            theme_save(s_themePath);
+        }
+#endif
     }
-    const char *saveEnv = getenv("GX_THEME_SAVE");
-    if (saveEnv && saveEnv[0])
-        strncpy(s_pendingSave, saveEnv, sizeof(s_pendingSave) - 1);
-    if (s_pendingSave[0]) theme_save(s_pendingSave);
 }
 
 extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0);
@@ -688,6 +715,10 @@ extern "C" gX_I32 gX_Tools_Theme_TestReload(const gX_I8 *path) {
 
 extern "C" gX_I32 gX_Tools_Theme_TestDirty(gX_I0) {
     return s_edited ? 1 : 0;
+}
+
+extern "C" const gX_I8 *gX_Tools_Theme_TestPath(gX_I0) {
+    return s_themePath;
 }
 
 extern "C" gX_I32 gX_Tools_Theme_TestBaseline(const gX_I8 *key, gX_U8 *out, gX_U32 cap) {

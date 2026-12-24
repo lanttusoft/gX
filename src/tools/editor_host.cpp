@@ -44,6 +44,7 @@ extern "C" {
 #include "tools_ui_scale.h"
 
 extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Editor_CloseGuard(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
 extern "C" gX_I1 gX_Module_ToolsAvailable(gX_I0);
 #include "tools.h"
@@ -57,6 +58,7 @@ extern "C" gX_I1 gX_Module_ToolsAvailable(gX_I0);
 #include <string.h>
 
 extern "C" gX_I0 gX_EditorHost_SetOpen(gX_I1 open);
+extern "C" gX_I0 gX_EditorHost_Toggle(gX_I0);
 
 static gX_I1 s_hostOpen = 0;
 static gX_I32 s_closeHostPending = 0;
@@ -82,6 +84,7 @@ static gX_I1 s_aboutOpen = 0;
 static gX_I1 s_shortcutsOpen = 0;
 static gX_I32 s_suite = 0;
 static gX_I32 s_pendingSuite = -2; // -2 = none, >=0 = apply
+static gX_I1 s_pendingSuiteExplicit = 0;
 static gX_I32 s_pendingDelete = -1;
 static gX_I1 s_saveOpen = 0;
 static gX_I8 s_saveName[64] = {0};
@@ -289,6 +292,11 @@ static gX_U32 host_panel_mask_from_legacy(gX_I1 scene, gX_I1 inspector,
         mask = host_panel_mask_set(mask, id, 1);
     }
     return mask;
+}
+
+static gX_I1 host_gui_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Editor_CloseGuard();
 }
 
 static gX_I1 host_gfx_close_guard(gX_I0 *user) {
@@ -590,6 +598,16 @@ static gX_I1 host_close_editor(void) {
     return 1;
 }
 
+//[ai: idea=GX-I297, reason="a switch to an empty workspace ends the captured editor session"]
+static gX_I1 host_close_editor_terminal(void) {
+    if (!gX_EditorCloseGuard_CanClose()) return 0;
+    gX_I1 hostWasOpen = s_hostOpen;
+    if (gX_Tools_RuntimeActive()) gX_Tools_Close_Editor();
+    if (hostWasOpen) gX_EditorHost_SetOpen(1);
+    host_trace_active();
+    return 1;
+}
+
 static gX_I0 host_close_editor_and_bar(void) {
     //ai: keep the host alive until the invoking menu finishes its click and
     //   closes; hiding it immediately orphaned the popup and captured every
@@ -671,7 +689,7 @@ static gX_I0 host_delete_suite(gX_I32 index) {
     gX_I8 name[64];
     snprintf((char *)name, sizeof(name), "%s", (const char *)host_suite_name(index));
     if (s_suite == index) {
-        if (!host_close_editor()) {
+        if (!host_close_editor_terminal()) {
             gX_TraceLog(gX_LOG_WARNING,
                 "EDITOR_HOST: suite delete blocked=dirty");
             gX_EditorNotify_Post(
@@ -710,7 +728,9 @@ static gX_I0 host_apply_suite(gX_I32 index) {
         return;
     }
     host_save_layout();
-    if (!host_close_editor()) {
+    gX_I1 closeOK = editorIndex >= 0 ? host_close_editor()
+        : host_close_editor_terminal();
+    if (!closeOK) {
         gX_TraceLog(gX_LOG_WARNING, "EDITOR_HOST: workspace blocked=dirty");
         gX_EditorNotify_Post(
             (const gX_I8 *)"Workspace blocked: save or discard first",
@@ -792,7 +812,7 @@ static gX_I0 host_toggle_panel_list(const gX_I8 *list) {
 
 static gX_I0 host_cmd_toggle(gX_I0 *user) {
     (void)user;
-    gX_EditorHost_SetOpen(s_hostOpen ? 0 : 1);
+    gX_EditorHost_Toggle();
 }
 
 static gX_I0 host_cmd_report(gX_I0 *user) {
@@ -802,17 +822,17 @@ static gX_I0 host_cmd_report(gX_I0 *user) {
 
 static gX_I0 host_cmd_open_gui(gX_I0 *user) {
     (void)user;
-    gX_Tools_OpenEditor_Runtime();
+    host_open_editor(0);
 }
 
 static gX_I0 host_cmd_open_gfx(gX_I0 *user) {
     (void)user;
-    gX_Tools_OpenGfx_Runtime();
+    host_open_editor(9);
 }
 
 static gX_I0 host_cmd_open_theme(gX_I0 *user) {
     (void)user;
-    gX_Tools_OpenTheme_Runtime();
+    host_open_editor(1);
 }
 
 static gX_I0 host_cmd_open_themlab(gX_I0 *user) {
@@ -848,6 +868,8 @@ static gX_I0 host_init_env(gX_I0) {
     if (s_inited) return;
     s_inited = 1;
     host_register_panels();
+    gX_EditorCloseGuard_Register((const gX_I8 *)"gui.document",
+        host_gui_close_guard, NULL);
     gX_EditorCloseGuard_Register((const gX_I8 *)"gfx.preset",
         host_gfx_close_guard, NULL);
     gX_EditorCloseGuard_Register((const gX_I8 *)"theme.preset",
@@ -870,8 +892,10 @@ static gX_I0 host_init_env(gX_I0) {
     host_suites_init();
 
     gX_I32 selected = host_read_selection();
+    gX_I1 suiteExplicit = 0;
     const gX_I8 *suiteEnv = getenv("GX_EDITOR_WORKSPACE");
     if (suiteEnv && suiteEnv[0]) {
+        suiteExplicit = 1;
         selected = -1;
         for (gX_I32 i = 0; i < s_suiteCount; i++) {
             if (strcmp((const char *)suiteEnv, (const char *)host_suite_name(i)) == 0) {
@@ -884,16 +908,34 @@ static gX_I0 host_init_env(gX_I0) {
                 "EDITOR_HOST: unknown workspace '%s'", (const char *)suiteEnv);
         }
     }
-    s_suite = 0;
-    s_pendingSuite = selected >= 0 ? selected : -2;
-
     const gX_I8 *openEnv = getenv("GX_EDITOR_HOST");
-    if (openEnv && openEnv[0] && openEnv[0] != '0') {
+    gX_I1 hostOpenEnv = (openEnv && openEnv[0] && openEnv[0] != '0') ? 1 : 0;
+    s_suite = 0;
+    //[ai: idea=GX-I297, reason="F9 on the title summons the toolbar without reopening a remembered editor"]
+    s_pendingSuite = (selected >= 0 && (suiteExplicit || hostOpenEnv))
+        ? selected : -2;
+    s_pendingSuiteExplicit = (suiteExplicit && selected >= 0) ? 1 : 0;
+    if (selected >= 0 && s_pendingSuite == -2) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR_HOST: remembered workspace=%s idle",
+            (const char *)host_suite_name(selected));
+    }
+    if (hostOpenEnv) {
         s_hostOpen = 1;
         host_trace(1);
     }
     if (s_hostOpen && s_suite == 0 && selected < 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: workspace=Default");
+}
+
+//[ai: idea=GX-I297, reason="explicit editor requests consume remembered startup state"]
+extern "C" gX_I0 gX_EditorHost_NoteEditorRequest(gX_I0) {
+    host_init_env();
+    if (s_pendingSuite != -2 && !s_pendingSuiteExplicit) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR_HOST: remembered workspace cancelled by editor request");
+        s_pendingSuite = -2;
+    }
 }
 
 extern "C" gX_I0 gX_EditorHost_SetOpen(gX_I1 open) {
@@ -911,7 +953,17 @@ extern "C" gX_I0 gX_EditorHost_SetOpen(gX_I1 open) {
 
 extern "C" gX_I0 gX_EditorHost_Toggle(gX_I0) {
     host_init_env();
-    gX_EditorHost_SetOpen(s_hostOpen ? 0 : 1);
+    if (!s_hostOpen) {
+        gX_EditorHost_SetOpen(1);
+        return;
+    }
+    //[ai: idea=GX-I297, reason="F9 leaving closes the active editor through its guard instead of hiding chrome"]
+    if (!gX_EditorCloseGuard_CanClose()) {
+        gX_EditorHost_SetOpen(1);
+        return;
+    }
+    if (gX_Tools_RuntimeActive()) gX_Tools_Close_Editor();
+    gX_EditorHost_SetOpen(0);
 }
 
 extern "C" gX_I1 gX_EditorHost_IsOpen(gX_I0) {
@@ -943,6 +995,7 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
     if (s_pendingSuite != -2) {
         gX_I32 pending = s_pendingSuite;
         s_pendingSuite = -2;
+        s_pendingSuiteExplicit = 0;
         if (pending >= 0) host_apply_suite(pending);
     }
 #ifndef GX_LEAN_RELEASE
@@ -988,6 +1041,40 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
                 if (!found)
                     gX_TraceLog(gX_LOG_WARNING,
                         "EDITOR_HOST: unknown workspace '%s'", (const char *)target);
+            }
+        }
+    }
+    {
+        //[ai: idea=GX-I297, reason="headless route hooks exercise guarded editor switches and command dispatch"]
+        static gX_I1 switchEditorEnvDone = 0;
+        static gX_I1 switchCommandEnvDone = 0;
+        if (!switchEditorEnvDone && host_active_editor()
+            && maindata.frameCount >= 5) {
+            const gX_I8 *target = getenv("GX_EDITOR_SWITCH_EDITOR");
+            if (target && target[0]) {
+                switchEditorEnvDone = 1;
+                gX_I1 found = 0;
+                for (gX_I32 i = 0; i < kEditorCount; i++) {
+                    if (strcmp((const char *)target,
+                            (const char *)kEditors[i].label) == 0) {
+                        host_open_editor(i);
+                        found = 1;
+                        break;
+                    }
+                }
+                if (!found)
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "EDITOR_HOST: unknown switch editor '%s'", (const char *)target);
+            }
+        }
+        if (!switchCommandEnvDone && host_active_editor()
+            && maindata.frameCount >= 5) {
+            const gX_I8 *target = getenv("GX_EDITOR_SWITCH_COMMAND");
+            if (target && target[0]) {
+                switchCommandEnvDone = 1;
+                if (!gX_EditorCommands_Run(target))
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "EDITOR_HOST: switch command failed '%s'", (const char *)target);
             }
         }
     }
@@ -1162,8 +1249,7 @@ static gX_I0 host_draw_menu_bar(void) {
         if (!gX_Module_ToolsAvailable()) {
             ImGui::MenuItem("Console (needs gx_shell)", "F10", false, false);
         } else if (ImGui::MenuItem("Console", "F10")) {
-            gX_Tools_OpenScript_Runtime();
-            host_trace_active();
+            host_open_editor(10);
         }
         ImGui::Separator();
         if (ImGui::MenuItem("About gX")) s_aboutOpen = 1;

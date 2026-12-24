@@ -107,6 +107,54 @@ guard. `GX_EDITOR_INPUT_TRACE=1` logs owner/reason transitions, and
 picker=modal. The remaining per-tool direct probes migrate incrementally; the
 owner is a facade over the existing evidence, not a second event loop.
 
+### Inter-editor workflow guard and F9 lifecycle (2026-12-24)
+
+[`GX-I297`](ideas.md) high fixes close the editor-to-editor safety gaps found by
+the December inter-editor audit:
+
+- **One guarded switch path.** Every runtime `gX_Tools_Open*_Runtime` opener
+  now goes through one switch helper. Selecting the already active editor is a
+  no-op (dirty Textwriter/Synth/GFX state is not reset); switching to a
+  different editor consults the close-guard registry before tearing down the
+  outgoing editor, keeps the captured session origin for an approved switch,
+  and checks module availability before any teardown. Host menus, workspace
+  tabs, palette commands, title EXTRAS buttons, view/window toggles and
+  headless env routes all dispatch through the same path.
+- **GUI document guard.** The GUI editor tracks unsaved mutations in a new
+  `gui.document` close guard, marks dirty on structural edits, property edits,
+  drags, nudges, visibility toggles and undo/redo, clears on successful save,
+  and vetoes close/switch/retarget/reload until the user saves and retries.
+  Style refreshes and external markup reloads skip canvases held by an active
+  GUI editor (`editLock`), so a Theme refresh cannot rebuild away edited
+  elements or undo history.
+- **Modal-safe palette.** The global command palette and shared picker refuse
+  to open while another blocking modal owns input. The GFX dirty-close prompt
+  reconciles its `gfx.close` modal registration if its popup disappears
+  unexpectedly, keeping the preset dirty and the veto recoverable.
+- **Theme document identity.** Runtime Theme reopen targets the active style
+  path from `gX_GUI_Style_GetThemePath()` rather than always the default file.
+  An explicit `gX_Tools_Theme_Open` for a different path must load successfully
+  before the displayed destination/baseline changes; a failed explicit load
+  preserves the current path, tokens, dirty state and baseline. A save from the
+  reopened editor therefore writes the active theme file, not `theme.json`.
+- **F9 and workspace lifecycle.** F9 on the title summons the toolbar without
+  auto-opening a remembered workspace; persisted selection is restored only
+  with `GX_EDITOR_HOST=1` (or explicit `GX_EDITOR_WORKSPACE`). Leaving an open
+  toolbar while an editor is active routes through the guarded terminal close
+  (saving a dirty veto and revealing the decision) instead of hiding the bar
+  under a still-running editor. Switching to `Default` or deleting the active
+  workspace ends the captured session and restores the origin scene. A closed
+  GUI editor also stops drawing on the GUIPLAYGROUND scene (M7).
+
+Headless controls for the same paths: `GX_EDITOR_SWITCH_EDITOR=<label>` exercises
+the host menu switch, `GX_EDITOR_SWITCH_COMMAND=<id>` exercises command/palette
+dispatch, `GX_EDITOR_PALETTE=<frame>` can schedule a late palette request after
+a modal opens, and `GX_THEME_TEST_SAVE_ACTIVE=1` saves the reopened Theme
+destination. `editor-input-check` and `editor-host-check` pin dirty GUI/GFX/
+Synth/Textwriter switching, palette refusal over `gfx.close`, Theme path
+identity, F9 remembered-workspace/active-close behavior and Default workspace
+origin restore; `--test-only` adds `THEME OPEN IDENTITY`.
+
 ### Workspace panel registry (2026-11-12)
 
 The editor host now owns a bounded C panel registry

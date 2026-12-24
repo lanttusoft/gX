@@ -126,6 +126,12 @@ static gX_I0 editor_picker_deliver(void)
 gX_I0 gX_EditorPicker_Open(const gX_EditorPickerRequest *request)
 {
     if (!request || !request->items || request->count <= 0) return;
+    //[ai: idea=GX-I297, reason="a picker opened over another blocking modal would orphan the modal draw scope"]
+    if (gX_EditorModal_Active() && !gX_EditorModal_IsOpen((const gX_I8 *)"picker")) {
+        gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: blocked modal=%s",
+            gX_EditorModal_Top());
+        return;
+    }
     snprintf((char *)s_id, sizeof(s_id), "%s",
         request->id ? (const char *)request->id : "picker");
     snprintf((char *)s_title, sizeof(s_title), "%s",

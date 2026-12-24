@@ -48,6 +48,7 @@ extern "C" {
 #include "../tools.h"
 
 extern "C" gX_I0 gX_Tools_ImGui_AccessibilityMenu(gX_I0);
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
 
 #include <string.h>
 #include <stdio.h>
@@ -79,10 +80,18 @@ static gX_I1 s_panMoved = 0;
 static gX_I1 s_canvasArmed = 0;
 static gX_I1 s_pressCaptured = 0; //opencode: press-routing — gesture started on ImGui
 static gX_I1 s_editorOpened = 0;
+//[ai: idea=GX-I297, reason="track unsaved GUI document mutations for the shared close-guard registry"]
+static gX_I1 s_guiDirty = 0;
 static gX_I32 s_dragMode = 0;
 static gX_I32 s_dragSel = -1;
 static gX_F32v2 s_dragStartMouse;
 static gX_Rectangle s_dragStartRect;
+
+static gX_I0 tools_mark_dirty(gX_I0) {
+    if (s_guiDirty) return;
+    s_guiDirty = 1;
+    gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor modified");
+}
 
 static gX_I0 tools_selection_clear(gX_I0) {
     s_selection.canvasIndex = -1;
@@ -155,6 +164,14 @@ static gX_I0 tools_edit_lock_clear(gX_I0) {
         if (c) c->editLock = 0;
     }
 }
+extern "C" gX_I1 gX_Tools_Editor_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Editor_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeEditorFlag()) return 1;
+    if (!s_guiDirty) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"GUI editor");
+    return 0;
+}
+
 extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     tools_edit_lock_clear();
     tools_history_clear();
@@ -170,6 +187,7 @@ extern "C" gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0) {
     s_panMoved = 0;
     s_canvasUnlocked = 0;
     s_editorOpened = 0;
+    s_guiDirty = 0;
     s_dragMode = 0;
     s_dragSel = -1;
     s_canvasArmed = 0;
@@ -250,6 +268,11 @@ static gX_I0 tools_solo_apply(gX_GUI_Canvas *canvas) {
 
 //[ai: idea=GX-I295, reason="one validated retarget owns old preview restore, lock transfer and new view capture"]
 static gX_I1 tools_retarget_canvas(gX_I32 canvasIndex) {
+    if (s_editorOpened && s_guiDirty && canvasIndex != s_targetCanvas) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "Tools: canvas retarget blocked=dirty target=%d", canvasIndex);
+        return 0;
+    }
     if (canvasIndex < 0 || canvasIndex >= 8) return 0;
     if (!gui.canvases.meta || !gui.canvases.meta[canvasIndex].USED) return 0;
     gX_GUI_Canvas *next = gX_GUI_Canvas_FromIndex(canvasIndex);
@@ -656,6 +679,7 @@ static gX_I0 tools_undo_pop(gX_GUI_Canvas *canvas) {
     tools_snap_free(&s_undo[top]);
     s_undoHead = top;
     s_undoCount--;
+    tools_mark_dirty();
 }
 
 static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
@@ -686,6 +710,7 @@ static gX_I0 tools_redo_pop(gX_GUI_Canvas *canvas) {
     tools_snap_free(&s_redo[top]);
     s_redoHead = top;
     s_redoCount--;
+    tools_mark_dirty();
 }
 
 //=============================================================================
@@ -894,6 +919,12 @@ static gX_I0 tools_canvas_drag(gX_GUI_Canvas *canvas) {
             if (r.height < 8.0f) r.height = 8.0f;
             el->rect = r;
         }
+        if (el->rect.x != s_dragStartRect.x
+            || el->rect.y != s_dragStartRect.y
+            || el->rect.width != s_dragStartRect.width
+            || el->rect.height != s_dragStartRect.height) {
+            tools_mark_dirty();
+        }
     }
 }
 
@@ -916,6 +947,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     gX_I1 savedCanvasArmed = s_canvasArmed;
     gX_I1 savedCanvasUnlocked = s_canvasUnlocked;
     gX_F32v2 savedMouse = input.mouse.coord;
+    gX_I1 savedDirty = s_guiDirty;
     gX_I1 savedPressed = input.mouse.leftButton.PRESSED;
     gX_I1 savedDown = input.mouse.leftButton.DOWN;
     gX_I1 savedReleased = input.mouse.leftButton.RELEASED;
@@ -923,6 +955,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     gX_GUI_Canvas canvas = {0};
     gX_Rectangle initialRect = {120.0f, 80.0f, 96.0f, 64.0f};
     tools_history_clear();
+    s_guiDirty = 0;
 
     s_targetCanvas = 0;
     s_pendingSelect = -1;
@@ -1012,6 +1045,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0) {
     s_pressCaptured = savedPressCaptured;
     s_canvasArmed = savedCanvasArmed;
     s_canvasUnlocked = savedCanvasUnlocked;
+    s_guiDirty = savedDirty;
     input.mouse.coord = savedMouse;
     input.mouse.leftButton.PRESSED = savedPressed;
     input.mouse.leftButton.DOWN = savedDown;
@@ -1251,6 +1285,8 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
         tools_save_error((const gX_I8 *)"Tools: markup save failed");
         return 1;
     }
+    if (s_guiDirty) gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor saved clean");
+    s_guiDirty = 0;
     return 0;
 }
 
@@ -1438,6 +1474,7 @@ static gX_I0 tools_add_element(gX_I32 kind) {
         default: el->type = gX_GUI_ELEMENT_TYPE_RECT;  break;
     }
     tools_selection_set(canvas, idx);
+    tools_mark_dirty();
     gX_TraceLog(gX_LOG_INFO, "Tools: added element %i (kind %i)", idx, kind);
 }
 
@@ -1448,6 +1485,7 @@ static gX_I0 tools_remove_element(gX_I32 idx) {
     tools_undo_push(canvas);
     gX_GUI_Canvas_Remove_Element(canvas, (gX_U32)idx);
     if (tools_selection_index(canvas) == idx) tools_selection_clear();
+    tools_mark_dirty();
     gX_TraceLog(gX_LOG_INFO, "Tools: removed element %i", idx);
 }
 
@@ -1468,6 +1506,7 @@ static gX_I0 tools_duplicate_element(gX_I32 idx) {
     dst->rect.x += 16.0f;
     dst->rect.y += 16.0f;
     tools_selection_set(canvas, nidx);
+    tools_mark_dirty();
     gX_TraceLog(gX_LOG_INFO, "Tools: duplicated element %i -> %i", idx, nidx);
 }
 
@@ -1559,6 +1598,7 @@ static gX_I0 tools_panel_tree(gX_GUI_Canvas *canvas) {
             if (ImGui::SmallButton(mut->visible ? "o" : "x")) {
                 tools_undo_push(canvas);
                 mut->visible = mut->visible ? 0 : 1;
+                tools_mark_dirty();
             }
             ImGui::PopID();
             if (ImGui::IsItemHovered())
@@ -1636,6 +1676,7 @@ static gX_I1 tools_color_edit4(const gX_I8 *label, gX_Color *color,
         color->g = tools_color_byte(channels[1]);
         color->b = tools_color_byte(channels[2]);
         color->a = tools_color_byte(channels[3]);
+        tools_mark_dirty();
     }
     return changed;
 }
@@ -1657,42 +1698,53 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         return;
     }
     ImGui::InputTextWithHint("##name", "name", el->name, gX_GUI_ELEMENT_NAMEBFR_SIZE);
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
     ImGui::DragFloat("x", &el->rect.x, 1.0f, -2048.0f, 2048.0f, "%.0f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Left edge, canvas pixels. Arrows nudge; drag on canvas to move.");
     ImGui::DragFloat("y", &el->rect.y, 1.0f, -2048.0f, 2048.0f, "%.0f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Top edge, canvas pixels.");
     ImGui::DragFloat("w", &el->rect.width, 1.0f, 0.0f, 2048.0f, "%.0f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Width, canvas pixels. White squares on canvas resize.");
     ImGui::DragFloat("h", &el->rect.height, 1.0f, 0.0f, 2048.0f, "%.0f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Height, canvas pixels.");
     tools_color_edit4("color", &el->color,
         ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs);
         ImGui::SetItemTooltip("Fill color + opacity. Transparent (A=0) hides the box but keeps children.");
     ImGui::DragFloat("Scl", &el->params.scale.x, 0.01f, 0.1f, 10.0f, "%.2f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Size multiplier around center (1 = off). Used by hover pulse.");
     el->params.scale.y = el->params.scale.x;
     ImGui::DragFloat("Ang", &el->params.angle, 0.5f, -360.0f, 360.0f, "%.1f");
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Rotation, degrees.");
     ImGui::Checkbox("visible", (bool *)&el->visible);
+    if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Uncheck to hide (stays in list, skipped by hit-test).");
 
     gX_I32 layer = (gX_I32)el->layer;
-    if (ImGui::DragInt("Lyr", &layer, 1, 0, 255)) el->layer = (gX_U8)layer;
+    if (ImGui::DragInt("Lyr", &layer, 1, 0, 255)) {
+        el->layer = (gX_U8)layer;
+        tools_mark_dirty();
+    }
 
     //opencode: v0.6.8 — flag groups collapsed by default (declutter).
     if (ImGui::CollapsingHeader("state")) {
         gX_GUI_Element_State_Bitmask sb;
         sb.state = el->state;
         bool v;
-        v = sb.state.HOVERABLE;      if (ImGui::Checkbox("HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; }
+        v = sb.state.HOVERABLE;      if (ImGui::Checkbox("HOVERABLE", &v)) { sb.state.HOVERABLE = v; el->state = sb.state; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Mouse-over highlights the element. Needed for tooltips.");
-        v = sb.state.FOCUSABLE;      if (ImGui::Checkbox("FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; }
+        v = sb.state.FOCUSABLE;      if (ImGui::Checkbox("FOCUSABLE", &v)) { sb.state.FOCUSABLE = v; el->state = sb.state; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Keyboard/gamepad can focus it (Tab / focus ring).");
-        v = sb.state.CLICKABLE_LEFT; if (ImGui::Checkbox("CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; }
+        v = sb.state.CLICKABLE_LEFT; if (ImGui::Checkbox("CLICKABLE_LEFT", &v)) { sb.state.CLICKABLE_LEFT = v; el->state = sb.state; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Left-click runs its action. Without this, clicks pass through.");
-        v = sb.state.PRESSABLE_LEFT; if (ImGui::Checkbox("PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; }
+        v = sb.state.PRESSABLE_LEFT; if (ImGui::Checkbox("PRESSABLE_LEFT", &v)) { sb.state.PRESSABLE_LEFT = v; el->state = sb.state; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Hold-left shows the pressed (darkened) state.");
-        v = sb.state.DISABLED;       if (ImGui::Checkbox("DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; }
+        v = sb.state.DISABLED;       if (ImGui::Checkbox("DISABLED", &v)) { sb.state.DISABLED = v; el->state = sb.state; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Greyed out at 40%% alpha; ignores input.");
     }
 
@@ -1700,15 +1752,15 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         gX_GUI_Element_Rendering_Bitmask rb;
         rb.rendering = el->stateRendering;
         bool v;
-        v = rb.rendering.TEXT_CENTER_X;   if (ImGui::Checkbox("TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; }
+        v = rb.rendering.TEXT_CENTER_X;   if (ImGui::Checkbox("TEXT_CENTER_X", &v)) { rb.rendering.TEXT_CENTER_X = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Center text horizontally in the box.");
-        v = rb.rendering.TEXT_CENTER_Y;   if (ImGui::Checkbox("TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; }
+        v = rb.rendering.TEXT_CENTER_Y;   if (ImGui::Checkbox("TEXT_CENTER_Y", &v)) { rb.rendering.TEXT_CENTER_Y = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Center text vertically in the box.");
-        v = rb.rendering.TEXT_SHADOW;     if (ImGui::Checkbox("TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; }
+        v = rb.rendering.TEXT_SHADOW;     if (ImGui::Checkbox("TEXT_SHADOW", &v)) { rb.rendering.TEXT_SHADOW = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Soft dark copy behind text for readability.");
-        v = rb.rendering.RECT_DRAW_WIRE;  if (ImGui::Checkbox("RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; }
+        v = rb.rendering.RECT_DRAW_WIRE;  if (ImGui::Checkbox("RECT_DRAW_WIRE", &v)) { rb.rendering.RECT_DRAW_WIRE = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Outline only, no fill. Good for guides and frames.");
-        v = rb.rendering.RECT_NO_DRAW;    if (ImGui::Checkbox("RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; }
+        v = rb.rendering.RECT_NO_DRAW;    if (ImGui::Checkbox("RECT_NO_DRAW", &v)) { rb.rendering.RECT_NO_DRAW = v; el->stateRendering = rb.rendering; tools_mark_dirty(); }
         ImGui::SetItemTooltip("Skip the box; draw children only (text/shapes still show).");
     }
 
@@ -1716,7 +1768,9 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
     if (el->texts.amount > 0 && el->texts.data) {
         gX_GUI_Element_Text *t = (gX_GUI_Element_Text *)el->texts.data;
         ImGui::InputText("text", t->text, gX_GUI_ELEMENT_TEXT_MAX);
+        if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::DragFloat("fontSize", &t->fontSize, 1.0f, 1.0f, 256.0f, "%.0f");
+        if (ImGui::IsItemEdited()) tools_mark_dirty();
         ImGui::SetItemTooltip("Text height in pixels.");
         tools_color_edit4("text color", &t->color, ImGuiColorEditFlags_NoInputs);
         ImGui::SetItemTooltip("Text fill color + opacity.");
@@ -2156,6 +2210,8 @@ extern "C" gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0) {
     gX_I32 savedDragSel = s_dragSel;
     gX_I1 savedArmed = s_canvasArmed;
     gX_I1 savedPress = s_pressCaptured;
+    gX_I1 savedDirty = s_guiDirty;
+    s_guiDirty = 0;
     gX_GUI_Canvas canvasA = {0};
     gX_GUI_Canvas canvasB = {0};
     gX_GUI_Canvas canvasC = {0};
@@ -2288,6 +2344,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0) {
     s_dragSel = savedDragSel;
     s_canvasArmed = savedArmed;
     s_pressCaptured = savedPress;
+    s_guiDirty = savedDirty;
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "EDITOR HISTORY ISOLATION tests: all passed");
     return errors;
 }
@@ -2378,6 +2435,8 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
     gX_I8 savedError[sizeof(s_saveError)];
     memcpy(savedError, s_saveError, sizeof(savedError));
     gX_I1 savedErrorOpen = s_saveErrorOpen;
+    gX_I1 savedDirty = s_guiDirty;
+    s_guiDirty = 0;
     tools_history_clear();
     gX_Heap_Zero(&gui.canvases);
     gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
@@ -2506,6 +2565,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
     s_confirmOverwrite = savedConfirm;
     memcpy(s_saveError, savedError, sizeof(s_saveError));
     s_saveErrorOpen = savedErrorOpen;
+    s_guiDirty = savedDirty;
     tools_history_clear();
     remove((char *)authoredPath);
     remove((char *)exportPath);
@@ -2538,6 +2598,8 @@ extern "C" gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0) {
     gX_I32 savedDragSel = s_dragSel;
     gX_I1 savedArmed = s_canvasArmed;
     gX_I1 savedPress = s_pressCaptured;
+    gX_I1 savedDirty = s_guiDirty;
+    s_guiDirty = 0;
 
     s_soloStash = NULL;
     s_soloAmount = 0;
@@ -2685,6 +2747,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0) {
     s_dragSel = savedDragSel;
     s_canvasArmed = savedArmed;
     s_pressCaptured = savedPress;
+    s_guiDirty = savedDirty;
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR RETARGET ISOLATION tests: all passed");
     return errors;
@@ -2704,6 +2767,7 @@ extern "C" gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPat
     }
     s_treeTraced = 0;
     s_editorOpened = 1;
+    s_guiDirty = 0;
     s_canvasArmed = 0;
     s_canvasUnlocked = 0;
     s_viewZoom = 1.0f;
@@ -2808,6 +2872,8 @@ static gX_I0 tools_tour_center_text(const gX_I8 *text) {
 extern "C" gX_I0 gX_Tools_Editor_DeferredOpen(gX_I0);
 extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
+    //[ai: idea=GX-I297, reason="closed GUI editor chrome stops drawing even on the playground scene"]
+    if (!*gX_Tools_RuntimeEditorFlag()) return;
     gX_Tools_Editor_DeferredOpen();
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(s_targetCanvas);
     if (s_editorOpened && canvas) {
@@ -2919,6 +2985,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
                             el->rect.y = tools_grid(el->rect.y);
                         }
                         tools_undo_push(canvas);
+                        tools_mark_dirty();
                         //ai: GUI-M1 — moving a live element does not require a
                         //   template rebuild; requesting one cleared the
                         //   canvas before the next Save.
@@ -2986,13 +3053,18 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             if (ImGui::MenuItem("Save markup") && canvas)
                 tools_save_request();
             if (ImGui::MenuItem("Reload canvas") && canvas) {
-                tools_history_clear();
-                tools_selection_clear();
-                canvas->refresh = true;
-                gui.refresh = true;
+                if (s_guiDirty) {
+                    gX_TraceLog(gX_LOG_WARNING, "Tools: reload blocked=dirty");
+                    gX_EditorHost_CloseDecision((const gX_I8 *)"GUI editor");
+                } else {
+                    tools_history_clear();
+                    tools_selection_clear();
+                    canvas->refresh = true;
+                    gui.refresh = true;
+                }
             }
             if (ImGui::MenuItem("Close editor")) {
-                *gX_Tools_RuntimeEditorFlag() = 0;
+                gX_Tools_RequestClose();
             }
             ImGui::EndMenu();
         }
@@ -3040,6 +3112,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
         }
         ImGui::EndMainMenuBar();
     }
+    if (!*gX_Tools_RuntimeEditorFlag()) return;
     gX_F32 menuH = ImGui::GetFrameHeight();
     //ai: GUI-M4 — the status strip must grow with the scaled font; a fixed
     //   28px row clipped the 175% text.
@@ -3121,7 +3194,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             const gX_I8 *slash = (const gX_I8 *)strrchr((const char *)s_markupPath, '/');
             if (slash) markupName = slash + 1;
         }
-        ImGui::Text("Markup: %s", markupName);
+        ImGui::Text("Markup: %s%s", markupName, s_guiDirty ? " (edited)" : "");
         if (s_markupPath[0]) ImGui::SetItemTooltip("%s", s_markupPath);
         if (canvas) {
             ImGui::Text("Elements: %u", canvas->elements.amount);
@@ -3160,13 +3233,9 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
     ImGui::PopItemWidth();
 
     if (!edOpen) {
-        *gX_Tools_RuntimeEditorFlag() = 0;
-        tools_edit_lock_clear();
-        tools_solo_restore(gX_GUI_Canvas_FromIndex(s_targetCanvas));
-        //ai: a panel X must also hide the host tab strip; otherwise the host
-        //   keeps native GUI input captured while the editor is already gone.
-        extern gX_I0 gX_EditorHost_SetOpen(gX_I1);
-        gX_EditorHost_SetOpen(0);
+        //ai: a panel X must route through the same guarded terminal close as Esc and host close.
+        gX_Tools_RequestClose();
+        return;
     }
     //opencode: BOTTOM — status bar (pinned thin chrome)
     ImGui::SetNextWindowPos(ImVec2(0, scrH - statusH), ImGuiCond_Always);

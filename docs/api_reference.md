@@ -1017,7 +1017,11 @@ the not-in-slice list live in `docs/scripting.md`.
   `WriteFileAtomic` (Win32 and POSIX implementations in
   `src/common/platform.h`; these live in `src/common/platform.c` so POSIX
   feature macros stay out of shared headers)
-- `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`)
+- `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`).
+  Runtime openers share one guarded exclusive-switch helper: selecting the
+  active editor is a no-op, dirty guards veto replacement before teardown, and
+  approved switches keep the captured session origin. `gX_Tools_Close_Editor`
+  remains the terminal close.
 - `gX_Tools_UI_*` — bounded ImGui helpers shared by the standalone editors:
   `PresetList`, `Status`, the typed form/row layer (GX-I194) and
   `AssetPathRow` (path field with optional Load/Save/Refresh callbacks;
@@ -1025,8 +1029,13 @@ the not-in-slice list live in `docs/scripting.md`.
   state)
 - `gX_EditorHost_*` — always-summonable global host (F9): menu bar, editor
   registry, workspace suites and per-suite layouts. `Toggle`, `SetOpen`,
-  `IsOpen`, `Active`, `Update`, `Draw`; `GX_EDITOR_HOST=1` opens it for captures
-  and `GX_EDITOR_WORKSPACE=<name>` selects a suite
+  `IsOpen`, `Active`, `Update`, `Draw`; `NoteEditorRequest` consumes a
+  remembered startup workspace when an explicit editor opener runs. F9 summons
+  the toolbar without auto-opening remembered workspaces, and leaving while an
+  editor is active uses the guarded terminal close; switching to `Default`
+  ends the captured session. `GX_EDITOR_HOST=1` opens it for captures (and
+  restores a remembered selection) and `GX_EDITOR_WORKSPACE=<name>` selects a
+  suite explicitly
 - `gX_EditorCommands_*` — internal editor command registry (GX-I043):
   `Register`, `Unregister`, `Run`, `Enabled`, `Count`, `At`. Commands are
   copied into a bounded table; menus, buttons and headless probes share IDs.
@@ -1045,7 +1054,9 @@ the not-in-slice list live in `docs/scripting.md`.
 - `gX_EditorCloseGuard_*` — internal close-guard registry (GX-I043): `Clear`,
   `Register`, `Unregister`, `CanClose`, `Count`. The host asks once before
   user-facing teardown; an active modal or the first vetoing tool blocks close.
-  `GX_EDITOR_CLOSE_TRACE=1` logs vetoes.
+  The registered guards include `gui.document`, `gfx.preset`, `theme.preset`,
+  `bg.preset`, `physics.tuning`, `textwriter.doc`, `sky.preset`,
+  `wavetable.slot` and `synth.patch`. `GX_EDITOR_CLOSE_TRACE=1` logs vetoes.
 - `gX_EditorNotify_*` — internal bounded notification queue (GX-I043): `Post`,
   `Tick`, `Clear`, `Count`, `Text`. The host draws the entries; tools do not
   own a second window or input layer.

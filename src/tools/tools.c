@@ -374,9 +374,10 @@ static gX_I32 s_sessionRestoreTarget = 0;
 static gX_I32 s_sessionRestoreView = -1;
 
 //ai: X2-01 — every editor with a registered close guard restores its origin.
-//   GUI and Rail stay deferred until their own guards/document paths land.
+//   Rail stays deferred until its own guard/document path lands.
 static gX_I1 tools_editor_restores_origin(gX_I32 editorId) {
     switch (editorId) {
+        case 0:  // GUI
         case 1:  // Theme
         case 2:  // GFX
         case 4:  // Wavetable
@@ -506,8 +507,21 @@ GX_TOOLS_NOINLINE gX_I1 gX_Tools_EscapeAvailable(gX_I0) {
 
 
 
-//opencode: openers are exclusive — every runtime flag clears before the
-//   opener sets its own (the ImGui chain draws one tool at a time).
+//[ai: idea=GX-I297, reason="one guarded exclusive switch path for host menus, palette, EXTRAS and workspace routes"]
+typedef enum {
+    GX_TOOLS_TARGET_GUI = 0,
+    GX_TOOLS_TARGET_THEME = 1,
+    GX_TOOLS_TARGET_GFX = 2,
+    GX_TOOLS_TARGET_SCRIPT = 3,
+    GX_TOOLS_TARGET_WAVETABLE = 4,
+    GX_TOOLS_TARGET_SYNTH = 5,
+    GX_TOOLS_TARGET_TEXTWRITER = 6,
+    GX_TOOLS_TARGET_PHYSICS = 7,
+    GX_TOOLS_TARGET_RAIL = 8,
+    GX_TOOLS_TARGET_BACKGROUND = 9,
+    GX_TOOLS_TARGET_SKY = 10
+} gX_ToolsSwitchTarget;
+
 static gX_I0 gX_Tools_ClearRuntimeFlags(gX_I0) {
     extern gX_I0 gX_Tools_Synth_Shutdown(gX_I0);
     if (s_runtimeSynth) gX_Tools_Synth_Shutdown();
@@ -524,7 +538,37 @@ static gX_I0 gX_Tools_ClearRuntimeFlags(gX_I0) {
     s_runtimeSky = 0;
 }
 
-gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0) {
+static gX_I1 tools_switch_prepare(gX_I32 target, gX_I1 *hostWasOpen) {
+    if (hostWasOpen) *hostWasOpen = gX_EditorHost_IsOpen();
+    gX_I32 active = gX_Tools_ActiveEditorId();
+    if (active == target) {
+        gX_TraceLog(gX_LOG_INFO, "TOOLS_EDITOR: active=%d switch=noop", target);
+        return 0;
+    }
+    extern gX_I0 gX_EditorHost_NoteEditorRequest(gX_I0);
+    gX_EditorHost_NoteEditorRequest();
+    if (active >= 0) {
+        if (!gX_EditorCloseGuard_CanClose()) {
+            gX_TraceLog(gX_LOG_INFO,
+                "TOOLS_EDITOR: switch blocked active=%d target=%d",
+                active, target);
+            return 0;
+        }
+        gX_Tools_Close_Runtime();
+        gX_TraceLog(gX_LOG_INFO, "TOOLS_EDITOR: switch from=%d to=%d",
+            active, target);
+    }
+    return 1;
+}
+
+static gX_I0 tools_open_guarded(gX_I32 target, gX_I0 (*openRaw)(gX_I0)) {
+    gX_I1 hostWasOpen = 0;
+    if (!tools_switch_prepare(target, &hostWasOpen)) return;
+    openRaw();
+    if (hostWasOpen) tools_host_open();
+}
+
+static gX_I0 tools_open_editor_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
@@ -538,19 +582,29 @@ gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor opened at runtime (canvas 0)");
 }
 
-gX_I0 gX_Tools_OpenTheme_Runtime(gX_I0) {
+gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_GUI, tools_open_editor_raw);
+}
+
+static gX_I0 tools_open_theme_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(1);
-    //opencode: edit the default theme out-of-box (--theme-editor remains
-    //   for other theme files).
-    gX_Tools_Theme_Open(GX_GUI_STYLE_DEFAULT_PATH);
+    //[ai: idea=GX-I297, reason="reopen the active style document, not the default theme path"]
+    const gX_I8 *activeTheme = gX_GUI_Style_GetThemePath();
+    if (!activeTheme || !activeTheme[0])
+        activeTheme = (const gX_I8 *)GX_GUI_STYLE_DEFAULT_PATH;
+    gX_Tools_Theme_Open(activeTheme);
     gX_Tools_ClearRuntimeFlags();
     s_themeLabPaired = 0;
     s_runtimeTheme = 1;
     tools_host_open();
     gX_TraceLog(gX_LOG_INFO, "Tools: theme editor opened at runtime");
+}
+
+gX_I0 gX_Tools_OpenTheme_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_THEME, tools_open_theme_raw);
 }
 
 //ai: closing the theme editor also closes its paired Theme Lab preview; a
@@ -571,12 +625,23 @@ gX_I0 tools_close_theme_runtime(gX_I0) {
     }
 }
 
-gX_I0 gX_Tools_OpenThemLab_Runtime(gX_I0) {    //opencode: preview onto canvas 2 (audit re-queue keeps it across
+static gX_I0 tools_open_themlab_raw(gX_I0) {
+    //opencode: preview onto canvas 2 (audit re-queue keeps it across
     //   clearAll) + theme editor over it (the documented pair).
     tools_lab_show(gX_GUI_TEMPLATE_THEMLAB);
-    gX_Tools_OpenTheme_Runtime();
+    tools_open_theme_raw();
     s_themeLabPaired = 1;
     gX_TraceLog(gX_LOG_INFO, "Tools: themlab opened at runtime");
+}
+
+gX_I0 gX_Tools_OpenThemLab_Runtime(gX_I0) {
+    if (gX_Tools_ActiveEditorId() == GX_TOOLS_TARGET_THEME) {
+        tools_lab_show(gX_GUI_TEMPLATE_THEMLAB);
+        s_themeLabPaired = 1;
+        gX_TraceLog(gX_LOG_INFO, "Tools: themlab opened at runtime");
+        return;
+    }
+    tools_open_guarded(GX_TOOLS_TARGET_THEME, tools_open_themlab_raw);
 }
 
 //opencode: material response gallery uses the same persistent canvas-2 audit
@@ -594,7 +659,7 @@ gX_I0 gX_Tools_OpenShaderLab_Runtime(gX_I0) {
 
 //opencode: wavetable editor — synth wavetable authoring (draw/generate,
 //   preview, raw .f32 fixtures). Exclusive like the other runtime editors.
-gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
+static gX_I0 tools_open_wavetable_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Wavetable_Reset(gX_I0);
@@ -606,8 +671,12 @@ gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: wavetable editor opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_WAVETABLE, tools_open_wavetable_raw);
+}
+
 //ai: synth lab — playable demo synth with LMMS key rows, tuning and patches.
-gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
+static gX_I0 tools_open_synth_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Synth_Reset(gX_I0);
@@ -619,9 +688,13 @@ gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: synth lab opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_SYNTH, tools_open_synth_raw);
+}
+
 //opencode: textwriter editor — line/tag/choice authoring over the live
 //   writer with scene preview. Exclusive like the other runtime editors.
-gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0) {
+static gX_I0 tools_open_textwriter_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Textwriter_Reset(gX_I0);
@@ -634,9 +707,13 @@ gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: textwriter editor opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_TEXTWRITER, tools_open_textwriter_raw);
+}
+
 //ai: physics editor — sandbox/applier tuning with JSON presets; routes to
 //   the physics scene (the tuning target) like the textwriter editor.
-gX_I0 gX_Tools_OpenPhysics_Runtime(gX_I0) {
+static gX_I0 tools_open_physics_raw(gX_I0) {
     gX_Tools_Session_Capture();
     extern gX_I0 gX_Tools_Physics_Reset(gX_I0);
 #if gX_ENABLE_RENDERER == 1
@@ -654,15 +731,14 @@ gX_I0 gX_Tools_OpenPhysics_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: physics editor opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenPhysics_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_PHYSICS, tools_open_physics_raw);
+}
+
 //opencode: camera rail editor — the rail lives in the gx_shell module
 //   (docs/editors.md placement decision), so the exe opener only checks the
 //   module and flips the flag the module's tools-draw hook reads.
-gX_I0 gX_Tools_OpenRail_Runtime(gX_I0) {
-    if (!gX_Module_ToolsAvailable()) {
-        gX_TraceLog(gX_LOG_WARNING,
-            "Tools: camera rail editor needs the gx_shell module (docs/dynamic_modules.md)");
-        return;
-    }
+static gX_I0 tools_open_rail_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
@@ -672,9 +748,18 @@ gX_I0 gX_Tools_OpenRail_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: rail editor opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenRail_Runtime(gX_I0) {
+    if (!gX_Module_ToolsAvailable()) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "Tools: camera rail editor needs the gx_shell module (docs/dynamic_modules.md)");
+        return;
+    }
+    tools_open_guarded(GX_TOOLS_TARGET_RAIL, tools_open_rail_raw);
+}
+
 //opencode: background editor — focused background authoring; routes to the
 //   --background scene (the preview surface), mirroring the physics editor.
-gX_I0 gX_Tools_OpenBackground_Runtime(gX_I0) {
+static gX_I0 tools_open_background_raw(gX_I0) {
     gX_Tools_Session_Capture();
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_RENDERER_BACKGROUND) {
@@ -691,9 +776,13 @@ gX_I0 gX_Tools_OpenBackground_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: background editor opened at runtime");
 }
 
+gX_I0 gX_Tools_OpenBackground_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_BACKGROUND, tools_open_background_raw);
+}
+
 //opencode: sky editor — look parameters + the ephemeris clock; routes to the
 //   sky scene (the preview surface).
-gX_I0 gX_Tools_OpenSky_Runtime(gX_I0) {
+static gX_I0 tools_open_sky_raw(gX_I0) {
     gX_Tools_Session_Capture();
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_RENDERER_SKY) {
@@ -708,6 +797,10 @@ gX_I0 gX_Tools_OpenSky_Runtime(gX_I0) {
     s_runtimeSky = 1;
     tools_host_open();
     gX_TraceLog(gX_LOG_INFO, "Tools: sky editor opened at runtime");
+}
+
+gX_I0 gX_Tools_OpenSky_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_SKY, tools_open_sky_raw);
 }
 
 gX_I0 gX_Tools_Close_Runtime(gX_I0) {
@@ -787,31 +880,28 @@ gX_I1 *gX_Tools_RuntimeSkyFlag(gX_I0) { return &s_runtimeSky; }
 
 //ai: scripting debugger — opens the ImGui panel (drawn by the gx_shell
 //   module; the default build gets a hint instead).
+static gX_I0 tools_open_script_raw(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
+    gX_GUI_Load_ImGui();
+    gX_Tools_SetImGuiThemeMode(0);
+    gX_Tools_ClearRuntimeFlags();
+    s_runtimeScript = 1;
+    gX_TraceLog(gX_LOG_INFO, "Tools: scripting debugger opened at runtime");
+}
+
 gX_I0 gX_Tools_OpenScript_Runtime(gX_I0) {
-    extern gX_I0 gX_Tools_Synth_Shutdown(gX_I0);
     if (!gX_Module_ToolsAvailable()) {
         gX_TraceLog(gX_LOG_WARNING,
             "Tools: scripting debugger needs the gx_shell module (docs/dynamic_modules.md)");
         return;
     }
-    gX_Tools_Session_Capture();
-    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
-    gX_GUI_Load_ImGui();
-    gX_Tools_SetImGuiThemeMode(0);
-    if (s_runtimeSynth) gX_Tools_Synth_Shutdown();
-    s_runtimeScript = 1;
-    s_runtimeEditor = 0;
-    s_runtimeTheme = 0;
-    s_runtimeGfx = 0;
-    s_runtimeWavetable = 0;
-    s_runtimeSynth = 0;
-    s_runtimeTextwriter = 0;
-    gX_TraceLog(gX_LOG_INFO, "Tools: scripting debugger opened at runtime");
+    tools_open_guarded(GX_TOOLS_TARGET_SCRIPT, tools_open_script_raw);
 }
 
 //opencode: gfx editor — third tool. Exclusive like the theme editor
 //   (one dock panel at a time); edits live GFX state, needs no path.
-gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0) {
+static gX_I0 tools_open_gfx_raw(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Gfx_Open(gX_I0);
@@ -821,4 +911,8 @@ gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0) {
     gX_Tools_ClearRuntimeFlags();
     s_runtimeGfx = 1;
     gX_TraceLog(gX_LOG_INFO, "Tools: GFX editor opened at runtime");
+}
+
+gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0) {
+    tools_open_guarded(GX_TOOLS_TARGET_GFX, tools_open_gfx_raw);
 }
