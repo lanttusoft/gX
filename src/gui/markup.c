@@ -372,6 +372,7 @@ static gX_I0 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
 
 gX_I0 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
     if (!markup || !canvas) return;
+    canvas->buildGeneration++;
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas,
         markup->name[0] ? markup->name : "Markup",
         markup->description, markup->templateID);

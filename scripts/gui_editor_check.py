@@ -195,6 +195,16 @@ def main():
     if not BIN.is_file():
         print("GUI_EDITOR_CHECK: FAIL — missing binary", file=sys.stderr)
         return 1
+    editor_source = (ROOT / "src/tools/editor/editor.cpp").read_text(
+        encoding="utf-8")
+    file_menu_start = editor_source.index('ImGui::BeginMenu("File")')
+    file_menu_end = editor_source.index('ImGui::BeginMenu("Edit")',
+        file_menu_start)
+    file_menu = editor_source[file_menu_start:file_menu_end]
+    require('ImGui::MenuItem("Save markup")' in file_menu
+        and "tools_save_request();" in file_menu
+        and "gX_Tools_Editor_SaveSnapshot" not in file_menu,
+        "File menu Save markup bypasses the shared overwrite request")
     SCRATCH.mkdir(parents=True, exist_ok=True)
     temporary = tempfile.TemporaryDirectory(prefix="run_", dir=SCRATCH)
     try:
@@ -316,6 +326,71 @@ def main():
         require(nudged_hello.get("gx") != shipped_hello.get("gx"),
             "arrow nudge did not move the selected element before Save")
 
+        #ai: GUI-H2 regression — authored nested markup refuses in-place save,
+        #   keeps original bytes, and reports a visible error.
+        nested_path = Path(temporary.name) / "nested-authored.json"
+        nested_shots = Path(temporary.name) / "nested-shots"
+        nested_shots.mkdir()
+        nested_payload = {
+            "name": "nested_authored",
+            "description": "GUI-H2 refusal fixture",
+            "css": "",
+            "script": "",
+            "templateID": 0,
+            "elements": [{
+                "type": "panel",
+                "name": "root",
+                "class": "",
+                "style": "",
+                "gx": 0,
+                "gy": 0,
+                "gw": 4,
+                "gh": 4,
+                "color": [30, 40, 50, 255],
+                "text": "",
+                "fontSize": 0,
+                "texture": "",
+                "shader": "",
+                "display": "flex-col",
+                "layer": 0,
+                "visible": True,
+                "centerX": False,
+                "centerY": False,
+                "onclick": "",
+                "children": [{
+                    "type": "text",
+                    "name": "child",
+                    "class": "",
+                    "style": "",
+                    "gx": 0,
+                    "gy": 0,
+                    "gw": 2,
+                    "gh": 1,
+                    "color": [255, 255, 255, 255],
+                    "text": "Nested child",
+                    "fontSize": 14,
+                    "texture": "",
+                    "shader": "",
+                    "display": "",
+                    "layer": 0,
+                    "visible": True,
+                    "centerX": False,
+                    "centerY": False,
+                    "onclick": "",
+                    "children": [],
+                }],
+            }],
+        }
+        nested_path.write_text(json.dumps(nested_payload, indent=2),
+            encoding="utf-8")
+        nested_before = nested_path.read_bytes()
+        nested_log = run_tools_actions(nested_path, nested_shots,
+            "1.0 key 83 0 1")
+        require("in-place save refused" in nested_log,
+            "authored nested markup did not refuse in-place save")
+        require(nested_path.read_bytes() == nested_before,
+            "authored nested markup was modified by refused in-place save")
+
         probe = ROOT / "resources/tools/gui_editor_guard_probe.json"
         probe.unlink(missing_ok=True)
         try:
@@ -330,7 +405,7 @@ def main():
             probe.unlink(missing_ok=True)
 
         print("GUI_EDITOR_CHECK: PASS open/save, tour, add, remove+undo, "
-              "and shipped-markup harness guard")
+              "authored-refusal, and shipped-markup harness guard")
         return 0
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
         print(f"GUI_EDITOR_CHECK: FAIL — {error}", file=sys.stderr)

@@ -78,6 +78,7 @@ gX_I32 gX_GUI_Canvas_Load(gX_GUI_Canvas *canvas) {
         errors++;
         return errors;
     }
+    canvas->buildGeneration++;
     
     strcpy(canvas->name,"GUI_Canvas");
     strcpy(canvas->description,"GUI canvas for elements");
@@ -127,6 +128,7 @@ gX_I32 gX_GUI_Canvas_Unload(gX_GUI_Canvas *canvas) {
         errors++;
         return errors;
     }
+    canvas->buildGeneration++;
     
     if (canvas->buffer.loadingState.loaded) {
         gX_RenderTexture_Unload(canvas->buffer.rt);
@@ -168,6 +170,7 @@ gX_I32 gX_GUI_Canvas_Clear(gX_GUI_Canvas *canvas) {
         errors++;
         return errors;
     }
+    canvas->buildGeneration++;
     
     /*if (canvas->elements.data != 0) {
         gX_TraceLog(gX_LOG_WARNING,"No canvas->elements.data");

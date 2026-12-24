@@ -143,6 +143,15 @@ static gX_I32 gX_Tests_ScreenshotPath(gX_I0)
 extern gX_I0 gX_GUI_Test_Dock_RTs_WindowSize(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestInputCapture(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestSnapshotRoundTrip(gX_I0);
+//[ai: idea=GX-I294] headless editor regression hooks.
+extern gX_I32 gX_Tools_Editor_TestHistoryIsolation(gX_I0);
+extern gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0);
+//[ai: idea=GX-I294] headless theme reload/transaction regression hooks.
+extern gX_I0 gX_GUI_Style_TestForceReloadCheck(gX_I0);
+extern gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
+extern gX_I32 gX_Tools_Theme_TestReload(const gX_I8 *path);
+extern gX_I32 gX_Tools_Theme_TestDirty(gX_I0);
+extern gX_I32 gX_Tools_Theme_TestBaseline(const gX_I8 *key, gX_U8 *out, gX_U32 cap);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -3946,6 +3955,176 @@ static gX_I32 gX_Tests_StyleRoundTrip(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I294, reason="failed reload must keep edited token, CSS, baseline and dirty state"]
+static gX_I1 gX_Tests_WriteFile(const gX_I8 *path, const gX_I8 *text) {
+    FILE *f = fopen((const char *)path, "wb");
+    if (!f) return false;
+    gX_I1 ok = fputs((const char *)text, f) >= 0;
+    if (fclose(f) != 0) ok = false;
+    return ok;
+}
+
+static gX_Color gX_Tests_ThemeButtonBaseColor(gX_I0) {
+    gX_GUI_Element element;
+    memset(&element, 0, sizeof(element));
+    strcpy((char *)element.cssClass, "btn");
+    gX_Heap_Meta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.USED = true;
+    gX_Heap heap;
+    memset(&heap, 0, sizeof(heap));
+    heap.data = &element;
+    heap.meta = &meta;
+    heap.amount = 1;
+    heap.blockSize = (gX_U32)sizeof(element);
+    gX_GUI_Canvas canvas;
+    memset(&canvas, 0, sizeof(canvas));
+    canvas.elements = heap;
+    canvas.cssSheetCount = 1;
+    canvas.cssSheets[0] = gX_GUI_CSS_MAX_SHEETS;
+    gX_GUI_CSS_ResolveCanvas(&canvas);
+    return element.color;
+}
+
+static gX_I1 gX_Tests_ColorEquals(gX_Color a, gX_Color b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+static gX_I32 gX_Tests_GUIReloadIsolation(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 validBuf[160], sparseBuf[160], malformedBuf[160], missingBuf[160];
+    gX_Tests_TempPath("theme_reload_valid.json", validBuf, sizeof(validBuf));
+    gX_Tests_TempPath("theme_reload_sparse.json", sparseBuf, sizeof(sparseBuf));
+    gX_Tests_TempPath("theme_reload_malformed.json", malformedBuf, sizeof(malformedBuf));
+    gX_Tests_TempPath("theme_reload_missing.json", missingBuf, sizeof(missingBuf));
+    const gX_I8 *validPath = validBuf;
+    const gX_I8 *sparsePath = sparseBuf;
+    const gX_I8 *malformedPath = malformedBuf;
+    const gX_I8 *missingPath = missingBuf;
+    remove((char *)validPath);
+    remove((char *)sparsePath);
+    remove((char *)malformedPath);
+    remove((char *)missingPath);
+    const gX_I8 *validText = (const gX_I8 *)"{\"core\":{\"buttonBase\":[10,20,30,255],\"textColor\":[9,8,7,255]}}";
+    const gX_I8 *sparseText = (const gX_I8 *)"{\"core\":{\"buttonBase\":[8,9,10,255]}}";
+    const gX_I8 *malformedText = (const gX_I8 *)"{\"core\":{\"buttonBase\":[";
+    const gX_I8 *editEnvSaved = getenv("GX_THEME_EDIT");
+    gX_I8 editEnvCopy[128] = { 0 };
+    gX_I1 hadEditEnv = editEnvSaved != NULL;
+    if (hadEditEnv) strncpy((char *)editEnvCopy, (const char *)editEnvSaved, sizeof(editEnvCopy) - 1);
+    const gX_I8 *themeEnvSaved = getenv("GX_GUI_THEME");
+    gX_I8 themeEnvCopy[128] = { 0 };
+    gX_I1 hadThemeEnv = themeEnvSaved != NULL;
+    if (hadThemeEnv) strncpy((char *)themeEnvCopy, (const char *)themeEnvSaved, sizeof(themeEnvCopy) - 1);
+    unsetenv("GX_GUI_THEME");
+    if (!gX_Tests_WriteFile(validPath, validText)
+        || !gX_Tests_WriteFile(sparsePath, sparseText)
+        || !gX_Tests_WriteFile(malformedPath, malformedText)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: cannot write fixtures");
+        return 1;
+    }
+    gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: default theme load");
+        errors++;
+    }
+    gX_GUI_Style_SetThemePath(validPath);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: valid theme load");
+        errors++;
+    }
+    setenv("GX_THEME_EDIT", "core.buttonBase=210,120,80,255", 1);
+    gX_Tools_Theme_Open(validPath);
+    if (hadEditEnv) setenv("GX_THEME_EDIT", (const char *)editEnvCopy, 1);
+    else unsetenv("GX_THEME_EDIT");
+    gX_Color editedColor = { 210, 120, 80, 255 };
+    gX_Color baselineColor = { 10, 20, 30, 255 };
+    gX_Color sparseColor = { 8, 9, 10, 255 };
+    if (!gX_Tests_ColorEquals(gui.style.buttonBase, editedColor)
+        || gX_Tools_Theme_TestDirty() != 1) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: edited token/dirty fixture");
+        errors++;
+    }
+    gX_U8 baseline[4] = { 0, 0, 0, 0 };
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != baselineColor.r || baseline[1] != baselineColor.g
+        || baseline[2] != baselineColor.b || baseline[3] != baselineColor.a) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: baseline fixture");
+        errors++;
+    }
+    gX_I32 baselineBefore[1] = { 0 };
+    baselineBefore[0] = (gX_I32)baseline[0] | ((gX_I32)baseline[1] << 8)
+        | ((gX_I32)baseline[2] << 16) | ((gX_I32)baseline[3] << 24);
+    gX_Color cssBefore = gX_Tests_ThemeButtonBaseColor();
+    if (!gX_Tests_ColorEquals(cssBefore, editedColor)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: edited CSS not applied");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestReload(missingPath) != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: missing reload returned success");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestReload(malformedPath) != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: malformed reload returned success");
+        errors++;
+    }
+    if (!gX_Tests_WriteFile(validPath, malformedText)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: rewrite active theme");
+        errors++;
+    }
+    gX_GUI_Style_TestForceReloadCheck();
+    if (!gX_Tests_ColorEquals(gui.style.buttonBase, editedColor)
+        || gX_Tools_Theme_TestDirty() != 1
+        || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)validPath) != 0
+        || !gX_Tests_ColorEquals(gX_Tests_ThemeButtonBaseColor(), editedColor)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: failed reload altered token/path/css/dirty");
+        errors++;
+    }
+    memset(baseline, 0, sizeof(baseline));
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != baselineColor.r || baseline[1] != baselineColor.g
+        || baseline[2] != baselineColor.b || baseline[3] != baselineColor.a
+        || baselineBefore[0] == 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: failed reload changed baseline");
+        errors++;
+    }
+    if (!gX_Tests_WriteFile(validPath, validText) || !gX_Tests_WriteFile(sparsePath, sparseText)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: restore fixtures");
+        errors++;
+    }
+    if (gX_Tools_Theme_TestReload(sparsePath) != 1) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: valid sparse reload failed");
+        errors++;
+    }
+    if (!gX_Tests_ColorEquals(gui.style.buttonBase, sparseColor)
+        || gX_Tools_Theme_TestDirty() != 0
+        || strcmp((const char *)gX_GUI_Style_GetThemePath(), (const char *)sparsePath) != 0
+        || !gX_Tests_ColorEquals(gX_Tests_ThemeButtonBaseColor(), sparseColor)) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: valid reload did not commit token/css/dirty/path");
+        errors++;
+    }
+    memset(baseline, 0, sizeof(baseline));
+    if (gX_Tools_Theme_TestBaseline((const gX_I8 *)"buttonBase", baseline, 4) != 4
+        || baseline[0] != sparseColor.r || baseline[1] != sparseColor.g
+        || baseline[2] != sparseColor.b || baseline[3] != sparseColor.a) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: valid reload did not commit baseline");
+        errors++;
+    }
+    remove((char *)validPath);
+    remove((char *)sparsePath);
+    remove((char *)malformedPath);
+    remove((char *)missingPath);
+    gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: default theme restore");
+        errors++;
+    }
+    if (hadThemeEnv) setenv("GX_GUI_THEME", (const char *)themeEnvCopy, 1);
+    else unsetenv("GX_GUI_THEME");
+    if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI RELOAD ISOLATION tests: all passed");
+    return errors;
+}
+
 //opencode: interaction foundation tests — modal scope, exclusive focus,
 //   and drag capture on the live canvas heap (headless, restored on exit).
 static gX_I32 gX_Tests_GUI_Interaction(gX_I0)
@@ -7368,6 +7547,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_CanvasTransform();
     errors += gX_Tests_StyleReload();
     errors += gX_Tests_StyleRoundTrip();
+    errors += gX_Tests_GUIReloadIsolation();
     errors += gX_Tests_GUI_CoreAudit();
     errors += gX_Tests_GUI_Interaction();
     errors += gX_Tests_GUI_TitleKeyboardBack();
@@ -7401,6 +7581,14 @@ gX_I32 gX_Tests(gX_I0) {
     if (snapshotErrors != 0)
         gX_TraceLog(gX_LOG_INFO, "GUI SNAPSHOT roundtrip tests: %d errors", snapshotErrors);
     errors += snapshotErrors;
+    gX_I32 historyErrors = gX_Tools_Editor_TestHistoryIsolation();
+    if (historyErrors != 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR HISTORY ISOLATION tests: %d errors", historyErrors);
+    errors += historyErrors;
+    gX_I32 saveErrors = gX_Tools_Editor_TestSaveIsolation();
+    if (saveErrors != 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR SAVE ISOLATION tests: %d errors", saveErrors);
+    errors += saveErrors;
     
     /*gX_Heap testHeap = { 0 };
     gX_Heap_Tests(&testHeap);*/

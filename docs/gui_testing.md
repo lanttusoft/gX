@@ -59,16 +59,25 @@ The GUI has four complementary test paths:
 
 ## Snapshot and theme round-trips
 
-Two headless regressions pin persistence:
+Headless regressions pin persistence and failure behavior:
 
 - the GUI editor snapshot path (canvas -> markup file -> load -> rebuild) must
-  preserve the named element's type, name, rect, color, layer, visibility, and
-  text; and
+  preserve named element attributes and extra text children up to the
+  128-element canvas limit, including sparse slots; snapshot capture fails
+  cleanly instead of truncating; authored CSS/script/nested/callback markup
+  refuses a lossy in-place save (original bytes unchanged, visible error) and
+  supports a flat visual export to a separate path; every interactive save
+  action shares the overwrite request and error dialog; and undo/redo history
+  is bound to its canvas and build generation; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
-  overwriting in-memory token mutations.
+  overwriting in-memory token mutations. A failed manual or watcher reload
+  keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
+  only a successful load commits the new baseline and CSS.
 
-Both run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
-`STYLE ROUNDTRIP tests`) and feed the GUI scoreboard.
+These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
+`STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
+`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`) and feed
+the GUI scoreboard.
 
 ## Generic image review tools
 

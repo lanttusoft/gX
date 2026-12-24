@@ -98,6 +98,8 @@ typedef struct gX_GUI_Canvas {
     //   open; element state updates stay inert (no hover/press/drag/click
     //   visuals, sounds, or actions) so editing never triggers the UI.
     gX_I1 editLock;
+    //[ai: idea=GX-I294, reason="editor undo history belongs to one built canvas revision"]
+    gX_U32 buildGeneration;
     
 } gX_GUI_Canvas;
 

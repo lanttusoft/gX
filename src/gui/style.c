@@ -45,6 +45,10 @@
 static gX_I8 s_themePath[128];
 static gX_I64 s_themeMtime = 0;
 static gX_U64 s_lastReloadMs = 0;
+//[ai: idea=GX-I294, reason="commit loaded path and tokens only after successful parse"]
+static gX_I1 s_themeLoaded = 0;
+static gX_I8 s_loadedThemePath[128];
+static gX_I64 s_loadedThemeMtime = 0;
 
 static gX_JSON_Schema s_styleSchema;
 
@@ -576,7 +580,17 @@ gX_I32 gX_GUI_Style_LoadDefault(gX_I0) {
     }
     if (!s_themePath[0]) {
         strncpy(s_themePath, GX_GUI_STYLE_DEFAULT_PATH, sizeof(s_themePath) - 1);
+        s_themePath[sizeof(s_themePath) - 1] = '\0';
     }
+    gX_GUI_Style previousStyle = gui.style;
+    gX_I1 hadLoadedTheme = s_themeLoaded;
+    gX_I8 requestedPath[128];
+    gX_I8 previousActivePath[128];
+    strncpy(requestedPath, s_themePath, sizeof(requestedPath) - 1);
+    requestedPath[sizeof(requestedPath) - 1] = '\0';
+    strncpy(previousActivePath, s_loadedThemePath, sizeof(previousActivePath) - 1);
+    previousActivePath[sizeof(previousActivePath) - 1] = '\0';
+    gX_I64 previousActiveMtime = s_loadedThemeMtime;
     //opencode: reset to C defaults BEFORE applying JSON so a hot reload that
     //   removed a key falls back to the documented default instead of
     //   retaining its previously loaded value.
@@ -586,11 +600,27 @@ gX_I32 gX_GUI_Style_LoadDefault(gX_I0) {
     }
     json.schema = &s_styleSchema;
     if (gX_JSON_Load(s_themePath) != 0) {
-        gX_TraceLog(gX_LOG_NOTICE, "Style: theme file '%s' missing — using C defaults", s_themePath);
-        s_themeMtime = 0;
+        if (hadLoadedTheme) {
+            gui.style = previousStyle;
+            strncpy(s_themePath, previousActivePath, sizeof(s_themePath) - 1);
+            s_themePath[sizeof(s_themePath) - 1] = '\0';
+            s_themeMtime = previousActiveMtime;
+            gX_TraceLog(gX_LOG_WARNING,
+                "Style: theme reload failed '%s' — keeping '%s'",
+                requestedPath, previousActivePath);
+        } else {
+            s_themeMtime = 0;
+            gX_TraceLog(gX_LOG_NOTICE,
+                "Style: theme file '%s' missing or invalid — using C defaults",
+                requestedPath);
+        }
         return 1;
     }
     s_themeMtime = gX_GUI_Style_GetMtime(s_themePath);
+    strncpy(s_loadedThemePath, s_themePath, sizeof(s_loadedThemePath) - 1);
+    s_loadedThemePath[sizeof(s_loadedThemePath) - 1] = '\0';
+    s_loadedThemeMtime = s_themeMtime;
+    s_themeLoaded = 1;
     gX_TraceLog(gX_LOG_INFO, "Style: theme loaded from '%s'", s_themePath);
     //opencode: v0.6.0 — WCAG 2.2 AA contrast assertion for the On- pairs
     //   (>= 4.5:1). Warnings only — a theme override that breaks a pair is
@@ -716,9 +746,22 @@ gX_I0 gX_GUI_Style_CheckReload(gX_I0) {
     s_lastReloadMs = gX_GUI_Style_NowMs();
     gX_I64 mt = gX_GUI_Style_GetMtime(s_themePath);
     if (mt == s_themeMtime) return;
-    if (gX_GUI_Style_LoadDefault() != 0) return;
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "Style: theme hot-reload failed — keeping active theme");
+        return;
+    }
     //opencode: theme changed — rebuild the CSS default sheet (it derives from
     //   gui.style) and rebuild every canvas with the new colors.
     gX_GUI_Style_MarkRefresh();
     gX_TraceLog(gX_LOG_INFO, "Style: theme hot-reloaded");
 }
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I294, reason="force one watcher check without waiting on mtime rate limit"]
+gX_I0 gX_GUI_Style_TestForceReloadCheck(gX_I0) {
+    s_lastReloadMs = 0;
+    s_themeMtime = -1;
+    gX_GUI_Style_CheckReload();
+}
+#endif

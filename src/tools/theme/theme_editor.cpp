@@ -58,6 +58,8 @@ static gX_I8  s_pendingEditKey[64] = { 0 };
 static gX_U8  s_pendingEditColor[4] = { 0 };
 static gX_I1  s_pendingEditSet = 0;
 static gX_I1  s_edited = 0;
+//[ai: idea=GX-I294, reason="failed reload keeps edits, baseline and active theme"]
+static gX_I8  s_lastError[192] = { 0 };
 
 //opencode: v0.4.0 — reset-to-default baseline. Captured from the token
 //   structs at Open (before any headless edit) and after Reload-from-file;
@@ -248,6 +250,27 @@ static gX_I0 theme_save(const gX_I8 *path) {
     }
 }
 
+//[ai: idea=GX-I294, reason="commit baseline, CSS and dirty state only after a successful theme load"]
+static gX_I1 theme_load_path(const gX_I8 *path) {
+    if (!path || !path[0]) return 0;
+    gX_GUI_Style_SetThemePath(path);
+    if (gX_GUI_Style_LoadDefault() != 0) {
+        strncpy(s_lastError, "Reload failed — keeping current edits and theme.",
+            sizeof(s_lastError) - 1);
+        s_lastError[sizeof(s_lastError) - 1] = '\0';
+        gX_TraceLog(gX_LOG_WARNING, "Tools: theme reload failed '%s' — keeping edits",
+            (const char *)path);
+        return 0;
+    }
+    s_lastError[0] = '\0';
+    gX_GUI_Style_MarkRefresh();
+    s_edited = 0;
+    theme_capture_baseline();
+    gX_TraceLog(gX_LOG_INFO, "Tools: theme reloaded '%s' tokens=%i",
+        (const char *)path, gX_GUI_Style_TokenCount());
+    return 1;
+}
+
 //=============================================================================
 // token panels — write-through on change
 //=============================================================================
@@ -431,6 +454,7 @@ static gX_I0 theme_panel_group(const gX_I8 *group, const gX_I8 *label) {
 
 extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
 extern "C" gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath) {
+    s_lastError[0] = '\0';
     if (themePath && themePath[0])
         strncpy(s_themePath, themePath, sizeof(s_themePath) - 1);
     gX_TraceLog(gX_LOG_INFO, "Tools: theme editor open — theme '%s'",
@@ -596,22 +620,22 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     ImGui::TextWrapped("Compare presets (undoable via Ctrl+Z):");
     if (ImGui::SmallButton("Default")) {
         theme_undo_push();
+        gX_I8 previousPath[sizeof(s_themePath)];
+        memcpy(previousPath, s_themePath, sizeof(previousPath));
         strncpy(s_themePath, "resources/style/theme.json", sizeof(s_themePath) - 1);
-        gX_GUI_Style_SetThemePath(s_themePath);
-        gX_GUI_Style_LoadDefault();
-        gX_GUI_Style_MarkRefresh();
-        s_edited = 0;
-        theme_capture_baseline();
+        s_themePath[sizeof(s_themePath) - 1] = '\0';
+        if (!theme_load_path(s_themePath))
+            memcpy(s_themePath, previousPath, sizeof(s_themePath));
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Blueprint")) {
         theme_undo_push();
+        gX_I8 previousPath[sizeof(s_themePath)];
+        memcpy(previousPath, s_themePath, sizeof(previousPath));
         strncpy(s_themePath, "resources/style/theme_blueprint.json", sizeof(s_themePath) - 1);
-        gX_GUI_Style_SetThemePath(s_themePath);
-        gX_GUI_Style_LoadDefault();
-        gX_GUI_Style_MarkRefresh();
-        s_edited = 0;
-        theme_capture_baseline();
+        s_themePath[sizeof(s_themePath) - 1] = '\0';
+        if (!theme_load_path(s_themePath))
+            memcpy(s_themePath, previousPath, sizeof(s_themePath));
     }
     ImGui::Separator();
     ImGui::InputTextWithHint("##savepath", "save path", s_themePath, sizeof(s_themePath));
@@ -620,12 +644,11 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     ImGui::SameLine();
     ImGui::SameLine();
     if (ImGui::Button("Close")) gX_Tools_RequestClose();
-    if (ImGui::Button("Reload from file") && s_themePath[0]) {
-        gX_GUI_Style_SetThemePath(s_themePath);
-        gX_GUI_Style_LoadDefault();
-        gX_GUI_Style_MarkRefresh();
-        s_edited = 0;
-        theme_capture_baseline();
+    if (ImGui::Button("Reload from file") && s_themePath[0])
+        theme_load_path(s_themePath);
+    if (s_lastError[0]) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_lastError);
     }
     if (dirty) {
         ImGui::SameLine();
@@ -634,3 +657,29 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     ImGui::End();
     ImGui::PopItemWidth();
 }
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I294, reason="headless regression hooks for theme reload isolation"]
+extern "C" gX_I32 gX_Tools_Theme_TestReload(const gX_I8 *path) {
+    if (!path || !path[0]) return 0;
+    strncpy(s_themePath, path, sizeof(s_themePath) - 1);
+    s_themePath[sizeof(s_themePath) - 1] = '\0';
+    return theme_load_path(s_themePath) ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestDirty(gX_I0) {
+    return s_edited ? 1 : 0;
+}
+
+extern "C" gX_I32 gX_Tools_Theme_TestBaseline(const gX_I8 *key, gX_U8 *out, gX_U32 cap) {
+    if (!key || !out) return 0;
+    for (gX_I32 i = 0; i < s_baselineCount; i++) {
+        const gX_I8 *k = gX_GUI_Style_TokenKey(i);
+        if (!k || strcmp((const char *)k, (const char *)key) != 0) continue;
+        if (s_baseSize[i] == 0 || s_baseSize[i] > cap) return 0;
+        memcpy(out, s_baseline[i], s_baseSize[i]);
+        return (gX_I32)s_baseSize[i];
+    }
+    return 0;
+}
+#endif

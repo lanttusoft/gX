@@ -25,7 +25,10 @@ Window X or Close dismisses. Edits mark `(edited)` in the title.
    theme. Press **Default** to flip back. Both are undoable.
 5. **Ctrl+Z** undoes (Ctrl+Shift+Z / Ctrl+Y redoes). Undo is value
    snapshots; R (per token) / Reset group / Reset all restore file state.
-6. **Save theme** writes the JSON. **Reload from file** discards edits.
+6. **Save theme** writes the JSON. **Reload from file** replaces edits only
+   after a valid theme loads; if the file is missing or invalid, the active
+   theme, edited tokens, baseline and dirty guard stay intact and the panel
+   shows an error.
 
 ## Groups (what lives where)
 
@@ -45,4 +48,5 @@ centered. `GX_TOOLS_CLOSE=<frame>` closes headless.
 - No structural ops (tokens are fixed by the style struct; groups grow
   in code, not here). Adding a token = code + theme.json + schema.
 - Save path is a text field — check it before Save (it writes anywhere).
-- Dirty tracking compares against file baseline; reloading re-baselines.
+- Dirty tracking compares against file baseline; successful reloading
+  re-baselines. A failed reload keeps the previous baseline and edits.
