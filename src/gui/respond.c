@@ -53,6 +53,7 @@ static const gX_GUI_SceneTemplate sceneTemplates[] = {
     //   GUI canvas templates are disabled here to avoid double UI rendering.
     //   Canvas 0 (scene bg) is also handled by the battle Draw — no template needed.
     { gX_SCENE_RENDERER_BACKGROUND, gX_GUI_TEMPLATE_SCENE,        0 },
+    { gX_SCENE_RENDERER_STAGE,      gX_GUI_TEMPLATE_SCENE,        0 },
     //{ gX_SCENE_RENDERER_BACKGROUND, gX_GUI_TEMPLATE_BLUR,         2 }, //opencode: blur now toggled with escape menu (gui.c Load + update.c)
     { gX_SCENE_RENDERER_DEMOSCRIPT,gX_GUI_TEMPLATE_SCENE,         0 },
     { gX_SCENE_RENDERER_FRACTAL,   gX_GUI_TEMPLATE_SCENE,         0 },

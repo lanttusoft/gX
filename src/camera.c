@@ -274,7 +274,8 @@ static gX_I0 gX_Camera_Respond(gX_I0) {
             camera.masterIndexSwitchResponse = true;
             break;
         }
-        case gX_SCENE_RENDERER_BACKGROUND: {
+        case gX_SCENE_RENDERER_BACKGROUND:
+        case gX_SCENE_RENDERER_STAGE: {
             camera.masterIndexSwitchResponse = true;
             break;
         }

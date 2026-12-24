@@ -146,6 +146,7 @@ static gX_I0 gX_Scene_Respond(gX_I0) {
         case gX_SCENE_RENDERER_SKY:
         case gX_SCENE_RENDERER_TELETEXT:
         case gX_SCENE_RENDERER_TEXTWRITER:
+        case gX_SCENE_RENDERER_STAGE:
         case gX_SCENE_RENDERER_WATER:
         case gX_SCENE_RENDERER_WIREFRAME: {
             scene.masterIndexSwitchResponse = true;

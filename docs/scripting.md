@@ -141,8 +141,11 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   (`"bloom"`, `"ssr"`, `"shadows"`, `"procedural_sky"`, ... — 50+ names over
   `renderer.gfx.state`), typed setters (`Gfx_SetFog*`, `Gfx_SetSky*`,
   `Gfx_SetSun*`, `Gfx_SetBloom*`, `Gfx_SetSSAO*`, `Gfx_SetCascadeCount`),
-  and the dynamic scene: `Model_Add/SetPos/SetRotate/SetScale/Remove/Clear`,
-  `Light_Add/SetPos/SetColor/SetBrightness/Remove/Clear` (Vec3-based).
+  and the dynamic scene: `Model_Add/SetPos/SetRotate/SetScale/SetTint/SetPBR/
+  Remove/Clear`, `Light_Add/SetPos/SetColor/SetBrightness/Remove/Clear`
+  (Vec3-based; `Model_SetTint` sets the albedo tint and `Model_SetPBR` selects
+  PBR with metalness, roughness and tint-coloured emissive; `Light_SetColor`
+  updates the shader colour and tint twins together).
 - Audio (`tour_audio.cpp`): `Music_Load/Play/Stop/SetVolume/GetPosition/
   GetLength/IsPlaying`, `Sound_Beep(freq, ms, vol)`, and the master filter
   (`Audio_SetMasterFilter(enabled, type, cutoff, resonance)` +
@@ -288,6 +291,19 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   font path (for example a local FZKai copy); no proprietary font is bundled
   and the CC0 fonts stay the deterministic fallback. The gate runs the
   self-test/capture and an interactive boot smoke.
+- The stage compositor demo: `resources/script/demo/stage_compositor.as` (run
+  explicitly with `--script`) uses the new `SCENE_RENDERER_STAGE` scene, which
+  composites the Background layer under a transparent GFX layer and runs the
+  embedded PostProcess chain over that composite; shell draw hooks remain
+  post-PP topmost. Three acts: 01 `TITLE CARD` (Background SMPTE testcard +
+  post-PP TextWriter/Overlay, stage offstage and PostProcess standby),
+  02 `STAGE` (primitive PBR models, bloom and three coloured lights over the
+  transparent GFX layer), 03 `FULL STACK` (vignette + CRT geometry
+  PostProcess under crisp TextWriter/Overlay). Keys: Space next, 1-3 act,
+  A auto cycle/hold, P toggle PostProcess, C camera sway, M Synth sound
+  (muted by default). Self-test seeds `stage_selftest=1` (optional
+  `stage_capture=1` with `GX_SCREENSHOT_DIR`); the gate runs the
+  self-test/capture and an interactive boot smoke.
 - Raymarch (`tour_raymarch.cpp`): the CPU raymarcher
   (`renderer.raymarch.data`; `--raymarch` scene) — terrain/water/fog/sun
   (gameX's `RmSet*` contract; byte colours 0..255), march parameters
@@ -392,8 +408,8 @@ behavior, the tour APIs (camera rail, gfx flags/settings, models/lights,
 audio, the background param surface incl. presets/transition, the synth
 surface incl. note/arp/sequencer/patch/preset, the textwriter file/reveal/
 font surface incl. tagged draws, the overlay paint list, raymarch params/
-objects/presets, postprocess chain/feedback/inject), the ident demo
-self-test/capture + boot smoke, and markup companion lazy-load.
+objects/presets, postprocess chain/feedback/inject), the ident and stage
+demo self-tests/captures + boot smokes, and markup companion lazy-load.
 
 ## Not in this slice
 

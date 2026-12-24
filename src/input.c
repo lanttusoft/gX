@@ -490,7 +490,8 @@ gX_I0 gX_Input_Respond(gX_I0) {
             input.masterIndexSwitchResponse = true;
             break;
         }
-        case gX_SCENE_RENDERER_BACKGROUND: {
+        case gX_SCENE_RENDERER_BACKGROUND:
+        case gX_SCENE_RENDERER_STAGE: {
             input.cursorEnabled = false;
             input.cursorSwitched = true;
             input.masterIndexSwitchResponse = true;

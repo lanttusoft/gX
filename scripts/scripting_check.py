@@ -566,6 +566,8 @@ def probe_tour_apis(workdir, failures):
         "    if (m >= 0) {\n"
         "        Model_SetPos(m, Vec3_Create(0.0f, 0.0f, 0.0f));\n"
         "        Model_SetScale(m, Vec3_Create(1.0f, 1.0f, 1.0f));\n"
+        "        Model_SetTint(m, 200, 120, 60, 255);\n"
+        "        Model_SetPBR(m, 0.5f, 0.25f, 0.3f);\n"
         "        Model_Remove(m);\n"
         "    }\n"
         "    int l = Light_Add();\n"
@@ -1126,6 +1128,76 @@ def probe_ident_demo(workdir, failures):
           f"exit {play.returncode}", failures)
 
 
+def probe_stage_demo(workdir, failures):
+    #ai: GX-I292 — stage compositor demo. Self-test exercises the new
+    #   SCENE_RENDERER_STAGE composite, model appearance bindings, embedded
+    #   PostProcess chain, post-PP draws and Synth cue; second run is the
+    #   interactive boot smoke.
+    shotDir = workdir / "stage_shots"
+    shotDir.mkdir()
+    seed = workdir / "stage_selftest_seed.as"
+    seed.write_text(
+        "void main()\n"
+        "{\n"
+        "    ScriptSetInt(\"stage_selftest\", 1);\n"
+        "    ScriptSetInt(\"stage_capture\", 1);\n"
+        "    Quit(0);\n"
+        "}\n")
+    statePath = workdir / "stage_state.json"
+    env = clean_env(GX_FRAMES="700", GX_SCRIPT_STATE=str(statePath),
+                    GX_SCREENSHOT_DIR=str(shotDir))
+    first = subprocess.run([str(BIN), "--script", str(seed)], cwd=str(ROOT),
+                           env=env, capture_output=True, text=True, timeout=TIMEOUT)
+    demo = subprocess.run(
+        [str(BIN), "--script", "resources/script/demo/stage_compositor.as"],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=TIMEOUT)
+    log = audit.strip_ansi(demo.stdout + demo.stderr)
+    markers = [
+        "stage demo: testcard texture ready",
+        "stage demo: background look",
+        "stage demo: stage models added",
+        "stage demo: orbit models added",
+        "stage demo: stage lights added",
+        "stage demo: titlecard stage offstage",
+        "stage demo: pp standby on titlecard",
+        "stage demo: act select",
+        "stage demo: stage visible",
+        "stage demo: pp off on stage act",
+        "stage demo: pp enabled on lens act",
+        "stage demo: pp chain count",
+        "stage demo: pp toggle off",
+        "stage demo: pp toggle on",
+        "stage demo: tagged draws queued",
+        "stage demo: overlay queued",
+        "stage demo: synth muted by default",
+        "stage demo: sound toggle",
+        "stage demo: sound mute restored",
+        "stage demo: synth cue",
+        "stage demo: capture requested",
+        "stage demo: selftest ok",
+    ]
+    missing = [m for m in markers if m not in log]
+    shots = sorted(shotDir.glob("*.png"))
+    check("stage demo: self-test (compositor/pp/models/audio/capture)",
+          first.returncode == 0 and demo.returncode == 0
+          and not missing
+          and any(p.stat().st_size > 1000 for p in shots),
+          f"exit {demo.returncode}, missing={missing}, shots={len(shots)}",
+          failures)
+
+    play = subprocess.run(
+        [str(BIN), "--script", "resources/script/demo/stage_compositor.as"],
+        cwd=str(ROOT),
+        env=clean_env(GX_FRAMES="120",
+                      GX_SCRIPT_STATE=str(workdir / "stage_play_state.json")),
+        capture_output=True, text=True, timeout=TIMEOUT)
+    plog = audit.strip_ansi(play.stdout + play.stderr)
+    check("stage demo: interactive boot smoke (frames cap)",
+          play.returncode == 0 and "failed to add" not in plog
+          and "Build() failed" not in plog and "Script error" not in plog,
+          f"exit {play.returncode}", failures)
+
+
 def probe_camera_rail(workdir, failures):
     #opencode: the rail is shell-owned (module-side); this probe covers the
     #   script API persistence + the module-drawn editor open path. The guard
@@ -1600,6 +1672,7 @@ def main():
         probe_opx_pad_demo(workdir, failures)
         probe_opx_bell_demo(workdir, failures)
         probe_ident_demo(workdir, failures)
+        probe_stage_demo(workdir, failures)
         probe_markup_bridge(workdir, failures)
 
     if failures:

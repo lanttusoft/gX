@@ -270,6 +270,23 @@ static void TourGfx_ModelSetScale(gX_I32 index, const gX_F32v3 &scale) {
     if (model) model->params.scale = scale;
 }
 
+//ai: GX-I292 — stage demo model appearance controls: albedo tint and a
+//   simple PBR surface preset (tint doubles as emissive colour when enabled).
+static void TourGfx_ModelSetTint(gX_I32 index, gX_I32 r, gX_I32 g, gX_I32 b, gX_I32 a) {
+    gX_RendererGFX_Model *model = TourGfx_Model(index);
+    if (model) model->params.albedoTint = (gX_Color){(gX_U8)r, (gX_U8)g, (gX_U8)b, (gX_U8)a};
+}
+
+static void TourGfx_ModelSetPBR(gX_I32 index, gX_F32 metalness, gX_F32 roughness, gX_F32 emissive) {
+    gX_RendererGFX_Model *model = TourGfx_Model(index);
+    if (!model) return;
+    model->params.usePBR = 1;
+    model->params.metalness = metalness < 0.0f ? 0.0f : (metalness > 1.0f ? 1.0f : metalness);
+    model->params.roughness = roughness < 0.0f ? 0.0f : (roughness > 1.0f ? 1.0f : roughness);
+    model->params.emissiveFactor = emissive < 0.0f ? 0.0f : emissive;
+    model->params.emissiveColor = model->params.albedoTint;
+}
+
 static void TourGfx_ModelRemove(gX_I32 index) {
     gX_RendererGFX *gfx = TourGfx_Instance();
     if (gfx) gX_RendererGFX_Model_Remove(gfx, (gX_U32)index);
@@ -293,7 +310,11 @@ static void TourGfx_LightSetPos(gX_I32 index, const gX_F32v3 &pos) {
 
 static void TourGfx_LightSetColor(gX_I32 index, gX_I32 r, gX_I32 g, gX_I32 b, gX_I32 a) {
     gX_RendererGFX_Light *light = TourGfx_Light(index);
-    if (light) light->diffuseTint = (gX_Color){ (gX_U8)r, (gX_U8)g, (gX_U8)b, (gX_U8)a };
+    if (!light) return;
+    //ai: GX-I292 — shader uploads read light->color; keep tint twins in sync.
+    light->color = (gX_Color){ (gX_U8)r, (gX_U8)g, (gX_U8)b, (gX_U8)a };
+    light->diffuseTint = light->color;
+    light->specularTint = light->color;
 }
 
 static void TourGfx_LightSetBrightness(gX_I32 index, gX_F32 brightness) {
@@ -368,6 +389,10 @@ gX_I32 gX_TourGfx_Register(asIScriptEngine *engine) {
         asFUNCTION(TourGfx_ModelSetRotate), asCALL_CDECL); AS_CHECK(r);
     r = engine->RegisterGlobalFunction("void Model_SetScale(int, const Vec3 &in)",
         asFUNCTION(TourGfx_ModelSetScale), asCALL_CDECL); AS_CHECK(r);
+    r = engine->RegisterGlobalFunction("void Model_SetTint(int, int, int, int, int)",
+        asFUNCTION(TourGfx_ModelSetTint), asCALL_CDECL); AS_CHECK(r);
+    r = engine->RegisterGlobalFunction("void Model_SetPBR(int, float, float, float)",
+        asFUNCTION(TourGfx_ModelSetPBR), asCALL_CDECL); AS_CHECK(r);
     r = engine->RegisterGlobalFunction("void Model_Remove(int)",
         asFUNCTION(TourGfx_ModelRemove), asCALL_CDECL); AS_CHECK(r);
     r = engine->RegisterGlobalFunction("void Model_Clear()",

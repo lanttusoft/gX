@@ -130,6 +130,7 @@ const gX_I8 *gX_Datatypes_String(gX_I32 datatype);
     X(PS2_BATTLE) \
     X(GUITESTER) \
     X(MODULE) \
+    X(RENDERER_STAGE) \
     
 typedef enum {
     gX_SCENE_NULL = 0,

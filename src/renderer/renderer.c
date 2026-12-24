@@ -88,6 +88,10 @@ static const gX_Renderer_SceneConfig rendererSceneConfigs[] = {
     //ai: battle showcase — background under transparent 3D GFX, then PP on
     //   the composite; the battle HUD is drawn afterward by the GUI overlay.
     { gX_SCENE_BATTLE,              RENDERER_MODULE_BACKGROUND | RENDERER_MODULE_GFX, 0, RENDERER_SETUP_BACKGROUND_PRESET, 1, 2, {RENDERER_MODULE_BACKGROUND, RENDERER_MODULE_GFX}, {GX_COMPOSITE_BLEND_ALPHA, GX_COMPOSITE_BLEND_ALPHA}, 3 },
+    //ai: GX-I292 — stage compositor demo: Background titlecard layer under
+    //   transparent GFX, embedded PP over the composite, and module draw
+    //   hooks (TextWriter/Overlay) post-PP topmost; script requests the chain.
+    { gX_SCENE_RENDERER_STAGE,      RENDERER_MODULE_BACKGROUND | RENDERER_MODULE_GFX, 0, RENDERER_SETUP_BACKGROUND_PRESET, 1, 2, {RENDERER_MODULE_BACKGROUND, RENDERER_MODULE_GFX}, {GX_COMPOSITE_BLEND_ALPHA, GX_COMPOSITE_BLEND_ALPHA}, 1 },
     { gX_SCENE_MENU,                0,                                     0,                                   RENDERER_SETUP_NONE, 0 },
     //opencode: map/world have no scene-owned draw pass yet; keep the shared
     //   procedural sky visible while their content systems are empty.
@@ -555,6 +559,7 @@ gX_I0 gX_Renderer_Update(gX_I0) {
                     }
                     gfxHeap->transparentBackground =
                         maindata.masterIndex == gX_SCENE_BATTLE
+                        || maindata.masterIndex == gX_SCENE_RENDERER_STAGE
                         || (transparentBg && transparentBg[0] == '1');
                 }
                 renderer.state.usePP = cfg->usePP;

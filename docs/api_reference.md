@@ -848,6 +848,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   wave outcomes, bounded actor-indexed impact history, transient Polisher
   tuning, and pure grid/queue helpers remain headless-testable.
 - `gX_Scene_*` — dispatcher sub-API (Load/Unload/Update/Draw helpers)
+- `gX_SCENES` / `SCENE_RENDERER_STAGE` — scene-mode enum includes the
+  GX-I292 stage compositor mode (Background titlecard layer + transparent GFX
+  compositor layer + embedded PostProcess; used by
+  `resources/script/demo/stage_compositor.as`)
 - `gX_ScenePhysics_*` — rigid-body props + ragdoll sandbox (`--physics`): shared-world
   bodies, staggered spawn, mouse drag/spawn/delete, `T` ragdoll / `R` reset keys;
   props and limbs render through the GFX renderer (`GX_PHYSICS_PROPS`,
