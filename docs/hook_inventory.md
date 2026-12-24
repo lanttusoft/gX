@@ -977,7 +977,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_WORLDGAP` | `diagnostic` | `src/renderer/gfx/showcase.c:345,345` | `scripts/ssr_lab.py` | - |
 | `GX_UI_DOMAIN_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:177` | - | - |
 | `GX_UI_LEVEL` | `documented` | `src/settings.c:138,207` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+8) | `docs/README.md`, `docs/gfx_basic_mode.md` (+3) |
-| `GX_UI_SCALE` | `documented` | `src/settings.c:323` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+8) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+4) |
+| `GX_UI_SCALE` | `documented` | `src/settings.c:323` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+8) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+5) |
 | `GX_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:76` | `scripts/editor_host_check.py`, `scripts/gfx_basic_mode_check.py` (+1) | `docs/gfx_feature_editor_map.md`, `docs/ui_maturity.md` |
 | `GX_UNIFORM_TRACE` | `diagnostic` | `src/wrappers/shader.c:862` | `scripts/uniform_trace_check.py` | `docs/ideas.md`, `docs/lean_reassessment.md` (+1) |
 | `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:720`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py` | - |
