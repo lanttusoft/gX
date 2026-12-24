@@ -186,6 +186,7 @@ Start here:
 - [Color imaging systems audit — 2026-11-20](gfx_color_systems_audit_2026-11.md) — color spaces, HDR/LDR, transfer, exposure/grade and capture boundaries; no P0.
 - [Physics systems audit — 2026-11-20](physics_systems_audit_2026-11.md) — ODE wrapper, events, poses, shapes, feedback and threading; no P0, wrapper not yet general-purpose.
 - [GUI systems audit — 2026-11-20](gui_systems_audit_2026-11.md) — native GUI/editor callbacks, input/focus, layout/draw and persistence; no P0, callback/layout contracts need hardening.
+- [GUI quality review — 2026-12-24](gui_audit_2026-12.md) — read-only GPT-6.3 Astra follow-up to GX-I114; 4 high, 12 medium and 3 low quality findings with prior-item dispositions and test ideas (GX-I293).
 - [gxmath systems audit — 2026-11-20](gxmath_systems_audit_2026-11.md) — matrix/quaternion conventions, FFT, easing, SDF, SIMD and edge domains; no P0, FFT fallback and easing defects.
 - [Kernel systems audit — 2026-11-20](kernel_systems_audit_2026-11.md) — cluster-off build/link, lifecycle, settings/RM/audio teardown and gate coverage; no P0, kernel-only build restored.
 - [Input, cursor and camera systems audit — 2026-11-21](input_camera_systems_audit_2026-11.md) — channel ownership, focus/capture, bindings, camera modes and picking; no P0, input ownership not exclusive.
