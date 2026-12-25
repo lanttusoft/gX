@@ -707,6 +707,29 @@ def row_guieditor_paging(rows):
     return ok, "GuiEditor live list pages to the final named target controls"
 
 
+#ai: GX-I311 — ViewportGrid shows four labelled camera tiles with explicit
+#  unavailable-view identity when the renderer grid is not populated.
+def row_viewport_grid_labels(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "VIEWPORTGRID"}, 90)
+    if code != 0:
+        return False, f"viewportgrid discovery exited {code}"
+    elements = parse_elements(log)
+    labels = set()
+    unavailable = {}
+    for element in elements:
+        if element["canvas"] != 2 or not element["visible"]:
+            continue
+        text = element["text"].strip()
+        if text in ("VIEW 1", "VIEW 2", "VIEW 3", "VIEW 4"):
+            labels.add(text)
+        if text == "renderer preview unavailable":
+            unavailable[element["element"]] = element
+    ok = (len(labels) == 4 and len(unavailable) == 4
+          and all(not element["clickable"] for element in unavailable.values()))
+    return ok, "ViewportGrid shows four camera labels and explicit unavailable tile identity"
+
+
 ROWS = [
     ("title-saves-back", row_title_saves_back),
     ("title-help-back", row_title_help_back),
@@ -726,6 +749,7 @@ ROWS = [
     ("settings-bind-reset", row_settings_bind_reset),
     ("themlab-samples", row_themlab_samples),
     ("guieditor-paging", row_guieditor_paging),
+    ("viewport-grid-labels", row_viewport_grid_labels),
 ]
 
 

@@ -138,10 +138,18 @@
     gX_GUI_Canvas  *canvas = gX_Heap_SeekPtr_Index(&(gui.canvases), (gX_U32)canvasindex); \
     gX_GUI_Element *currentElement = 0; \
     gX_I32 elementIndex = -1; \
-    gX_I32 width = maindata.screenWidth; \
-    gX_I32 height = maindata.screenHeight; \
-    gX_F32 widthDiv = (gX_F32)width/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
-    gX_F32 heightDiv = (gX_F32)height/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
+    gX_I1 templateHasBox = (canvas && canvas->canvasBox.width > 0.0f \
+        && canvas->canvasBox.height > 0.0f); \
+    gX_I32 width = templateHasBox ? (gX_I32)canvas->canvasBox.width \
+        : maindata.screenWidth; \
+    gX_I32 height = templateHasBox ? (gX_I32)canvas->canvasBox.height \
+        : maindata.screenHeight; \
+    gX_F32 widthDiv = templateHasBox \
+        ? canvas->canvasBox.width/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR \
+        : (gX_F32)width/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
+    gX_F32 heightDiv = templateHasBox \
+        ? canvas->canvasBox.height/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR \
+        : (gX_F32)height/(gX_F32)GUI_TEMPLATE_DIVISION_FACTOR; \
     gX_F32 aspRatio = (gX_F32)width/(gX_F32)height; \
     (gX_I0)aspRatio; \
     gX_GUI_Canvas_Add_Name(canvas, #name); \

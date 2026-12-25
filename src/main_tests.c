@@ -7141,6 +7141,131 @@ static gX_I32 gX_Tests_GUI_EditorList(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
+static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_U32 savedScreenWidth = maindata.screenWidth;
+    gX_U32 savedScreenHeight = maindata.screenHeight;
+    gX_I1 savedY2K = arguments.cartridgeY2K;
+    gX_I1 savedRay1 = arguments.cartridgeRay1;
+    gX_I1 savedParticle = arguments.cartridgeParticle;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "CANVAS FIXTURE FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        arguments.cartridgeY2K = false;
+        arguments.cartridgeRay1 = false;
+        arguments.cartridgeParticle = false;
+        canvas->canvasBox = (gX_Rectangle){40, 20, 640, 480};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_ESCAPEMENU, 0) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "CANVAS FIXTURE FAIL: EscapeMenu build");
+            errors++;
+        } else if (canvas->canvasBox.x != 0.0f || canvas->canvasBox.y != 0.0f
+            || canvas->canvasBox.width != 1024.0f
+            || canvas->canvasBox.height != 768.0f) {
+            gX_TraceLog(gX_LOG_INFO, "CANVAS FIXTURE FAIL: EscapeMenu canvasBox");
+            errors++;
+        } else {
+            gX_GUI_Element *resume =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"Resume", false);
+            gX_GUI_Element *close =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+            if (!resume || fabsf(resume->rect.x - 281.6f) > 0.8f
+                || fabsf(resume->rect.y - 225.6f) > 0.8f
+                || fabsf(resume->rect.width - 460.8f) > 0.8f
+                || fabsf(resume->rect.height - 48.0f) > 0.8f
+                || !close || fabsf(close->rect.x - 780.8f) > 0.8f
+                || fabsf(close->rect.y - 153.6f) > 0.8f
+                || fabsf(close->rect.width - 51.2f) > 0.8f
+                || fabsf(close->rect.height - 38.4f) > 0.8f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "CANVAS FIXTURE FAIL: EscapeMenu grid used stale canvasBox");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Clear(canvas);
+        canvas->templateID = gX_GUI_TEMPLATE_NULL;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 640, 480};
+        maindata.screenWidth = 800;
+        maindata.screenHeight = 600;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_ESCAPEMENU, 0) != 0
+            || canvas->canvasBox.width != 800.0f
+            || canvas->canvasBox.height != 600.0f) {
+            errors++;
+        } else {
+            gX_GUI_Element *resume =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"Resume", false);
+            gX_GUI_Element *close =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+            if (!resume || fabsf(resume->rect.x - 220.0f) > 0.8f
+                || fabsf(resume->rect.y - 176.25f) > 0.8f
+                || fabsf(resume->rect.width - 360.0f) > 0.8f
+                || fabsf(resume->rect.height - 37.5f) > 0.8f
+                || !close || fabsf(close->rect.x - 610.0f) > 0.8f
+                || fabsf(close->rect.y - 120.0f) > 0.8f
+                || fabsf(close->rect.width - 40.0f) > 0.8f
+                || fabsf(close->rect.height - 30.0f) > 0.8f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "CANVAS FIXTURE FAIL: EscapeMenu resize geometry wrong");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Clear(canvas);
+        canvas->templateID = gX_GUI_TEMPLATE_NULL;
+        canvas->canvasBox = (gX_Rectangle){32, 16, 400, 300};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_EXAMPLE, 0) != 0
+            || canvas->canvasBox.x != 32.0f || canvas->canvasBox.y != 16.0f
+            || canvas->canvasBox.width != 400.0f
+            || canvas->canvasBox.height != 300.0f
+            || !canvas->elements.data
+            || gX_Test_CanvasLiveElements(canvas) != 8) {
+            gX_TraceLog(gX_LOG_INFO, "CANVAS FIXTURE FAIL: Example build/box");
+            errors++;
+        } else {
+            gX_GUI_Element *elements =
+                (gX_GUI_Element*)canvas->elements.data;
+            if (fabsf(elements[0].rect.x - 0.0f) > 0.8f
+                || fabsf(elements[0].rect.y - 262.5f) > 0.8f
+                || fabsf(elements[0].rect.width - 50.0f) > 0.8f
+                || fabsf(elements[0].rect.height - 37.5f) > 0.8f
+                || fabsf(elements[7].rect.x - 350.0f) > 0.8f
+                || fabsf(elements[7].rect.width - 50.0f) > 0.8f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "CANVAS FIXTURE FAIL: Example grid used global screen size");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    arguments.cartridgeY2K = savedY2K;
+    arguments.cartridgeRay1 = savedRay1;
+    arguments.cartridgeParticle = savedParticle;
+    maindata.screenWidth = savedScreenWidth;
+    maindata.screenHeight = savedScreenHeight;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI canvas fixture tests: all passed");
+    return errors;
+}
+
 //opencode: layout tests — flex grow distribution, min/max clamps, wrap
 //   lines, and anchor/percent placement (pure math + headless builder).
 static gX_I32 gX_Tests_Layout(gX_I0)
@@ -10069,6 +10194,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
+    errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
     errors += gX_Tests_EditorSession();

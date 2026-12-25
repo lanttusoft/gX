@@ -151,17 +151,45 @@ gX_I0 gX_GUI_Template_ViewportGrid(gX_I32 canvasindex) {
         gX_F32 x = margin + (gX_F32)column * (tileWidth + margin);
         gX_F32 y = titleHeight + margin + (gX_F32)row * (tileHeight + margin);
         gX_Texture *texture = gX_RendererGFX_ViewportGrid_GetTexture(gfx, i);
+        gX_I1 available = (texture && texture->id > 0);
+        //[ai: idea=GX-I311, reason="unavailable grid tiles render an explicit dark identity instead of a blank white rectangle"]
         gX_GUI_Builder_Element_Begin(&b);
             gX_GUI_Builder_Rect(&b, x, y, tileWidth, tileHeight);
-            gX_GUI_Builder_ColorV(&b, gX_WHITE);
-            b.currentElement->stateRendering.RECT_NO_DRAW = true;
-            gX_GUI_Builder_Texture_Begin(&b);
-                gX_GUI_Builder_Texture_Set(&b, texture);
-            gX_GUI_Builder_Texture_End(&b);
+            if (available) {
+                gX_GUI_Builder_ColorV(&b, gX_WHITE);
+                b.currentElement->stateRendering.RECT_NO_DRAW = true;
+                gX_GUI_Builder_Texture_Begin(&b);
+                    gX_GUI_Builder_Texture_Set(&b, texture);
+                gX_GUI_Builder_Texture_End(&b);
+            } else {
+                gX_GUI_Builder_Color(&b, 18, 26, 40, 255);
+            }
+        gX_GUI_Builder_Element_End(&b);
+        if (!available) {
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_Rect(&b, x + 12.0f,
+                    y + tileHeight * 0.5f - 12.0f, tileWidth - 24.0f, 24.0f);
+                gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
+                b.currentElement->stateRendering.RECT_NO_DRAW = true;
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "renderer preview unavailable");
+                    gX_GUI_Builder_Text_FontSize(&b, 13.0f);
+                    b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                    gX_GUI_Builder_Text_Color(&b,
+                        (gX_Color){150, 170, 205, 255});
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+        }
+        //[ai: idea=GX-I311, reason="camera identifiers sit on compact dark backplates over any texture"]
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_Rect(&b, x + 8.0f, y + 8.0f, 112.0f, 30.0f);
+            gX_GUI_Builder_Color(&b, 10, 16, 26, 230);
             gX_GUI_Builder_Text_Begin(&b);
                 gX_GUI_Builder_Text_Set(&b, s_viewportGridLabels[i]);
                 gX_GUI_Builder_Text_FontSize(&b, 15.0f);
-                gX_GUI_Builder_Text_Offset(&b, 8.0f, 6.0f);
+                gX_GUI_Builder_Text_Offset(&b, 8.0f, 0.0f);
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
                 gX_GUI_Builder_Text_Color(&b, gX_WHITE);
             gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Element_End(&b);
@@ -316,6 +344,9 @@ static gX_I0 console_playback_button(gX_GUI_Builder *b, const gX_I8 *label,
 gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex);
 gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
+    //[ai: idea=GX-I311, reason="establish the full-screen canvasBox before builder grid math is derived"]
+    if (canvas)
+        canvas->canvasBox = (gX_Rectangle){0, 0, (gX_F32)maindata.screenWidth, (gX_F32)maindata.screenHeight};
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "EscapeMenu", "escape menu", gX_GUI_TEMPLATE_ESCAPEMENU);
     gX_I1 ConsoleMenu = arguments.cartridgeY2K
         || arguments.cartridgeRay1
@@ -324,8 +355,6 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
         (gX_F32)b.height * 4.0f / (3.0f * (gX_F32)b.width));
     if (ConsoleMenu)
         gX_TraceLog(gX_LOG_NOTICE, "CONSOLE_MENU: active");
-
-    canvas->canvasBox = (gX_Rectangle){0, 0, (gX_F32)maindata.screenWidth, (gX_F32)maindata.screenHeight};
 
     //opencode: blur shader element — reads from gui.ping for blurred background
     gX_GUI_Builder_Element_Begin(&b);
@@ -386,11 +415,10 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
 
     //opencode: button helper macro — hover sound, focusable, click sound,
     //   token colors + cssClass hook
+    //[ai: idea=GX-I311, reason="pause macro is non-console only; console layout uses console_pause_button_at"]
     #define GX_PAUSE_BTN(label, y, clickFn, arg) \
         gX_GUI_Builder_Element_Begin(&b); \
             gX_GUI_Builder_RectGrid(&b, 2.2f, y, 3.6f, 0.50f); \
-            if (ConsoleMenu) console_pause_rect(&b, 24, \
-                100.0f + ((y) - 2.35f) * (68.0f / 0.65f), 512, 56); \
             gX_GUI_Builder_Color(&b, gui.style.escape.buttonBg.r, gui.style.escape.buttonBg.g, \
                 gui.style.escape.buttonBg.b, gui.style.escape.buttonBg.a); \
             gX_GUI_Element_Template_Button(b.currentElement); \
@@ -416,11 +444,6 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
                 gX_GUI_Builder_Text_FontSize(&b, 42.0f * grid_text_scale(&b)); \
                 gX_GUI_Builder_Text_Spacing(&b, 5); \
                 if (b.curText) b.curText->autoShrink = true; \
-                if (ConsoleMenu) \
-                { \
-                    gX_GUI_Builder_Text_FontSize(&b, 20.0f * ConsoleTextScale); \
-                    gX_GUI_Builder_Text_CenterY(&b); \
-                } \
             gX_GUI_Builder_Text_End(&b); \
             gX_GUI_OnClick(b.currentElement, clickFn, (gX_I0*)(gX_U64)(uintptr_t)arg); \
         gX_GUI_Builder_Element_End(&b)
