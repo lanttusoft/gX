@@ -49,6 +49,9 @@ SCENE_ENV = {
     "GX_T_GEOMETRY": "0",
     "GX_T_MSAA": "0",
     "GX_NO_AE": "1",
+    #ai: GX-I301 publish — never accept a warm shader-binary cache hit for
+    #    this compatibility probe; the legacy link log is the evidence.
+    "GX_NO_SHADER_CACHE": "1",
 }
 
 
