@@ -56,6 +56,9 @@ typedef struct gX_GUI_Editor_Handle {
 } gX_GUI_Editor_Handle;
 static gX_GUI_Editor_Handle g_editorSelection = { -1, 0, 0 };
 static gX_GUI_Canvas *g_editorCanvas = 0;
+//[ai: idea=GX-I310, reason="live-element list pages through target slots"]
+#define gX_GUI_EDITOR_LIST_ROWS 12
+static gX_I32 g_editorPage = 0;
 
 static gX_I32 gX_GUI_Editor_TargetIndex(gX_I0) {
     const gX_I8 *tEnv = (const gX_I8 *)getenv("GX_GUI_EDITOR_TARGET");
@@ -105,6 +108,70 @@ gX_I0 gX_GUI_Editor_Selection_Set(gX_I32 elementIndex) {
     g_editorSelection.canvasIndex = gX_GUI_Editor_TargetIndex();
     g_editorSelection.elementIndex = (gX_U32)elementIndex;
     g_editorSelection.generation = element->generation;
+}
+
+//[ai: idea=GX-I310, reason="filter raw slots to live target elements and page them"]
+static gX_U32 gX_GUI_Editor_LiveCount(gX_GUI_Canvas *target) {
+    if (!target || !target->elements.meta) return 0;
+    gX_U32 live = 0;
+    for (gX_U32 i = 0; i < target->elements.amount; i++) {
+        if (target->elements.meta[i].USED) live++;
+    }
+    return live;
+}
+
+static gX_I32 gX_GUI_Editor_PageCount(gX_GUI_Canvas *target) {
+    gX_U32 live = gX_GUI_Editor_LiveCount(target);
+    if (live == 0) return 1;
+    return (gX_I32)((live + gX_GUI_EDITOR_LIST_ROWS - 1)
+        / gX_GUI_EDITOR_LIST_ROWS);
+}
+
+static gX_I0 gX_GUI_Editor_PageSet(gX_I32 page) {
+    gX_I32 pages = gX_GUI_Editor_PageCount(gX_GUI_Editor_Target());
+    if (page < 0) page = 0;
+    if (page >= pages) page = pages - 1;
+    g_editorPage = page;
+    gui.refresh = true;
+    if (g_editorCanvas) g_editorCanvas->refresh = true;
+}
+
+static gX_I0 gX_GUI_Editor_PagePrev(gX_I0 *arg) {
+    (void)arg;
+    gX_GUI_Editor_PageSet(g_editorPage - 1);
+}
+
+static gX_I0 gX_GUI_Editor_PageNext(gX_I0 *arg) {
+    (void)arg;
+    gX_GUI_Editor_PageSet(g_editorPage + 1);
+}
+
+//[ai: idea=GX-I310, reason="derive meaningful row name and kind from live modules when type/name are unset"]
+static const gX_I8 *gX_GUI_Editor_ElementLabel(gX_GUI_Element *element) {
+    if (!element) return NULL;
+    if (element->name[0] && strcmp((const char *)element->name, "unnamed") != 0)
+        return element->name;
+    if (element->texts.amount > 0 && element->texts.data) {
+        gX_GUI_Element_Text *text =
+            (gX_GUI_Element_Text *)element->texts.data;
+        if (text[0].text[0]) return text[0].text;
+    }
+    return NULL;
+}
+
+static const gX_I8 *gX_GUI_Editor_ElementKind(gX_GUI_Element *element) {
+    if (!element) return "ELEMENT";
+    const gX_I8 *type = gX_GUI_Element_Type_String(element->type);
+    if (type && strcmp((const char *)type, "UNKNOWN") != 0) return type;
+    if (element->state.CLICKABLE_LEFT && element->texts.amount > 0)
+        return "BUTTON";
+    if (element->texts.amount > 0) return "TEXT";
+    if (element->textures.amount > 0) return "TEXTURE";
+    if (element->shaders.amount > 0) return "SHADER";
+    if (element->models.amount > 0) return "MODEL";
+    if (element->shapes.amount > 0) return "SHAPE";
+    if (element->textinputs.amount > 0) return "TEXTINPUT";
+    return "RECT";
 }
 
 //opencode: selector click — store index, refresh ONLY the editor canvas so
@@ -256,16 +323,24 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
     gX_GUI_Canvas *target = gX_GUI_Editor_Target();
     gX_GUI_Element *elems = target ? (gX_GUI_Element *)target->elements.data : 0;
     gX_U32 elemCount = (target && elems) ? target->elements.amount : 0;
+    gX_U32 liveCount = gX_GUI_Editor_LiveCount(target);
+    gX_I32 pageCount = gX_GUI_Editor_PageCount(target);
+    if (g_editorPage < 0) g_editorPage = 0;
+    if (g_editorPage >= pageCount) g_editorPage = pageCount - 1;
     gX_GUI_Element *sel = gX_GUI_Editor_Selection_Resolve();
 
     //opencode: menu bar — title + target info + REBUILD
+    //[ai: idea=GX-I310, reason="toolbar title gets a consistent left inset and vertical centering"]
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.0f, 8.0f, 0.45f);
         gX_GUI_Builder_Color(&b, 20, 15, 38, 235);
         gX_GUI_Builder_Text_Begin(&b);
             static gX_I8 barTxt[96];
-            snprintf(barTxt, sizeof(barTxt), "GUI EDITOR - target canvas %i (%u elements)", targetIdx, elemCount);
+            snprintf(barTxt, sizeof(barTxt), "GUI EDITOR - target canvas %i (%u live)",
+                targetIdx, liveCount);
             gX_GUI_Builder_Text_Set(&b, barTxt);
+            b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+            gX_GUI_Builder_Text_Offset(&b, 12.0f, 0.0f);
             if (b.curText) { b.curText->fontSize = 14; b.curText->color = (gX_Color){235, 230, 250, 240}; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
@@ -295,34 +370,109 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
         gX_GUI_Builder_Timer_OnFire(&b, gX_GUI_Editor_SyncFire, 0);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: selector stack — one button per target element
+    //opencode: selector stack — one button per live target element on the current page
+    //[ai: idea=GX-I310, reason="list only live slots, page rows, and inset/center row text with kind"]
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.5f, 2.0f, 7.5f);
         gX_GUI_Builder_Color(&b, 22, 17, 40, 225);
-
-        gX_U32 shown = elemCount < 14 ? elemCount : 14;
-        for (gX_U32 i = 0; i < shown; i++) {
-            gX_I1 isSel = sel == &elems[i];
-            gX_GUI_Builder_Element_Begin(&b);
-                gX_GUI_Builder_RectGrid(&b, 0.05f, 0.6f + 0.52f * (gX_F32)i, 1.9f, 0.48f);
-                if (isSel) gX_GUI_Builder_Color(&b, 90, 60, 130, 240);
-                else       gX_GUI_Builder_Color(&b, 42, 34, 68, 210);
-                gX_GUI_Element_Template_Button(b.currentElement);
-                gX_GUI_Builder_Text_Begin(&b);
-                    static gX_I8 itemTxt[160];
-                    snprintf(itemTxt, sizeof(itemTxt), "[%u] %s", elems[i].id,
-                        elems[i].name[0] && strcmp(elems[i].name, "unnamed") != 0 ? elems[i].name : gX_GUI_Element_Type_String(elems[i].type));
-                    gX_GUI_Builder_Text_Set(&b, itemTxt);
-                    if (b.curText) {
-                        b.curText->fontSize = 11;
-                        b.curText->color = isSel ? (gX_Color){255, 244, 255, 250}
-                                                 : (gX_Color){205, 196, 232, 215};
-                    }
-                gX_GUI_Builder_Text_End(&b);
-                gX_GUI_OnClick(b.currentElement, gX_GUI_Editor_Select, (gX_I0*)(gX_U64)(uintptr_t)i);
-            gX_GUI_Builder_Element_End(&b);
-        }
     gX_GUI_Builder_Element_End(&b);
+
+    if (liveCount == 0) {
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 0.15f, 0.7f, 1.7f, 0.4f);
+            gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
+            b.currentElement->stateRendering.RECT_NO_DRAW = true;
+            gX_GUI_Builder_Text_Begin(&b);
+                gX_GUI_Builder_Text_Set(&b, "No elements");
+                if (b.curText) { b.curText->fontSize = 12; b.curText->color = (gX_Color){170, 158, 206, 200}; }
+            gX_GUI_Builder_Text_End(&b);
+        gX_GUI_Builder_Element_End(&b);
+    } else {
+        gX_U32 pageStart = (gX_U32)g_editorPage * gX_GUI_EDITOR_LIST_ROWS;
+        gX_U32 pageEnd = pageStart + gX_GUI_EDITOR_LIST_ROWS;
+        gX_U32 liveOrdinal = 0;
+        gX_U32 row = 0;
+        for (gX_U32 i = 0; i < elemCount && liveOrdinal < pageEnd; i++) {
+            if (!target->elements.meta || !target->elements.meta[i].USED) continue;
+            if (liveOrdinal >= pageStart) {
+                gX_I1 isSel = sel == &elems[i];
+                const gX_I8 *label = gX_GUI_Editor_ElementLabel(&elems[i]);
+                const gX_I8 *kind = gX_GUI_Editor_ElementKind(&elems[i]);
+                gX_GUI_Builder_Element_Begin(&b);
+                    gX_GUI_Builder_RectGrid(&b, 0.07f,
+                        0.6f + 0.52f * (gX_F32)row, 1.86f, 0.48f);
+                    if (isSel) gX_GUI_Builder_Color(&b, 90, 60, 130, 240);
+                    else       gX_GUI_Builder_Color(&b, 42, 34, 68, 210);
+                    gX_GUI_Element_Template_Button(b.currentElement);
+                    gX_GUI_Builder_Text_Begin(&b);
+                        static gX_I8 itemTxt[160];
+                        if (label)
+                            snprintf(itemTxt, sizeof(itemTxt), "[%02u] %.14s/%s",
+                                elems[i].id, label, kind);
+                        else
+                            snprintf(itemTxt, sizeof(itemTxt), "[%02u] %s %ux%u",
+                                elems[i].id, kind,
+                                (unsigned)(elems[i].rect.width + 0.5f),
+                                (unsigned)(elems[i].rect.height + 0.5f));
+                        gX_GUI_Builder_Text_Set(&b, itemTxt);
+                        b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                        gX_GUI_Builder_Text_Offset(&b, 8.0f, 0.0f);
+                        if (b.curText) {
+                            b.curText->fontSize = 11;
+                            b.curText->autoShrink = true;
+                            b.curText->color = isSel ? (gX_Color){255, 244, 255, 250}
+                                                     : (gX_Color){205, 196, 232, 215};
+                        }
+                    gX_GUI_Builder_Text_End(&b);
+                    gX_GUI_OnClick(b.currentElement, gX_GUI_Editor_Select, (gX_I0*)(gX_U64)(uintptr_t)i);
+                gX_GUI_Builder_Element_End(&b);
+                row++;
+            }
+            liveOrdinal++;
+        }
+    }
+
+    if (pageCount > 1) {
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 0.08f, 6.95f, 0.68f, 0.42f);
+            gX_GUI_Builder_Color(&b, 42, 34, 68, 220);
+            gX_GUI_Element_Template_Button(b.currentElement);
+            gX_GUI_Builder_Text_Begin(&b);
+                gX_GUI_Builder_Text_Set(&b, "PREV");
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) { b.curText->fontSize = 11; b.curText->color = (gX_Color){230, 222, 250, 240}; }
+            gX_GUI_Builder_Text_End(&b);
+            gX_GUI_OnClick(b.currentElement, gX_GUI_Editor_PagePrev, 0);
+        gX_GUI_Builder_Element_End(&b);
+
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 0.80f, 6.95f, 0.40f, 0.42f);
+            gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
+            b.currentElement->stateRendering.RECT_NO_DRAW = true;
+            gX_GUI_Builder_Text_Begin(&b);
+                static gX_I8 pageTxt[24];
+                snprintf(pageTxt, sizeof(pageTxt), "%d/%d", g_editorPage + 1, pageCount);
+                gX_GUI_Builder_Text_Set(&b, pageTxt);
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) { b.curText->fontSize = 11; b.curText->color = (gX_Color){225, 216, 246, 230}; }
+            gX_GUI_Builder_Text_End(&b);
+        gX_GUI_Builder_Element_End(&b);
+
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 1.24f, 6.95f, 0.68f, 0.42f);
+            gX_GUI_Builder_Color(&b, 42, 34, 68, 220);
+            gX_GUI_Element_Template_Button(b.currentElement);
+            gX_GUI_Builder_Text_Begin(&b);
+                gX_GUI_Builder_Text_Set(&b, "NEXT");
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) { b.curText->fontSize = 11; b.curText->color = (gX_Color){230, 222, 250, 240}; }
+            gX_GUI_Builder_Text_End(&b);
+            gX_GUI_OnClick(b.currentElement, gX_GUI_Editor_PageNext, 0);
+        gX_GUI_Builder_Element_End(&b);
+    }
 
     //opencode: transform panel — value peek for the selection
     gX_GUI_Builder_Element_Begin(&b);
@@ -424,9 +574,12 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
 
     //opencode: slider manipulator row — direct write-through bindings into
     //   the selected element (drag mutates the target live; no rebuild)
+    //[ai: idea=GX-I310, reason="geometry sliders use target-canvas bounds and the X scale is labeled"]
     if (sel) {
-        gX_F32 maxX = (gX_F32)b.width;
-        gX_F32 maxY = (gX_F32)b.height;
+        gX_F32 maxX = (target && target->canvasBox.width > 0.0f)
+            ? target->canvasBox.width : (gX_F32)b.width;
+        gX_F32 maxY = (target && target->canvasBox.height > 0.0f)
+            ? target->canvasBox.height : (gX_F32)b.height;
         gX_GUI_Builder_Widget_Slider(&b, 2.1f, 6.6f, 1.85f, 0.4f, "x",      &sel->rect.x,          0.0f, maxX);
         gX_GUI_Editor_BindSlider(&b, 0);
         gX_GUI_Builder_Widget_Slider(&b, 2.1f, 7.1f, 1.85f, 0.4f, "y",      &sel->rect.y,          0.0f, maxY);
@@ -435,7 +588,7 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
         gX_GUI_Editor_BindSlider(&b, 2);
         gX_GUI_Builder_Widget_Slider(&b, 4.05f, 7.1f, 1.85f, 0.4f, "h", &sel->rect.height,     0.0f, maxY);
         gX_GUI_Editor_BindSlider(&b, 3);
-        gX_GUI_Builder_Widget_Slider(&b, 2.1f, 7.55f, 3.8f, 0.4f, "scale",  &sel->params.scale.x,  0.0f, 4.0f);
+        gX_GUI_Builder_Widget_Slider(&b, 2.1f, 7.55f, 3.8f, 0.4f, "Scale X",  &sel->params.scale.x,  0.0f, 4.0f);
         gX_GUI_Editor_BindSlider(&b, 4);
     }
 

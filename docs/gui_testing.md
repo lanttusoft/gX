@@ -111,7 +111,10 @@ Headless regressions pin persistence and failure behavior:
   Escape remains a documented recovery key; ThemLab sample buttons report
   preview-only state, the toast demo does not claim a committed change, the
   miniature title menu is inert, and tab/readout/progress/swatch labels keep
-  readable contrast against their actual surfaces; and
+  readable contrast against their actual surfaces; the GuiEditor list shows
+  live elements only with deterministic paging, readable index/name/kind
+  labels, a Scale X field editing params.scale.x and geometry slider bounds
+  taken from the target canvas; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -123,7 +126,8 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
 `SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,
-`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
+`GUI editor list tests`, `EDITOR HISTORY ISOLATION tests`,
+`EDITOR SAVE ISOLATION tests`,
 `EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
@@ -287,8 +291,8 @@ SETTINGS/BACK), the quit confirm dialog (including background clicks staying
 blocked while the modal is open), scene-continue dispatch, the escape-menu
 Resume action, a GuiTester checkbox toggle, a Settings toggle switch, and
 the Settings Key Bindings page's Reset Keys action and Escape-recovery hint,
-and ThemLab's preview-only sample status, TOAST demo/toast, and inert miniature
-title menu.
+ThemLab's preview-only sample status, TOAST demo/toast, and inert miniature
+title menu, and GuiEditor's live list paging to named target controls.
 
 `GX_GUI_TRACE=1` prints one structured line per event:
 

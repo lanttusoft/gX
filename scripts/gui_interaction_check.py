@@ -660,6 +660,53 @@ def row_themlab_samples(rows):
     return ok, "sample buttons report preview-only state; TOAST shows its demo; preview menu inert"
 
 
+#ai: GX-I310 — GuiEditor lists live target elements with readable labels and
+#  pages through them; page 5 reaches the named title controls.
+def row_guieditor_paging(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUIEDITOR"}, 90)
+    if code != 0:
+        return False, f"guieditor discovery exited {code}"
+    elements = parse_elements(log)
+    next_button = find_element(elements, "NEXT", canvas=2)
+    header = find_element(elements, "GUI EDITOR", canvas=2, clickable=False)
+    page_one = next((element for element in elements
+                     if element["canvas"] == 2
+                     and element["text"].strip().startswith("1/")), None)
+    first_row = find_prefix(elements, "[00]", canvas=2)
+    if not next_button or not header or not page_one or not first_row:
+        return False, "guieditor header/list/pager missing"
+    if not header["text"].endswith("live)"):
+        return False, f"guieditor header not live-counted: {header['text']!r}"
+    script = click_actions((1.0, next_button), (2.0, next_button),
+                           (3.0, next_button), (4.0, next_button))
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "GUIEDITOR",
+                           "GX_AI_INPUT": script},
+                          frames_for(4.6))
+    events = parse_events(log)
+    elements = parse_elements(log)
+    next_clicks = sum(1 for event in events
+                      if event["type"] == "click" and event["detail"] == "NEXT")
+    open_gfx_row = None
+    for element in elements:
+        if (element["canvas"] == 2 and element["clickable"]
+                and "OPEN GFX" in element["text"]):
+            open_gfx_row = element
+            break
+    page_five = next((element for element in elements
+                      if element["canvas"] == 2
+                      and element["text"].strip().startswith("5/")), None)
+    slot_48 = find_prefix(elements, "[48]", canvas=2)
+    live_header = next((element for element in elements
+                        if element["canvas"] == 2
+                        and element["text"].startswith("GUI EDITOR -")
+                        and not element["text"].endswith("(0 live)")), None)
+    ok = (code == 0 and next_clicks == 4 and open_gfx_row is not None
+          and page_five is not None and slot_48 is not None
+          and live_header is not None)
+    return ok, "GuiEditor live list pages to the final named target controls"
+
+
 ROWS = [
     ("title-saves-back", row_title_saves_back),
     ("title-help-back", row_title_help_back),
@@ -678,6 +725,7 @@ ROWS = [
     ("settings-toggle", row_settings_toggle),
     ("settings-bind-reset", row_settings_bind_reset),
     ("themlab-samples", row_themlab_samples),
+    ("guieditor-paging", row_guieditor_paging),
 ]
 
 

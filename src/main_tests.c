@@ -6962,6 +6962,185 @@ static gX_I32 gX_Tests_GUI_ThemLabSamples(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I310, reason="headless regressions for GuiEditor live-list paging, labels and target geometry bounds"]
+static gX_I32 gX_Tests_GUI_EditorList(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I8 savedTarget[32] = {0};
+    const gX_I8 *savedTargetEnv = getenv("GX_GUI_EDITOR_TARGET");
+    if (savedTargetEnv)
+        strncpy(savedTarget, savedTargetEnv, sizeof(savedTarget) - 1);
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "EDITOR LIST FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas *target = &canvases[0];
+        gX_GUI_Canvas *editor = &canvases[2];
+        for (gX_U32 i = 0; i < 3; i++)
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        target->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        for (gX_U32 i = 0; i < 20; i++) {
+            gX_I32 slot = gX_GUI_Canvas_Add_Element(target);
+            if (slot != (gX_I32)i) errors++;
+        }
+        if (gX_GUI_Canvas_Remove_Element(target, 2) != 0
+            || gX_GUI_Canvas_Remove_Element(target, 5) != 0) errors++;
+        gX_GUI_Element *targetElements =
+            (gX_GUI_Element*)target->elements.data;
+        for (gX_U32 i = 0; i < 20; i++) {
+            if (!target->elements.meta[i].USED) continue;
+            snprintf((char*)targetElements[i].name,
+                sizeof(targetElements[i].name), "Item%02u", (unsigned)i);
+            targetElements[i].type = gX_GUI_ELEMENT_TYPE_BUTTON;
+        }
+        strcpy((char*)targetElements[14].name, "unnamed");
+        targetElements[14].type = gX_GUI_ELEMENT_TYPE_PANEL;
+        if (gX_GUI_Element_Add_Text(&targetElements[14]) != 0) errors++;
+        gX_GUI_Element_Text *derived =
+            gX_GUI_Element_Text_Get(&targetElements[14], 0);
+        if (derived) {
+            strcpy((char*)derived->text, "DerivedName");
+            derived->length = (gX_U32)strlen((const char*)derived->text);
+        }
+        strcpy((char*)targetElements[19].name, "LastButton");
+        targetElements[19].type = gX_GUI_ELEMENT_TYPE_BUTTON;
+        setenv("GX_GUI_EDITOR_TARGET", "0", 1);
+        gui.canvases.meta[2].UPDATE = true;
+        gui.canvases.meta[2].DRAW = true;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "EDITOR LIST FAIL: template build");
+            errors++;
+        } else {
+            gX_U32 rowCount = 0;
+            for (gX_U32 i = 0; i < editor->elements.amount; i++) {
+                if (!editor->elements.meta[i].USED) continue;
+                gX_GUI_Element *el =
+                    &((gX_GUI_Element*)editor->elements.data)[i];
+                gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(el, 0);
+                if (text && text->text[0] == '[') rowCount++;
+            }
+            if (rowCount != 12
+                || !gX_Test_FindTextElement(editor,
+                    (const gX_I8 *)"GUI EDITOR - target canvas 0 (18 live)", false)
+                || !gX_Test_FindTextElement(editor, (const gX_I8 *)"1/2", false)
+                || gX_Test_FindTextElement(editor, (const gX_I8 *)"[14]", true)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR LIST FAIL: page 1 live rows/header wrong (rows=%u)",
+                    rowCount);
+                errors++;
+            }
+            gX_GUI_Element *next =
+                gX_Test_FindTextElement(editor, (const gX_I8 *)"NEXT", false);
+            if (!gX_Test_InvokeClickElement(next)) errors++;
+            gX_GUI_Canvas_Clear(editor);
+            editor->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 2) != 0) {
+                errors++;
+            } else {
+                rowCount = 0;
+                for (gX_U32 i = 0; i < editor->elements.amount; i++) {
+                    if (!editor->elements.meta[i].USED) continue;
+                    gX_GUI_Element *el =
+                        &((gX_GUI_Element*)editor->elements.data)[i];
+                    gX_GUI_Element_Text *text =
+                        gX_GUI_Element_Text_Get(el, 0);
+                    if (text && text->text[0] == '[') rowCount++;
+                }
+                if (rowCount != 6
+                    || !gX_Test_FindTextElement(editor,
+                        (const gX_I8 *)"2/2", false)
+                    || !gX_Test_FindTextElement(editor,
+                        (const gX_I8 *)"[14] DerivedName", true)
+                    || !gX_Test_FindTextElement(editor,
+                        (const gX_I8 *)"[19] LastButton", true)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR LIST FAIL: page 2 rows/final element wrong (rows=%u)",
+                        rowCount);
+                    errors++;
+                }
+                gX_GUI_Element *last =
+                    gX_Test_FindTextElement(editor,
+                        (const gX_I8 *)"[19] LastButton", true);
+                if (!gX_Test_InvokeClickElement(last)
+                    || gX_GUI_Editor_Selection_Resolve()
+                        != &targetElements[19]) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR LIST FAIL: final live element not selectable");
+                    errors++;
+                }
+                gX_GUI_Canvas_Clear(editor);
+                editor->templateID = gX_GUI_TEMPLATE_NULL;
+                gui.canvases.meta[2].UPDATE = true;
+                gui.canvases.meta[2].DRAW = true;
+                if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 2) != 0) {
+                    errors++;
+                } else {
+                    gX_I32 found = 0;
+                    gX_I1 scaleFound = false;
+                    for (gX_U32 i = 0; i < editor->elements.amount; i++) {
+                        if (!editor->elements.meta[i].USED) continue;
+                        gX_GUI_Element *el =
+                            &((gX_GUI_Element*)editor->elements.data)[i];
+                        gX_GUI_Element_Data *data =
+                            gX_GUI_Element_Data_Get(el, 0);
+                        if (!data || !data->usePotentio) continue;
+                        if (strncmp(data->format, "x: ", 3) == 0
+                            && data->potentio.max.y == 800.0f) found++;
+                        if (strncmp(data->format, "y: ", 3) == 0
+                            && data->potentio.max.y == 600.0f) found++;
+                        if (strncmp(data->format, "w: ", 3) == 0
+                            && data->potentio.max.y == 800.0f) found++;
+                        if (strncmp(data->format, "h: ", 3) == 0
+                            && data->potentio.max.y == 600.0f) found++;
+                        if (strncmp(data->format, "Scale X: ", 9) == 0
+                            && data->potentio.max.y == 4.0f) {
+                            found++;
+                            scaleFound = true;
+                        }
+                    }
+                    if (found != 5 || !scaleFound
+                        || gX_GUI_Editor_Field_Resolve(0, 19,
+                            targetElements[19].generation, 4)
+                            != &targetElements[19].params.scale.x) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR LIST FAIL: Scale X/target bounds wrong (found=%d)",
+                            found);
+                        errors++;
+                    }
+                }
+            }
+        }
+        gX_GUI_Editor_Selection_Set(-1);
+        gX_GUI_Canvas_Unload(&canvases[0]);
+        gX_GUI_Canvas_Unload(&canvases[1]);
+        gX_GUI_Canvas_Unload(&canvases[2]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    if (savedTargetEnv) setenv("GX_GUI_EDITOR_TARGET", savedTarget, 1);
+    else unsetenv("GX_GUI_EDITOR_TARGET");
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI editor list tests: all passed");
+    return errors;
+}
+
 //opencode: layout tests — flex grow distribution, min/max clamps, wrap
 //   lines, and anchor/percent placement (pure math + headless builder).
 static gX_I32 gX_Tests_Layout(gX_I0)
@@ -9889,6 +10068,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorIdentity();
     errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_GUI_ThemLabSamples();
+    errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
     errors += gX_Tests_EditorSession();
