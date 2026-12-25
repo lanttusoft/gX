@@ -480,13 +480,39 @@ static gX_U32 gX_RendererGFX_RT_PixelBytes(gX_I32 internalFormat) {
 }
 
 //[ai: idea=GX-I301, reason="exact tracked target bytes for synthetic VRAM budget"]
+static gX_U32 gX_RendererGFX_RT_MipLevels(gX_U32 width, gX_U32 height) {
+    gX_U32 extent = width > height ? width : height;
+    gX_U32 levels = 1;
+    while (extent > 1) {
+        extent >>= 1;
+        levels++;
+    }
+    return levels;
+}
+
+static gX_U64 gX_RendererGFX_RT_BytesFor(gX_U32 width, gX_U32 height,
+    gX_I32 internalFormat, gX_I1 hasDepth, gX_U32 levels) {
+    gX_U64 bytesPerPixel = (gX_U64)gX_RendererGFX_RT_PixelBytes(internalFormat);
+    gX_U64 bytes = (gX_U64)width * (gX_U64)height * bytesPerPixel;
+    gX_U32 mw = width, mh = height;
+    for (gX_U32 level = 1; level < levels; level++) {
+        mw = mw > 1 ? mw / 2 : 1;
+        mh = mh > 1 ? mh / 2 : 1;
+        bytes += (gX_U64)mw * (gX_U64)mh * bytesPerPixel;
+    }
+    if (hasDepth)
+        bytes += (gX_U64)width * (gX_U64)height * 4u;
+    return bytes;
+}
+
 static gX_U64 gX_RendererGFX_RT_TargetBytes(
     const gX_RendererGFX_RenderTexture *map, gX_I32 internalFormat) {
-    gX_U64 bytes = (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height
-        * (gX_U64)gX_RendererGFX_RT_PixelBytes(internalFormat);
-    if (map->wrapper.rt.depth.id > 0)
-        bytes += (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height * 4u;
-    return bytes;
+    gX_U32 levels = 1;
+    if (map->wrapper.rt.texture.mipmaps > 1)
+        levels = (gX_U32)map->wrapper.rt.texture.mipmaps;
+    return gX_RendererGFX_RT_BytesFor((gX_U32)map->wrapper.width,
+        (gX_U32)map->wrapper.height, internalFormat,
+        map->wrapper.rt.depth.id > 0 ? 1 : 0, levels);
 }
 
 static gX_U64 gX_RendererGFX_RT_VramTotal = 0;
@@ -495,6 +521,54 @@ static gX_I32 gX_RendererGFX_RT_VramTrace = -1;
 gX_U64 gX_RendererGFX_RT_VramBytes(gX_I0) {
     return gX_RendererGFX_RT_VramTotal;
 }
+
+gX_I0 gX_RendererGFX_RT_VramReserve(gX_U64 bytes) {
+    if (bytes > 0) gX_RendererGFX_RT_VramTotal += bytes;
+}
+
+gX_I0 gX_RendererGFX_RT_VramRelease(gX_U64 bytes) {
+    gX_RendererGFX_RT_VramTotal = gX_RendererGFX_RT_VramTotal >= bytes
+        ? gX_RendererGFX_RT_VramTotal - bytes : 0;
+}
+
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gX_RendererGFX_RT_DenyLoad(gX_RendererGFX_RenderTexture *map) {
+    if (map->wrapper.loadingState.loaded || map->wrapper.rt.id != 0) {
+        gX_RendererGFX_RenderTexture_Unload(map);
+    } else {
+        if (map->wrapper.rt.texture.id != 0
+            || map->wrapper.rt.depth.id != 0)
+            gX_RenderTexture_Unload(map->wrapper.rt);
+        if (map->vramBytes > 0) {
+            gX_RendererGFX_RT_VramRelease(map->vramBytes);
+            map->vramBytes = 0;
+        }
+    }
+    map->wrapper.rt = (gX_RenderTexture){0};
+    map->wrapper.loadingState.loaded = false;
+    map->wrapper.loadingState.loadAsap = false;
+}
+
+static gX_I1 gX_RendererGFX_RT_VirtualAdmit(
+    gX_RendererGFX_RenderTexture *map, gX_U32 width, gX_U32 height,
+    gX_I32 internalFormat, gX_I1 hasDepth, gX_U32 levels) {
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (!caps || caps->virtualVramMb <= 0) return 1;
+    gX_U64 budget = (gX_U64)caps->virtualVramMb * 1024u * 1024u;
+    gX_U64 need = gX_RendererGFX_RT_BytesFor(width, height,
+        internalFormat, hasDepth, levels);
+    if (gX_RendererGFX_RT_VramTotal + need <= budget) return 1;
+    gX_TraceLog_GFX(gX_LOG_WARNING,
+        "RT_VIRTUAL: denied target %ux%u need=%.3f MB "
+        "used=%.3f MB budget=%.3f MB",
+        width, height,
+        (gX_F64)need / (1024.0 * 1024.0),
+        (gX_F64)gX_RendererGFX_RT_VramTotal / (1024.0 * 1024.0),
+        (gX_F64)budget / (1024.0 * 1024.0));
+    gX_RendererGFX_RT_DenyLoad(map);
+    return 0;
+}
+#endif
 
 static gX_I0 gX_RendererGFX_RT_TrackVram(gX_RendererGFX_RenderTexture *map,
     gX_I32 internalFormat) {
@@ -551,14 +625,17 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
             : gX_RHI_UNSIGNED_BYTE;
         //ai: G04 — the HDR scene keeps a real mip chain for SSR roughness;
         //    the depth24 immutable path must not silently clamp MAX_LEVEL to 0.
-        gX_I32 levels = 1;
-        if (map->hdr) {
-            gX_U32 extent = map->wrapper.width > map->wrapper.height
-                ? map->wrapper.width : map->wrapper.height;
-            while (extent > 1) { extent >>= 1; levels++; }
-        }
+        gX_U32 levels = map->hdr ? gX_RendererGFX_RT_MipLevels(
+            (gX_U32)map->wrapper.width,
+            (gX_U32)map->wrapper.height) : 1u;
+#ifndef GX_LEAN_RELEASE
+        if (!gX_RendererGFX_RT_VirtualAdmit(map,
+                (gX_U32)map->wrapper.width, (gX_U32)map->wrapper.height,
+                depthColorFormat, 1, levels))
+            return -1;
+#endif
         map->wrapper.rt = gX_RenderTexture_Load_Format_Levels(
-            map->wrapper.width, map->wrapper.height, levels,
+            map->wrapper.width, map->wrapper.height, (gX_I32)levels,
             depthColorFormat, gX_RHI_RGBA, depthColorType, 1, "gfx_depth24");
         if (map->wrapper.rt.id != 0) {
             customLoaded = 1;
@@ -570,6 +647,13 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
         gX_I32 format = 0;
         gX_I32 type = 0;
         if (gX_RendererGFX_RT_FormatLayout(internalFormat, &format, &type)) {
+#ifndef GX_LEAN_RELEASE
+            if (!gX_RendererGFX_RT_VirtualAdmit(map,
+                    (gX_U32)map->wrapper.width,
+                    (gX_U32)map->wrapper.height, internalFormat,
+                    colorOnly ? 0 : 1, 1))
+                return -1;
+#endif
             map->wrapper.rt = gX_RenderTexture_Load_Format(
                 map->wrapper.width, map->wrapper.height,
                 internalFormat, format, type, colorOnly ? 0 : 1, "gfx_rt_diet");
@@ -585,9 +669,16 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     //ai: a reload leaves a stale non-zero rt.id behind Unload, so success is
     //   tracked explicitly instead of probing the old handle.
     if (!customLoaded) {
+        gX_I32 legacyFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
+#ifndef GX_LEAN_RELEASE
+        if (!gX_RendererGFX_RT_VirtualAdmit(map,
+                (gX_U32)map->wrapper.width, (gX_U32)map->wrapper.height,
+                legacyFormat, 1, 1))
+            return -1;
+#endif
         if (map->hdr) map->wrapper.rt = gX_RenderTexture_Load_HDR(map->wrapper.width, map->wrapper.height);
         else          map->wrapper.rt = gX_RenderTexture_Load(map->wrapper.width, map->wrapper.height);
-        effectiveFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
+        effectiveFormat = legacyFormat;
     }
     if (!gX_RendererGFX_RT_IsUsable(map)) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
@@ -617,12 +708,7 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
                     (gX_F64)need / (1024.0 * 1024.0),
                     (gX_F64)gX_RendererGFX_RT_VramTotal / (1024.0 * 1024.0),
                     (gX_F64)budget / (1024.0 * 1024.0));
-                if (map->wrapper.rt.id != 0
-                    || map->wrapper.rt.texture.id != 0)
-                    gX_RenderTexture_Unload(map->wrapper.rt);
-                map->wrapper.rt = (gX_RenderTexture){0};
-                map->wrapper.loadingState.loaded = false;
-                map->wrapper.loadingState.loadAsap = false;
+                gX_RendererGFX_RT_DenyLoad(map);
                 return -1;
             }
         }
@@ -721,8 +807,7 @@ gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map) {
     //opencode: delete stencil renderbuffer
     if (map->stencilRbo > 0) { gX_RHI_RBO_Delete(map->stencilRbo); map->stencilRbo = 0; }
     if (map->vramBytes > 0) {
-        gX_RendererGFX_RT_VramTotal = gX_RendererGFX_RT_VramTotal >= map->vramBytes
-            ? gX_RendererGFX_RT_VramTotal - map->vramBytes : 0;
+        gX_RendererGFX_RT_VramRelease(map->vramBytes);
         map->vramBytes = 0;
     }
     if (hadTuple) {

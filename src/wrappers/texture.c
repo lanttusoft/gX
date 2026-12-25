@@ -42,6 +42,7 @@
 #include "../rhi/rhi_fbo.h"
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_bindless.h"
+#include "../rhi/rhi_caps.h"
 #include "../rhi/rhi_buffer_audit.h"
 #include "../rhi/rhi_state.h"
 
@@ -835,6 +836,11 @@ gX_I0 gX_Texture_Wrapper_Update(gX_Texture_Wrapper *tw) {
 
 gX_I0 gX_Bindless_CheckSupport(gX_I0)
 {
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps && !caps->hasBindless) {
+        gX_BindlessSupported = 0;
+        return;
+    }
     gX_BindlessSupported = gX_RHI_Bindless_Init();
 }
 

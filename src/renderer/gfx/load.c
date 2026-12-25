@@ -68,15 +68,15 @@
 
 #ifndef GX_LEAN_RELEASE
 //[ai: idea=GX-I301, reason="opt-in reversible low-GPU preview profile"]
-gX_I1 gfx_low_gpu_preview_enabled(gX_I0)
+gX_I1 gX_RendererGFX_LowGpuPreview_Enabled(gX_I0)
 {
     const gX_I8 *hook = getenv("GX_LOW_GPU_PREVIEW");
     return (hook && hook[0] && hook[0] != '0') ? 1 : 0;
 }
 
-gX_I0 gfx_low_gpu_preview_apply(gX_RendererGFX *gfx)
+gX_I0 gX_RendererGFX_LowGpuPreview_Apply(gX_RendererGFX *gfx)
 {
-    if (!gfx || !gfx_low_gpu_preview_enabled()) return;
+    if (!gfx || !gX_RendererGFX_LowGpuPreview_Enabled()) return;
     gfx->state.qualityPreset = 0;
     gfx->state.shaderQuality = 0;
     gfx->state.textureFilter = gX_TEXTURE_FILTER_BILINEAR;
@@ -545,7 +545,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
         gfx->state.ENABLE_SKYBOX = false;
     }
 #ifndef GX_LEAN_RELEASE
-    gfx_low_gpu_preview_apply(gfx);
+    gX_RendererGFX_LowGpuPreview_Apply(gfx);
 #endif
 
 }
@@ -1004,7 +1004,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //   example. Stricter bias would be needed at very large scenes.
     gfx->state.ENABLE_SSAO = false;
 #ifndef GX_LEAN_RELEASE
-    gfx->state.ENABLE_RT_DIET = gfx_low_gpu_preview_enabled() ? 1 : 0;
+    gfx->state.ENABLE_RT_DIET = gX_RendererGFX_LowGpuPreview_Enabled() ? 1 : 0;
 #else
     gfx->state.ENABLE_RT_DIET = false;
 #endif
@@ -1216,7 +1216,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.luminanceRT.hdr = true;
     gfx->bloom.luminanceRT.colorOnly = 1;
 #ifndef GX_LEAN_RELEASE
-    gfx->bloom.autoExposure = gfx_low_gpu_preview_enabled() ? 0 : 1;
+    gfx->bloom.autoExposure = gX_RendererGFX_LowGpuPreview_Enabled() ? 0 : 1;
 #else
     gfx->bloom.autoExposure = true;
 #endif
@@ -1297,7 +1297,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //opencode: create MSAA FBO if enabled
     gX_RendererGFX_MSAA_Create(gfx);
 #ifndef GX_LEAN_RELEASE
-    gfx_low_gpu_preview_apply(gfx);
+    gX_RendererGFX_LowGpuPreview_Apply(gfx);
 #endif
 
     //opencode: validate state after all RTs, shaders, and SSBO are initialized
@@ -1360,11 +1360,22 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     //   every shadow-casting light; release the array and FBO once here.
     if (gfx->common.pointShadowFbo > 0)
         gX_RHI_FBO_Delete(gfx->common.pointShadowFbo);
-    if (gfx->common.pointShadowArray > 0)
+    if (gfx->common.pointShadowArray > 0) {
+#ifndef GX_LEAN_RELEASE
+        if (!gfx->common.pointShadowPlaceholder
+            && gfx->common.pointShadowVramBytes > 0)
+            gX_RendererGFX_RT_VramRelease(
+                gfx->common.pointShadowVramBytes);
+        gfx->common.pointShadowVramBytes = 0;
+#endif
         gX_RHI_Tex_Delete(gfx->common.pointShadowArray);
+    }
     gfx->common.pointShadowFbo = 0;
     gfx->common.pointShadowArray = 0;
     gfx->common.pointShadowSize = 0;
+#ifndef GX_LEAN_RELEASE
+    gfx->common.pointShadowVramBytes = 0;
+#endif
     gfx->common.pointShadowInited = false;
     gfx->common.pointShadowPlaceholder = false;
     gfx->common.pointShadowMaxLayers = 0;

@@ -1518,8 +1518,19 @@ struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagn
 }
 
 //ai: preserve shipped-preset guard and disk save behavior after serializer extraction.
+//[ai: idea=GX-I301, reason="refuse preset saves while effective preview state is active"]
 gX_I32 gX_RendererGFX_Preset_Save_New(gX_RendererGFX *gfx, const gX_I8 *path)
 {
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *preview = getenv("GX_LOW_GPU_PREVIEW");
+        if (preview && preview[0] && preview[0] != '0') {
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "PRESET_SAVE: rejected while GX_LOW_GPU_PREVIEW is active");
+            return 1;
+        }
+    }
+#endif
     if (getenv("GX_NO_SETTINGS_SAVE") && path
         && strstr((const char *)path, "resources/tools/")) {
         gX_TraceLog_GFX(gX_LOG_ERROR,

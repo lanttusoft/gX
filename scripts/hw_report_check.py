@@ -11,6 +11,7 @@
 #   cross-checked against the same tier rules.
 # [ai: idea=GX-I301, reason="validate renderer class and honest software flag"]
 
+import json
 import os
 import re
 import sys
@@ -105,42 +106,128 @@ REPORT_ORDER = (
 )
 
 # [ai: idea=GX-I301, reason="proposed reference-card simulator profile expectations"]
+# Nominal upper bounds from src/rhi/rhi_caps.c. Runtime validation derives the
+# effective caps from the unclamped host baseline (min/logical AND), because a
+# virtual profile may only lower what the running context actually reports.
 REFERENCE_PROFILE_EXPECTATIONS = {
+    "gl33-floor": {
+        "vram": 1024, "tier": "minimum", "gl": (3, 3), "shader": 330,
+        "texture_units": 32, "texture_size": 8192,
+        "color_attachments": 4, "uniform_components": 1024,
+        "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 0,
+                  "cubemaparray": 0, "fbo": 1},
+    },
+    "hd4000-1gb": {
+        "vram": 1024, "tier": "standard", "gl": (4, 2), "shader": 420,
+        "texture_units": 32, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 1024,
+        "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "gtx750ti-2gb": {
+        "vram": 2048, "tier": "recommended", "gl": (4, 4), "shader": 440,
+        "texture_units": 128, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 4096,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 1, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "gtx950-2gb": {
+        "vram": 2048, "tier": "recommended", "gl": (4, 5), "shader": 450,
+        "texture_units": 128, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 4096,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 1, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "gtx1050-2gb": {
+        "vram": 2048, "tier": "recommended", "gl": (4, 5), "shader": 450,
+        "texture_units": 128, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 4096,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 1, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "rx550-2gb": {
+        "vram": 2048, "tier": "recommended", "gl": (4, 5), "shader": 450,
+        "texture_units": 128, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 4096,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 1, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
     "gt210-512mb": {
-        "vram": 512, "tier": "minimum", "gl": (3, 3),
+        "vram": 512, "tier": "minimum", "gl": (3, 3), "shader": 330,
         "texture_units": 96, "texture_size": 8192,
         "color_attachments": 8, "uniform_components": 1024,
         "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 0,
                   "cubemaparray": 0, "fbo": 1},
     },
     "gt420-1gb": {
-        "vram": 1024, "tier": "standard", "gl": (4, 2),
+        "vram": 1024, "tier": "standard", "gl": (4, 2), "shader": 420,
         "texture_units": 96, "texture_size": 16384,
         "color_attachments": 8, "uniform_components": 1024,
         "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 1,
                   "cubemaparray": 1, "fbo": 1},
     },
     "hd7750-1gb": {
-        "vram": 1024, "tier": "standard", "gl": (4, 2),
+        "vram": 1024, "tier": "standard", "gl": (4, 2), "shader": 420,
         "texture_units": 32, "texture_size": 16384,
         "color_attachments": 8, "uniform_components": 1024,
         "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 1,
                   "cubemaparray": 1, "fbo": 1},
     },
     "hd5770-1gb": {
-        "vram": 1024, "tier": "standard", "gl": (4, 4),
+        "vram": 1024, "tier": "standard", "gl": (4, 4), "shader": 440,
         "texture_units": 32, "texture_size": 16384,
         "color_attachments": 8, "uniform_components": 1024,
         "flags": {"compute": 1, "ssbo": 1, "bindless": 0, "tess": 1,
                   "cubemaparray": 1, "fbo": 1},
     },
     "uhd620-2gb": {
-        "vram": 2048, "tier": "standard", "gl": (4, 5),
+        "vram": 2048, "tier": "standard", "gl": (4, 5), "shader": 450,
         "texture_units": 128, "texture_size": 16384,
         "color_attachments": 8, "uniform_components": 4096,
         "flags": {"compute": 1, "ssbo": 1, "bindless": 0, "tess": 1,
                   "cubemaparray": 1, "fbo": 1},
     },
+}
+
+PROFILE_LIMIT_KEYS = ("texture_units", "texture_size",
+                      "color_attachments", "uniform_components")
+PROFILE_FLAG_KEYS = ("compute", "ssbo", "bindless", "tess",
+                     "cubemaparray", "fbo")
+
+
+def clamp_cap(actual, cap):
+    if actual <= 0 or cap <= 0:
+        return actual
+    return min(actual, cap)
+
+
+def derive_profile_expectations(baseline, nominal):
+    """Apply the simulator's min/logical-AND clamp to a host baseline."""
+    gl = min(tuple(baseline["gl"]), tuple(nominal["gl"]))
+    shader = min(baseline["shader"], nominal["shader"])
+    limits = {key: clamp_cap(baseline[key], nominal[key])
+              for key in PROFILE_LIMIT_KEYS}
+    flags = {key: int(bool(nominal["flags"].get(key, 0))
+                      and bool(baseline["flags"].get(key, 0)))
+             for key in PROFILE_FLAG_KEYS}
+    tier = expected_tier(gl[0], gl[1], baseline.get("is_es", 0), shader,
+                         flags)
+    return {"gl": gl, "shader": shader, "limits": limits,
+            "flags": flags, "tier": tier}
+
+
+FULL_BASELINE = {
+    "gl": (4, 6), "shader": 460, "is_es": 0,
+    "texture_units": 192, "texture_size": 32768,
+    "color_attachments": 8, "uniform_components": 4096,
+    "flags": {key: 1 for key in PROFILE_FLAG_KEYS},
+}
+WEAK_BASELINE = {
+    "gl": (3, 3), "shader": 330, "is_es": 0,
+    "texture_units": 16, "texture_size": 8192,
+    "color_attachments": 4, "uniform_components": 1024,
+    "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 0,
+              "cubemaparray": 0, "fbo": 1},
 }
 
 SELF_TEST_LOG = """\
@@ -397,6 +484,9 @@ def validate_log(log):
         "renderer_class": renderer_class.group(1),
         "gl_major": gl_major,
         "gl_minor": gl_minor,
+        "gl": (gl_major, gl_minor),
+        "is_es": is_es,
+        "shader": shader,
         "profile": context.group(1),
         "tier": reported,
         "texture_units": texture_units,
@@ -427,7 +517,26 @@ def self_test():
         if parsed["virtual_gpu"] != "gtx750ti-2gb" or (
                 parsed["virtual_vram_mb"] != 2048):
             return False
-    except (RuntimeError, ValueError):
+        for name, nominal in REFERENCE_PROFILE_EXPECTATIONS.items():
+            full = derive_profile_expectations(FULL_BASELINE, nominal)
+            if (full["tier"] != nominal["tier"]
+                    or full["gl"] != nominal["gl"]
+                    or full["flags"] != nominal["flags"]):
+                return False
+        weak_gtx = derive_profile_expectations(
+            WEAK_BASELINE, REFERENCE_PROFILE_EXPECTATIONS["gtx750ti-2gb"])
+        if (weak_gtx["gl"] != (3, 3) or weak_gtx["shader"] != 330
+                or weak_gtx["flags"]["compute"] != 0
+                or weak_gtx["flags"]["bindless"] != 0
+                or weak_gtx["tier"] != "minimum"
+                or weak_gtx["limits"]["texture_units"] != 16
+                or weak_gtx["limits"]["texture_size"] != 8192):
+            return False
+        weak_uhd = derive_profile_expectations(
+            WEAK_BASELINE, REFERENCE_PROFILE_EXPECTATIONS["uhd620-2gb"])
+        if weak_uhd["tier"] != "minimum" or weak_uhd["flags"]["compute"] != 0:
+            return False
+    except (RuntimeError, ValueError, KeyError):
         return False
     mutations = [
         virtual_log.replace("vram_mb=2048", "vram_mb=0"),
@@ -502,6 +611,21 @@ def run_budget_probe():
     return audit.strip_ansi(result.stdout or "")
 
 
+def run_point_shadow_deny_probe():
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_VIRTUAL_GPU": "gt210-512mb",
+        "GX_VIRTUAL_VRAM_MB": "32",
+        "GX_T_POINT_SHADOWS": "1",
+        "GX_EXTRA_SHADOW_LIGHTS": "1",
+        "GX_T_MSAA": "0",
+    }, clean=True)
+    result = audit.run_scene("--showcase", environment, width=320, height=240,
+                             fps=60, frames=3, timeout=180, check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
 # [ai: idea=GX-I301, reason="low-sampler preview admission and sampler audit"]
 def run_low_sampler_probe(profile="gl33-floor", extra=None):
     overrides = {
@@ -521,8 +645,9 @@ def run_low_sampler_probe(profile="gl33-floor", extra=None):
 
 
 # [ai: idea=GX-I301, reason="low-GPU preview profile state and shader admission"]
-def run_low_gpu_probe(profile):
-    environment = audit.scene_env({
+def run_low_gpu_probe(profile, shot_dir, extra=None, *, editor=False,
+                      frames=10, shot_frame=8):
+    overrides = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_SKIP_TESTS": "1",
         "GX_VIRTUAL_GPU": profile,
@@ -530,13 +655,37 @@ def run_low_gpu_probe(profile):
         "GX_GL43_CONTEXT": "1",
         "GX_T_MSAA": "0",
         "GX_T_SAMPLER_AUDIT": "1",
-    }, clean=True)
+        "GX_RT_MEMORY": "1",
+    }
+    if extra:
+        overrides.update(extra)
+    environment = audit.scene_env(overrides, clean=True)
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    extra_args = ("--gfx-editor",) if editor else ()
     result = audit.run_scene("--gfx", environment, width=640, height=480,
-                             fps=60, frames=10, timeout=180, check=True)
+                             fps=60, frames=frames, shot_frame=shot_frame,
+                             screenshot_dir=shot_dir, timeout=180, check=True,
+                             extra_args=extra_args)
     return audit.strip_ansi(result.stdout or "")
 
 
-def validate_low_gpu_log(log, expected_units):
+def run_preview_off_probe():
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_VIRTUAL_GPU": "hd7750-1gb",
+        "GX_LOW_GPU_PREVIEW": "0",
+        "GX_GL43_CONTEXT": "1",
+        "GX_T_MSAA": "0",
+        "GX_T_SAMPLER_AUDIT": "1",
+    }, clean=True)
+    result = audit.run_scene("--gfx", environment, width=640, height=480,
+                             fps=60, frames=4, timeout=180, check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
+def validate_low_gpu_log(log, expected_units, forbid_velocity=False,
+                         forbid_shadow_array=False, max_rt_mb=96.0):
     validate_low_sampler_log(log, expected_units)
     for token in ("LOW_GPU_PREVIEW: active ",
                   "preset=0 quality=0 msaa=0 rt_diet=1",
@@ -545,8 +694,41 @@ def validate_low_gpu_log(log, expected_units):
                   "auto_exposure=0 pbr_auto_raise=0"):
         if token not in log:
             raise RuntimeError(f"low-GPU preview marker missing: {token}")
+    if log.count("LOW_GPU_PREVIEW: active") != 1:
+        raise RuntimeError("low-GPU preview marker not logged exactly once")
     if "PBR model requires MEDIUM quality" in log:
         raise RuntimeError("low-GPU preview allowed PBR quality raise")
+    if "GL_DEBUG [HIGH]" in log or "GL_DEBUG [ERROR]" in log \
+            or "GL_INVALID_" in log:
+        raise RuntimeError("low-GPU preview reported a GL error")
+    if "RT_VIRTUAL: denied target" in log:
+        raise RuntimeError("low-GPU preview hit a denied render target")
+    totals = [float(value) for value in re.findall(
+        r"RT_MEMORY: .* total ([0-9.]+) MB", log)]
+    if not totals:
+        raise RuntimeError("low-GPU preview produced no RT_MEMORY trace")
+    if max(totals) > max_rt_mb:
+        raise RuntimeError(
+            f"low-GPU preview RT diet total {max(totals):.3f} MB > "
+            f"{max_rt_mb:.1f} MB")
+    if forbid_velocity and "VELOCITY_STATE" in log:
+        raise RuntimeError("low-GPU preview kept the velocity pass alive")
+    if forbid_shadow_array:
+        if "point shadow array created:" in log:
+            raise RuntimeError(
+                "low-GPU preview allocated the full point-shadow array")
+        if "POINT_SHADOW: virtual budget denied" in log:
+            raise RuntimeError(
+                "disabled point shadows still hit VRAM admission")
+
+
+LOW_SAMPLER_FIXED_UNITS = {
+    "shadowMap": 8,
+    "cubeMap": 9,
+    "csmShadowMapArray": 10,
+    "pointShadowMaps": 11,
+    "lightGridTex": 12,
+}
 
 
 def validate_low_sampler_log(log, expected_units):
@@ -560,29 +742,87 @@ def validate_low_sampler_log(log, expected_units):
     if ("GFX_SHADER_INTERFACE: rejected "
             "resources/shader/standard.frag") in log:
         raise RuntimeError("low-sampler standard interface rejected")
+    if ("GL_DEBUG [HIGH]" in log or "GL_DEBUG [ERROR]" in log
+            or "GL_INVALID_" in log):
+        raise RuntimeError("low-sampler probe reported a GL error")
+    if "RT_VIRTUAL: denied target" in log:
+        raise RuntimeError("low-sampler preview hit a denied target")
     samplers = re.findall(
         r"PROGRAM_SAMPLER: label=resources/shader/standard\.frag "
-        r"program=(\d+) name=(\S+) unit=(\d+)", log)
+        r"program=(\d+) name=(\S+) unit=(\d+) type=(0x[0-9a-fA-F]+)", log)
     if not samplers:
         raise RuntimeError("low-sampler audit trace missing")
     last_program = samplers[-1][0]
-    names = {name for program, name, _ in samplers
-             if program == last_program}
-    if len(names) > 16:
+    by_name = {}
+    for program, name, unit, type_hex in samplers:
+        if program != last_program:
+            continue
+        if name in by_name and by_name[name] != (int(unit), int(type_hex, 16)):
+            raise RuntimeError(f"sampler {name} bound inconsistently")
+        by_name[name] = (int(unit), int(type_hex, 16))
+    expected = {
+        "albedoMap": 0x8b5e, "shadowMap": 0x8b5e, "normalMap": 0x8b5e,
+        "metalnessMap": 0x8b5e, "roughnessMap": 0x8b5e,
+        "glossMap": 0x8b5e, "occlusionMap": 0x8b5e, "emissionMap": 0x8b5e,
+        "heightMap": 0x8b5e, "detailNormalMap": 0x8b5e,
+        "detailHeightMap": 0x8b5e, "lightGridTex": 0x8dd2,
+        "csmShadowMapArray": 0x8dc1, "pointShadowMaps": 0x8dc1,
+        "cubeMap": 0x8b60,
+    }
+    if set(by_name) != set(expected):
+        missing = sorted(set(expected) - set(by_name))
+        extra = sorted(set(by_name) - set(expected))
         raise RuntimeError(
-            f"low-sampler standard has {len(names)} active samplers")
-    for required in ("albedoMap", "csmShadowMapArray", "cubeMap",
-                     "lightGridTex", "pointShadowMaps"):
-        if required not in names:
+            f"low-sampler standard interface mismatch "
+            f"(missing={missing}, extra={extra})")
+    nonzero_owners = {}
+    for name, sampler_type in expected.items():
+        unit, found_type = by_name[name]
+        if found_type != sampler_type:
             raise RuntimeError(
-                f"low-sampler standard missing {required}")
-    for optional in ("contactMap", "cubeMapB", "gXProbeProxySky",
-                     "lightmapMap", "lightsCookieAtlas",
-                     "planarDepthMap", "planarOwnerMap", "reflTex",
-                     "ssaoMap", "terrainAlbedoMap", "terrainDetailMap"):
-        if optional in names:
+                f"sampler {name} type 0x{found_type:x} != 0x{sampler_type:x}")
+        if unit < 0 or unit >= expected_units:
             raise RuntimeError(
-                f"low-sampler standard kept optional {optional}")
+                f"sampler {name} unit {unit} outside 0..{expected_units - 1}")
+        fixed = LOW_SAMPLER_FIXED_UNITS.get(name)
+        if fixed is not None and unit != fixed:
+            raise RuntimeError(
+                f"sampler {name} unit {unit} != expected {fixed}")
+        if unit > 0:
+            owner = nonzero_owners.get(unit)
+            if owner is not None and owner != name:
+                raise RuntimeError(
+                    f"sampler {name} conflicts with {owner} on unit {unit}")
+            nonzero_owners[unit] = name
+    if not set(LOW_SAMPLER_FIXED_UNITS.values()).issubset(nonzero_owners):
+        raise RuntimeError("low-sampler fixed units did not bind compactly")
+
+
+def validate_presented_shot(shot):
+    if shot is None or shot.stat().st_size <= 0:
+        raise RuntimeError("preview produced no screenshot")
+    image = audit.load_rgb(shot)
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise RuntimeError(f"preview screenshot has bad shape {image.shape}")
+    if image.shape[1] < 320 or image.shape[0] < 240:
+        raise RuntimeError(f"preview screenshot too small {image.shape}")
+    if float(image.std()) < 2.0:
+        raise RuntimeError("preview screenshot is flat/blank")
+    if audit.black_fraction(image, 8.0) > 0.99:
+        raise RuntimeError("preview screenshot is almost entirely black")
+    if audit.magenta_fraction(image) > 0.02:
+        raise RuntimeError("preview screenshot contains magenta error pixels")
+
+
+def validate_low_gpu_reload_probe(log, denied_save):
+    validate_low_gpu_log(log, 16, forbid_velocity=True,
+                         forbid_shadow_array=True)
+    if "GFX_PRESET: schema=" not in log:
+        raise RuntimeError("low-GPU reload probe did not load its preset")
+    if "PRESET_SAVE: rejected while GX_LOW_GPU_PREVIEW is active" not in log:
+        raise RuntimeError("low-GPU preview did not refuse preset save")
+    if denied_save.exists():
+        raise RuntimeError("low-GPU preview wrote a preset file")
 
 
 def run_unit_tests():
@@ -610,33 +850,41 @@ def main():
             virtual_log = run_report(
                 Path(temp), {"GX_VIRTUAL_GPU": "gl33-floor"}, "virtual")
             virtual_info = validate_log(virtual_log)
+            baseline43_log = run_report(
+                Path(temp), {"GX_GL43_CONTEXT": "1"}, "baseline-gl43")
+            baseline43 = validate_log(baseline43_log)
             for profile, expected in REFERENCE_PROFILE_EXPECTATIONS.items():
                 profile_log = run_report(
                     Path(temp),
                     {"GX_VIRTUAL_GPU": profile, "GX_GL43_CONTEXT": "1"},
                     f"ref-{profile}")
                 profile_info = validate_log(profile_log)
+                derived = derive_profile_expectations(baseline43, expected)
                 if (profile_info["virtual_gpu"] != profile
                         or profile_info["virtual_vram_mb"]
                         != expected["vram"]):
                     raise RuntimeError(
                         f"{profile} virtual header missing or wrong")
-                if profile_info["tier"] != expected["tier"]:
+                if profile_info["gl"] != derived["gl"]:
                     raise RuntimeError(
-                        f"{profile} tier {profile_info['tier']} != "
-                        f"{expected['tier']}")
-                if (profile_info["gl_major"],
-                        profile_info["gl_minor"]) > expected["gl"]:
+                        f"{profile} GL {profile_info['gl']} != derived "
+                        f"{derived['gl']} from baseline {baseline43['gl']}")
+                if profile_info["shader"] != derived["shader"]:
                     raise RuntimeError(
-                        f"{profile} GL clamp exceeds nominal cap")
-                for key in ("texture_units", "texture_size",
-                            "color_attachments", "uniform_components"):
-                    if profile_info[key] != expected[key]:
+                        f"{profile} shader {profile_info['shader']} != "
+                        f"derived {derived['shader']}")
+                if profile_info["tier"] != derived["tier"]:
+                    raise RuntimeError(
+                        f"{profile} tier {profile_info['tier']} != derived "
+                        f"{derived['tier']}")
+                for key in PROFILE_LIMIT_KEYS:
+                    want = derived["limits"][key]
+                    if profile_info[key] != want:
                         raise RuntimeError(
-                            f"{profile} {key} {profile_info[key]} != "
-                            f"{expected[key]}")
-                for key, value in expected["flags"].items():
-                    if profile_info["flags"].get(key) != value:
+                            f"{profile} {key} {profile_info[key]} != {want}")
+                for key in PROFILE_FLAG_KEYS:
+                    want = derived["flags"][key]
+                    if profile_info["flags"].get(key) != want:
                         raise RuntimeError(
                             f"{profile} flag {key} disagrees with clamp")
         if (virtual_info["virtual_gpu"] != "gl33-floor"
@@ -661,12 +909,72 @@ def main():
             raise RuntimeError("virtual VRAM budget header missing")
         if "RT_VIRTUAL: denied target" not in budget_log:
             raise RuntimeError("virtual VRAM budget did not deny a target")
+        shadow_log = run_point_shadow_deny_probe()
+        for marker in ("POINT_SHADOW: virtual budget denied",
+                       "point shadow placeholder created: 8x8 layers=1",
+                       "keeping=placeholder"):
+            if marker not in shadow_log:
+                raise RuntimeError(
+                    f"point-shadow budget denial marker missing: {marker}")
+        if "point shadow array created:" in shadow_log:
+            raise RuntimeError(
+                "denied point-shadow promotion created the full array")
         validate_low_sampler_log(run_low_sampler_probe(), 16)
         validate_low_sampler_log(
             run_low_sampler_probe("hd7750-1gb", {"GX_GL43_CONTEXT": "1"}),
             16)
-        validate_low_gpu_log(run_low_gpu_probe("hd7750-1gb"), 16)
-        validate_low_gpu_log(run_low_gpu_probe("gt210-512mb"), 32)
+        off_log = run_preview_off_probe()
+        if "LOW_GPU_PREVIEW:" in off_log:
+            raise RuntimeError("low-GPU preview activated with hook=0")
+        if ("GFX_SHADER_SAMPLER/BUDGET: rejected "
+                "resources/shader/standard.frag") not in off_log:
+            raise RuntimeError("default 16-unit shader rejection changed")
+        with tempfile.TemporaryDirectory(
+                prefix="hw_preview_", dir=str(audit.SCRATCH.parent)) as preview:
+            preview_hd7750 = Path(preview) / "hd7750"
+            low_log = run_low_gpu_probe(
+                "hd7750-1gb", preview_hd7750,
+                {"GX_T_VELOCITY_RESIZE_TRACE": "1"})
+            validate_low_gpu_log(
+                low_log, 16, forbid_velocity=True)
+            validate_presented_shot(audit.newest_shot(preview_hd7750))
+            preview_gt210 = Path(preview) / "gt210"
+            gt210_log = run_low_gpu_probe(
+                "gt210-512mb", preview_gt210,
+                {"GX_EXTRA_SHADOW_LIGHTS": "1",
+                 "GX_T_POINT_SHADOW_MAX_LAYERS": "256",
+                 "GX_T_VELOCITY_RESIZE_TRACE": "1"})
+            validate_low_gpu_log(
+                gt210_log, 32, forbid_velocity=True,
+                forbid_shadow_array=True)
+            validate_presented_shot(audit.newest_shot(preview_gt210))
+            preview_reload = Path(preview) / "reload"
+            preset_path = Path(preview) / "reload-heavy.json"
+            denied_save = Path(preview) / "denied-save.json"
+            showcase = json.loads((audit.ROOT / "resources/tools/gfx_showcase.json").read_text())
+            state = showcase.setdefault("state", {})
+            state.update({
+                "ENABLE_POINT_SHADOWS": True,
+                "ENABLE_BLOOM": True,
+                "ENABLE_TAA": True,
+                "ENABLE_SSR": True,
+                "ENABLE_SSAO": True,
+                "ENABLE_GODRAYS": True,
+                "ENABLE_VOLUME_FOG": True,
+                "ENABLE_RT_DIET": False,
+                "qualityPreset": 3,
+                "shaderQuality": 1,
+                "msaaLevel": 4,
+            })
+            preset_path.write_text(json.dumps(showcase))
+            reload_log = run_low_gpu_probe(
+                "hd7750-1gb", preview_reload,
+                {"GX_GFX_PRESET_LOAD": str(preset_path),
+                 "GX_GFX_PRESET_SAVE": str(denied_save),
+                 "GX_T_VELOCITY_RESIZE_TRACE": "1"},
+                editor=True, frames=12, shot_frame=10)
+            validate_low_gpu_reload_probe(reload_log, denied_save)
+            validate_presented_shot(audit.newest_shot(preview_reload))
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

@@ -77,8 +77,17 @@ class QuickReportTests(unittest.TestCase):
             "context_failed")
         self.assertEqual(
             gx_diagnose.classify_startup_failure(
-                "Backend: forced failure (GX_FORCE_BACKEND_FAIL)\n"),
-            "forced_failure")
+                "Backend: forced failure (GX_FORCE_BACKEND_FAIL); "
+                "skipping InitWindow\n"
+                "MAIN: backend window/context acquisition failed\n"
+                "MAIN: check the graphical session and active OpenGL "
+                "driver; CPU tests: --test-only\n"), "forced_failure")
+        self.assertEqual(
+            gx_diagnose.classify_startup_failure(
+                "GLFW: Error: 65542 Description: WGL: Failed to initialize "
+                "GLFW\n"
+                "MAIN: backend window/context acquisition failed\n"),
+            "glfw_init_failed")
         self.assertIsNone(gx_diagnose.classify_startup_failure(""))
         missing = gx_diagnose.parse_hardware_report(
             "GLFW: Error: 65550 Description: X11: The DISPLAY environment "

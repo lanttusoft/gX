@@ -249,16 +249,17 @@ def classify_startup_failure(log):
             or "cannot open display" in text
             or "failed to open x11 display" in text):
         return "no_display"
+    if ("backend: forced failure" in text
+            or "forced failure (gx_force_backend_fail" in text):
+        return "forced_failure"
+    if "failed to initialize glfw" in text:
+        return "glfw_init_failed"
     if ("failed to initialize graphics device" in text
             or "failed to initialize window" in text
             or "backend: initwindow failed" in text
             or "backend window/context acquisition failed" in text
             or "glx:" in text or "egl:" in text or "wgl:" in text):
         return "context_failed"
-    if "backend: forced failure" in text:
-        return "forced_failure"
-    if "failed to initialize glfw" in text:
-        return "glfw_init_failed"
     return None
 
 

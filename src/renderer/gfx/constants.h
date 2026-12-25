@@ -163,6 +163,14 @@ extern "C" {
 #define gX_GFX_TEXUNIT_TERRAIN_DETAIL 25
 //ai: sun-depth alpha cutout sampler (depth pass only; no main-pass co-binding).
 #define gX_GFX_TEXUNIT_CUTOUT      25
+//[ai: idea=GX-I301, reason="low-sampler preview compacts 15 active standard samplers into 0..15"]
+//   Material maps own 0-6, shadow/cube/CSM own 8-10, gloss owns 13. The
+//   remaining four standard samplers move below the 16-unit floor only when
+//   GX_LOW_SAMPLER_FRAG is active; the full shader keeps its original units.
+#define gX_GFX_TEXUNIT_LOW_SAMPLER_POINT_SHADOW 11
+#define gX_GFX_TEXUNIT_LOW_SAMPLER_LIGHT_GRID   12
+#define gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_NORMAL 14
+#define gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_HEIGHT 15
 
 //opencode: model texture binding slots — capped at 8 for 8-unit GPU safety.
 #define gX_GFX_MODEL_TEXTURE_SLOTS      8

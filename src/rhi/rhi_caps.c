@@ -119,7 +119,7 @@ static gX_I1 gX_RHI_HasBindlessProcs(gX_I0)
 {
     return gX_RHI_GetProcAddress("glGetTextureSamplerHandleARB") != NULL
         && gX_RHI_GetProcAddress("glMakeTextureHandleResidentARB") != NULL
-        && gX_RHI_GetProcAddress("glReleaseTextureHandleResidentARB") != NULL
+        && gX_RHI_GetProcAddress("glMakeTextureHandleNonResidentARB") != NULL
         && gX_RHI_GetProcAddress("glUniformHandleui64ARB") != NULL;
 }
 

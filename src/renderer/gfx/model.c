@@ -2587,7 +2587,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (detailTex) {
                 gX_Shader_SetValue_TextureSlot(shaderProg,
                     rshader->locations.detailNormalMapLoc,
-                    detailTex->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_NORMAL);
+                    detailTex->wrapper.texture,
+                    gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_NORMAL));
                 detailNormalBound = true;
             }
         }
@@ -2600,7 +2601,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (detailTex) {
                 gX_Shader_SetValue_TextureSlot(shaderProg,
                     rshader->locations.detailHeightMapLoc,
-                    detailTex->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_HEIGHT);
+                    detailTex->wrapper.texture,
+                    gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_HEIGHT));
                 detailHeightBound = true;
             }
         }

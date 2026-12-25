@@ -251,6 +251,18 @@ static gX_I0 gfx_quality_panel(gX_RendererGFX *gfx) {
     gX_I1 auxVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"quality_aux",
         GX_SETTINGS_UI_EXPERT);
     if (!basicVisible || !ImGui::CollapsingHeader("Quality")) return;
+    gX_I1 previewLocked = 0;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *preview = getenv("GX_LOW_GPU_PREVIEW");
+        previewLocked = (preview && preview[0] && preview[0] != '0') ? 1 : 0;
+    }
+#endif
+#ifndef GX_LEAN_RELEASE
+    if (previewLocked)
+        ImGui::TextDisabled("Quality controls are locked by GX_LOW_GPU_PREVIEW.");
+#endif
+    ImGui::BeginDisabled(previewLocked != 0);
     //opencode: ApplyQualityPreset is runtime-safe (showcase.c cycles it
     //   live); the slider stages, Apply commits.
     int qp = gfx->state.qualityPreset;
@@ -302,6 +314,7 @@ static gX_I0 gfx_quality_panel(gX_RendererGFX *gfx) {
             ? "One instanced pass writes all six point-light faces; no image change."
             : "Requires a 4.3 context (GX_GL43_CONTEXT=1); the 3.3 path stays legacy.");
     }
+    ImGui::EndDisabled();
 }
 
 static gX_I0 gfx_toggles_panel(gX_RendererGFX *gfx) {

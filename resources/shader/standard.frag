@@ -406,7 +406,7 @@ uniform vec4 albedoColor, metalnessColor;
 
 uniform int lightsAmount = 0;
 uniform int clusteredEnabled = 0; //opencode: v0.5.0 — grid consumer (RG32UI bitmask)
-uniform usampler2D lightGridTex;  //   RG32UI grid bound to unit 29 by shader.c
+uniform usampler2D lightGridTex;  //   RG32UI grid bound to unit 29 (12 in low-sampler preview) by shader.c
 uniform int lightsType[32];
 uniform float lightsFov[32];
 uniform float lightsBrightness[32];

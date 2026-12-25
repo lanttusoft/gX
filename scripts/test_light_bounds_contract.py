@@ -228,12 +228,22 @@ int main(void)
                       'getenv("GX_LOW_SAMPLER_FRAG")',
                       'strstr((const char *)shader->fragPath, "standard.frag")',
                       "if (lowSampler) q = 0;",
-                      "GX_LOW_SAMPLER_FRAG %d",
+                      "#define GX_LOW_SAMPLER_FRAG 1",
                       "LOW_SAMPLER: reduced standard shader interface",
-                      "fragment_units=%d active<=15"):
+                      "fragment_units=%d active<=15",
+                      "gfx_shader_tex_unit"):
             self.assertIn(token, gfx_shader)
         self.assertIn("#ifndef GX_LEAN_RELEASE", gfx_shader)
         self.assertNotIn("fragUnits < 32", gfx_shader)
+        for token in ("gX_GFX_TEXUNIT_LOW_SAMPLER_POINT_SHADOW",
+                      "gX_GFX_TEXUNIT_LOW_SAMPLER_LIGHT_GRID",
+                      "gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_NORMAL",
+                      "gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_HEIGHT"):
+            self.assertIn(token, (ROOT / "src/renderer/gfx/constants.h").read_text())
+        self.assertIn("gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_NORMAL)",
+                      (ROOT / "src/renderer/gfx/draw.c").read_text())
+        self.assertIn("gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_HEIGHT)",
+                      (ROOT / "src/renderer/gfx/model.c").read_text())
         for token in ("#ifndef GX_LOW_SAMPLER_FRAG",
                       "#if GX_LOW_SAMPLER_FRAG",
                       "#if !GX_LOW_SAMPLER_FRAG",
@@ -255,7 +265,7 @@ int main(void)
         self.assertGreaterEqual(frag.count("#if !GX_LOW_SAMPLER_FRAG"), 10)
         gate = (ROOT / "scripts/hw_report_check.py").read_text()
         for token in ("run_low_sampler_probe", "GX_LOW_SAMPLER_FRAG",
-                      "GX_T_SAMPLER_AUDIT",
+                      "GX_T_SAMPLER_AUDIT", "LOW_SAMPLER_FIXED_UNITS",
                       "LOW_SAMPLER: reduced standard shader interface",
                       "PROGRAM_SAMPLER: label=resources/shader/standard"):
             self.assertIn(token, gate)
@@ -268,19 +278,59 @@ int main(void)
         gate = (ROOT / "scripts/hw_report_check.py").read_text()
         docs = (ROOT / "docs/hardware.md").read_text()
         for token in ('getenv("GX_LOW_GPU_PREVIEW")',
-                      "gfx_low_gpu_preview_enabled",
-                      "gfx_low_gpu_preview_apply",
+                      "gX_RendererGFX_LowGpuPreview_Enabled",
+                      "gX_RendererGFX_LowGpuPreview_Apply",
                       "LOW_GPU_PREVIEW: active",
                       "preset=0 quality=0 msaa=0 rt_diet=1",
                       "auto_exposure=0 pbr_auto_raise=0"):
             self.assertIn(token, load)
-        for token in ("gfx_low_gpu_preview_apply(gfx)",
-                      "gfx_low_gpu_preview_enabled"):
+        for token in ("gfx_low_gpu_preview_step",
+                      "gX_RendererGFX_LowGpuPreview_Enabled",
+                      "gX_RendererGFX_LowGpuPreview_Apply",
+                      "gX_RendererGFX_Textures_ApplyFilter"):
             self.assertIn(token, update)
+        self.assertIn("gX_RendererGFX_LowGpuPreview_Enabled",
+                      (ROOT / "src/renderer/gfx/load.h").read_text())
+        self.assertIn("PRESET_SAVE: rejected while GX_LOW_GPU_PREVIEW",
+                      (ROOT / "src/renderer/gfx/schema.c").read_text())
+        editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        for token in ("#ifndef GX_LEAN_RELEASE",
+                      "gfx_preset_preview_save_blocked",
+                      "gfx_preset_preview_save_refuse",
+                      "Save disabled while GX_LOW_GPU_PREVIEW is active",
+                      "PRESET_SAVE: rejected while GX_LOW_GPU_PREVIEW"):
+            self.assertIn(token, editor)
+        self.assertIn("if (light->castShadows && !light->sun)",
+                      (ROOT / "src/renderer/gfx/light.c").read_text())
+        self.assertIn("GX_T_POINT_SHADOW_PLACEHOLDER_FIRST",
+                      (ROOT / "src/renderer/gfx/light.c").read_text())
+        self.assertIn("gX_RendererGFX_RT_VirtualAdmit",
+                      (ROOT / "src/renderer/gfx/texture.c").read_text())
+        self.assertIn("gX_RendererGFX_RT_BytesFor",
+                      (ROOT / "src/renderer/gfx/texture.c").read_text())
+        caps = (ROOT / "src/rhi/rhi_caps.c").read_text()
+        bindless = (ROOT / "src/rhi/rhi_bindless.c").read_text()
+        self.assertIn("glMakeTextureHandleNonResidentARB", caps)
+        self.assertIn("glMakeTextureHandleNonResidentARB", bindless)
+        self.assertNotIn("glReleaseTextureHandleResidentARB", caps)
+        self.assertNotIn("glReleaseTextureHandleResidentARB", bindless)
+        self.assertIn("gX_RendererGFX_Feature_HasSsgi",
+                      (ROOT / "src/renderer/gfx/velocity.c").read_text())
+        self.assertIn("gX_RendererGFX_RT_VramReserve",
+                      (ROOT / "src/renderer/gfx/light.c").read_text())
+        self.assertIn("gX_RendererGFX_RT_VramRelease",
+                      (ROOT / "src/renderer/gfx/load.c").read_text())
+        self.assertIn("locked by GX_LOW_GPU_PREVIEW",
+                      (ROOT / "src/tools/gfx/render_panel.cpp").read_text())
         for token in ('getenv("GX_LOW_GPU_PREVIEW")',
                       "GX_LOW_SAMPLER_FRAG"):
             self.assertIn(token, shader)
         for token in ("run_low_gpu_probe", "validate_low_gpu_log",
+                      "validate_low_sampler_log", "validate_presented_shot",
+                      "validate_low_gpu_reload_probe",
+                      "run_point_shadow_deny_probe",
+                      "derive_profile_expectations",
+                      "WEAK_BASELINE",
                       "GX_LOW_GPU_PREVIEW",
                       "PBR model requires MEDIUM quality"):
             self.assertIn(token, gate)

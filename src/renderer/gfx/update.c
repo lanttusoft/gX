@@ -69,8 +69,15 @@
 #include "scene.h"
 #ifndef GX_LEAN_RELEASE
 #include "glb_loader.h"
-extern gX_I1 gfx_low_gpu_preview_enabled(gX_I0);
-extern gX_I0 gfx_low_gpu_preview_apply(gX_RendererGFX *gfx);
+static gX_I0 gfx_low_gpu_preview_step(gX_RendererGFX *gfx)
+{
+    gX_I32 oldFilter = gfx->state.textureFilter;
+    gX_F32 oldBias = gfx->state.mipmapBias;
+    gX_RendererGFX_LowGpuPreview_Apply(gfx);
+    if (gfx->state.textureFilter != oldFilter
+        || fabsf(gfx->state.mipmapBias - oldBias) > 0.001f)
+        gX_RendererGFX_Textures_ApplyFilter(gfx);
+}
 #endif
 //opencode: hunt - implicit-decl sweep
 
@@ -401,8 +408,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->state.ENABLE_LED_CLUSTER = (gX_I1)atoi((const char *)ledHook);
     }
 #ifndef GX_LEAN_RELEASE
-    //[ai: idea=GX-I301, reason="reversible low-GPU runtime preview profile"]
-    gfx_low_gpu_preview_apply(gfx);
+    gfx_low_gpu_preview_step(gfx);
 #endif
 
     //opencode: flush deferred shader hot-reload swaps at frame start — swaps
@@ -522,7 +528,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_I1 pbrForced = 0;
         gX_I1 lowGpuPreview = 0;
 #ifndef GX_LEAN_RELEASE
-        lowGpuPreview = gfx_low_gpu_preview_enabled();
+        lowGpuPreview = gX_RendererGFX_LowGpuPreview_Enabled();
 #endif
         if (gfx->state.shaderQuality < 1 && !lowGpuPreview) {
             gX_I1 pbrWanted = 0;
@@ -895,6 +901,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_TraceLog_GFX(gX_LOG_NOTICE, "Demo scene content added (%u models, %u lights)",
             gfx->models.amount, gfx->lights.amount);
     }
+#ifndef GX_LEAN_RELEASE
+    gfx_low_gpu_preview_step(gfx);
+#endif
 
     //opencode: auto-seat — once models finish loading, lift sunk models onto
     //   the support plane and push overlapping footprints apart (heap order,
@@ -1422,7 +1431,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->taa.historyMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->taa.resolveMap);
     }
-    if (gfx->state.ENABLE_TAA || gfx->ssao.useSSGI || gfx->state.ENABLE_MOTION_BLUR
+    if (gfx->state.ENABLE_TAA || gX_RendererGFX_Feature_HasSsgi(gfx)
+        || gfx->state.ENABLE_MOTION_BLUR
         || (gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO)) {
         gX_RendererGFX_Shader_Update(&gfx->velocity.shader, gfx);
         gX_RendererGFX_RenderTexture_Update(&gfx->velocity.map);

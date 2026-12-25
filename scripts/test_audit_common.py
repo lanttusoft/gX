@@ -177,6 +177,8 @@ class SceneEnvironmentTests(unittest.TestCase):
             "GX_RT_DUMP_FRAME": "20",
             "GX_GFX_PRESET_LOAD": "preset.json",
             "GX_BENCHMARK_UNCAPPED": "1",
+            "GX_LOW_GPU_PREVIEW": "1",
+            "GX_LOW_SAMPLER_FRAG": "1",
             "KEEP": "1",
         }
         self.assertEqual(audit_common.strip_hooks(environment), {"KEEP": "1"})

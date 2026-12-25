@@ -14,8 +14,8 @@ shipped default showcase needs a GTX 1060 6 GB class GPU for 60 fps at
 | Tier | Requires (detected capabilities) | Unlocks | Example hardware |
 | --- | --- | --- | --- |
 | **below minimum** | — | not supported: no GLSL 3.30 (desktop) / 3.00 (ES) or no framebuffer objects | GL 2.x / ES 2.0-era GPUs |
-| **minimum** | desktop GL 3.3 / GLSL 330 (opt-in Linux ES 3.2 target; see [`backends.md`](backends.md)) + FBOs | forward renderer, GUI/editor, demo scenes, raymarch at low render scale | Intel HD 4000, GTX 460, Radeon HD 5000 |
-| **standard** | compute + SSBO (GL 4.3 / `ARB_compute_shader`), or the desktop GL 4.2+ raster path | compute-tier paths (GPU light culling, compute effect gates), raymarch at mid render scale | GTX 750 Ti, RX 550, Iris Xe |
+| **minimum** | desktop GL 3.3 / GLSL 330 (opt-in Linux ES 3.2 target; see [`backends.md`](backends.md)) + FBOs | forward renderer, GUI/editor, demo scenes when the standard shader is admitted (16-unit GPUs need the opt-in low-sampler preview for the full standard shader), raymarch at low render scale | Intel HD 4000, GTX 460, Radeon HD 5000 |
+| **standard** | compute + SSBO (GL 4.3 / `ARB_compute_shader`), or the desktop GL 4.2+ raster path (raster branch does not imply compute) | compute-tier paths (GPU light culling, compute effect gates), raymarch at mid render scale | GTX 750 Ti, RX 550, Iris Xe |
 | **recommended** | full desktop set: compute + SSBO + bindless + cube-map arrays + tessellation | the whole engine plus raymarch at render scale 1.0 with every shader feature | GTX 1060 6GB, RX 580, Arc A380 and up |
 
 Notes:
@@ -40,9 +40,11 @@ Notes:
   swrast, software, SwiftShader, Basic Render Driver, GDI Generic), `hardware`
   means any other nonempty renderer string, and `unknown` means no renderer
   string. It does not change tier, defaults or presets.
-- The shader texture-unit budget is ≤ 31 fragment-stage units
-  (`src/renderer/gfx/constants.h`); the report's `texture_units` is the
-  combined GL limit (often much higher on NVIDIA).
+- The full standard shader declares up to 32 sampler uniforms (26 active at
+  Low) on fixed units up to 31 (`src/renderer/gfx/constants.h`); the opt-in
+  low-sampler preview reduces that to 15 active samplers on units 0-15. The
+  report's `texture_units` is the combined GL limit (often much higher on
+  NVIDIA).
 - VRAM/CPU guidance: 2 GB + any 2015-era dual/quad-core covers the minimum
   tier at 1080p; 4 GB+ for HDR/bloom-heavy presets; 6 GB+ and a discrete GPU
   for raymarch at 1.0 render scale.
@@ -105,7 +107,7 @@ settings.
 | `gt210-512mb` | GL 3.3 raster, 96 combined / 32 fragment units, 8K texture, 1K uniforms, 8 attachments, no compute/SSBO/bindless/tessellation/cube-array/immutable storage | 512 MB |
 | `gt420-1gb` | GL 4.2 raster, 96 combined / 32 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no compute/SSBO/bindless/layered shadows | 1024 MB |
 | `hd7750-1gb` | GL 4.2 raster, 32 combined / 16 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no compute/SSBO/bindless/layered shadows | 1024 MB |
-| `hd5770-1gb` | GL 4.4, compute + SSBO, 32 combined / 16 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no bindless/layered shadows | 1024 MB |
+| `hd5770-1gb` | GL 4.4/compute stress hypothesis (driver-dependent; verify real caps), 32 combined / 16 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no bindless/layered shadows | 1024 MB |
 | `uhd620-2gb` | GL 4.5, compute + SSBO, 128 combined / 32 fragment units, 16K texture, 4K uniforms, tessellation/cube-array/immutable/layered shadows/BPTC enabled, no bindless | 2048 MB |
 
 Clamps only lower what the running context reports (`min`/logical AND); a
@@ -127,9 +129,13 @@ POINT_SHADOW: virtual budget denied ... (placeholder remains usable)
 
 The report adds `HW_REPORT: virtual_gpu=<profile|none> vram_mb=<mb>
 simulated=1` and `GX_DUMP_CAPS=1` adds `RHI_CAPS virtual profile=...
-vram_mb=... simulated=1`; `RHI_CAPS` live limit queries still show the host
-driver's raw limits, while `HW_REPORT limits`, tier/flags and the
-`RHI_CAPS hardware` flags show the clamped engine caps. `scripts/gx_diagnose.py` flags simulated attempts
+vram_mb=... simulated=1`; most `RHI_CAPS` live limit queries still show the
+host driver's raw limits (anisotropy may be clamped, and `uniform_components`
+is the vertex-uniform limit), while `HW_REPORT limits`, tier/flags and the
+`RHI_CAPS hardware` flags show the clamped engine caps. `GX_COMPUTE=ON`
+builds still compile their compile-time GLSL 430/SSBO paths under a virtual
+GL 3.3 profile; use a raster build for GL 3.3-floor shader/compute evidence.
+`scripts/gx_diagnose.py` flags simulated attempts
 with a `simulated_gpu` finding and `H_VIRTUAL_GPU` hypothesis. A denied render
 target is unloaded and reported `RT_VIRTUAL: denied target`; a denied point
 shadow array keeps its existing placeholder usable. Use these probes to test
@@ -151,7 +157,7 @@ only for capability and VRAM-budget pre-checks.
 | NVIDIA | GT 210 512 MB | Tesla GT218, GL 3.3, 512 MB DDR3 | `gt210-512mb` | Feature-floor, old-driver and low-VRAM stress; not a 60 fps target (1 GB variants: `GX_VIRTUAL_VRAM_MB=1024`) |
 | AMD | Radeon RX 550 2 GB | Polaris 12, GL 4.5 class, 2 GB GDDR5 | `rx550-2gb` | Modern low-end AMD discrete baseline |
 | AMD | Radeon HD 7750 1 GB | GCN 1.0 Cape Verde, conservative GL 4.2 raster class, 1 GB GDDR5 | `hd7750-1gb` | Older AMD 1 GB card and 16-fragment-unit shader stress |
-| AMD | Radeon HD 5770 1 GB | TeraScale 2 Juniper, GL 4.4 driver-dependent class, 1 GB GDDR5 | `hd5770-1gb` | Pre-GCN AMD driver/compatibility and 16-fragment-unit stress |
+| AMD | Radeon HD 5770 1 GB | TeraScale 2 Juniper, old driver-dependent GL class (the profile is a conservative GL 4.4/compute stress hypothesis, not a driver dump), 1 GB GDDR5 | `hd5770-1gb` | Pre-GCN AMD driver/compatibility and 16-fragment-unit stress; record the real `--hw-report` |
 | Intel | HD Graphics 4000 | Ivy Bridge GT2 iGPU, GL 4.0/4.2 driver-dependent, 1 GB shared budget | `hd4000-1gb` | Old iGPU minimum-tier example |
 | Intel | UHD Graphics 620 | Kaby Lake-R/Whiskey Lake GT2 iGPU, GL 4.4-4.6 driver-dependent, 2 GB shared budget | `uhd620-2gb` | Common low-end laptop iGPU |
 
@@ -170,11 +176,12 @@ Development builds accept `GX_LOW_SAMPLER_FRAG=1` to compile only
 `resources/shader/standard.frag` with `QUALITY=0` forced and guarded optional
 sampler uniforms omitted. The linked interface drops from 26 active samplers
 at Low (32 declared) to 15 required material, shadow, cubemap and light-grid
-samplers, so it fits a 16-fragment-unit context such as `gl33-floor` or
-`hd4000-1gb`. The omitted optional paths are planar owner/depth, reflection
-texture, terrain albedo/detail, lightmap, probe proxy sky, second probe cube,
-SSAO, contact shadow and cookie atlas; their existing disabled/none/unlit
-values are used when the preview is selected.
+samplers, and the fixed units are compacted into 0-15 for this preview, so it
+fits a 16-fragment-unit context such as `gl33-floor` or `hd4000-1gb`. The
+omitted optional paths are planar owner/depth, reflection texture, terrain
+albedo/detail, lightmap, probe proxy sky, second probe cube, SSAO, contact
+shadow and cookie atlas; their existing disabled/none/unlit values are used
+when the preview is selected.
 
 ```text
 GX_VIRTUAL_GPU=gl33-floor GX_LOW_SAMPLER_FRAG=1 GX_T_SAMPLER_AUDIT=1 \
@@ -200,11 +207,15 @@ low-end runtime preview. It is off by default and compiled out of
 settings, preset, quality-policy or default change. While active it forces:
 
 - LOW shader quality (`QUALITY=0`), which also selects the 15-sampler
-  low-sampler `standard.frag` interface, bilinear filtering and no MSAA;
-- render-target diet, no bloom/HDR chain, no SSR, SSAO/SSGI, TAA, point or
-  layered shadows, volumetric fog, DOF, motion blur, god rays, lens flare,
-  diffraction, planar reflections, cookies, environment ambient/reflection
-  capture, occlusion culling or bindless textures;
+  low-sampler `standard.frag` interface with its fixed units compacted into
+  0-15, bilinear filtering and no MSAA;
+- render-target diet, bloom and optical HDR effects off, no SSR, SSAO/SSGI,
+  TAA, point or layered shadows, volumetric fog, DOF, motion blur, god rays,
+  lens flare, diffraction, planar reflections, cookies, environment
+  ambient/IBL generation, per-model reflection sampling, occlusion culling or
+  bindless textures. The display intermediate, shared reflection cubemap and
+  scratch targets required by enabled fog or particles remain allocated, and
+  enabled water can still trigger its cubemap/refraction capture;
 - automatic PBR medium-quality escalation suppressed, so LOW quality stays
   effective, and auto-exposure metering off (no luminance readback);
 - sun shadows, distance fog, sky, FXAA, particles/water/decals and the rest
@@ -213,9 +224,12 @@ settings, preset, quality-policy or default change. While active it forces:
 
 One status line is logged on first use (`LOW_GPU_PREVIEW: active (...)`), and
 the state is re-applied each frame so showcase defaults and runtime toggles
-cannot re-enable the disabled effects while the hook is set. It is a
-diagnostic preview for the reference profiles above—not compatibility or
-frame-rate evidence—and real weak/used-GPU measurements are still required.
+cannot re-enable the disabled effects while the hook is set. The editor locks
+its quality controls while the preview is active, and preset saves are refused
+with an explanatory status so the effective preview state is never persisted
+into authored presets. It is a diagnostic preview for the reference profiles
+above—not compatibility or frame-rate evidence—and real weak/used-GPU
+measurements are still required.
 
 ```text
 GX_VIRTUAL_GPU=hd7750-1gb GX_LOW_GPU_PREVIEW=1 ./build/gX_build --gfx \

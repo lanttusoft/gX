@@ -35,6 +35,7 @@
 #include "../gfx.h"
 #include "boilerplate.h"
 #include "velocity.h"
+#include "features.h"
 #include "../renderer.h"
 
 #include "../../wrappers/wrappers.h"
@@ -133,7 +134,8 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
         && gfx->ssao.gtaoAccumShader.loaded
         && gfx->ssao.gtaoAccumA.wrapper.loadingState.loaded
         && gfx->ssao.gtaoAccumB.wrapper.loadingState.loaded;
-    if (!gfx->state.ENABLE_TAA && !gfx->ssao.useSSGI && !gfx->state.ENABLE_MOTION_BLUR
+    if (!gfx->state.ENABLE_TAA && !gX_RendererGFX_Feature_HasSsgi(gfx)
+        && !gfx->state.ENABLE_MOTION_BLUR
         && !gtaoTemporalActive)
     {
         velocity_invalidate_continuity(gfx);

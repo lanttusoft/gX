@@ -263,6 +263,9 @@ gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
     gfx->common.pointShadowSize = 8;
     gfx->common.pointShadowInited = true;
     gfx->common.pointShadowPlaceholder = true;
+#ifndef GX_LEAN_RELEASE
+    gfx->common.pointShadowVramBytes = 0;
+#endif
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "point shadow placeholder created: 8x8 layers=1 tex=%u", tex);
 }
@@ -291,6 +294,7 @@ gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
         size = (gX_U32)caps->maxTextureSize;
     if (size == 0) size = 1;
     gX_U32 layers = maxLights * 6u;
+    gX_U64 need = (gX_U64)size * (gX_U64)size * (gX_U64)layers * 4u;
     gX_U32 tex = 0;
     gX_U32 fbo = 0;
     gX_I1 storageFailed = 0;
@@ -298,7 +302,6 @@ gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
 #ifndef GX_LEAN_RELEASE
     if (caps && caps->virtualVramMb > 0) {
         gX_U64 budget = (gX_U64)caps->virtualVramMb * 1024u * 1024u;
-        gX_U64 need = (gX_U64)size * (gX_U64)size * (gX_U64)layers * 4u;
         gX_U64 used = gX_RendererGFX_RT_VramBytes();
         if (used + need > budget) {
             static gX_U64 deniedNeed = 0;
@@ -358,15 +361,23 @@ gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     if (storageFailed || fboFailed) {
         if (fbo > 0) gX_RHI_FBO_Delete(fbo);
         if (tex > 0) gX_RHI_Tex_Delete(tex);
+        if (!gfx->common.pointShadowInited)
+            gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
+        gX_I1 hasPlaceholder = gfx->common.pointShadowInited
+            && gfx->common.pointShadowPlaceholder;
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "POINT_SHADOW: candidate rejected reason=%s layers=%u size=%u "
             "keeping=%s",
             storageFailed ? "storage" : "fbo", layers, size,
-            hadPlaceholder ? "placeholder" : "none");
+            hasPlaceholder ? "placeholder" : "none");
         return;
     }
     if (hadPlaceholder && gfx->common.pointShadowArray > 0)
         gX_RHI_Tex_Delete(gfx->common.pointShadowArray);
+#ifndef GX_LEAN_RELEASE
+    gX_RendererGFX_RT_VramReserve(need);
+    gfx->common.pointShadowVramBytes = need;
+#endif
     gfx->common.pointShadowArray = tex;
     gfx->common.pointShadowFbo = fbo;
     gfx->common.pointShadowSize = (gX_I32)size;
@@ -470,31 +481,33 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     //   renderer-wide 2D array texture (created on demand); the light only
     //   owns its 6 face view matrices
     if (light->castShadows && !light->sun) {
-        gX_U32 slot = 0;
-        if (gfx->lights.data) {
-            const gX_U8 *base = (const gX_U8 *)gfx->lights.data;
-            const gX_U8 *ptr = (const gX_U8 *)light;
-            if (ptr >= base) slot = (gX_U32)((ptr - base) / sizeof(*light));
-        }
-        gX_I1 wanted = gX_RendererGFX_PointShadow_SlotAdmit(slot)
-            && slot < gfx->common.pointShadowMaxLights;
-        if (wanted) {
-            if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder) {
-                gX_RendererGFX_PointShadow_InitArray(gfx);
+        if (gfx->state.ENABLE_POINT_SHADOWS) {
+            gX_U32 slot = 0;
+            if (gfx->lights.data) {
+                const gX_U8 *base = (const gX_U8 *)gfx->lights.data;
+                const gX_U8 *ptr = (const gX_U8 *)light;
+                if (ptr >= base) slot = (gX_U32)((ptr - base) / sizeof(*light));
             }
+            gX_I1 wanted = gX_RendererGFX_PointShadow_SlotAdmit(slot)
+                && slot < gfx->common.pointShadowMaxLights;
+            if (wanted) {
+                if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder) {
+                    gX_RendererGFX_PointShadow_InitArray(gfx);
+                }
+            }
+            gX_I1 admitted = wanted
+                && gfx->common.pointShadowInited
+                && !gfx->common.pointShadowPlaceholder
+                && gfx->common.pointShadowFbo > 0;
+            if (admitted)
+                gX_AttachPointShadowToArray(gfx, light);
+            else {
+                light->shadowFboID = 0;
+                light->shadowDepth = (gX_Texture){0};
+                light->shadowSize = 0;
+            }
+            gX_ComputePointShadowMatrices(light);
         }
-        gX_I1 admitted = wanted
-            && gfx->common.pointShadowInited
-            && !gfx->common.pointShadowPlaceholder
-            && gfx->common.pointShadowFbo > 0;
-        if (admitted)
-            gX_AttachPointShadowToArray(gfx, light);
-        else {
-            light->shadowFboID = 0;
-            light->shadowDepth = (gX_Texture){0};
-            light->shadowSize = 0;
-        }
-        gX_ComputePointShadowMatrices(light);
     }
 }
 

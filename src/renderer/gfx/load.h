@@ -36,6 +36,12 @@ extern "C" {
 
 typedef struct gX_RendererGFX gX_RendererGFX;
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I301, reason="internal low-GPU preview helpers shared by load and update"]
+gX_I1  gX_RendererGFX_LowGpuPreview_Enabled(gX_I0);
+gX_I0  gX_RendererGFX_LowGpuPreview_Apply(gX_RendererGFX *gfx);
+#endif
+
 //opencode: init RTs, set defaults, free RTs
 gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx);
 gX_I0  gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx);

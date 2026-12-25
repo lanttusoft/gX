@@ -38,14 +38,14 @@
 //   (not in the bundled glad).
 typedef gX_U64 (GLAD_API_PTR *PFNGLGETTEXTURESAMPLERHANDLEARBPROC)(GLuint texture, GLuint sampler);
 typedef gX_I0 (GLAD_API_PTR *PFNGLMAKETEXTUREHANDLERESIDENTARBPROC)(GLuint64 handle);
-typedef gX_I0 (GLAD_API_PTR *PFNGLRELEASETEXTUREHANDLERESIDENTARBPROC)(GLuint64 handle);
+typedef gX_I0 (GLAD_API_PTR *PFNGLMAKETEXTUREHANDLENONRESIDENTARBPROC)(GLuint64 handle);
 typedef gX_I0 (GLAD_API_PTR *PFNGLUNIFORMHANDLEUI64ARBPROC)(GLint location, GLuint64 value);
 
 static gX_RHI_ProcAddressFn s_procAddressFn = NULL;
 
 static PFNGLGETTEXTURESAMPLERHANDLEARBPROC s_glGetTextureSamplerHandleARB = NULL;
 static PFNGLMAKETEXTUREHANDLERESIDENTARBPROC s_glMakeTextureHandleResidentARB = NULL;
-static PFNGLRELEASETEXTUREHANDLERESIDENTARBPROC s_glReleaseTextureHandleResidentARB = NULL;
+static PFNGLMAKETEXTUREHANDLENONRESIDENTARBPROC s_glMakeTextureHandleNonResidentARB = NULL;
 static PFNGLUNIFORMHANDLEUI64ARBPROC s_glUniformHandleui64ARB = NULL;
 //opencode: glGetTextureSamplerHandleARB requires a real sampler object on
 //   drivers that reject sampler 0; use one shared immutable sampler policy.
@@ -79,7 +79,7 @@ gX_I1 gX_RHI_Bindless_Init(gX_I0) {
     s_supported = 0;
     s_glGetTextureSamplerHandleARB = NULL;
     s_glMakeTextureHandleResidentARB = NULL;
-    s_glReleaseTextureHandleResidentARB = NULL;
+    s_glMakeTextureHandleNonResidentARB = NULL;
     s_glUniformHandleui64ARB = NULL;
     if (s_defaultSampler != 0) {
         glDeleteSamplers(1, &s_defaultSampler);
@@ -101,13 +101,13 @@ gX_I1 gX_RHI_Bindless_Init(gX_I0) {
         s_procAddressFn("glGetTextureSamplerHandleARB");
     s_glMakeTextureHandleResidentARB = (PFNGLMAKETEXTUREHANDLERESIDENTARBPROC)
         s_procAddressFn("glMakeTextureHandleResidentARB");
-    s_glReleaseTextureHandleResidentARB = (PFNGLRELEASETEXTUREHANDLERESIDENTARBPROC)
-        s_procAddressFn("glReleaseTextureHandleResidentARB");
+    s_glMakeTextureHandleNonResidentARB = (PFNGLMAKETEXTUREHANDLENONRESIDENTARBPROC)
+        s_procAddressFn("glMakeTextureHandleNonResidentARB");
     s_glUniformHandleui64ARB = (PFNGLUNIFORMHANDLEUI64ARBPROC)
         s_procAddressFn("glUniformHandleui64ARB");
 
     if (s_glGetTextureSamplerHandleARB && s_glMakeTextureHandleResidentARB &&
-        s_glReleaseTextureHandleResidentARB && s_glUniformHandleui64ARB) {
+        s_glMakeTextureHandleNonResidentARB && s_glUniformHandleui64ARB) {
         glGenSamplers(1, &s_defaultSampler);
         if (s_defaultSampler == 0) {
             gX_TraceLog(gX_LOG_WARNING, "RHI_BINDLESS: sampler allocation failed — disabled");
@@ -156,8 +156,8 @@ gX_I1 gX_RHI_Bindless_MakeResident(gX_U64 handle) {
 }
 
 gX_I0 gX_RHI_Bindless_Release(gX_U64 handle) {
-    if (!s_supported || !s_glReleaseTextureHandleResidentARB || handle == 0) return;
-    s_glReleaseTextureHandleResidentARB((GLuint64)handle);
+    if (!s_supported || !s_glMakeTextureHandleNonResidentARB || handle == 0) return;
+    s_glMakeTextureHandleNonResidentARB((GLuint64)handle);
 }
 
 gX_I0 gX_RHI_Bindless_UniformHandle64(gX_I32 location, gX_U64 handle) {

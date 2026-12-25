@@ -449,6 +449,8 @@ gX_I0  gX_RendererGFX_Shader_SetType(gX_RendererGFX_Shader *shader, gX_I32 shade
 gX_I32 gX_RendererGFX_Shader_Load(      gX_RendererGFX_Shader *shader);
 gX_I32 gX_RendererGFX_Shader_Unload(    gX_RendererGFX_Shader *shader);
 gX_I0  gX_RendererGFX_Shader_BindTextureUniforms(gX_RendererGFX_Shader *shader);
+//[ai: idea=GX-I301, reason="remap fixed standard sampler units into 0..15 for low-sampler preview"]
+gX_U32 gfx_shader_tex_unit(gX_U32 unit);
 //ai: GX-I176 C01 — capture geometry must not consume main-view screen-space inputs.
 gX_I0  gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
     gX_I1 mainView);

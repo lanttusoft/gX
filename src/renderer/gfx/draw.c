@@ -1828,7 +1828,8 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
         if (texture) {
             gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
                 gfx->shader.locations.detailNormalMapLoc,
-                texture->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_NORMAL);
+                texture->wrapper.texture,
+                gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_NORMAL));
             planarDetailNormal = true;
         }
     }
@@ -1841,7 +1842,8 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
         if (texture) {
             gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
                 gfx->shader.locations.detailHeightMapLoc,
-                texture->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_HEIGHT);
+                texture->wrapper.texture,
+                gfx_shader_tex_unit(gX_GFX_TEXUNIT_DETAIL_HEIGHT));
             planarDetailHeight = true;
         }
     }

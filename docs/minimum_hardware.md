@@ -195,10 +195,12 @@ multiple of a GTX 1060:
 
 **Answers**:
 
-- **Feature floor (boots and runs the demos at any frame rate)**: desktop
-  GL 3.3 + FBOs (the certified floor), ~1 GB VRAM, 4 GB RAM, any
-  2010-era dual-core. HD 4000-class iGPUs qualify and will render the
-  showcase slowly (model: ~5 fps at defaults, ~18-24 fps with effects off).
+- **Feature floor (can boot the demos at any frame rate)**: desktop
+  GL 3.3 + FBOs (the declared support floor), ~1 GB VRAM, 4 GB RAM, any
+  2010-era dual-core. HD 4000-class iGPUs qualify for the reduced shader and
+  forward path (model: ~5 fps at defaults, ~18-24 fps with effects off); the
+  full standard shader needs the opt-in low-sampler preview on 16-unit GPUs
+  and these figures are modeled, not measured on physical weak cards.
 - **60 fps floor, shipped defaults @1024x768**: GTX 1060 6 GB class —
   measured, not modeled (75 fps quiet / ~57 fps contended on the reference
   card). For a margin, one class up (GTX 1660 SUPER / GTX 1070).

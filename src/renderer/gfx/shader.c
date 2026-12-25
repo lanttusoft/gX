@@ -120,6 +120,29 @@ static gX_U32 gfx_shader_active_sampler_count(gX_Shader shader)
     return count;
 }
 
+//[ai: idea=GX-I301, reason="remap fixed standard sampler units into 0..15 for low-sampler preview"]
+gX_U32 gfx_shader_tex_unit(gX_U32 unit)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
+    const gX_I8 *lowGpuHook = getenv("GX_LOW_GPU_PREVIEW");
+    gX_I1 lowSampler = ((lowHook && lowHook[0] && lowHook[0] != '0')
+        || (lowGpuHook && lowGpuHook[0] && lowGpuHook[0] != '0')) ? 1 : 0;
+    if (lowSampler)
+    {
+        if (unit == gX_GFX_TEXUNIT_POINT_SHADOW)
+            return gX_GFX_TEXUNIT_LOW_SAMPLER_POINT_SHADOW;
+        if (unit == 29u)
+            return gX_GFX_TEXUNIT_LOW_SAMPLER_LIGHT_GRID;
+        if (unit == gX_GFX_TEXUNIT_DETAIL_NORMAL)
+            return gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_NORMAL;
+        if (unit == gX_GFX_TEXUNIT_DETAIL_HEIGHT)
+            return gX_GFX_TEXUNIT_LOW_SAMPLER_DETAIL_HEIGHT;
+    }
+#endif
+    return unit;
+}
+
 //ai: load the standard and diagnostic shader uniform locations.
 static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader) {
     
@@ -975,6 +998,13 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         if (!gX_RendererGFX_Shader_HasUniform(candidate,
                 required[i].name, required[i].type)) return 0;
     }
+    {
+        const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+        gX_I32 fragCap = caps ? (caps->maxFragmentTextureUnits > 0
+            ? caps->maxFragmentTextureUnits : caps->maxTextureUnits) : 0;
+        gX_U32 activeSamplers = gfx_shader_active_sampler_count(candidate);
+        if (activeSamplers > (fragCap > 0 ? (gX_U32)fragCap : 0)) return 0;
+    }
     return 1;
 }
 
@@ -1274,7 +1304,8 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
                 GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, pl) {
                     //opencode: no break — GX_HEAP_FOREACH break only skips
                     //   to the next entry; the flag guards instead.
-                    if (!needArray && pl->castShadows && !pl->sun) {
+                    if (!needArray && gfx->state.ENABLE_POINT_SHADOWS
+                        && pl->castShadows && !pl->sun) {
                         gX_U32 slot = (gX_U32)(pl - lightPtrs);
                         if (gX_RendererGFX_PointShadow_SlotAdmit(slot)
                             && slot < gfx->common.pointShadowMaxLights)
@@ -1286,11 +1317,12 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
                 arrayId = gfx->common.pointShadowArray;
             }
             //opencode: target-aware RHI bind for the 2D array.
+            gX_U32 pointShadowUnit = gfx_shader_tex_unit(
+                gX_GFX_TEXUNIT_POINT_SHADOW);
             if (arrayId > 0) {
-                gX_RHI_Tex_BindOnUnit(arrayId, gX_GFX_TEXUNIT_POINT_SHADOW);
+                gX_RHI_Tex_BindOnUnit(arrayId, pointShadowUnit);
                 gX_RHI_Shader_Use(shader->shader.id);
-                gX_RHI_UniformInt(l->pointShadowMapsLoc,
-                    gX_GFX_TEXUNIT_POINT_SHADOW);
+                gX_RHI_UniformInt(l->pointShadowMapsLoc, pointShadowUnit);
             }
         }
         for (gX_U32 li = 0; li < gX_GFX_MAX_LIGHTS; li++) {
@@ -1827,11 +1859,12 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);
 
     //opencode: v0.3.2 — Forward+ tile grid bind + enable flag
+    const gX_U32 lightGridUnit = gfx_shader_tex_unit(29u);
     if (gfx->state.ENABLE_CLUSTERED && gfx->clusters.inited
         && gfx->clusters.gridValid && lightStorageReady) {
         gX_Texture gridTex = {0}; gridTex.id = gfx->clusters.gridTex;
         gX_Shader_SetValue_TextureSlot(shader->shader,
-            gX_Shader_GetLocation(shader->shader, "lightGridTex"), gridTex, 29);
+            gX_Shader_GetLocation(shader->shader, "lightGridTex"), gridTex, lightGridUnit);
         gX_Shader_SetValue_Int(shader->shader,
             gX_Shader_GetLocation(shader->shader, "clusteredEnabled"),
             gfx->state.ENABLE_CLUSTERED ? 1 : 0);
@@ -1841,10 +1874,10 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         if (fallback.id > 0) {
             gX_Shader_SetValue_TextureSlot(shader->shader,
                 gX_Shader_GetLocation(shader->shader, "lightGridTex"),
-                fallback, 29);
+                fallback, lightGridUnit);
         } else {
             gX_RHI_UniformInt(gX_Shader_GetLocation(shader->shader,
-                "lightGridTex"), 29);
+                "lightGridTex"), (gX_I32)lightGridUnit);
         }
         gX_Shader_SetValue_Int(shader->shader,
             gX_Shader_GetLocation(shader->shader, "clusteredEnabled"), 0);
@@ -2123,6 +2156,7 @@ gX_I0 gX_RendererGFX_CookieAtlas_Delete(gX_RendererGFX *gfx) {
     gfx->common.cookieAtlasDirty = 1;
 }
 
+//[ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"]
 static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx)
 {
     gX_I8 previous[sizeof(shader->defines)];
@@ -2133,7 +2167,6 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
     if (q < 0) q = 0;
     if (q > 2) q = 2;
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();
-    //[ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"]
     gX_I1 lowSampler = 0;
 #ifndef GX_LEAN_RELEASE
     {
@@ -2169,12 +2202,19 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
         ? (gX_U32)caps->maxBonePalette : 1u;
     gX_U32 instanceLimit = caps && caps->maxInstancePalette > 0
         ? (gX_U32)caps->maxInstancePalette : 1u;
+    gX_I8 lowDefine[48] = {0};
+#ifndef GX_LEAN_RELEASE
+    if (lowSampler)
+        snprintf(lowDefine, sizeof(lowDefine),
+            "#define GX_LOW_SAMPLER_FRAG 1\n");
+#else
+    (void)lowSampler;
+#endif
     snprintf(shader->defines, sizeof(shader->defines),
-        "#define QUALITY %d\n#define GX_GLFW_FRAG %d\n"
-        "#define GX_LOW_SAMPLER_FRAG %d\n"
+        "#define QUALITY %d\n#define GX_GLFW_FRAG %d\n%s"
         "#define GX_BONE_PALETTE_SIZE %u\n"
         "#define GX_INSTANCE_PALETTE_SIZE %u\n%s%s", q, useGXFrag,
-        (gX_I32)lowSampler, boneLimit, instanceLimit,
+        lowDefine, boneLimit, instanceLimit,
 #ifdef GX_COMPUTE
         "#define GX_COMPUTE_SSBO 1\n",
 #else

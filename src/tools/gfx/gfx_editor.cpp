@@ -2905,7 +2905,31 @@ static gX_I32 gfx_prefab_place(gX_RendererGFX *gfx, const gX_I8 *path,
     return placedModels + placedLights + placedDecals + placedEmitters;
 }
 
+//[ai: idea=GX-I301, reason="preserve authored presets by refusing saves under preview"]
+static gX_I1 gfx_preset_preview_save_blocked(void) {
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *preview = getenv("GX_LOW_GPU_PREVIEW");
+    return preview && preview[0] && preview[0] != '0' ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+static gX_I1 gfx_preset_preview_save_refuse(void) {
+#ifndef GX_LEAN_RELEASE
+    if (!gfx_preset_preview_save_blocked()) return 0;
+    gfx_preset_set_status(
+        "Save disabled while GX_LOW_GPU_PREVIEW is active", 0);
+    gX_TraceLog(gX_LOG_ERROR,
+        "PRESET_SAVE: rejected while GX_LOW_GPU_PREVIEW is active");
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 static gX_I1 gfx_preset_save_commit(gX_RendererGFX *gfx) {
+    if (gfx_preset_preview_save_refuse()) return 0;
     if (!s_presetPath[0]) {
         gfx_preset_set_status("Save failed: enter a preset path", 0);
         GX_ERROR_SET(GX_ERR_INVALID, "preset save without a path");
@@ -2932,6 +2956,7 @@ static gX_I1 gfx_preset_save_commit(gX_RendererGFX *gfx) {
 
 //opencode: protect existing scene files from an accidental Ctrl+S or button click.
 static gX_I1 gfx_preset_save(gX_RendererGFX *gfx) {
+    if (gfx_preset_preview_save_refuse()) return 0;
     if (!s_presetPath[0]) {
         gfx_preset_set_status("Save failed: enter a preset path", 0);
         return 0;

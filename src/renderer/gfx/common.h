@@ -75,6 +75,12 @@ typedef struct gX_RendererGFX_Common {
     gX_I1       pointShadowPlaceholder;
     //ai: GX-I235 — cached hardware array-layer admission and runtime light cap.
     gX_U32      pointShadowMaxLayers;
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I235/GX-I301 — runtime array-layer admission, synthetic VRAM budget
+    //    and failure fallback. A denied first promotion still creates the tiny
+    //    placeholder so the sampler stays valid.
+    gX_U64 pointShadowVramBytes;
+#endif
     gX_U32      pointShadowMaxLights;
     gX_RenderTexture *compositeTarget;
     //ai: GX-I112 C2c — Bloom owns HDR compose, the display pass owns the one

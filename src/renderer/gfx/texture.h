@@ -113,6 +113,8 @@ gX_I1  gX_RendererGFX_RT_DietEnabled(gX_I0);
 gX_I0  gX_RendererGFX_RT_DietSet(gX_I1 enabled);
 gX_U64 gX_RendererGFX_RT_DietEpoch(gX_I0);
 gX_U64 gX_RendererGFX_RT_VramBytes(gX_I0);
+gX_I0 gX_RendererGFX_RT_VramReserve(gX_U64 bytes);
+gX_I0 gX_RendererGFX_RT_VramRelease(gX_U64 bytes);
 gX_I32 gX_RendererGFX_RenderTexture_Load(  gX_RendererGFX_RenderTexture *map);
 gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map);
 

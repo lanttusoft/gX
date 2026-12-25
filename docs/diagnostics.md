@@ -34,7 +34,10 @@ and `H_SOFTWARE_RENDERER` hypothesis so timings are not mistaken for
 hardware-GPU evidence. When `GX_VIRTUAL_GPU` / `GX_VIRTUAL_VRAM_MB` clamped
 caps or budget, `gpu.virtual_gpu`/`virtual_vram_mb` add a `simulated_gpu`
 finding and `H_VIRTUAL_GPU` hypothesis; the attempt is never hardware
-compatibility or FPS evidence.
+compatibility or FPS evidence. Quick-report subprocesses strip ambient `GX_*`
+hooks (including virtual-GPU and low-GPU preview hooks) so inherited
+development settings cannot contaminate the report; the parser still accepts
+the virtual-GPU lines from archived logs and unit fixtures.
 
 Example:
 
