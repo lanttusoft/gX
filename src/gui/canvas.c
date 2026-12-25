@@ -816,6 +816,7 @@ gX_I0 gX_GUI_CompositeToScreen(gX_Texture texture, gX_Rectangle dst, gX_F32v2 sc
     gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+    gX_Drawing_SyncBackendMatrices();
     gX_RHI_Viewport(drawinfo.vpX, drawinfo.vpY, drawinfo.vpW, drawinfo.vpH);
     //opencode: disable depth test for composite — leftover depth from 3D scene can
     //   reject the composite quad fragments, producing transparent output.

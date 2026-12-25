@@ -298,8 +298,12 @@ blocked while the modal is open), scene-continue dispatch, the escape-menu
 Resume action, a GuiTester checkbox toggle, a Settings toggle switch, and
 the Settings Key Bindings page's Reset Keys action and Escape-recovery hint,
 ThemLab's preview-only sample status, TOAST demo/toast, and inert miniature
-title menu, GuiEditor's live list paging to named target controls, and
-ViewportGrid's camera labels/unavailable-tile identity.
+title menu, GuiEditor's live list paging to named target controls, the GUI
+editor dock's template text alignment on the logical viewport, and
+ViewportGrid's camera labels/unavailable-tile identity. The docked-text row
+samples the title control labels in the captured editor-open viewport and
+checks their ink center/width against the trace rect at the docked scale.
+<!-- [ai: idea=GX-I313, reason="document the docked editor text alignment row"] -->
 
 `GX_GUI_TRACE=1` prints one structured line per event:
 

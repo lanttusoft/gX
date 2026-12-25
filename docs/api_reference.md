@@ -249,7 +249,9 @@ this source beta.
 - `gX_Drawing_*` — Begin/End, ClearBG, BeginTexture, blend modes,
   scissor (`BeginScissor(rect, logicalWidth, logicalHeight)` maps a logical
   top-left clip rect through the active viewport to GL scissor coordinates),
-  viewport
+  viewport, `SyncBackendMatrices` (keeps raylib-native 2D text/shapes on the
+  logical RHI projection when the window is resized or docked)
+  <!-- [ai: idea=GX-I313, reason="document the RHI-to-backend matrix sync helper"] -->
 - `gX_Rectangle_Draw_Parameters` — colored/gradient rects
 - `gX_RawString_Draw` — text rendering
 - `gX_Image_*`, `gX_File_*` / `gX_FileData_*`, `gX_Physics_*` (ODE),

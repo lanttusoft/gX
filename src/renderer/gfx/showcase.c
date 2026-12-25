@@ -40,6 +40,7 @@
 #include "features.h"
 #include "../../gui/console_playback.h"
 #include "../../rhi/rhi_state.h"
+#include "../../rhi/rhi_matrix.h"
 //opencode: hunt - implicit-decl sweep
 #include "../../gxmath/gxmath.h"
 
@@ -766,6 +767,17 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
     }
 }
 
+//[ai: idea=GX-I313, reason="overlay HUD text uses logical screen space even when the render target is scaled"]
+static gX_I0 showcase_hud_begin_text(gX_I0) {
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+    gX_RHI_Matrix_LoadIdentity();
+    gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth,
+        (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+    gX_RHI_Matrix_LoadIdentity();
+    gX_Drawing_SyncBackendMatrices();
+}
+
 //ai: cartridge OSD — a short boot banner over the 320x240 scene. It is part
 //   of the rendered frame (so it inherits the Soft upscale), fades after a
 //   few seconds, and stays out of the development HUD path.
@@ -796,8 +808,7 @@ static gX_I1 cartridge_osd(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
             scale, w, h);
     }
     gX_Drawing_BeginTexture(*overlayTgt);
-    gX_Camera2D cam2d = {{0,0}, {0,0}, 0.0f, 1.0f};
-    gX_Drawing_Begin2D(cam2d);
+    showcase_hud_begin_text();
     gX_Rectangle_Draw((gX_Rectangle){x, y, w, h},
         (gX_Color){0, 0, 0, (gX_U8)(150.0f * alpha)});
     gX_Font font = gX_Font_GetDefault();
@@ -821,8 +832,7 @@ gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
                 s_plainLaunchHintLogged = 1;
             }
             gX_Drawing_BeginTexture(*overlayTgt);
-            gX_Camera2D cam2d = {{0,0}, {0,0}, 0.0f, 1.0f};
-            gX_Drawing_Begin2D(cam2d);
+            showcase_hud_begin_text();
             gX_Rectangle_Draw((gX_Rectangle){12, 12, 250, 32},
                 (gX_Color){0, 0, 0, 160});
             gX_RawString_Draw("ESC menu  /  Back to Title",
@@ -895,8 +905,7 @@ gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
         gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     }
 
-    gX_Camera2D cam2d = {{0,0}, {0,0}, 0.0f, 1.0f};
-    gX_Drawing_Begin2D(cam2d);
+    showcase_hud_begin_text();
 
     gX_Font font = gX_Font_GetDefault();
     gX_F32 fsize = 16.0f;

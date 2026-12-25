@@ -33,7 +33,8 @@ DIALOG_CANVAS = 8       # modal dialog canvas index
 ELEMENT_RE = re.compile(
     r'GUITRACE: element canvas=(\d+) element=(-?\d+) name="([^"]*)" '
     r'text="([^"]*)" rect=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) '
-    r'visible=(\d+) disabled=(\d+) clickable=(\d+) focusable=(\d+)')
+    r'visible=(\d+) disabled=(\d+) clickable=(\d+) focusable=(\d+) '
+    r'textfit=(-?[\d.]+),(-?[\d.]+)')
 BUILD_RE = re.compile(
     r'GUITRACE: canvas-build index=(\d+) template=(\d+) name="([^"]*)" '
     r'elements=(\d+)')
@@ -72,6 +73,7 @@ def parse_elements(log):
             "disabled": int(match.group(10)),
             "clickable": int(match.group(11)),
             "focusable": int(match.group(12)),
+            "textfit": (float(match.group(13)), float(match.group(14))),
         })
     return elements
 
@@ -707,6 +709,75 @@ def row_guieditor_paging(rows):
     return ok, "GuiEditor live list pages to the final named target controls"
 
 
+#ai: GX-I313 — docking the GUI editor widens the window past the logical
+#  screen; raylib-native canvas text must follow the logical RHI projection
+#  instead of the window-sized RLGL projection.
+DOCK_GEOMETRY_RE = re.compile(
+    r"GUI: dock engaged \((\d+)x(\d+), left margin (\d+)px\)")
+SETTINGS_SCREEN_RE = re.compile(
+    r"SETTINGS_EFFECTIVE:.*?\bscreen=(\d+)x(\d+)\b")
+EDITOR_DOCK_RIGHT_INSET = 340.0
+
+
+def row_editor_docked_text(rows):
+    with tempfile.TemporaryDirectory(prefix="gx313_dock_") as tmp:
+        image, log = trace_run_shot(
+            "--title", {"GX_TOOLS_OPEN": "editor", "GX_TOUR": "0"},
+            110, 90, Path(tmp))
+    dock = DOCK_GEOMETRY_RE.search(log)
+    screen = SETTINGS_SCREEN_RE.search(log)
+    if ("Tools: GUI editor open" not in log or dock is None
+            or screen is None):
+        return False, "docked editor geometry/trace missing"
+    win_w, win_h, left = (float(value) for value in dock.groups())
+    logical_w, logical_h = (float(value) for value in screen.groups())
+    usable = win_w - left - EDITOR_DOCK_RIGHT_INSET
+    scale = min(usable / logical_w, win_h / logical_h, 1.0)
+    if scale <= 0.0:
+        return False, "docked viewport has no scale"
+    viewport_x = left
+    viewport_y = (win_h - logical_h * scale) * 0.5
+    elements = parse_elements(log)
+    checked = []
+    for label in ("OPEN GFX", "SAVE SLOTS", "SETTINGS"):
+        element = next((item for item in elements
+                        if item["canvas"] == 0 and item["visible"]
+                        and item["text"].strip() == label), None)
+        if element is None:
+            return False, f"title control {label!r} missing from trace"
+        x, y, width, height = element["rect"]
+        sx = viewport_x + x * scale
+        sy = viewport_y + y * scale
+        sw = width * scale
+        sh = height * scale
+        x0 = int(round(sx + sw * 0.08))
+        x1 = int(round(sx + sw * 0.92))
+        y0 = int(round(sy + sh * 0.15))
+        y1 = int(round(sy + sh * 0.85))
+        region = image[y0:y1, x0:x1]
+        mask = ((region[:, :, 0] > 190) & (region[:, :, 1] > 190)
+                & (region[:, :, 2] > 190))
+        ys, xs = np.where(mask)
+        if len(xs) == 0:
+            return False, f"{label}: label pixels missing in docked viewport"
+        ink_left = x0 + int(xs.min())
+        ink_right = x0 + int(xs.max())
+        center = (ink_left + ink_right) * 0.5
+        expected = viewport_x + (x + width * 0.5) * scale
+        ink_width = ink_right - ink_left + 1
+        fit_width = element["textfit"][0] * scale
+        if (abs(center - expected) > 4.0
+                or ink_width < fit_width * 0.85
+                or ink_width > fit_width * 1.15):
+            return False, (
+                f"{label}: docked text misaligned "
+                f"(center {center:.1f} vs {expected:.1f}, "
+                f"width {ink_width:.0f} vs {fit_width:.0f})")
+        checked.append(f"{label} dx={center - expected:+.1f}")
+    return True, ("docked template text follows the logical viewport ("
+                  + ", ".join(checked) + ")")
+
+
 #ai: GX-I311 — ViewportGrid shows four labelled camera tiles with explicit
 #  unavailable-view identity when the renderer grid is not populated.
 def row_viewport_grid_labels(rows):
@@ -749,6 +820,7 @@ ROWS = [
     ("settings-bind-reset", row_settings_bind_reset),
     ("themlab-samples", row_themlab_samples),
     ("guieditor-paging", row_guieditor_paging),
+    ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]
 

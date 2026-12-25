@@ -46,6 +46,8 @@ extern gX_DrawingInfo drawinfo;
     
 gX_I0 gX_Drawing_Begin(         gX_I0);
 gX_I0 gX_Drawing_End(           gX_I0);
+//[ai: idea=GX-I313, reason="raylib-native 2D draws read RLGL matrices; keep them on the RHI projection"]
+gX_I0 gX_Drawing_SyncBackendMatrices(gX_I0);
 
 gX_I0 gX_Drawing_ClearBG(       gX_Color color);
 gX_I0 gX_Drawing_FPS(           gX_F32v2 pos);

@@ -87,6 +87,8 @@
 #include "wrappers/text.h"
 #include "wrappers/camera.h"
 #include "wrappers/input.h"
+#include "wrappers/drawing.h"
+#include "wrappers/wrappers_gl.h"
 
 //[ai: idea=GX-I269] C unit-test registration uses the normal gX_Tests runner
 //    near EOF; this GX_LEAN_RELEASE branch is a stub. Python CPU admission
@@ -3984,6 +3986,67 @@ static gX_I32 gX_Tests_CSS_Overflow(gX_I0) {
 static gX_F32 gX_Test_F32_Delta(gX_F32 a, gX_F32 b) {
     gX_F32 d = a - b;
     return (d < 0.0f) ? -d : d;
+}
+
+//[ai: idea=GX-I313] raylib-native 2D draws read RLGL matrices while the engine
+//   sets the RHI stack; the backend sync must copy the logical projection even
+//   when the docked window is wider than the logical screen.
+static gX_I32 gX_Tests_Drawing_BackendMatrixSync(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Matrix savedRhiProjection = gX_RHI_Matrix_GetProjection();
+    gX_Matrix savedRhiModelview = gX_RHI_Matrix_GetModelview();
+    gX_Matrix savedGlProjection = gX_GL_Matrix_GetProjection();
+    gX_Matrix savedGlModelview = gX_GL_Matrix_GetModelView();
+    gX_U32 savedScreenWidth = maindata.screenWidth;
+    gX_U32 savedScreenHeight = maindata.screenHeight;
+    gX_U32 savedWindowWidth = maindata.windowWidth;
+    gX_U32 savedWindowHeight = maindata.windowHeight;
+
+    maindata.screenWidth = 1024;
+    maindata.screenHeight = 768;
+    maindata.windowWidth = 1365;
+    maindata.windowHeight = 768;
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+    gX_RHI_Matrix_LoadIdentity();
+    gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth,
+        (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+    gX_RHI_Matrix_LoadIdentity();
+    gX_RHI_Matrix_Translate(12.0f, -7.0f, 0.0f);
+    gX_Drawing_SyncBackendMatrices();
+
+    gX_Matrix glProjection = gX_GL_Matrix_GetProjection();
+    gX_Matrix glModelview = gX_GL_Matrix_GetModelView();
+    gX_Matrix rhiProjection = gX_RHI_Matrix_GetProjection();
+    gX_Matrix rhiModelview = gX_RHI_Matrix_GetModelview();
+    gX_Matrix expectedProjection = gX_Matrix_Ortho(0.0f, 1024.0f, 768.0f, 0.0f, 0.0f, 1.0f);
+    if (memcmp(&glProjection, &rhiProjection, sizeof(gX_Matrix)) != 0
+        || memcmp(&glModelview, &rhiModelview, sizeof(gX_Matrix)) != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "DRAWING MATRIX SYNC FAIL: RLGL projection/modelview not copied from RHI");
+        errors++;
+    }
+    if (fabsf(glProjection.m0 - expectedProjection.m0) > 1e-6f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "DRAWING MATRIX SYNC FAIL: projection used window width (m0=%.8f want %.8f)",
+            glProjection.m0, expectedProjection.m0);
+        errors++;
+    }
+
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+    gX_RHI_Matrix_SetProjection(savedRhiProjection);
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+    gX_RHI_Matrix_SetModelview(savedRhiModelview);
+    gX_GL_Matrix_SetProjection(savedGlProjection);
+    gX_GL_Matrix_SetModelView(savedGlModelview);
+    maindata.screenWidth = savedScreenWidth;
+    maindata.screenHeight = savedScreenHeight;
+    maindata.windowWidth = savedWindowWidth;
+    maindata.windowHeight = savedWindowHeight;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "DRAWING BACKEND MATRIX SYNC tests: all passed");
+    return errors;
 }
 
 static gX_I32 gX_Tests_CanvasTransform(gX_I0) {
@@ -10392,6 +10455,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_CSS_Cascade();
     errors += gX_Tests_CSS_Overflow();
     errors += gX_Tests_CanvasTransform();
+    errors += gX_Tests_Drawing_BackendMatrixSync();
     errors += gX_Tests_StyleReload();
     errors += gX_Tests_StyleRoundTrip();
     errors += gX_Tests_GUIReloadIsolation();

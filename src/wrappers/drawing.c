@@ -33,6 +33,7 @@
 //lanttu: original wrapper for raylib drawing/mode functions
 #include "wrappers_header.h"
 #include "drawing.h"
+#include "wrappers_gl.h"
 #include "misc.h"
 #include "text.h"
 #include "../rhi/gl_state.h"
@@ -109,6 +110,12 @@ static gX_I0 gX_Drawing_SetViewport(gX_I0) {
     gX_RHI_Viewport(drawinfo.vpX, drawinfo.vpY, drawinfo.vpW, drawinfo.vpH);
 }
 
+//[ai: idea=GX-I313, reason="raylib-native text/shapes read RLGL matrices; keep them on the engine RHI projection"]
+gX_I0 gX_Drawing_SyncBackendMatrices(gX_I0) {
+    gX_GL_Matrix_SetProjection(gX_RHI_Matrix_GetProjection());
+    gX_GL_Matrix_SetModelView(gX_RHI_Matrix_GetModelview());
+}
+
 gX_I0 gX_Drawing_Begin(gX_I0) {
     if (!maindata.backendLoaded) { gX_TraceLog_WRAPPERS(gX_LOG_WARNING, "DRAW: Begin called before backend init"); return; }
 #if gX_ENABLE_RENDERER == 1
@@ -127,6 +134,7 @@ gX_I0 gX_Drawing_Begin(gX_I0) {
     gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+    gX_Drawing_SyncBackendMatrices();
     gX_RHI_Shader_Use(gX_RHI_Shader_GetDefault());
     return;
 }
@@ -414,6 +422,7 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     gX_RHI_Matrix_Ortho(0, (gX_F64)rt.texture.width, (gX_F64)rt.texture.height, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+    gX_Drawing_SyncBackendMatrices();
 #ifndef GX_LEAN_RELEASE
     if (getenv("GX_DRAW_TARGET_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE,
@@ -566,6 +575,7 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
         gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
         gX_RHI_Matrix_LoadIdentity();
     }
+    gX_Drawing_SyncBackendMatrices();
 }
 
 static gX_U32 g_prevShaderId = 0;

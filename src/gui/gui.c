@@ -1652,6 +1652,7 @@ static gX_I0 console_overlay_begin(gX_I0)
         (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+    gX_Drawing_SyncBackendMatrices();
 }
 
 //ai: live console status is event-driven, auto-hides, and never draws over idle blanking.
