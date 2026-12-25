@@ -168,6 +168,8 @@ typedef struct gX_CSS_StyleSheet {
     gX_I64   mtime;     // hot-reload: last file modification time
 } gX_CSS_StyleSheet;
 
+//[ai: idea=GX-I302, reason="editor snapshot can recover the path of a directly attached stylesheet"]
+const gX_I8 *gX_GUI_CSS_GetSheetPath(gX_I32 index);
 //opencode: registry — sheets cached by path (re-parsed on mtime change)
 gX_I32 gX_GUI_CSS_LoadSheet(const gX_I8 *path);
 gX_I0  gX_GUI_CSS_UnloadSheet(const gX_I8 *path);

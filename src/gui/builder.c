@@ -463,7 +463,11 @@ gX_I0 gX_GUI_Builder_Texture_Begin(gX_GUI_Builder *b) {
 }
 
 gX_I0 gX_GUI_Builder_Texture_File(gX_GUI_Builder *b, const gX_I8 *path) {
-    if (!b->curTexture) return;
+    if (!b->curTexture || !path) return;
+    //[ai: idea=GX-I302, reason="preserve authored texture paths even when the resource is missing"]
+    strncpy(b->curTexture->texturePath, path,
+        sizeof(b->curTexture->texturePath) - 1);
+    b->curTexture->texturePath[sizeof(b->curTexture->texturePath) - 1] = '\0';
     //opencode: RM heap slots are plain gX_Texture, NOT gX_Texture_Wrapper —
     //   the old wrapper cast landed ~280 bytes past the block (garbage
     //   id/width → backend crash at draw time).
@@ -471,9 +475,6 @@ gX_I0 gX_GUI_Builder_Texture_File(gX_GUI_Builder *b, const gX_I8 *path) {
     if (!tex) tex = (gX_Texture*)gX_RMHeap_GetPtr_FileName2(b->textureHeap, path);
     if (tex) {
         b->curTexture->texture = tex;
-        strncpy(b->curTexture->texturePath, path,
-            sizeof(b->curTexture->texturePath) - 1);
-        b->curTexture->texturePath[sizeof(b->curTexture->texturePath) - 1] = '\0';
     } else {
         gX_TraceLog_GUI(gX_LOG_WARNING, "GUI_Builder: Texture not found: %s", path);
     }
@@ -614,14 +615,16 @@ gX_I0 gX_GUI_Builder_Shader_Begin(gX_GUI_Builder *b) {
 }
 
 gX_I0 gX_GUI_Builder_Shader_Frag(gX_GUI_Builder *b, const gX_I8 *fragFile) {
-    if (!b->curShader) return;
+    if (!b->curShader || !fragFile) return;
+    //[ai: idea=GX-I302, reason="preserve authored shader paths even when the shader is missing"]
+    strncpy(b->curShader->fragPath, fragFile, sizeof(b->curShader->fragPath) - 1);
+    b->curShader->fragPath[sizeof(b->curShader->fragPath) - 1] = '\0';
     b->curShader->shader = (gX_Shader*)gX_RMHeap_GetPtr_FileName2(b->shaderHeap, fragFile);
     if (!b->curShader->shader) {
         gX_TraceLog_GUI(gX_LOG_WARNING, "GUI_Builder: Shader not found: %s", fragFile);
         return;
     }
     //opencode: store frag path for pool migration (removes need for reverse RM heap lookup)
-    strncpy(b->curShader->fragPath, fragFile, sizeof(b->curShader->fragPath) - 1);
     gX_GUI_Element_Shader_Load(b->curShader);
 }
 

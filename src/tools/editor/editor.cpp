@@ -1767,6 +1767,46 @@ static const gX_GUI_Element_Text *tools_first_live_text(
     return NULL;
 }
 
+//[ai: idea=GX-I302, reason="snapshot context builds parent/child tree from layout modules"]
+typedef struct gX_Tools_EditorSnapshotCtx {
+    const gX_GUI_Element *live[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+    gX_I32 parent[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+    gX_U8 visited[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+    gX_U32 liveCount;
+    gX_F32 gxDiv;
+    gX_F32 gyDiv;
+    gX_I8 script[128];
+    gX_I1 scriptConflict;
+} gX_Tools_EditorSnapshotCtx;
+
+static gX_I0 tools_snapshot_layout(const gX_GUI_Element *el,
+    gX_MarkupElement *me) {
+    if (!el || !me || el->layouts.amount == 0 || !el->layouts.data) return;
+    const gX_GUI_Element_Layout *layout =
+        (const gX_GUI_Element_Layout *)el->layouts.data;
+    if (layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW)
+        tools_string_copy(me->display, sizeof(me->display), (const gX_I8 *)"flex-row");
+    else if (layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL)
+        tools_string_copy(me->display, sizeof(me->display), (const gX_I8 *)"flex-col");
+    else
+        tools_string_copy(me->display, sizeof(me->display), (const gX_I8 *)"block");
+    if (layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER)
+        tools_string_copy(me->justify, sizeof(me->justify), (const gX_I8 *)"center");
+    else if (layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_END)
+        tools_string_copy(me->justify, sizeof(me->justify), (const gX_I8 *)"end");
+    else if (layout->justify == gX_GUI_ELEMENT_LAYOUT_JUSTIFY_SPACE_BETWEEN)
+        tools_string_copy(me->justify, sizeof(me->justify), (const gX_I8 *)"space-between");
+    if (layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_START)
+        tools_string_copy(me->align, sizeof(me->align), (const gX_I8 *)"start");
+    else if (layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_CENTER)
+        tools_string_copy(me->align, sizeof(me->align), (const gX_I8 *)"center");
+    else if (layout->align == gX_GUI_ELEMENT_LAYOUT_ALIGN_END)
+        tools_string_copy(me->align, sizeof(me->align), (const gX_I8 *)"end");
+    me->gap = layout->gap;
+    for (gX_U32 i = 0; i < 4; i++) me->padding[i] = layout->padding[i];
+    me->wrap = layout->wrap ? 1 : 0;
+}
+
 static gX_I0 tools_snapshot_element(const gX_GUI_Element *el, gX_MarkupElement *me,
                                     gX_F32 gxDiv, gX_F32 gyDiv) {
     memset(me, 0, sizeof(*me));
@@ -1799,6 +1839,7 @@ static gX_I0 tools_snapshot_element(const gX_GUI_Element *el, gX_MarkupElement *
         const gX_GUI_Element_Shader *sh = (const gX_GUI_Element_Shader *)el->shaders.data;
         if (sh->fragPath[0]) tools_string_copy(me->shader, sizeof(me->shader), sh->fragPath);
     }
+    tools_snapshot_layout(el, me);
     me->layer = el->layer;
     me->visible = el->visible ? 1 : 0;
     me->scaleX = el->params.scale.x;
@@ -1836,6 +1877,22 @@ static gX_I0 tools_snapshot_element(const gX_GUI_Element *el, gX_MarkupElement *
     }
 }
 
+static gX_MarkupElement *tools_markup_add_child(gX_MarkupElement *me) {
+    if (!me) return NULL;
+    if (!me->children.state.INITIALIZED) {
+        gX_Heap_Zero(&me->children);
+        gX_Heap_SetBlockSize(&me->children, (gX_U32)sizeof(gX_MarkupElement));
+        gX_Heap_SetMax(&me->children, gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS);
+        gX_Heap_SetAmount(&me->children, 0);
+        if (gX_Heap_Init(&me->children) != 0) return NULL;
+    }
+    gX_MarkupElement *kid = (gX_MarkupElement *)gX_Heap_Add(&me->children);
+    if (!kid) return NULL;
+    memset(kid, 0, sizeof(*kid));
+    kid->visible = 1;
+    return kid;
+}
+
 //[ai: idea=GX-I294, reason="initialize extra-text children and fail on any unchecked append"]
 static gX_I1 tools_snapshot_children(const gX_GUI_Element *el, gX_MarkupElement *me,
                                      gX_F32 gxDiv, gX_F32 gyDiv) {
@@ -1843,101 +1900,217 @@ static gX_I1 tools_snapshot_children(const gX_GUI_Element *el, gX_MarkupElement 
     (void)gyDiv;
     gX_I1 skippedFirst = 0;
     for (gX_U32 i = 0; i < el->texts.amount; i++) {
+        if (el->texts.meta && !el->texts.meta[i].USED) continue;
         gX_GUI_Element_Text *t = gX_GUI_Element_Text_Get((gX_GUI_Element *)el, i);
         if (!t) continue;
         if (!skippedFirst) { skippedFirst = 1; continue; }
         if (!t->text[0]) continue;
-        if (!me->children.state.INITIALIZED) {
-            gX_Heap_Zero(&me->children);
-            gX_Heap_SetBlockSize(&me->children, (gX_U32)sizeof(gX_MarkupElement));
-            gX_Heap_SetMax(&me->children, gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS);
-            gX_Heap_SetAmount(&me->children, 0);
-            if (gX_Heap_Init(&me->children) != 0) return 0;
-        }
-        gX_MarkupElement kid;
-        memset(&kid, 0, sizeof(kid));
-        strncpy(kid.type, "text", sizeof(kid.type) - 1);
-        tools_string_copy(kid.text, sizeof(kid.text), t->text);
-        kid.gx = me->gx;
-        kid.gy = me->gy;
-        kid.gw = me->gw;
-        kid.gh = me->gh;
-        kid.color = t->color;
-        kid.fontSize = t->fontSize;
-        kid.visible = el->visible ? 1 : 0;
-        kid.centerX = el->stateRendering.TEXT_CENTER_X ? 1 : 0;
-        kid.centerY = el->stateRendering.TEXT_CENTER_Y ? 1 : 0;
-        gX_MarkupElement *kp = (gX_MarkupElement *)gX_Heap_Add(&me->children);
+        gX_MarkupElement *kp = tools_markup_add_child(me);
         if (!kp) return 0;
-        *kp = kid;
+        strncpy(kp->type, "text", sizeof(kp->type) - 1);
+        tools_string_copy(kp->text, sizeof(kp->text), t->text);
+        kp->gx = me->gx;
+        kp->gy = me->gy;
+        kp->gw = me->gw;
+        kp->gh = me->gh;
+        kp->color = t->color;
+        kp->fontSize = t->fontSize;
+        kp->visible = el->visible ? 1 : 0;
+        kp->centerX = el->stateRendering.TEXT_CENTER_X ? 1 : 0;
+        kp->centerY = el->stateRendering.TEXT_CENTER_Y ? 1 : 0;
     }
     return 1;
 }
 
+//[ai: idea=GX-I302, reason="recover authored onclick and consistent script path from the live callback"]
+static gX_I0 tools_snapshot_onclick(gX_Tools_EditorSnapshotCtx *ctx,
+    const gX_GUI_Element *el, gX_MarkupElement *me) {
+    if (!ctx || !el || !me) return;
+    gX_I8 handler[gX_GUI_ELEMENT_CALLBACK_CTX_MAX] = {0};
+    gX_I8 script[gX_GUI_ELEMENT_FORMAT_MAX] = {0};
+    if (!gX_GUI_Markup_OnClickInfo(el, handler, sizeof(handler),
+        script, sizeof(script))) return;
+    if (handler[0])
+        tools_string_copy(me->onclick, sizeof(me->onclick), handler);
+    if (script[0]) {
+        if (!ctx->script[0])
+            tools_string_copy(ctx->script, sizeof(ctx->script), script);
+        else if (strcmp((const char *)ctx->script, (const char *)script) != 0)
+            ctx->scriptConflict = 1;
+    }
+}
+
+static gX_I32 tools_snapshot_find_live(const gX_Tools_EditorSnapshotCtx *ctx,
+    gX_U32 id) {
+    if (!ctx) return -1;
+    for (gX_U32 i = 0; i < ctx->liveCount; i++) {
+        if (ctx->live[i] && ctx->live[i]->id == id) return (gX_I32)i;
+    }
+    return -1;
+}
+
+static gX_I1 tools_snapshot_prepare(gX_GUI_Canvas *canvas,
+    gX_Tools_EditorSnapshotCtx *ctx) {
+    if (!canvas || !ctx) return 0;
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->gxDiv = canvas->canvasBox.width > 0
+        ? canvas->canvasBox.width / 8.0f : 1.0f;
+    ctx->gyDiv = canvas->canvasBox.height > 0
+        ? canvas->canvasBox.height / 8.0f : 1.0f;
+    if (canvas->markupScript[0])
+        tools_string_copy(ctx->script, sizeof(ctx->script), canvas->markupScript);
+    if (canvas->elements.amount > 0
+        && (!canvas->elements.data || !canvas->elements.meta)) return 0;
+    const gX_GUI_Element *elems = (const gX_GUI_Element *)canvas->elements.data;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (!canvas->elements.meta[i].USED) continue;
+        if (ctx->liveCount >= gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS) return 0;
+        ctx->live[ctx->liveCount] = &elems[i];
+        ctx->parent[ctx->liveCount] = -1;
+        ctx->liveCount++;
+    }
+    for (gX_U32 i = 0; i < ctx->liveCount; i++) {
+        const gX_GUI_Element *el = ctx->live[i];
+        if (!el || el->layouts.amount == 0 || !el->layouts.data) continue;
+        const gX_GUI_Element_Layout *layout =
+            (const gX_GUI_Element_Layout *)el->layouts.data;
+        if (layout->childCount > gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN) return 0;
+        for (gX_U32 c = 0; c < layout->childCount; c++) {
+            gX_I32 child = tools_snapshot_find_live(ctx,
+                (gX_U32)layout->children[c]);
+            if (child < 0 || child == (gX_I32)i) continue;
+            if (ctx->parent[child] >= 0) continue;
+            ctx->parent[child] = (gX_I32)i;
+        }
+    }
+    return 1;
+}
+
+static gX_I1 tools_snapshot_fill(gX_Tools_EditorSnapshotCtx *ctx,
+    gX_I32 liveIndex, gX_MarkupElement *me) {
+    if (!ctx || !me || liveIndex < 0
+        || (gX_U32)liveIndex >= ctx->liveCount) return 0;
+    if (ctx->visited[liveIndex]) return 0;
+    ctx->visited[liveIndex] = 1;
+    const gX_GUI_Element *el = ctx->live[liveIndex];
+    if (!el) return 0;
+    tools_snapshot_element(el, me, ctx->gxDiv, ctx->gyDiv);
+    tools_snapshot_onclick(ctx, el, me);
+    if (el->layouts.amount > 0 && el->layouts.data) {
+        const gX_GUI_Element_Layout *layout =
+            (const gX_GUI_Element_Layout *)el->layouts.data;
+        if (layout->childCount > gX_GUI_ELEMENT_DEFAULT_MAX_LAYOUT_CHILDREN)
+            return 0;
+        for (gX_U32 c = 0; c < layout->childCount; c++) {
+            gX_I32 child = tools_snapshot_find_live(ctx,
+                (gX_U32)layout->children[c]);
+            if (child < 0 || child == liveIndex) continue;
+            if (ctx->parent[child] != liveIndex) continue;
+            if (ctx->visited[child]) continue;
+            gX_MarkupElement *kid = tools_markup_add_child(me);
+            if (!kid) return 0;
+            if (!tools_snapshot_fill(ctx, child, kid)) return 0;
+        }
+    }
+    if (!tools_snapshot_children(el, me, ctx->gxDiv, ctx->gyDiv)) return 0;
+    return 1;
+}
+
 //[ai: idea=GX-I294, reason="capture all live elements within the 128-element canvas limit or fail"]
+//[ai: idea=GX-I302, reason="snapshot authored css/script/onclick/display and nested layout tree losslessly"]
 static gX_I1 tools_snapshot_canvas(gX_GUI_Canvas *canvas, gX_Markup *markup) {
     if (!canvas || !markup) return 0;
     memset(markup, 0, sizeof(*markup));
     tools_string_copy(markup->name, sizeof(markup->name), canvas->name);
     tools_string_copy(markup->description, sizeof(markup->description), canvas->description);
     markup->templateID = canvas->templateID;
+    if (canvas->markupCss[0]) {
+        tools_string_copy(markup->css, sizeof(markup->css), canvas->markupCss);
+    } else if (canvas->cssSheetCount > 0) {
+        const gX_I8 *sheetPath = gX_GUI_CSS_GetSheetPath(canvas->cssSheets[0]);
+        if (sheetPath)
+            tools_string_copy(markup->css, sizeof(markup->css), sheetPath);
+    }
     gX_Heap_SetBlockSize(&markup->elements, (gX_U32)sizeof(gX_MarkupElement));
     gX_Heap_SetMax(&markup->elements, gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS);
     gX_Heap_SetAmount(&markup->elements, 0);
     if (gX_Heap_Init(&markup->elements) != 0) return 0;
-    if (canvas->elements.amount > 0
-        && (!canvas->elements.data || !canvas->elements.meta)) return 0;
-    gX_F32 gxDiv = canvas->canvasBox.width > 0 ? canvas->canvasBox.width / 8.0f : 1.0f;
-    gX_F32 gyDiv = canvas->canvasBox.height > 0 ? canvas->canvasBox.height / 8.0f : 1.0f;
-    const gX_GUI_Element *elems = (const gX_GUI_Element *)canvas->elements.data;
-    gX_U32 live = 0;
-    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
-        if (!canvas->elements.meta[i].USED) continue;
-        live++;
-        if (live > gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS) return 0;
-        const gX_GUI_Element *el = &elems[i];
-        gX_MarkupElement me;
-        tools_snapshot_element(el, &me, gxDiv, gyDiv);
-        if (!tools_snapshot_children(el, &me, gxDiv, gyDiv)) return 0;
-        gX_MarkupElement *mp = (gX_MarkupElement *)gX_Heap_Add(&markup->elements);
-        if (!mp) return 0;
-        *mp = me;
+    gX_Tools_EditorSnapshotCtx ctx;
+    if (!tools_snapshot_prepare(canvas, &ctx)) return 0;
+    for (gX_U32 i = 0; i < ctx.liveCount; i++) {
+        if (ctx.parent[i] != -1) continue;
+        gX_MarkupElement *root =
+            (gX_MarkupElement *)gX_Heap_Add(&markup->elements);
+        if (!root) return 0;
+        memset(root, 0, sizeof(*root));
+        root->visible = 1;
+        if (!tools_snapshot_fill(&ctx, (gX_I32)i, root)) return 0;
     }
-    return markup->elements.amount == live;
+    for (gX_U32 i = 0; i < ctx.liveCount; i++) {
+        if (!ctx.visited[i]) return 0;
+    }
+    if (ctx.scriptConflict) return 0;
+    if (ctx.script[0])
+        tools_string_copy(markup->script, sizeof(markup->script), ctx.script);
+    return 1;
 }
 
-static gX_I1 tools_markup_element_unsupported(const gX_MarkupElement *element) {
-    if (!element) return 0;
-    if (element->texture[0] || element->shader[0] || element->onclick[0]) return 1;
-    if (element->display[0] && strcmp(element->display, "block") != 0) return 1;
-    if (element->children.amount > 0) return 1;
-    return 0;
+//[ai: idea=GX-I302, reason="allow representable markup callbacks/layout/texture/shader modules in-place"]
+static gX_I1 tools_data_markup_only(const gX_GUI_Element *el) {
+    if (!el || el->datas.amount == 0) return 1;
+    gX_I8 handler[gX_GUI_ELEMENT_CALLBACK_CTX_MAX] = {0};
+    if (!gX_GUI_Markup_OnClickInfo(el, handler, sizeof(handler), NULL, 0)
+        || !handler[0]) return 0;
+    gX_U32 used = 0;
+    for (gX_U32 i = 0; i < el->datas.amount; i++) {
+        if (el->datas.meta && !el->datas.meta[i].USED) continue;
+        used++;
+    }
+    return used == 1 ? 1 : 0;
 }
 
-static gX_I1 tools_markup_unsupported(const gX_Markup *markup) {
-    if (!markup) return 0;
-    if (markup->css[0] || markup->script[0]) return 1;
-    const gX_MarkupElement *elements = (const gX_MarkupElement *)markup->elements.data;
-    for (gX_U32 i = 0; i < markup->elements.amount; i++) {
-        if (markup->elements.meta && !markup->elements.meta[i].USED) continue;
-        if (tools_markup_element_unsupported(&elements[i])) return 1;
+static gX_I1 tools_type_markup_only(gX_GUI_Element_Type type) {
+    switch (type) {
+        case gX_GUI_ELEMENT_TYPE_UNKNOWN:
+        case gX_GUI_ELEMENT_TYPE_RECT:
+        case gX_GUI_ELEMENT_TYPE_LABEL:
+        case gX_GUI_ELEMENT_TYPE_BUTTON:
+        case gX_GUI_ELEMENT_TYPE_TEXTURE:
+        case gX_GUI_ELEMENT_TYPE_SHADER:
+        case gX_GUI_ELEMENT_TYPE_PANEL:
+        case gX_GUI_ELEMENT_TYPE_CONTAINER:
+            return 1;
+        default:
+            return 0;
     }
-    return 0;
 }
 
 static gX_I1 tools_canvas_unsupported(const gX_GUI_Canvas *canvas) {
     if (!canvas) return 0;
-    if (canvas->cssSheetCount > 0) return 1;
+    if (canvas->cssSheetCount > 1) return 1;
     const gX_GUI_Element *elements = (const gX_GUI_Element *)canvas->elements.data;
     for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
         if (canvas->elements.meta && !canvas->elements.meta[i].USED) continue;
         const gX_GUI_Element *el = &elements[i];
-        if (el->type == gX_GUI_ELEMENT_TYPE_CONTAINER) return 1;
+        if (!tools_type_markup_only(el->type)) return 1;
         if (el->animations.amount || el->attributes.amount || el->colors.amount
-            || el->datas.amount || el->layouts.amount || el->models.amount
-            || el->shaders.amount || el->shapes.amount || el->sounds.amount
-            || el->textures.amount || el->timers.amount || el->textinputs.amount)
-            return 1;
+            || el->models.amount || el->shapes.amount || el->sounds.amount
+            || el->timers.amount || el->textinputs.amount) return 1;
+        if (el->layouts.amount > 1) return 1;
+        if (el->textures.amount > 1 || el->shaders.amount > 1) return 1;
+        if (el->textures.amount > 0) {
+            if (!el->textures.data) return 1;
+            const gX_GUI_Element_Texture *tx =
+                (const gX_GUI_Element_Texture *)el->textures.data;
+            if (!tx->texturePath[0]) return 1;
+        }
+        if (el->shaders.amount > 0) {
+            if (!el->shaders.data) return 1;
+            const gX_GUI_Element_Shader *sh =
+                (const gX_GUI_Element_Shader *)el->shaders.data;
+            if (!sh->fragPath[0]) return 1;
+        }
+        if (!tools_data_markup_only(el)) return 1;
         if (tools_live_text_count(el) > 1) return 1;
     }
     return 0;
@@ -1979,17 +2152,14 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
     gX_I1 sameDocument = (s_markupPath[0] && tools_path_same(s_savePath, s_markupPath)) ? 1 : 0;
     gX_I1 inPlace = sameDocument;
     //[ai: idea=GX-I300, reason="refuse flat-save inputs the markup builder cannot reconstruct losslessly"]
+    //[ai: idea=GX-I302, reason="nested layout trees and authored callbacks now round-trip"]
     {
         const gX_GUI_Element *live = (const gX_GUI_Element *)canvas->elements.data;
         for (gX_U32 i = 0; live && i < canvas->elements.amount; i++) {
             if (canvas->elements.meta && !canvas->elements.meta[i].USED) continue;
             const gX_GUI_Element *el = &live[i];
-            if (!inPlace && tools_live_text_count(el) > 1) {
+            if (tools_live_text_count(el) > 1) {
                 tools_save_error((const gX_I8 *)"Tools: save refused — multiple text modules are not representable in flat markup");
-                return 1;
-            }
-            if (!inPlace && (el->layouts.amount > 0 || el->type == gX_GUI_ELEMENT_TYPE_CONTAINER)) {
-                tools_save_error((const gX_I8 *)"Tools: save refused — layout containers are not representable in flat markup");
                 return 1;
             }
             if (!isfinite(el->rect.x) || !isfinite(el->rect.y)
@@ -2018,7 +2188,7 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
     if (inPlace) {
         if (tools_canvas_unsupported(canvas)) {
             gX_GUI_Markup_Clear(&markup);
-            tools_save_error((const gX_I8 *)"Tools: in-place save refused (authored canvas behavior would be lost) — choose a different path to export a flat visual snapshot");
+            tools_save_error((const gX_I8 *)"Tools: in-place save refused (live runtime modules or multiple stylesheets are not representable in markup) — choose a different path to export a flat visual snapshot");
             return 1;
         }
         FILE *existing = fopen((const char *)s_savePath, "rb");
@@ -2030,13 +2200,12 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
                 tools_save_error((const gX_I8 *)"Tools: in-place save refused (cannot verify authored markup) — choose a different path to export a flat visual snapshot");
                 return 1;
             }
-            gX_I1 unsupported = tools_markup_unsupported(&original);
+            //[ai: idea=GX-I302, reason="root css/script are not editable in the GUI editor, so preserve them when the live canvas has no metadata"]
+            if (!markup.css[0] && original.css[0])
+                tools_string_copy(markup.css, sizeof(markup.css), original.css);
+            if (!markup.script[0] && original.script[0])
+                tools_string_copy(markup.script, sizeof(markup.script), original.script);
             gX_GUI_Markup_Clear(&original);
-            if (unsupported) {
-                gX_GUI_Markup_Clear(&markup);
-                tools_save_error((const gX_I8 *)"Tools: in-place save refused (authored CSS/script/tree/callbacks would be lost) — choose a different path to export a flat visual snapshot");
-                return 1;
-            }
         }
     }
     gX_I32 err = gX_GUI_Markup_Save(&markup, s_savePath);
@@ -2054,7 +2223,7 @@ extern "C" gX_I32 gX_Tools_Editor_SaveSnapshot(gX_I0) {
         s_guiDirty = 0;
     } else {
         gX_TraceLog(gX_LOG_INFO,
-            "Tools: GUI editor exported flat snapshot; opened document remains %s",
+            "Tools: GUI editor exported markup snapshot; opened document remains %s",
             s_guiDirty ? "dirty" : "clean");
     }
     return 0;
@@ -2732,7 +2901,7 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
         }
         if (el->type == gX_GUI_ELEMENT_TYPE_CONTAINER || el->layouts.amount > 0) {
             ImGui::TextDisabled("Layout container: children resolve positions");
-            ImGui::SetItemTooltip("Flat markup export is unavailable for layout containers.");
+            ImGui::SetItemTooltip("Nested container tree and layout settings persist in saved markup.");
         }
         tools_property_text_field(canvas, "##name", "name",
             el->name, sizeof(el->name));
@@ -2824,7 +2993,7 @@ static gX_I0 tools_panel_properties(gX_GUI_Canvas *canvas) {
                 layout = gX_GUI_Element_Layout_Get(el, 0);
             if (layout) {
                 ImGui::Separator();
-                ImGui::TextDisabled("Container layout (not flat-exportable)");
+                ImGui::TextDisabled("Container layout");
                 const char *displayNames[] = { "Block", "Flex row", "Flex column" };
                 gX_I32 displayIdx = layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW
                     ? 1 : (layout->display == gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL ? 2 : 0);
@@ -3109,7 +3278,7 @@ static gX_I0 tools_panel_toolbar(gX_GUI_Canvas *canvas) {
         tools_save_request();
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Save flat visual markup snapshot (authored CSS/script/tree requires a different path)");
+        ImGui::SetTooltip("Save markup (preserves authored CSS/script/tree/callbacks when representable)");
     tools_toolbar_same_line(s_canvasUnlocked ? "Lock" : "Unlock");
     if (ImGui::SmallButton(s_canvasUnlocked ? "Lock" : "Unlock")) {
         s_canvasUnlocked = !s_canvasUnlocked;
@@ -3166,7 +3335,7 @@ static gX_I0 tools_panel_actions(void) {
     ImGui::TextDisabled("undo/redo: Ctrl+Z / Ctrl+Y (moves, edits, add/remove)");
 
     ImGui::Separator();
-    ImGui::TextDisabled("Flat visual export: choose another path for authored CSS/script/tree/callbacks.");
+    ImGui::TextDisabled("Save writes markup; unrepresentable runtime modules refuse with an error.");
     ImGui::InputText("save path", s_savePath, sizeof(s_savePath));
     if (ImGui::Button("Save markup")) {
         tools_save_request();
@@ -4041,6 +4210,139 @@ extern "C" gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I302, reason="verify authored markup root, layout tree, display and onclick survive save/rebuild"]
+static gX_I32 tools_test_verify_authored(const gX_I8 *path) {
+    gX_I32 errors = 0;
+    gX_Markup saved = {0};
+    if (gX_GUI_Markup_Load(&saved, path) != 0) {
+        gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: load saved authored '%s'", path);
+        return 1;
+    }
+    if (strcmp((const char *)saved.name, "authored") != 0
+        || strcmp((const char *)saved.description, "nested") != 0
+        || strcmp((const char *)saved.css, "theme.css") != 0
+        || strcmp((const char *)saved.script, "demo.as") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: authored root metadata lost");
+        errors++;
+    }
+    const gX_MarkupElement *els = (const gX_MarkupElement *)saved.elements.data;
+    if (saved.elements.amount != 1 || !els) {
+        gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: authored root count %u",
+            (unsigned)saved.elements.amount);
+        errors++;
+    } else {
+        const gX_MarkupElement *root = &els[0];
+        if (strcmp((const char *)root->type, "container") != 0
+            || strcmp((const char *)root->name, "root") != 0
+            || strcmp((const char *)root->cssClass, "root-class") != 0
+            || strcmp((const char *)root->cssStyle, "color: red") != 0
+            || strcmp((const char *)root->texture, "missing.png") != 0
+            || strcmp((const char *)root->shader, "missing.frag") != 0
+            || strcmp((const char *)root->display, "flex-col") != 0
+            || strcmp((const char *)root->justify, "center") != 0
+            || strcmp((const char *)root->align, "end") != 0
+            || fabsf(root->gap - 0.5f) > 0.001f
+            || fabsf(root->padding[0] - 0.25f) > 0.001f
+            || fabsf(root->padding[1] - 0.5f) > 0.001f
+            || fabsf(root->padding[2] - 0.75f) > 0.001f
+            || fabsf(root->padding[3] - 1.0f) > 0.001f
+            || !root->wrap
+            || strcmp((const char *)root->onclick, "clicked") != 0
+            || root->children.amount != 1) {
+            gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: authored container fields lost");
+            errors++;
+        } else {
+            const gX_MarkupElement *kid =
+                (const gX_MarkupElement *)root->children.data;
+            if (!kid
+                || strcmp((const char *)kid->name, "label") != 0
+                || strcmp((const char *)kid->text, "hi") != 0
+                || strcmp((const char *)kid->onclick, "childClicked") != 0) {
+                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: authored child lost");
+                errors++;
+            }
+        }
+    }
+    gX_GUI_Canvas rebuilt = {0};
+    if (gX_GUI_Canvas_Load(&rebuilt) != 0) {
+        errors++;
+    } else {
+        rebuilt.canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        if (!gX_GUI_Markup_Build(&saved, &rebuilt)
+            || rebuilt.elements.amount != 2) {
+            gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: authored rebuild failed");
+            errors++;
+        } else {
+            const gX_GUI_Element *built =
+                (const gX_GUI_Element *)rebuilt.elements.data;
+            if (strcmp((const char *)rebuilt.markupCss, "theme.css") != 0
+                || strcmp((const char *)rebuilt.markupScript, "demo.as") != 0
+                || built[0].type != gX_GUI_ELEMENT_TYPE_CONTAINER
+                || built[0].textures.amount != 1 || !built[0].textures.data
+                || built[0].shaders.amount != 1 || !built[0].shaders.data) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: rebuilt authored metadata/layout/media lost");
+                errors++;
+            } else {
+                const gX_GUI_Element_Texture *tx =
+                    (const gX_GUI_Element_Texture *)built[0].textures.data;
+                const gX_GUI_Element_Shader *sh =
+                    (const gX_GUI_Element_Shader *)built[0].shaders.data;
+                if (strcmp((const char *)tx->texturePath, "missing.png") != 0
+                    || strcmp((const char *)sh->fragPath, "missing.frag") != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: rebuilt authored texture/shader paths lost");
+                    errors++;
+                }
+            }
+            if (built[0].layouts.amount != 1 || !built[0].layouts.data) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: rebuilt container layout missing");
+                errors++;
+            } else {
+                const gX_GUI_Element_Layout *layout =
+                    (const gX_GUI_Element_Layout *)built[0].layouts.data;
+                if (layout->display != gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL
+                    || layout->justify != gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER
+                    || layout->align != gX_GUI_ELEMENT_LAYOUT_ALIGN_END
+                    || fabsf(layout->gap - 0.5f) > 0.001f
+                    || fabsf(layout->padding[0] - 0.25f) > 0.001f
+                    || fabsf(layout->padding[1] - 0.5f) > 0.001f
+                    || fabsf(layout->padding[2] - 0.75f) > 0.001f
+                    || fabsf(layout->padding[3] - 1.0f) > 0.001f
+                    || !layout->wrap) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: rebuilt container layout lost");
+                    errors++;
+                }
+            }
+            gX_I8 handler[gX_GUI_ELEMENT_CALLBACK_CTX_MAX] = {0};
+            gX_I8 script[gX_GUI_ELEMENT_FORMAT_MAX] = {0};
+            if (!gX_GUI_Markup_OnClickInfo(&built[0], handler, sizeof(handler),
+                    script, sizeof(script))
+                || strcmp((const char *)handler, "clicked") != 0
+                || strcmp((const char *)script, "demo.as") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: rebuilt container onclick lost");
+                errors++;
+            }
+            memset(handler, 0, sizeof(handler));
+            memset(script, 0, sizeof(script));
+            if (!gX_GUI_Markup_OnClickInfo(&built[1], handler, sizeof(handler),
+                    script, sizeof(script))
+                || strcmp((const char *)handler, "childClicked") != 0
+                || strcmp((const char *)script, "demo.as") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: rebuilt child onclick lost");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(&rebuilt);
+    }
+    gX_GUI_Markup_Clear(&saved);
+    return errors;
+}
+
 extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
     gX_I32 errors = 0;
     gX_I8 authoredBuf[192], exportBuf[192], openedBuf[192], targetBuf[192], keepBuf[192];
@@ -4060,7 +4362,7 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
     remove((char *)targetPath);
     remove((char *)keepPath);
     const gX_I8 *authoredText = (const gX_I8 *)
-        "{\"name\":\"authored\",\"description\":\"nested\",\"css\":\"theme.css\",\"script\":\"demo.as\",\"templateID\":0,\"elements\":[{\"type\":\"panel\",\"name\":\"root\",\"onclick\":\"clicked\",\"children\":[{\"type\":\"text\",\"name\":\"label\",\"text\":\"hi\"}]}]}";
+        "{\"name\":\"authored\",\"description\":\"nested\",\"css\":\"theme.css\",\"script\":\"demo.as\",\"templateID\":0,\"elements\":[{\"type\":\"panel\",\"name\":\"root\",\"class\":\"root-class\",\"style\":\"color: red\",\"gx\":1,\"gy\":1,\"gw\":4,\"gh\":4,\"texture\":\"missing.png\",\"shader\":\"missing.frag\",\"display\":\"flex-col\",\"justify\":\"center\",\"align\":\"end\",\"gap\":0.5,\"paddingTop\":0.25,\"paddingRight\":0.5,\"paddingBottom\":0.75,\"paddingLeft\":1,\"wrap\":true,\"onclick\":\"clicked()\",\"children\":[{\"type\":\"text\",\"name\":\"label\",\"text\":\"hi\",\"onclick\":\"childClicked\"}]}]}";
     const gX_I8 *unchangedText = (const gX_I8 *)"KEEP-ORIGINAL-BYTES";
     if (!tools_test_write_text(authoredPath, authoredText)
         || !tools_test_write_text(targetPath, unchangedText)
@@ -4068,9 +4370,6 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
         gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: fixture write");
         return 1;
     }
-    gX_U8 beforeAuthored[512];
-    size_t beforeAuthoredLen = 0;
-    tools_test_file_bytes(authoredPath, beforeAuthored, sizeof(beforeAuthored), &beforeAuthoredLen);
     gX_U8 beforeTarget[128];
     size_t beforeTargetLen = 0;
     tools_test_file_bytes(targetPath, beforeTarget, sizeof(beforeTarget), &beforeTargetLen);
@@ -4148,39 +4447,13 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
                 tools_string_copy(t->text, sizeof(t->text), (const gX_I8 *)"flat export");
             }
             s_targetCanvas = 0;
-            tools_string_copy(s_markupPath, sizeof(s_markupPath), authoredPath);
             gX_I8 altAuthoredBuf[256];
             snprintf((char *)altAuthoredBuf, sizeof(altAuthoredBuf),
                 "/tmp/../tmp/gx_test_%ld_editor_authored.json", (long)getpid());
-            //[ai: idea=GX-I300, reason="normalized path identity must still detect authored in-place save"]
-            tools_string_copy(s_savePath, sizeof(s_savePath), altAuthoredBuf);
-            s_saveErrorOpen = 0;
-            if (gX_Tools_Editor_SaveSnapshot() == 0) {
-                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: scripted in-place save succeeded");
-                errors++;
-            }
-            gX_U8 afterAuthored[512];
-            size_t afterAuthoredLen = 0;
-            tools_test_file_bytes(authoredPath, afterAuthored, sizeof(afterAuthored), &afterAuthoredLen);
-            if (afterAuthoredLen != beforeAuthoredLen
-                || memcmp(afterAuthored, beforeAuthored, beforeAuthoredLen) != 0) {
-                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: scripted original bytes changed");
-                errors++;
-            }
-            if (!strstr((const char *)s_saveError, "in-place save refused")
-                && !strstr((const char *)s_saveError, "visual snapshot")) {
-                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: refusal error message missing");
-                errors++;
-            }
-            s_saveErrorOpen = 0;
-            tools_save_request();
-            if (s_saveErrorOpen != 1) {
-                gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: interactive refusal did not open error UI");
-                errors++;
-            }
-            s_saveErrorOpen = 0;
+            tools_string_copy(s_markupPath, sizeof(s_markupPath), authoredPath);
             tools_string_copy(s_savePath, sizeof(s_savePath), exportPath);
             s_guiDirty = 1;
+            s_saveErrorOpen = 0;
             if (gX_Tools_Editor_SaveSnapshot() != 0) {
                 gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: visual export to separate path failed");
                 errors++;
@@ -4309,6 +4582,73 @@ extern "C" gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0) {
             if (s_saveErrorOpen != 1 || afterKeepLen != beforeTargetLen
                 || memcmp(afterKeep, beforeTarget, beforeTargetLen) != 0) {
                 gX_TraceLog(gX_LOG_INFO, "SAVE ISOLATION FAIL: 129-element capture overwrote file or hid error");
+                errors++;
+            }
+            s_saveErrorOpen = 0;
+            //[ai: idea=GX-I302, reason="authored in-place and separate-path saves preserve css/script/tree/callbacks/display"]
+            if (gX_GUI_Canvas_Clear(mock) != 0) errors++;
+            if (gX_Heap_SetMax(&mock->elements,
+                    gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS) != 0) errors++;
+            mock->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+            {
+                gX_Markup authored = {0};
+                if (gX_GUI_Markup_Load(&authored, authoredPath) != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: authored fixture did not load");
+                    errors++;
+                } else if (!gX_GUI_Markup_Build(&authored, mock)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: authored fixture did not build");
+                    errors++;
+                }
+                gX_GUI_Markup_Clear(&authored);
+            }
+            tools_string_copy(s_markupPath, sizeof(s_markupPath), authoredPath);
+            tools_string_copy(s_savePath, sizeof(s_savePath), exportPath);
+            s_guiDirty = 1;
+            s_saveError[0] = '\0';
+            if (gX_Tools_Editor_SaveSnapshot() != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: authored export to separate path failed");
+                errors++;
+            } else {
+                if (s_guiDirty != 1
+                    || strcmp((const char *)s_markupPath,
+                        (const char *)authoredPath) != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: authored export cleared dirty or replaced document");
+                    errors++;
+                }
+                errors += tools_test_verify_authored(exportPath);
+            }
+            tools_string_copy(s_savePath, sizeof(s_savePath), altAuthoredBuf);
+            s_guiDirty = 1;
+            s_saveError[0] = '\0';
+            if (gX_Tools_Editor_SaveSnapshot() != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SAVE ISOLATION FAIL: authored in-place save failed: %s",
+                    (const char *)s_saveError);
+                errors++;
+            } else {
+                if (s_guiDirty != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: authored in-place save did not clear dirty");
+                    errors++;
+                }
+                errors += tools_test_verify_authored(authoredPath);
+            }
+            s_saveError[0] = '\0';
+            if (tools_test_write_text(authoredPath,
+                    (const gX_I8 *)"{\"elements\":[")) {
+                tools_string_copy(s_savePath, sizeof(s_savePath), authoredPath);
+                if (gX_Tools_Editor_SaveSnapshot() == 0
+                    || !strstr((const char *)s_saveError,
+                        "cannot verify authored markup")) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SAVE ISOLATION FAIL: malformed authored target was not refused");
+                    errors++;
+                }
+            } else {
                 errors++;
             }
             s_saveErrorOpen = 0;
@@ -5878,7 +6218,7 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
             ImGui::TextWrapped("2. Drag to move (8px snap, View menu toggles). Grab the white squares to resize.");
             ImGui::TextWrapped("3. Recolor + tweak on the right. Sliders type numbers; colors open the picker.");
             ImGui::TextWrapped("4. Add / Duplicate / Remove below the list. Remove asks first; undo restores.");
-            ImGui::TextWrapped("5. Save writes a flat visual snapshot (overwrite asks unless it is the opened file; authored CSS/script/tree refuses in-place — use another path).");
+            ImGui::TextWrapped("5. Save writes markup (nested tree/CSS/script/callbacks, overlay asks unless it is the opened file).");
             ImGui::SeparatorText("keys");
             ImGui::Text("arrows nudge (Shift = x8) - Del remove - Ctrl+D duplicate");
             ImGui::Text("Ctrl+Z / Ctrl+Y undo value edits - Ctrl+S save - Esc deselect - F1 guide");

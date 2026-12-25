@@ -113,6 +113,9 @@ gX_I32 gX_GUI_Canvas_Load(gX_GUI_Canvas *canvas) {
     canvas->canvasBox = (gX_Rectangle){0.0f, 0.0f, (gX_F32)maindata.screenWidth, (gX_F32)maindata.screenHeight};
     canvas->clipRect = (gX_Rectangle){0, 0, 0, 0}; // disabled by default
     canvas->editLock = 0; //opencode: heap slots recycle — never inherit a lock
+    //[ai: idea=GX-I302, reason="fresh canvases must not inherit authored markup paths"]
+    canvas->markupCss[0] = '\0';
+    canvas->markupScript[0] = '\0';
     canvas->buffer.loadingState = (gX_LoadingState){0};
     //opencode: buffer dimensions set just before creation in Update (from current canvasBox)
     if (!(canvas->state.doNotLoadBuffer)) canvas->buffer.loadingState.load = true;
@@ -198,6 +201,9 @@ gX_I32 gX_GUI_Canvas_Clear(gX_GUI_Canvas *canvas) {
     canvas->canvasScale = (gX_F32v2){1,1};
     canvas->canvasAngle = 0.0f;
     canvas->clipRect = (gX_Rectangle){0,0,0,0};
+    //[ai: idea=GX-I302, reason="clearing a canvas drops its authored markup root identity"]
+    canvas->markupCss[0] = '\0';
+    canvas->markupScript[0] = '\0';
     
     gX_TRACELOG_EPILOGUE_MODULE(gX_LOG_MODULE_GUI, gX_LOG_TRACE,"Clearing done")
     return errors;

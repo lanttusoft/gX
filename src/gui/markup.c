@@ -52,7 +52,8 @@
 // schema — element fields (shared by root + nested children heaps)
 //=============================================================================
 
-#define GX_MARKUP_ELEMENT_FIELD_COUNT 52
+//[ai: idea=GX-I302, reason="extend the markup element schema with container layout and onclick recovery"]
+#define GX_MARKUP_ELEMENT_FIELD_COUNT 60
 
 static gX_U32 gX_MarkupElement_Children_Count(gX_I0 *base) {
     gX_MarkupElement *e = (gX_MarkupElement*)base;
@@ -161,6 +162,15 @@ static gX_SchemaField gX_markupElementFields[GX_MARKUP_ELEMENT_FIELD_COUNT] = {
     GX_SCHEMA_STRING("texture",gX_MarkupElement, texture),
     GX_SCHEMA_STRING("shader", gX_MarkupElement, shader),
     GX_SCHEMA_STRING("display",gX_MarkupElement, display),
+    //[ai: idea=GX-I302, reason="persist container layout properties edited in the GUI editor"]
+    GX_SCHEMA_STRING_EMPTY("justify", gX_MarkupElement, justify),
+    GX_SCHEMA_STRING_EMPTY("align", gX_MarkupElement, align),
+    GX_SCHEMA_F32_DEF("gap", gX_MarkupElement, gap, 0.0),
+    GX_SCHEMA_F32_DEF("paddingTop", gX_MarkupElement, padding[0], 0.0),
+    GX_SCHEMA_F32_DEF("paddingRight", gX_MarkupElement, padding[1], 0.0),
+    GX_SCHEMA_F32_DEF("paddingBottom", gX_MarkupElement, padding[2], 0.0),
+    GX_SCHEMA_F32_DEF("paddingLeft", gX_MarkupElement, padding[3], 0.0),
+    GX_SCHEMA_BOOL_DEF("wrap", gX_MarkupElement, wrap, 0),
     GX_SCHEMA_U32("layer",     gX_MarkupElement, layer),
     GX_SCHEMA_BOOL("visible",  gX_MarkupElement, visible),
     GX_SCHEMA_BOOL("centerX",  gX_MarkupElement, centerX),
@@ -327,6 +337,43 @@ static gX_I0 gX_Markup_BindOnClick(gX_GUI_Element *element, const gX_I8 *scriptP
         "MARKUP: onclick '%s' could not resolve owner data", funcName);
 }
 
+//[ai: idea=GX-I302, reason="recover the authored onclick handler and script from a live markup callback"]
+gX_I1 gX_GUI_Markup_OnClickInfo(const gX_GUI_Element *element,
+    gX_I8 *handler, gX_U32 handlerCapacity,
+    gX_I8 *script, gX_U32 scriptCapacity) {
+    if (handler && handlerCapacity) handler[0] = '\0';
+    if (script && scriptCapacity) script[0] = '\0';
+    if (!element || element->datas.amount == 0 || !element->datas.data) return 0;
+    const gX_GUI_Element_Data *datas =
+        (const gX_GUI_Element_Data *)element->datas.data;
+    for (gX_U32 i = 0; i < element->datas.amount; i++) {
+        if (element->datas.meta && !element->datas.meta[i].USED) continue;
+        const gX_GUI_Element_Data *data = &datas[i];
+        if (!data->isFunctionPtr || !data->funcPtr
+            || data->funcPtr != gX_Markup_OnClick_Script) continue;
+        const gX_I8 *rawHandler = (const gX_I8 *)data->callbackCtx.bytes;
+        if (handler && handlerCapacity) {
+            gX_U32 len = 0;
+            while (len + 1 < handlerCapacity
+                && len < sizeof(data->callbackCtx.bytes) && rawHandler[len]) {
+                handler[len] = rawHandler[len];
+                len++;
+            }
+            handler[len] = '\0';
+        }
+        if (script && scriptCapacity) {
+            gX_U32 len = 0;
+            while (len + 1 < scriptCapacity && data->format[len]) {
+                script[len] = data->format[len];
+                len++;
+            }
+            script[len] = '\0';
+        }
+        return 1;
+    }
+    return 0;
+}
+
 //=============================================================================
 // build — markup tree → element builder
 //=============================================================================
@@ -334,15 +381,20 @@ static gX_I0 gX_Markup_BindOnClick(gX_GUI_Element *element, const gX_I8 *scriptP
 //opencode: case-insensitive type match — editor snapshots write the enum
 //   strings (BUTTON/PANEL/LABEL), hand-authored markup uses lowercase; both
 //   must select the same widget path.
+static gX_I1 gX_Markup_StringIs(const gX_I8 *value, const gX_I8 *t) {
+    if (!value || !t) return 0;
+    for (gX_U32 i = 0; t[i]; i++) {
+        gX_I8 c = value[i];
+        if (c >= 'A' && c <= 'Z') c = (gX_I8)(c + ('a' - 'A'));
+        if (c != t[i]) return 0;
+    }
+    return value[strlen(t)] == '\0';
+}
+
 static gX_I1 gX_Markup_TypeIs(const gX_MarkupElement *e, const gX_I8 *t) {
     if (!e) return false;
     if (e->type[0] == '\0') return true;
-    for (gX_U32 i = 0; t[i]; i++) {
-        gX_I8 c = e->type[i];
-        if (c >= 'A' && c <= 'Z') c = (gX_I8)(c + ('a' - 'A'));
-        if (c != t[i]) return false;
-    }
-    return e->type[strlen(t)] == '\0';
+    return gX_Markup_StringIs(e->type, t);
 }
 
 static gX_I8 gX_markupBuildScriptPath[128] = {0};
@@ -404,11 +456,91 @@ static gX_I0 gX_Markup_ApplyVisual(gX_MarkupElement *e,
     }
 }
 
+//[ai: idea=GX-I302, reason="apply authored container layout properties during markup build"]
+static gX_I0 gX_Markup_ApplyLayout(gX_MarkupElement *e, gX_GUI_Builder *b) {
+    if (!e || !b || !b->curLayout) return;
+    if (e->display[0]) {
+        if (gX_Markup_StringIs(e->display, "row")
+            || gX_Markup_StringIs(e->display, "flex-row"))
+            gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW);
+        else if (gX_Markup_StringIs(e->display, "flex-col")
+            || gX_Markup_StringIs(e->display, "flex-column"))
+            gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL);
+        else
+            gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_BLOCK);
+    }
+    if (e->justify[0]) {
+        gX_I32 justify = gX_GUI_ELEMENT_LAYOUT_JUSTIFY_START;
+        if (gX_Markup_StringIs(e->justify, "center"))
+            justify = gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER;
+        else if (gX_Markup_StringIs(e->justify, "end"))
+            justify = gX_GUI_ELEMENT_LAYOUT_JUSTIFY_END;
+        else if (gX_Markup_StringIs(e->justify, "space-between")
+            || gX_Markup_StringIs(e->justify, "space_between"))
+            justify = gX_GUI_ELEMENT_LAYOUT_JUSTIFY_SPACE_BETWEEN;
+        gX_GUI_Builder_Layout_Justify(b, justify);
+    }
+    if (e->align[0]) {
+        gX_I32 align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+        if (gX_Markup_StringIs(e->align, "start"))
+            align = gX_GUI_ELEMENT_LAYOUT_ALIGN_START;
+        else if (gX_Markup_StringIs(e->align, "center"))
+            align = gX_GUI_ELEMENT_LAYOUT_ALIGN_CENTER;
+        else if (gX_Markup_StringIs(e->align, "end"))
+            align = gX_GUI_ELEMENT_LAYOUT_ALIGN_END;
+        gX_GUI_Builder_Layout_Align(b, align);
+    }
+    gX_GUI_Builder_Layout_Gap(b, e->gap);
+    gX_GUI_Builder_Layout_Padding(b, e->padding[0], e->padding[1],
+        e->padding[2], e->padding[3]);
+    gX_GUI_Builder_Layout_Wrap(b, e->wrap ? 1 : 0);
+}
+
+//[ai: idea=GX-I302, reason="share shader/text/texture/onclick/visual build between leaves and containers"]
+static gX_I0 gX_Markup_BuildContent(gX_MarkupElement *e, gX_GUI_Builder *b) {
+    if (!e || !b || !b->currentElement) return;
+    if (e->shader[0]) {
+        gX_GUI_Builder_Shader_Begin(b);
+            gX_GUI_Builder_Shader_Frag(b, e->shader);
+            gX_GUI_Builder_Shader_Draw(b, false);
+        gX_GUI_Builder_Shader_End(b);
+    }
+    if (e->textPresent || e->text[0]) {
+        gX_GUI_Builder_Text_Begin(b);
+            gX_GUI_Builder_Text_Set(b, e->text);
+            if (e->fontSize > 0.0f) gX_GUI_Builder_Text_FontSize(b, e->fontSize);
+            if (e->textPresent) {
+                gX_GUI_Builder_Text_Color(b, e->textColor);
+                gX_GUI_Builder_Text_Offset(b, e->textOffsetX, e->textOffsetY);
+                gX_GUI_Builder_Text_Spacing(b, e->textSpacing);
+                gX_GUI_Builder_Text_LineSpacing(b, e->textLineSpacing);
+                gX_GUI_Builder_Text_Wrap(b, e->textWrap);
+                gX_GUI_Builder_Text_Sdf(b, e->textSdf);
+                gX_GUI_Builder_Text_AutoShrink(b, e->textAutoShrink);
+                gX_GUI_Builder_Text_Draw(b, e->textDraw);
+            }
+            if (e->centerX) b->currentElement->stateRendering.TEXT_CENTER_X = true;
+            if (e->centerY) b->currentElement->stateRendering.TEXT_CENTER_Y = true;
+        gX_GUI_Builder_Text_End(b);
+    }
+    if (e->texture[0]) {
+        gX_GUI_Builder_Texture_Begin(b);
+            gX_GUI_Builder_Texture_File(b, e->texture);
+            if (e->shader[0]) gX_GUI_Builder_Texture_Shader(b, 0);
+        gX_GUI_Builder_Texture_End(b);
+    }
+    if (e->onclick[0]) {
+        gX_Markup_BindOnClick(b->currentElement, gX_markupBuildScriptPath, e->onclick);
+    }
+    gX_Markup_ApplyVisual(e, b->currentElement);
+}
+
 static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
     gX_GUI_Builder *b, gX_I1 parentVisible) {
     if (!e) return 0;
     gX_I1 visible = parentVisible && e->visible;
-    gX_I1 isContainer = (e->children.amount > 0);
+    gX_I1 isContainer = (e->children.amount > 0)
+        || gX_Markup_TypeIs(e, "container");
     
     if (isContainer) {
         //opencode: containers are layout elements — Layout_Begin creates the
@@ -430,15 +562,8 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
             || e->color.r != 0 || e->color.g != 0 || e->color.b != 0 || e->color.a != 0) {
             ce->color = e->color;
         }
-        gX_Markup_ApplyVisual(e, ce);
-        if (e->display[0]) {
-            if (strcmp(e->display, "row") == 0 || strcmp(e->display, "flex-row") == 0)
-                gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW);
-            else if (strcmp(e->display, "flex-col") == 0 || strcmp(e->display, "flex-column") == 0)
-                gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL);
-            else
-                gX_GUI_Builder_Layout_Display(b, gX_GUI_ELEMENT_LAYOUT_DISPLAY_BLOCK);
-        }
+        gX_Markup_ApplyLayout(e, b);
+        gX_Markup_BuildContent(e, b);
         gX_MarkupElement *kids = e->children.data;
         gX_I1 ok = 1;
         for (gX_U32 k = 0; k < e->children.amount; k++) {
@@ -484,47 +609,7 @@ static gX_I1 gX_GUI_Markup_BuildElement(gX_MarkupElement *e,
         b->currentElement->type = gX_GUI_ELEMENT_TYPE_RECT;
     }
     
-    //opencode: shader module (before texture so shader-index wiring works)
-    if (e->shader[0]) {
-        gX_GUI_Builder_Shader_Begin(b);
-            gX_GUI_Builder_Shader_Frag(b, e->shader);
-            gX_GUI_Builder_Shader_Draw(b, false);
-        gX_GUI_Builder_Shader_End(b);
-    }
-    
-    //opencode: text content (explicit text module can legitimately be empty)
-    if (e->textPresent || e->text[0]) {
-        gX_GUI_Builder_Text_Begin(b);
-            gX_GUI_Builder_Text_Set(b, e->text);
-            if (e->fontSize > 0.0f) gX_GUI_Builder_Text_FontSize(b, e->fontSize);
-            if (e->textPresent) {
-                gX_GUI_Builder_Text_Color(b, e->textColor);
-                gX_GUI_Builder_Text_Offset(b, e->textOffsetX, e->textOffsetY);
-                gX_GUI_Builder_Text_Spacing(b, e->textSpacing);
-                gX_GUI_Builder_Text_LineSpacing(b, e->textLineSpacing);
-                gX_GUI_Builder_Text_Wrap(b, e->textWrap);
-                gX_GUI_Builder_Text_Sdf(b, e->textSdf);
-                gX_GUI_Builder_Text_AutoShrink(b, e->textAutoShrink);
-                gX_GUI_Builder_Text_Draw(b, e->textDraw);
-            }
-            if (e->centerX) b->currentElement->stateRendering.TEXT_CENTER_X = true;
-            if (e->centerY) b->currentElement->stateRendering.TEXT_CENTER_Y = true;
-        gX_GUI_Builder_Text_End(b);
-    }
-    
-    //opencode: texture
-    if (e->texture[0]) {
-        gX_GUI_Builder_Texture_Begin(b);
-            gX_GUI_Builder_Texture_File(b, e->texture);
-            if (e->shader[0]) gX_GUI_Builder_Texture_Shader(b, 0);
-        gX_GUI_Builder_Texture_End(b);
-    }
-    
-    //opencode: onclick handler — bind to the markup's companion script
-    if (e->onclick[0]) {
-        gX_Markup_BindOnClick(b->currentElement, gX_markupBuildScriptPath, e->onclick);
-    }
-    gX_Markup_ApplyVisual(e, b->currentElement);
+    gX_Markup_BuildContent(e, b);
     
     gX_GUI_Builder_Element_End(b);
     return 1;
@@ -558,6 +643,16 @@ gX_I1 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas) {
         markup->name[0] ? markup->name : "Markup",
         markup->description, templateID);
     
+    //[ai: idea=GX-I302, reason="retain authored root css/script paths even if the stylesheet load fails"]
+    canvas->markupCss[0] = '\0';
+    canvas->markupScript[0] = '\0';
+    if (markup->css[0])
+        snprintf((char *)canvas->markupCss, sizeof(canvas->markupCss),
+            "%s", (const char *)markup->css);
+    if (markup->script[0])
+        snprintf((char *)canvas->markupScript, sizeof(canvas->markupScript),
+            "%s", (const char *)markup->script);
+
     //opencode: reset script path before the tree walks build; callback payloads
     //   are copied into each owning element's data module.
     memset(gX_markupBuildScriptPath, 0, sizeof(gX_markupBuildScriptPath));
@@ -681,6 +776,9 @@ static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
     canvas->templateID = staged.templateID;
     memcpy(canvas->cssSheets, staged.cssSheets, sizeof(canvas->cssSheets));
     canvas->cssSheetCount = staged.cssSheetCount;
+    //[ai: idea=GX-I302, reason="staged markup reloads keep authored root css/script metadata"]
+    memcpy(canvas->markupCss, staged.markupCss, sizeof(canvas->markupCss));
+    memcpy(canvas->markupScript, staged.markupScript, sizeof(canvas->markupScript));
     gX_GUI_Element *rows = (gX_GUI_Element *)canvas->elements.data;
     gX_TraceLog(gX_LOG_INFO,
         "MARKUP: build canvas=%d elements=%u first=%s",

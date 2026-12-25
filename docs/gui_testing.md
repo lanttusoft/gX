@@ -67,12 +67,15 @@ Headless regressions pin persistence and failure behavior:
   field (text module values, transform, state/render flags, margins, flex,
   tag, corner radius, description) round-trips through presence-gated markup
   fields at fractional grid coordinates; snapshot capture fails cleanly instead
-  of truncating; authored CSS/script/nested/callback markup refuses a lossy
-  in-place save (original bytes unchanged, visible error, normalized path
-  identity) and supports a flat visual export to a separate path while
-  unsaveable multi-text/negative/zero-size inputs refuse without touching the
-  file; exports to another path keep the opened document dirty; every
-  interactive save action shares the overwrite request and error dialog; and
+  of truncating; authored CSS/script/nested/callback/display/layout markup
+  round-trips through in-place and separate-path saves (root metadata survives
+  even when a stylesheet cannot load, container layout and onclick callbacks
+  survive build/snapshot/rebuild, nested grandchildren rebuild, and missing
+  texture/shader paths stay stable), while unsupported runtime modules,
+  multi-text, negative/zero-size geometry and unverifiable/malformed authored
+  targets refuse without touching the file; exports to another path keep the
+  opened document dirty; every interactive save action shares the overwrite
+  request and error dialog; and
   undo/redo history is bound to its canvas and build generation, cancels
   active drags and excludes transient solo visibility from snapshots; markup
   loads reject totals over 128, depth 9, or 33 children and staged template

@@ -184,6 +184,12 @@ static gX_I8 *gX_GUI_CSS_ReadFile(const gX_I8 *path, gX_I32 *outLen) {
     return buf;
 }
 
+//[ai: idea=GX-I302, reason="expose stable sheet paths for lossless markup snapshots"]
+const gX_I8 *gX_GUI_CSS_GetSheetPath(gX_I32 index) {
+    if (index < 0 || (gX_U32)index >= g_cssSheetCount) return NULL;
+    return g_cssSheets[index].path;
+}
+
 gX_I32 gX_GUI_CSS_LoadSheet(const gX_I8 *path) {
     if (!path || !path[0]) return -1;
     for (gX_U32 i = 0; i < g_cssSheetCount; i++) {

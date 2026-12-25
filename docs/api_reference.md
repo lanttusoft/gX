@@ -732,7 +732,14 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   bitmasks, margins/flex, tag and corner radius; presence flags
   (`textPresent`, `transformPresent`, `statePresent`, `renderPresent`,
   `colorPresent`, `extrasPresent`) keep explicit false/zero/empty values
-  lossless while old markup retains defaults
+  lossless while old markup retains defaults. Container layout properties
+  (`display`, `justify`, `align`, `gap`, `paddingTop/Right/Bottom/Left`,
+  `wrap`) round-trip with default-skipped fields; canvas root `markupCss` and
+  `markupScript` retain authored paths even when a stylesheet cannot load;
+  `gX_GUI_Markup_OnClickInfo` recovers an authored handler/script from a live
+  markup callback; `gX_GUI_CSS_GetSheetPath` exposes a cached sheet path; and
+  builder texture/shader path fields keep missing resource paths stable so
+  editor saves can preserve them
 - `gX_GUI_Template_*` — registry (Example/Demo/Demo2/Scene/EscapeMenu/
   Message/DebugDisplay)
 - `gX_GUI_OnClick` / `gX_Widget_*` — click callbacks

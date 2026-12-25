@@ -88,6 +88,9 @@ typedef struct gX_GUI_Canvas {
     //   global sheet registry; attached by gX_GUI_Builder_CSS at build time)
     gX_I32  cssSheets[gX_GUI_CSS_MAX_CANVAS_SHEETS];
     gX_U32  cssSheetCount;
+    //[ai: idea=GX-I302, reason="remember authored markup root css and script paths even when the CSS file cannot load"]
+    gX_I8   markupCss[128];
+    gX_I8   markupScript[128];
     
     gX_RenderTexture_Wrapper buffer;
 

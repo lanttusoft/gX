@@ -461,22 +461,22 @@ def main():
         require(len(host_redo_saved.get("elements", [])) == 5,
             "host-redo: saved file did not reflect the redone add")
 
-        #ai: GUI-H2 regression — authored nested markup refuses in-place save,
-        #   keeps original bytes, and reports a visible error.
+        #ai: GX-I302 authored-markup preservation — nested tree, CSS/script,
+        #   display/layout, and onclick callbacks survive in-place save.
         nested_path = Path(temporary.name) / "nested-authored.json"
         nested_shots = Path(temporary.name) / "nested-shots"
         nested_shots.mkdir()
         nested_payload = {
             "name": "nested_authored",
-            "description": "GUI-H2 refusal fixture",
-            "css": "",
-            "script": "",
+            "description": "GX-I302 authored preservation fixture",
+            "css": "resources/style/guitester.css",
+            "script": "resources/script/hello.as",
             "templateID": 0,
             "elements": [{
                 "type": "panel",
                 "name": "root",
-                "class": "",
-                "style": "",
+                "class": "root-class",
+                "style": "color: red",
                 "gx": 0,
                 "gy": 0,
                 "gw": 4,
@@ -487,11 +487,19 @@ def main():
                 "texture": "",
                 "shader": "",
                 "display": "flex-col",
+                "justify": "center",
+                "align": "end",
+                "gap": 0.5,
+                "paddingTop": 0.25,
+                "paddingRight": 0.5,
+                "paddingBottom": 0.75,
+                "paddingLeft": 1.0,
+                "wrap": True,
                 "layer": 0,
                 "visible": True,
                 "centerX": False,
                 "centerY": False,
-                "onclick": "",
+                "onclick": "rootClicked",
                 "children": [{
                     "type": "text",
                     "name": "child",
@@ -511,8 +519,50 @@ def main():
                     "visible": True,
                     "centerX": False,
                     "centerY": False,
-                    "onclick": "",
+                    "onclick": "childClicked",
                     "children": [],
+                }, {
+                    "type": "panel",
+                    "name": "inner",
+                    "class": "",
+                    "style": "",
+                    "gx": 0,
+                    "gy": 1,
+                    "gw": 4,
+                    "gh": 1,
+                    "color": [10, 20, 30, 255],
+                    "text": "",
+                    "fontSize": 0,
+                    "texture": "",
+                    "shader": "",
+                    "display": "flex-row",
+                    "layer": 0,
+                    "visible": True,
+                    "centerX": False,
+                    "centerY": False,
+                    "onclick": "",
+                    "children": [{
+                        "type": "text",
+                        "name": "grandchild",
+                        "class": "",
+                        "style": "",
+                        "gx": 0,
+                        "gy": 0,
+                        "gw": 4,
+                        "gh": 1,
+                        "color": [255, 255, 255, 255],
+                        "text": "Grandchild",
+                        "fontSize": 12,
+                        "texture": "",
+                        "shader": "",
+                        "display": "",
+                        "layer": 0,
+                        "visible": True,
+                        "centerX": False,
+                        "centerY": False,
+                        "onclick": "",
+                        "children": [],
+                    }],
                 }],
             }],
         }
@@ -521,10 +571,50 @@ def main():
         nested_before = nested_path.read_bytes()
         nested_log = run_tools_actions(nested_path, nested_shots,
             "1.0 key 83 0 1")
-        require("in-place save refused" in nested_log,
-            "authored nested markup did not refuse in-place save")
-        require(nested_path.read_bytes() == nested_before,
-            "authored nested markup was modified by refused in-place save")
+        require(f"Tools: markup saved '{nested_path}'" in nested_log,
+            "authored nested markup did not save in place")
+        require("in-place save refused" not in nested_log,
+            "authored nested markup was still refused in place")
+        require(nested_path.read_bytes() != nested_before,
+            "authored nested markup save did not update the file")
+        nested_saved = json.loads(nested_path.read_text(encoding="utf-8"))
+        require(nested_saved.get("css") == "resources/style/guitester.css"
+            and nested_saved.get("script") == "resources/script/hello.as",
+            "authored save lost root css/script paths")
+        require(len(nested_saved.get("elements", [])) == 1,
+            "authored save did not keep one root element")
+        nested_root = nested_saved["elements"][0]
+        require(nested_root.get("name") == "root"
+            and nested_root.get("class") == "root-class"
+            and nested_root.get("style") == "color: red"
+            and nested_root.get("display") == "flex-col"
+            and nested_root.get("justify") == "center"
+            and nested_root.get("align") == "end"
+            and abs(nested_root.get("gap", 0) - 0.5) < 1e-4
+            and abs(nested_root.get("paddingTop", 0) - 0.25) < 1e-4
+            and abs(nested_root.get("paddingRight", 0) - 0.5) < 1e-4
+            and abs(nested_root.get("paddingBottom", 0) - 0.75) < 1e-4
+            and abs(nested_root.get("paddingLeft", 0) - 1.0) < 1e-4
+            and nested_root.get("wrap") is True
+            and nested_root.get("onclick") == "rootClicked",
+            "authored save lost root layout/display/onclick fields")
+        nested_children = nested_root.get("children", [])
+        require(len(nested_children) == 2,
+            "authored save lost nested children structure")
+        nested_child = next((c for c in nested_children
+            if c.get("name") == "child"), None)
+        nested_inner = next((c for c in nested_children
+            if c.get("name") == "inner"), None)
+        require(nested_child is not None
+            and nested_child.get("text") == "Nested child"
+            and nested_child.get("onclick") == "childClicked",
+            "authored save lost child text/onclick")
+        require(nested_inner is not None
+            and nested_inner.get("display") == "flex-row"
+            and len(nested_inner.get("children", [])) == 1
+            and nested_inner["children"][0].get("name") == "grandchild"
+            and nested_inner["children"][0].get("text") == "Grandchild",
+            "authored save lost nested container/grandchild tree")
 
         probe = ROOT / "resources/tools/gui_editor_guard_probe.json"
         probe.unlink(missing_ok=True)
@@ -540,8 +630,8 @@ def main():
             probe.unlink(missing_ok=True)
 
         print("GUI_EDITOR_CHECK: PASS open/save, tour, add, remove+undo, "
-              "workflow reopen, host commands, authored-refusal, and "
-              "shipped-markup harness guard")
+              "workflow reopen, host commands, authored-markup preservation, "
+              "and shipped-markup harness guard")
         return 0
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
         print(f"GUI_EDITOR_CHECK: FAIL — {error}", file=sys.stderr)

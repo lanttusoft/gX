@@ -6552,9 +6552,21 @@ static gX_I32 gX_Tests_GUI_MarkupOwnership(gX_I0)
 
     if (!gX_Test_Markup_Init(&nested, 1)) return 1;
     snprintf(nested.script, sizeof(nested.script), "%s", "nested.as");
+    //[ai: idea=GX-I302, reason="root metadata, container layout and container onclick survive markup build"]
+    snprintf(nested.css, sizeof(nested.css), "%s", "nested-unloaded.css");
 
     gX_MarkupElement *root = nested.elements.data;
     snprintf(root[0].type, sizeof(root[0].type), "%s", "container");
+    snprintf(root[0].display, sizeof(root[0].display), "%s", "flex-row");
+    snprintf(root[0].justify, sizeof(root[0].justify), "%s", "center");
+    snprintf(root[0].align, sizeof(root[0].align), "%s", "end");
+    root[0].gap = 1.5f;
+    root[0].padding[0] = 0.25f;
+    root[0].padding[1] = 0.5f;
+    root[0].padding[2] = 0.75f;
+    root[0].padding[3] = 1.0f;
+    root[0].wrap = 1;
+    snprintf(root[0].onclick, sizeof(root[0].onclick), "%s", "RootHandler()");
     root[0].visible = false;
     if (!gX_Test_MarkupHeap_Init(&root[0].children,
         sizeof(gX_MarkupElement), 2)) {
@@ -6587,6 +6599,40 @@ static gX_I32 gX_Tests_GUI_MarkupOwnership(gX_I0)
         || elements[0].visible || elements[1].visible || elements[2].visible) {
         gX_TraceLog(gX_LOG_INFO,
             "GUI MARKUP OWNERSHIP FAIL: nested shape or inherited visibility");
+        errors++;
+    }
+    //[ai: idea=GX-I302, reason="markup build preserves root paths, container layout and container callbacks"]
+    if (strcmp((const char *)canvasA.markupCss, "nested-unloaded.css") != 0
+        || strcmp((const char *)canvasA.markupScript, "nested.as") != 0
+        || elements[0].layouts.amount != 1 || !elements[0].layouts.data) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI MARKUP OWNERSHIP FAIL: root metadata or container layout missing");
+        errors++;
+    } else {
+        const gX_GUI_Element_Layout *rootLayout =
+            (const gX_GUI_Element_Layout *)elements[0].layouts.data;
+        if (rootLayout->display != gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW
+            || rootLayout->justify != gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER
+            || rootLayout->align != gX_GUI_ELEMENT_LAYOUT_ALIGN_END
+            || fabsf(rootLayout->gap - 1.5f) > 0.001f
+            || fabsf(rootLayout->padding[0] - 0.25f) > 0.001f
+            || fabsf(rootLayout->padding[1] - 0.5f) > 0.001f
+            || fabsf(rootLayout->padding[2] - 0.75f) > 0.001f
+            || fabsf(rootLayout->padding[3] - 1.0f) > 0.001f
+            || !rootLayout->wrap) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MARKUP OWNERSHIP FAIL: container layout values lost");
+            errors++;
+        }
+    }
+    gX_I8 rootHandler[gX_GUI_ELEMENT_CALLBACK_CTX_MAX] = {0};
+    gX_I8 rootScript[gX_GUI_ELEMENT_FORMAT_MAX] = {0};
+    if (!gX_GUI_Markup_OnClickInfo(&elements[0], rootHandler, sizeof(rootHandler),
+            rootScript, sizeof(rootScript))
+        || strcmp((const char *)rootHandler, "RootHandler") != 0
+        || strcmp((const char *)rootScript, "nested.as") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI MARKUP OWNERSHIP FAIL: container onclick not bound/recoverable");
         errors++;
     }
 

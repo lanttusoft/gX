@@ -79,6 +79,12 @@ typedef struct gX_MarkupElement {
     gX_I8   texture[128];    // texture file path (texture type)
     gX_I8   shader[128];     // shader frag file (shader type / shader-index)
     gX_I8   display[16];     // container display: block/flex-row/flex-col
+    //[ai: idea=GX-I302, reason="preserve live container layout settings across editor saves"]
+    gX_I8   justify[16];     // container justify: start/center/end/space-between
+    gX_I8   align[16];       // container align: start/center/end/stretch
+    gX_F32  gap;             // container gap (grid units)
+    gX_F32  padding[4];      // container padding: top, right, bottom, left (grid units)
+    gX_I1   wrap;            // container flex wrap
     gX_U32  layer;
     gX_I1   visible;
     gX_I1   centerX, centerY; // text centering
@@ -114,6 +120,11 @@ gX_I0 gX_GUI_Markup_Clear(gX_Markup *markup);
 //   Children become nested layout containers (display controls the mode).
 //   Attaches the markup's stylesheet (css path) to the canvas.
 gX_I1 gX_GUI_Markup_Build(gX_Markup *markup, gX_GUI_Canvas *canvas);
+
+//[ai: idea=GX-I302, reason="recover the authored onclick handler and script from a live markup callback"]
+gX_I1 gX_GUI_Markup_OnClickInfo(const gX_GUI_Element *element,
+    gX_I8 *handler, gX_U32 handlerCapacity,
+    gX_I8 *script, gX_U32 scriptCapacity);
 
 //opencode: register a template that loads + builds a markup file. The template
 //   function (for scene/template dispatch) reloads the file each build.

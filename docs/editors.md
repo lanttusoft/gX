@@ -323,13 +323,23 @@ remaining coordinate/persistence review findings on the GUI editor:
   Rich snapshot round-trip coverage checks fractional/non-8-divisible grid
   coordinates, transparent color, empty text modules, transform, state/render
   flags and all new fields.
-- **Save honesty.** In-place saves resolve paths canonically before the
-  authored-markup refusal/overwrite check; exports use the same identity
-  check, refuse multi-text/lossy/negative/zero-size snapshots with a visible
-  error without touching the file, validate the nested total, and keep the
-  opened document dirty when exporting a different path. A new document path
-  is adopted only on a successful save. Dirty state clears only for a save to
-  the opened document.
+- **Save honesty and authored round-trip.** In-place saves resolve paths
+  canonically before the overwrite check. Authored markup round-trips through
+  the live canvas: root `css`/`script` paths stay on the canvas even when the
+  stylesheet cannot load, container children rebuild from layout capture IDs
+  with `display`/`justify`/`align`/`gap`/`padding`/`wrap`, container and leaf
+  `onclick` handlers recover their script from owner-scoped callback data, and
+  single texture/shader paths survive even when the resource is missing.
+  Saves to a separate path write the same representable markup snapshot and
+  keep the opened document dirty; new document paths are adopted only on a
+  successful save, and dirty state clears only for the opened document.
+  Genuinely unrepresentable live runtime modules (animations, attributes,
+  colors, models, shapes, sounds, timers, text inputs, non-markup callbacks,
+  multiple layout/texture/shader modules or multiple stylesheets) refuse an
+  in-place save with a visible error without touching the file. Multi-text,
+  negative/zero-size, over-128 or invalid nested captures also refuse without
+  touching the file; an existing in-place target that cannot be parsed as
+  markup is rejected as unverifiable rather than overwritten.
 - **Coordinates and history.** Picking follows the canvas draw order and live
   slots; the element tree lists live slots in topmost draw order rather than
   dead heap holes. Editor picking, handles, resizing and overlay follow the
