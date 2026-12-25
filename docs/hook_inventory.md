@@ -304,7 +304,7 @@ tests are excluded from references to avoid self-references.
 | `GX_LOG_SUMMARY` | `documented` | `src/common/log.c:743` | `scripts/debug_check.py`, `scripts/test_logging_contract.py` | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_LOG_TEST_EVENT` | `documented` | `src/common/debug.c:439` | `scripts/debug_check.py`, `scripts/test_logging_contract.py` | `docs/ideas.md` |
 | `GX_LOG_TEST_REPEAT` | `gate-only` | `src/common/debug.c:425` | `scripts/debug_check.py` | - |
-| `GX_LOW_SAMPLER_FRAG` | `documented` | `src/renderer/gfx/shader.c:2140` | `scripts/hw_report_check.py`, `scripts/test_light_bounds_contract.py` | `docs/api_reference.md`, `docs/hardware.md` |
+| `GX_LOW_SAMPLER_FRAG` | `documented` | `src/renderer/gfx/shader.c:2140` | `scripts/hw_report_check.py`, `scripts/test_light_bounds_contract.py` | `docs/api_reference.md`, `docs/hardware.md` (+1) |
 | `GX_MAPPROBE` | `internal-unreferenced` | `src/renderer/gfx/scene.c:1649` | - | - |
 | `GX_MATERIALS_OFF` | `documented` | `src/renderer/gfx/model.c:359` | `scripts/material_debug_check.py`, `scripts/phong_ambient_check.py` | `docs/lean_headroom_audit_2026-12-13.md` |
 | `GX_MATERIAL_DEBUG_MATERIAL` | `diagnostic` | `src/renderer/gfx/model.c:584` | `scripts/material_debug_check.py` | - |
