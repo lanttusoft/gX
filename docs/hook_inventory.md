@@ -243,7 +243,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GL30_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:60` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL31_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:61` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL32_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:62` | `scripts/gl_legacy_native_check.py` | - |
-| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:59` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+7) | `docs/backends.md`, `docs/hardware.md` (+2) |
+| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:59` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+7) | `docs/backends.md`, `docs/hardware.md` (+3) |
 | `GX_GLASS_TEST_MOVE` | `internal-unreferenced` | `src/renderer/gfx/update.c:78` | - | - |
 | `GX_GLB_TRS_TRACE` | `diagnostic` | `src/renderer/gfx/glb_loader.c:476` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` | - |
 | `GX_GLSL130` | `gate-only` | `src/main_load.c:560`, `src/rhi/rhi_caps.c:540` | `scripts/gl_legacy_native_check.py`, `scripts/glsl130_check.py` | - |
@@ -993,9 +993,9 @@ tests are excluded from references to avoid self-references.
 | `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:720`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py` | - |
 | `GX_VALIDATE` | `documented` | `src/renderer/gfx/dof.c:186`, `src/renderer/gfx/scene.c:309,316` | `scripts/ssr_boundary_footprint_check.py`, `scripts/ssr_gap_check.py` (+1) | `docs/debugging.md`, `docs/error_hints.md` (+4) |
 | `GX_VIEW_EFFECT_TRACE` | `diagnostic` | `src/renderer/gfx/view_effect.c:283` | `scripts/view_effect_check.py` | - |
-| `GX_VIRTUAL_GPU` | `documented` | `src/rhi/rhi_caps.c:269` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+1) |
+| `GX_VIRTUAL_GPU` | `documented` | `src/rhi/rhi_caps.c:269` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+2) |
 | `GX_VIRTUAL_HEIGHT` | `gate-only` | `src/main_load.c:130` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+3) | - |
-| `GX_VIRTUAL_VRAM_MB` | `documented` | `src/rhi/rhi_caps.c:348` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+1) |
+| `GX_VIRTUAL_VRAM_MB` | `documented` | `src/rhi/rhi_caps.c:348` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+2) |
 | `GX_VIRTUAL_WIDTH` | `documented` | `src/main_load.c:129` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+3) | `docs/console_240p.md` |
 | `GX_VK_TRACE` | `diagnostic` | `src/common/shader_compiler.c:2588,2616,3049` | - | - |
 | `GX_WATER_DEPTH_FOAM` | `gate-only` | `src/renderer/water.c:1036` | `scripts/water_refraction_check.py` | - |
