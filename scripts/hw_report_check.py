@@ -29,6 +29,8 @@ LIMITS_RE = re.compile(
 TIER_RE = re.compile(r'HW_REPORT: tier=(\S+) reason="([^"]*)"')
 RENDERER_CLASS_RE = re.compile(
     r"HW_REPORT: renderer_class=(hardware|software|unknown)")
+VIRTUAL_RE = re.compile(
+    r"HW_REPORT: virtual_gpu=(\S+) vram_mb=(\d+) simulated=1")
 SOFTWARE_RENDERER_NAMES = (
     "llvmpipe", "softpipe", "swrast", "software", "swiftshader",
     "basic render driver", "gdi generic",
@@ -156,6 +158,7 @@ def validate_log(log):
     limits = LIMITS_RE.search(log)
     tier = TIER_RE.search(log)
     renderer_class = RENDERER_CLASS_RE.search(log)
+    virtual = VIRTUAL_RE.search(log)
     startup = STARTUP_RE.search(log)
     context = CONTEXT_RE.search(log)
     framebuffer = FB_RE.search(log)
@@ -200,6 +203,8 @@ def validate_log(log):
         problems.append("tier line missing")
     if not renderer_class:
         problems.append("renderer class line missing")
+    if "HW_REPORT: virtual_gpu=" in log and not virtual:
+        problems.append("malformed virtual GPU line")
     if not startup:
         problems.append("extended caps report missing (use the Debug build; "
                         "GX_LEAN_RELEASE compiles it out)")
@@ -297,6 +302,8 @@ def validate_log(log):
     if hardware_flags["software"] != int(
             renderer_class.group(1) == "software"):
         raise RuntimeError("RHI software flag disagrees with renderer class")
+    if virtual and int(virtual.group(2)) <= 0:
+        raise RuntimeError("virtual VRAM budget must be positive")
     for key in ("compute", "ssbo", "instancing", "aniso"):
         if key not in support:
             raise RuntimeError(f"raylib support flag missing: {key}")
@@ -354,6 +361,12 @@ def validate_log(log):
         "profile": context.group(1),
         "tier": reported,
         "texture_units": texture_units,
+        "texture_size": texture_size,
+        "color_attachments": int(limits.group(3)),
+        "uniform_components": int(limits.group(4)),
+        "flags": flags,
+        "virtual_gpu": virtual.group(1) if virtual else None,
+        "virtual_vram_mb": int(virtual.group(2)) if virtual else 0,
         "raylib_major": int(raylib.group(1)),
         "raylib_minor": int(raylib.group(2)),
     }
@@ -367,9 +380,19 @@ def self_test():
             .replace("renderer_class=hardware", "renderer_class=software")
             .replace("rgtc=1 software=0", "rgtc=1 software=1"))
         validate_log(software_log)
+        virtual_log = SELF_TEST_LOG.replace(
+            "HW_REPORT: tier=",
+            "HW_REPORT: virtual_gpu=gtx750ti-2gb vram_mb=2048 simulated=1\n"
+            "HW_REPORT: tier=")
+        parsed = validate_log(virtual_log)
+        if parsed["virtual_gpu"] != "gtx750ti-2gb" or (
+                parsed["virtual_vram_mb"] != 2048):
+            return False
     except (RuntimeError, ValueError):
         return False
     mutations = [
+        virtual_log.replace("vram_mb=2048", "vram_mb=0"),
+        virtual_log.replace("simulated=1", "simulated=0"),
         SELF_TEST_LOG.replace("HW_REPORT: renderer_class=hardware\n", ""),
         SELF_TEST_LOG.replace("renderer_class=hardware",
                               "renderer_class=software"),
@@ -407,19 +430,36 @@ def self_test():
     return True
 
 
-def run_report(temp_root):
-    directory = temp_root / "report"
+def run_report(temp_root, env_extra=None, directory_name="report"):
+    directory = temp_root / directory_name
     directory.mkdir(exist_ok=True)
-    environment = audit.scene_env({
+    overrides = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": "5",
         "GX_HW_REPORT": "1",
         "GX_DUMP_CAPS": "1",
-    }, clean=True)
+    }
+    if env_extra:
+        overrides.update(env_extra)
+    environment = audit.scene_env(overrides, clean=True)
     result = audit.run_scene("--title", environment, width=None, height=None,
                              fps=None, frames=5, shot_frame=3,
                              screenshot_dir=directory, timeout=120,
                              check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
+def run_budget_probe():
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_HW_REPORT": "1",
+        "GX_DUMP_CAPS": "1",
+        "GX_VIRTUAL_VRAM_MB": "8",
+        "GX_T_MSAA": "0",
+    }, clean=True)
+    result = audit.run_scene("--gfx", environment, width=640, height=480,
+                             fps=60, frames=4, timeout=120, check=True)
     return audit.strip_ansi(result.stdout or "")
 
 
@@ -444,7 +484,32 @@ def main():
         with tempfile.TemporaryDirectory(prefix="hw_report_",
                                          dir=str(audit.SCRATCH.parent)) as temp:
             log = run_report(Path(temp))
-        info = validate_log(log)
+            info = validate_log(log)
+            virtual_log = run_report(
+                Path(temp), {"GX_VIRTUAL_GPU": "gl33-floor"}, "virtual")
+            virtual_info = validate_log(virtual_log)
+        if (virtual_info["virtual_gpu"] != "gl33-floor"
+                or virtual_info["virtual_vram_mb"] != 1024):
+            raise RuntimeError("virtual profile header missing or wrong")
+        if virtual_info["tier"] != "minimum":
+            raise RuntimeError(
+                f"gl33-floor tier {virtual_info['tier']} != minimum")
+        if (virtual_info["flags"].get("compute", 1) != 0
+                or virtual_info["flags"].get("ssbo", 1) != 0
+                or virtual_info["flags"].get("bindless", 1) != 0
+                or virtual_info["flags"].get("tess", 1) != 0):
+            raise RuntimeError("gl33-floor compute/bindless flags not clamped")
+        if (virtual_info["texture_units"] > 32
+                or virtual_info["texture_size"] > 8192
+                or virtual_info["color_attachments"] > 4
+                or virtual_info["uniform_components"] > 1024):
+            raise RuntimeError("gl33-floor limits not clamped")
+        budget_log = run_budget_probe()
+        if ("HW_REPORT: virtual_gpu=none vram_mb=8 simulated=1"
+                not in budget_log):
+            raise RuntimeError("virtual VRAM budget header missing")
+        if "RT_VIRTUAL: denied target" not in budget_log:
+            raise RuntimeError("virtual VRAM budget did not deny a target")
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

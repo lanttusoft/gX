@@ -187,7 +187,10 @@ this source beta.
   shader/FBO requirement or the deciding standard branch, and
   `renderer_class` separates software rasterizers from hardware-string
   reports. `gX_RHI_Caps.isSoftware` holds the same renderer-string
-  heuristic; `gX_Hardware_ReportParallel` adds the debug-only raylib/RHI
+  heuristic; `virtualProfile` / `virtualVramMb` expose an active diagnostic
+  virtual-GPU clamp and synthetic VRAM budget (`GX_VIRTUAL_GPU` /
+  `GX_VIRTUAL_VRAM_MB`, development builds only). `gX_Hardware_ReportParallel`
+  adds the debug-only raylib/RHI
   comparison under `GX_DUMP_CAPS=1`. Failed context startup prints the
   requested context, driver/session check and `--test-only` CPU-test
   guidance; see `docs/hardware.md` <!-- [ai: GX-I185 parallel raylib/RHI GL report; GX-I301 diagnostics] -->

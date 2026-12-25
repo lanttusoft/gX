@@ -268,6 +268,7 @@ gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
 }
 
 GX_NOINLINE_OPTIMIZE_OS
+//[ai: idea=GX-I301, reason="synthetic VRAM budget can deny point-shadow array, keeping placeholder"]
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited && !gfx->common.pointShadowPlaceholder) return;
     gX_U32 maxLights = gfx->common.pointShadowMaxLights;
@@ -295,6 +296,26 @@ gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     gX_I1 storageFailed = 0;
     gX_I1 fboFailed = 0;
 #ifndef GX_LEAN_RELEASE
+    if (caps && caps->virtualVramMb > 0) {
+        gX_U64 budget = (gX_U64)caps->virtualVramMb * 1024u * 1024u;
+        gX_U64 need = (gX_U64)size * (gX_U64)size * (gX_U64)layers * 4u;
+        gX_U64 used = gX_RendererGFX_RT_VramBytes();
+        if (used + need > budget) {
+            static gX_U64 deniedNeed = 0;
+            static gX_U64 deniedBudget = 0;
+            if (need != deniedNeed || budget != deniedBudget) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "POINT_SHADOW: virtual budget denied size=%u layers=%u "
+                    "need=%.3f MB used=%.3f MB budget=%.3f MB",
+                    size, layers, (gX_F64)need / (1024.0 * 1024.0),
+                    (gX_F64)used / (1024.0 * 1024.0),
+                    (gX_F64)budget / (1024.0 * 1024.0));
+                deniedNeed = need;
+                deniedBudget = budget;
+            }
+            storageFailed = 1;
+        }
+    }
     static gX_I1 storageHookUsed = 0;
     static gX_I1 fboHookUsed = 0;
     if (PointShadow_TakeHookOnce("GX_T_POINT_SHADOW_STORAGE_FAIL_ONCE",

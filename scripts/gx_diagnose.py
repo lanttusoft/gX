@@ -47,6 +47,8 @@ HW_LIMITS_RE = re.compile(
 HW_TIER_RE = re.compile(r'HW_REPORT: tier=(\S+) reason="([^"]*)"')
 HW_RENDERER_CLASS_RE = re.compile(
     r"HW_REPORT: renderer_class=(hardware|software|unknown)")
+HW_VIRTUAL_RE = re.compile(
+    r"HW_REPORT: virtual_gpu=(\S+) vram_mb=(\d+) simulated=1")
 TEST_RE = re.compile(r"TEST_ONLY: (\d+) errors")
 VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+)(?:_([0-9A-Za-z]+))?\s+\(([^)]+)\)")
 CACHE_BUILD_RE = re.compile(r"^CMAKE_BUILD_TYPE:[A-Z]+=(.*)$", re.M)
@@ -267,6 +269,7 @@ def parse_hardware_report(log, include_identifiers):
     limits = HW_LIMITS_RE.search(log)
     tier = HW_TIER_RE.search(log)
     renderer_class = HW_RENDERER_CLASS_RE.search(log)
+    virtual = HW_VIRTUAL_RE.search(log)
     if not (vendor and level and flags and limits and tier):
         data = {"status": "unavailable"}
         failure = classify_startup_failure(log)
@@ -292,6 +295,9 @@ def parse_hardware_report(log, include_identifiers):
         "tier": tier.group(1),
         "reason": tier.group(2),
     }
+    if virtual:
+        data["virtual_gpu"] = virtual.group(1)
+        data["virtual_vram_mb"] = int(virtual.group(2))
     if include_identifiers:
         data["vendor"] = vendor.group(1)
         data["renderer"] = vendor.group(2)
@@ -431,6 +437,11 @@ def smoke_result(run):
 
 def build_findings(hardware, audio, tests, smoke):
     findings = []
+    if hardware.get("virtual_gpu"):
+        findings.append(finding(
+            "simulated_gpu", "medium", "high",
+            "caps/VRAM were simulated by the diagnostic virtual-GPU hooks; "
+            "results are not real hardware evidence"))
     if hardware.get("renderer_class") == "software":
         findings.append(finding(
             "software_renderer", "medium", "high",
@@ -518,6 +529,15 @@ def quick_hypotheses(document):
             ["gpu.renderer_class=software"],
             ["do not use this report as a GPU performance baseline",
              "check the active graphics adapter/driver and session GL path"]))
+    if gpu.get("virtual_gpu"):
+        hypotheses.append(hypothesis(
+            "H_VIRTUAL_GPU", "high",
+            "the report uses simulated virtual-GPU caps or VRAM budget",
+            [f"gpu.virtual_gpu={gpu['virtual_gpu']}",
+             f"gpu.virtual_vram_mb={gpu.get('virtual_vram_mb')}"],
+            ["do not use this report as real hardware compatibility or "
+             "performance evidence",
+             "rerun without the virtual-GPU hooks for real caps"]))
     if gpu.get("tier") == "below-minimum":
         hypotheses.append(hypothesis(
             "H_HARDWARE_BELOW_MINIMUM", "high",
@@ -744,6 +764,10 @@ def markdown_report(document):
             f"- Tier: {hardware['tier']}",
             f"- Tier reason: {hardware['reason']}",
         ]
+        if hardware.get("virtual_gpu"):
+            lines.append(
+                f"- Virtual GPU: {hardware['virtual_gpu']} "
+                f"(simulated; vram {hardware.get('virtual_vram_mb', 0)} MB)")
     else:
         lines.append("- GPU report: unavailable")
         if hardware.get("startup_failure"):
@@ -1279,6 +1303,11 @@ def make_render_document(engine, hardware, audio, matrix,
                          include_identifiers, frames, repeats):
     now = datetime.datetime.now(datetime.timezone.utc)
     findings = []
+    if hardware.get("virtual_gpu"):
+        findings.append(finding(
+            "simulated_gpu", "medium", "high",
+            "caps/VRAM were simulated by the diagnostic virtual-GPU hooks; "
+            "results are not real hardware evidence"))
     if hardware.get("renderer_class") == "software":
         findings.append(finding(
             "software_renderer", "medium", "high",

@@ -389,6 +389,11 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
     gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CAPS context profile=%s flags=0x%x forward=%d debug=%d",
         profile, (gX_U32)contextFlags, (gX_I32)forward, (gX_I32)debugContext);
+    if (caps->virtualProfile || caps->virtualVramMb > 0)
+        gX_TraceLog(gX_LOG_NOTICE,
+            "RHI_CAPS virtual profile=%s vram_mb=%u simulated=1",
+            caps->virtualProfile ? (const char *)caps->virtualProfile : "none",
+            (unsigned)caps->virtualVramMb);
     gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CAPS framebuffer samples=%d sampleBuffers=%d double=%d stereo=%d",
         framebufferSamples, framebufferSampleBuffers, framebufferDouble,

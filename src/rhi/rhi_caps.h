@@ -91,6 +91,9 @@ typedef struct gX_RHI_Caps {
     //ai: E6 texture compression probes.
     gX_I1 hasBPTC;                 // BC7 (GL 4.2 / ARB_texture_compression_bptc)
     gX_I1 hasRGTC;                 // BC4/BC5 (GL 3.0 / ARB_texture_compression_rgtc)
+    //[ai: idea=GX-I301, reason="diagnostic virtual GPU profile and synthetic VRAM budget"]
+    const gX_I8 *virtualProfile;   // active GX_VIRTUAL_GPU clamp profile, NULL = real caps
+    gX_U32 virtualVramMb;          // synthetic RT/shadow budget (0 = off)
 } gX_RHI_Caps;
 
 //ai: GX-I237 — derive the compile-time skin/instance palette sizes from the

@@ -479,6 +479,16 @@ static gX_U32 gX_RendererGFX_RT_PixelBytes(gX_I32 internalFormat) {
     }
 }
 
+//[ai: idea=GX-I301, reason="exact tracked target bytes for synthetic VRAM budget"]
+static gX_U64 gX_RendererGFX_RT_TargetBytes(
+    const gX_RendererGFX_RenderTexture *map, gX_I32 internalFormat) {
+    gX_U64 bytes = (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height
+        * (gX_U64)gX_RendererGFX_RT_PixelBytes(internalFormat);
+    if (map->wrapper.rt.depth.id > 0)
+        bytes += (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height * 4u;
+    return bytes;
+}
+
 static gX_U64 gX_RendererGFX_RT_VramTotal = 0;
 static gX_I32 gX_RendererGFX_RT_VramTrace = -1;
 
@@ -488,10 +498,7 @@ gX_U64 gX_RendererGFX_RT_VramBytes(gX_I0) {
 
 static gX_I0 gX_RendererGFX_RT_TrackVram(gX_RendererGFX_RenderTexture *map,
     gX_I32 internalFormat) {
-    gX_U64 bytes = (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height
-        * (gX_U64)gX_RendererGFX_RT_PixelBytes(internalFormat);
-    if (map->wrapper.rt.depth.id > 0)
-        bytes += (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height * 4u;
+    gX_U64 bytes = gX_RendererGFX_RT_TargetBytes(map, internalFormat);
     map->vramBytes = bytes;
     gX_RendererGFX_RT_VramTotal += bytes;
     if (gX_RendererGFX_RT_VramTrace < 0) {
@@ -596,6 +603,31 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
         map->wrapper.loadingState.loadAsap = false;
         return -1;
     }
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+        if (caps && caps->virtualVramMb > 0) {
+            gX_U64 budget = (gX_U64)caps->virtualVramMb * 1024u * 1024u;
+            gX_U64 need = gX_RendererGFX_RT_TargetBytes(map, effectiveFormat);
+            if (gX_RendererGFX_RT_VramTotal + need > budget) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "RT_VIRTUAL: denied target %ux%u need=%.3f MB "
+                    "used=%.3f MB budget=%.3f MB",
+                    map->wrapper.width, map->wrapper.height,
+                    (gX_F64)need / (1024.0 * 1024.0),
+                    (gX_F64)gX_RendererGFX_RT_VramTotal / (1024.0 * 1024.0),
+                    (gX_F64)budget / (1024.0 * 1024.0));
+                if (map->wrapper.rt.id != 0
+                    || map->wrapper.rt.texture.id != 0)
+                    gX_RenderTexture_Unload(map->wrapper.rt);
+                map->wrapper.rt = (gX_RenderTexture){0};
+                map->wrapper.loadingState.loaded = false;
+                map->wrapper.loadingState.loadAsap = false;
+                return -1;
+            }
+        }
+    }
+#endif
     //opencode: wrap + filter setup.
     //   CRITICAL: depth texture MUST use GL_NEAREST filtering. Linear filtering
     //   of depth values interpolates between foreground and background depth at

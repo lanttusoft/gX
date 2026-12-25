@@ -226,7 +226,10 @@ on-screen `gX_Msg` feed. Env hooks:
   framebuffer samples, texture/UBO/SSBO/image/compute limits, extension and
   format counts, anisotropy, the hardware/extension feature flag set (not the
   selected GL level including honest FBO/bindless probes) and the `software`
-  renderer-class bit. It then prints a parallel `RAYLIB_GL` snapshot
+  renderer-class bit. An active virtual-GPU clamp adds a
+  `RHI_CAPS virtual profile=... vram_mb=... simulated=1` line; synthetic
+  VRAM denials log `RT_VIRTUAL: denied target` or
+  `POINT_SHADOW: virtual budget denied`. It then prints a parallel `RAYLIB_GL` snapshot
   (compiled API, cached framebuffer, default resource ids, raylib's
   `ExtSupported` flags, anisotropy/depth bits) and a `compare` line with
   raylib/RHI pairs. Differences such as raylib's GL 3.3 build reporting no

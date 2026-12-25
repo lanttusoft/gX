@@ -95,6 +95,30 @@ class QuickReportTests(unittest.TestCase):
         self.assertIn("gpu.startup_failure=no_display", hypothesis["because"])
         self.assertIn("graphical session", " ".join(hypothesis["next"]))
 
+    def test_virtual_gpu_report_is_flagged_simulated(self):
+        virtual = HW_REPORT.replace(
+            "HW_REPORT: tier=",
+            "HW_REPORT: virtual_gpu=gtx750ti-2gb vram_mb=2048 simulated=1\n"
+            "HW_REPORT: tier=")
+        parsed = gx_diagnose.parse_hardware_report(virtual, False)
+        self.assertEqual(parsed["status"], "pass")
+        self.assertEqual(parsed["virtual_gpu"], "gtx750ti-2gb")
+        self.assertEqual(parsed["virtual_vram_mb"], 2048)
+        document = gx_diagnose.make_document(
+            {"version": "0.46.0", "channel": "beta", "label": "v0.46.0",
+             "revision": "abc", "dirty": False, "build_type": "Debug",
+             "compiler": "cc"},
+            parsed, {"available": True},
+            {"status": "pass", "exit_code": 0, "errors": 0,
+             "duration_ms": 1},
+            {"status": "pass", "exit_code": 0, "duration_ms": 1}, False)
+        self.assertIn("simulated_gpu",
+                      {item["kind"] for item in document["findings"]})
+        self.assertIn("H_VIRTUAL_GPU",
+                      {item["rule"] for item in document["hypotheses"]})
+        self.assertIn("Virtual GPU: gtx750ti-2gb",
+                      gx_diagnose.markdown_report(document))
+
     def test_machine_classes(self):
         self.assertEqual(gx_diagnose.cores_class(2), "1-2")
         self.assertEqual(gx_diagnose.cores_class(12), "9-16")

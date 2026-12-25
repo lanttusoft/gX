@@ -85,6 +85,51 @@ committing settings. Local [`gx_diagnose.py`](diagnostics.md) keeps a missing
 hardware block `unavailable` and records a coarse `startup_failure` class
 (`no_display`, `context_failed`, `glfw_init_failed`, `forced_failure`).
 
+## Virtual GPU lab
+
+Diagnostic builds (compiled out of `GX_LEAN_RELEASE`) accept
+`GX_VIRTUAL_GPU=<profile>` to clamp the detected RHI caps to a tech-spec
+profile, and `GX_VIRTUAL_VRAM_MB=<mb>` to set a synthetic render-target/
+shadow budget. This is a local hypothesis tool, not a real device, driver or
+FPS measurement; it never changes defaults, presets, quality policy or saved
+settings.
+
+| Profile | Nominal clamp (upper bound on real caps) | VRAM budget |
+| --- | --- | ---: |
+| `gl33-floor` | GL 3.3, 32 combined / 16 fragment units, 8K texture, 1K uniforms, 4 attachments, no compute/SSBO/bindless/tessellation/cube-array/immutable storage | 1024 MB |
+| `hd4000-1gb` | GL 4.2 raster, 16 fragment units, 16K texture, 1K uniforms, no compute/SSBO/bindless, tessellation/cube-array enabled | 1024 MB |
+| `gtx750ti-2gb` | GL 4.4, full feature flags, 128 combined / 32 fragment units, 16K texture, 4K uniforms | 2048 MB |
+| `gtx950-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
+| `gtx1050-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
+| `rx550-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
+
+Clamps only lower what the running context reports (`min`/logical AND); a
+profile can never raise an unsupported capability. The context profile is
+still the real one, so a GL 4.2 profile needs a host context that can request
+it (for example `GX_GL43_CONTEXT=1` where supported). `GX_VIRTUAL_VRAM_MB`
+overrides the profile budget and works without a profile (`virtual_gpu=none`).
+Invalid values and unknown profile names log a warning and leave real caps
+unchanged.
+
+```text
+GX_VIRTUAL_GPU=gl33-floor ./build/gX_build --title --hw-report
+HW_REPORT: virtual_gpu=gl33-floor vram_mb=1024 simulated=1
+HW_REPORT: tier=minimum reason="... compute+SSBO tier unavailable"
+RT_VIRTUAL: denied target ... (when the synthetic budget is exceeded)
+POINT_SHADOW: virtual budget denied ... (placeholder remains usable)
+```
+
+The report adds `HW_REPORT: virtual_gpu=<profile|none> vram_mb=<mb>
+simulated=1` and `GX_DUMP_CAPS=1` adds `RHI_CAPS virtual profile=...
+vram_mb=... simulated=1`; `RHI_CAPS` live limit queries still show the host
+driver's raw limits, while `HW_REPORT limits`, tier/flags and the
+`RHI_CAPS hardware` flags show the clamped engine caps. `scripts/gx_diagnose.py` flags simulated attempts
+with a `simulated_gpu` finding and `H_VIRTUAL_GPU` hypothesis. A denied render
+target is unloaded and reported `RT_VIRTUAL: denied target`; a denied point
+shadow array keeps its existing placeholder usable. Use these probes to test
+capability admission, fallback and cleanup—not to claim real hardware support
+or frame rates.
+
 <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
 ## Parallel raylib diagnostics
 

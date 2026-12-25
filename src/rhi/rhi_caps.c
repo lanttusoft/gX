@@ -123,6 +123,245 @@ static gX_I1 gX_RHI_HasBindlessProcs(gX_I0)
         && gX_RHI_GetProcAddress("glUniformHandleui64ARB") != NULL;
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I301, reason="clamp detected caps to a tech-spec GPU profile without raising host limits"]
+typedef struct gX_RHI_VirtualGpuProfile {
+    const gX_I8 *name;
+    gX_I32 glMajor;
+    gX_I32 glMinor;
+    gX_I32 shaderModel;
+    gX_I32 maxTextureUnits;
+    gX_I32 maxFragmentTextureUnits;
+    gX_I32 maxVertexTextureUnits;
+    gX_I32 maxTextureSize;
+    gX_I32 maxArrayTextureLayers;
+    gX_I32 maxUniformComponents;
+    gX_I32 maxColorAttachments;
+    gX_F32 maxAnisotropy;
+    gX_U32 vramMb;
+    gX_I1 hasFBO;
+    gX_I1 hasTransformFeedback;
+    gX_I1 hasTessellation;
+    gX_I1 hasShaderSubroutine;
+    gX_I1 hasProgramBinary;
+    gX_I1 hasBindless;
+    gX_I1 hasMultiDrawIndirect;
+    gX_I1 hasCompute;
+    gX_I1 hasSSBO;
+    gX_I1 hasCubeMapArray;
+    gX_I1 hasGeometryShaders;
+    gX_I1 hasMSTexture;
+    gX_I1 hasInstancing;
+    gX_I1 hasImmutableStorage;
+    gX_I1 hasLayeredShadows;
+    gX_I1 hasBPTC;
+    gX_I1 hasRGTC;
+} gX_RHI_VirtualGpuProfile;
+
+#define GX_RHI_VPROFILE_FULL_FLAGS \
+    .hasFBO = 1, .hasTransformFeedback = 1, .hasTessellation = 1, \
+    .hasShaderSubroutine = 1, .hasProgramBinary = 1, .hasBindless = 1, \
+    .hasMultiDrawIndirect = 1, .hasCompute = 1, .hasSSBO = 1, \
+    .hasCubeMapArray = 1, .hasGeometryShaders = 1, .hasMSTexture = 1, \
+    .hasInstancing = 1, .hasImmutableStorage = 1, .hasLayeredShadows = 1, \
+    .hasBPTC = 1, .hasRGTC = 1
+
+static const gX_RHI_VirtualGpuProfile gX_RHI_VirtualProfiles[] = {
+    {
+        .name = "gl33-floor",
+        .glMajor = 3, .glMinor = 3, .shaderModel = 330,
+        .maxTextureUnits = 32, .maxFragmentTextureUnits = 16,
+        .maxVertexTextureUnits = 16, .maxTextureSize = 8192,
+        .maxArrayTextureLayers = 256, .maxUniformComponents = 1024,
+        .maxColorAttachments = 4, .maxAnisotropy = 4.0f, .vramMb = 1024,
+        .hasFBO = 1, .hasTransformFeedback = 1, .hasGeometryShaders = 1,
+        .hasMSTexture = 1, .hasInstancing = 1, .hasRGTC = 1,
+    },
+    {
+        .name = "hd4000-1gb",
+        .glMajor = 4, .glMinor = 2, .shaderModel = 420,
+        .maxTextureUnits = 32, .maxFragmentTextureUnits = 16,
+        .maxVertexTextureUnits = 16, .maxTextureSize = 16384,
+        .maxArrayTextureLayers = 2048, .maxUniformComponents = 1024,
+        .maxColorAttachments = 8, .maxAnisotropy = 4.0f, .vramMb = 1024,
+        .hasFBO = 1, .hasTransformFeedback = 1, .hasTessellation = 1,
+        .hasShaderSubroutine = 1, .hasProgramBinary = 1,
+        .hasCubeMapArray = 1, .hasGeometryShaders = 1, .hasMSTexture = 1,
+        .hasInstancing = 1, .hasImmutableStorage = 1, .hasRGTC = 1,
+    },
+    {
+        .name = "gtx750ti-2gb",
+        .glMajor = 4, .glMinor = 4, .shaderModel = 440,
+        .maxTextureUnits = 128, .maxFragmentTextureUnits = 32,
+        .maxVertexTextureUnits = 32, .maxTextureSize = 16384,
+        .maxArrayTextureLayers = 2048, .maxUniformComponents = 4096,
+        .maxColorAttachments = 8, .maxAnisotropy = 16.0f, .vramMb = 2048,
+        GX_RHI_VPROFILE_FULL_FLAGS,
+    },
+    {
+        .name = "gtx950-2gb",
+        .glMajor = 4, .glMinor = 5, .shaderModel = 450,
+        .maxTextureUnits = 128, .maxFragmentTextureUnits = 32,
+        .maxVertexTextureUnits = 32, .maxTextureSize = 16384,
+        .maxArrayTextureLayers = 2048, .maxUniformComponents = 4096,
+        .maxColorAttachments = 8, .maxAnisotropy = 16.0f, .vramMb = 2048,
+        GX_RHI_VPROFILE_FULL_FLAGS,
+    },
+    {
+        .name = "gtx1050-2gb",
+        .glMajor = 4, .glMinor = 5, .shaderModel = 450,
+        .maxTextureUnits = 128, .maxFragmentTextureUnits = 32,
+        .maxVertexTextureUnits = 32, .maxTextureSize = 16384,
+        .maxArrayTextureLayers = 2048, .maxUniformComponents = 4096,
+        .maxColorAttachments = 8, .maxAnisotropy = 16.0f, .vramMb = 2048,
+        GX_RHI_VPROFILE_FULL_FLAGS,
+    },
+    {
+        .name = "rx550-2gb",
+        .glMajor = 4, .glMinor = 5, .shaderModel = 450,
+        .maxTextureUnits = 128, .maxFragmentTextureUnits = 32,
+        .maxVertexTextureUnits = 32, .maxTextureSize = 16384,
+        .maxArrayTextureLayers = 2048, .maxUniformComponents = 4096,
+        .maxColorAttachments = 8, .maxAnisotropy = 16.0f, .vramMb = 2048,
+        GX_RHI_VPROFILE_FULL_FLAGS,
+    },
+};
+
+#undef GX_RHI_VPROFILE_FULL_FLAGS
+
+static gX_I1 gX_RHI_EqualsCI(const gX_I8 *a, const gX_I8 *b)
+{
+    if (!a || !b) return 0;
+    while (*a && *b) {
+        gX_I8 ca = *a;
+        gX_I8 cb = *b;
+        if (ca >= 'A' && ca <= 'Z') ca = (gX_I8)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (gX_I8)(cb - 'A' + 'a');
+        if (ca != cb) return 0;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static gX_I32 gX_RHI_ClampI32(gX_I32 actual, gX_I32 cap)
+{
+    if (actual <= 0 || cap <= 0) return actual;
+    return actual < cap ? actual : cap;
+}
+
+static gX_U32 gX_RHI_ParsePositiveU32(const gX_I8 *text)
+{
+    if (!text || !text[0]) return 0;
+    gX_U32 value = 0;
+    for (const gX_I8 *p = text; *p; p++) {
+        if (*p < '0' || *p > '9') return 0;
+        value = value * 10u + (gX_U32)(*p - '0');
+        if (value > 65536u) return 0;
+    }
+    return value;
+}
+
+static gX_I0 gX_RHI_ApplyVirtualGpu(gX_RHI_Caps *caps)
+{
+    caps->virtualProfile = NULL;
+    caps->virtualVramMb = 0;
+    const gX_I8 *name = getenv("GX_VIRTUAL_GPU");
+    if (name && name[0]) {
+        const gX_RHI_VirtualGpuProfile *profile = NULL;
+        for (gX_U32 i = 0; i < sizeof(gX_RHI_VirtualProfiles)
+                / sizeof(gX_RHI_VirtualProfiles[0]); i++) {
+            if (gX_RHI_EqualsCI(name, gX_RHI_VirtualProfiles[i].name)) {
+                profile = &gX_RHI_VirtualProfiles[i];
+                break;
+            }
+        }
+        if (!profile) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "VIRTUAL_GPU: unknown profile '%s' ignored (caps unchanged)",
+                (const char *)name);
+        } else {
+            caps->virtualProfile = profile->name;
+            caps->virtualVramMb = profile->vramMb;
+            if (caps->glMajor > 0 && (caps->glMajor > profile->glMajor
+                    || (caps->glMajor == profile->glMajor
+                        && caps->glMinor > profile->glMinor))) {
+                caps->glMajor = profile->glMajor;
+                caps->glMinor = profile->glMinor;
+            }
+            if (caps->shaderModel > profile->shaderModel)
+                caps->shaderModel = profile->shaderModel;
+            caps->hasFBO = caps->hasFBO && profile->hasFBO;
+            caps->hasTransformFeedback = caps->hasTransformFeedback
+                && profile->hasTransformFeedback;
+            caps->hasTessellation = caps->hasTessellation
+                && profile->hasTessellation;
+            caps->hasShaderSubroutine = caps->hasShaderSubroutine
+                && profile->hasShaderSubroutine;
+            caps->hasProgramBinary = caps->hasProgramBinary
+                && profile->hasProgramBinary;
+            caps->hasBindless = caps->hasBindless && profile->hasBindless;
+            caps->hasMultiDrawIndirect = caps->hasMultiDrawIndirect
+                && profile->hasMultiDrawIndirect;
+            caps->hasCompute = caps->hasCompute && profile->hasCompute;
+            caps->hasSSBO = caps->hasSSBO && profile->hasSSBO;
+            caps->hasCubeMapArray = caps->hasCubeMapArray
+                && profile->hasCubeMapArray;
+            caps->hasGeometryShaders = caps->hasGeometryShaders
+                && profile->hasGeometryShaders;
+            caps->hasMSTexture = caps->hasMSTexture && profile->hasMSTexture;
+            caps->hasInstancing = caps->hasInstancing && profile->hasInstancing;
+            caps->hasImmutableStorage = caps->hasImmutableStorage
+                && profile->hasImmutableStorage;
+            caps->hasLayeredShadows = caps->hasLayeredShadows
+                && profile->hasLayeredShadows;
+            caps->hasBPTC = caps->hasBPTC && profile->hasBPTC;
+            caps->hasRGTC = caps->hasRGTC && profile->hasRGTC;
+            caps->maxTextureUnits = gX_RHI_ClampI32(caps->maxTextureUnits,
+                profile->maxTextureUnits);
+            caps->maxFragmentTextureUnits = gX_RHI_ClampI32(
+                caps->maxFragmentTextureUnits,
+                profile->maxFragmentTextureUnits);
+            caps->maxVertexTextureUnits = gX_RHI_ClampI32(
+                caps->maxVertexTextureUnits, profile->maxVertexTextureUnits);
+            caps->maxTextureSize = gX_RHI_ClampI32(caps->maxTextureSize,
+                profile->maxTextureSize);
+            caps->maxArrayTextureLayers = gX_RHI_ClampI32(
+                caps->maxArrayTextureLayers, profile->maxArrayTextureLayers);
+            caps->maxUniformComponents = gX_RHI_ClampI32(
+                caps->maxUniformComponents, profile->maxUniformComponents);
+            caps->maxColorAttachments = gX_RHI_ClampI32(
+                caps->maxColorAttachments, profile->maxColorAttachments);
+            if (caps->maxAnisotropy > profile->maxAnisotropy)
+                caps->maxAnisotropy = profile->maxAnisotropy;
+            gX_U32 bones = 0;
+            gX_U32 instances = 0;
+            gX_RHI_CapsPaletteLimits(caps, &bones, &instances);
+            caps->maxBonePalette = (gX_I32)bones;
+            caps->maxInstancePalette = (gX_I32)instances;
+            gX_TraceLog(gX_LOG_NOTICE,
+                "VIRTUAL_GPU: profile=%s vram_mb=%u simulated=1 "
+                "(caps clamped; not hardware evidence)",
+                (const char *)profile->name, (unsigned)profile->vramMb);
+        }
+    }
+    const gX_I8 *vram = getenv("GX_VIRTUAL_VRAM_MB");
+    if (vram && vram[0]) {
+        gX_U32 mb = gX_RHI_ParsePositiveU32(vram);
+        if (mb == 0) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "VIRTUAL_GPU: invalid GX_VIRTUAL_VRAM_MB '%s' ignored",
+                (const char *)vram);
+        } else {
+            caps->virtualVramMb = mb;
+            gX_TraceLog(gX_LOG_NOTICE,
+                "VIRTUAL_GPU: virtual_vram_mb=%u simulated=1",
+                (unsigned)mb);
+        }
+    }
+}
+#endif
+
 //ai: GX-I237 — derive skin/instance palette sizes from the vertex uniform
 //    component budget, reserving headroom for other active uniforms.
 GX_NOINLINE_OPTIMIZE_OS
@@ -270,6 +509,9 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
         gX_Caps.hasSSBO              = (lvl >= GX_RHI_LEVEL_430) || hasExt("GL_ARB_shader_storage_buffer_object");
         gX_Caps.hasCubeMapArray      = (lvl >= GX_RHI_LEVEL_400) || hasExt("GL_ARB_texture_cube_map_array");
     }
+#ifndef GX_LEAN_RELEASE
+    gX_RHI_ApplyVirtualGpu(&gX_Caps);
+#endif
 
     gX_TraceLog(gX_LOG_INFO, "RHI caps: %s %d.%d (GLSL %d) units=%d tex=%d uniforms=%d attachments=%d compute=%d ssbo=%d bindless=%d geom=%d ms=%d instancing=%d immStorage=%d software=%d",
         isGLES ? "GLES" : "GL", gX_Caps.glMajor, gX_Caps.glMinor, gX_Caps.shaderModel,

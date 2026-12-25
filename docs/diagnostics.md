@@ -31,7 +31,10 @@ matching next checks and still recommends `--test-only` for CPU-only work.
 When a working context identifies a software rasterizer (for example
 llvmpipe), `gpu.renderer_class=software` adds a `software_renderer` finding
 and `H_SOFTWARE_RENDERER` hypothesis so timings are not mistaken for
-hardware-GPU evidence.
+hardware-GPU evidence. When `GX_VIRTUAL_GPU` / `GX_VIRTUAL_VRAM_MB` clamped
+caps or budget, `gpu.virtual_gpu`/`virtual_vram_mb` add a `simulated_gpu`
+finding and `H_VIRTUAL_GPU` hypothesis; the attempt is never hardware
+compatibility or FPS evidence.
 
 Example:
 
@@ -137,6 +140,7 @@ overwrites a measured fact.
 |---|---|---|
 | `H_GPU_REPORT_UNAVAILABLE` | hardware caps block incomplete; includes `startup_failure` class when known | high |
 | `H_SOFTWARE_RENDERER` | `gpu.renderer_class=software` (renderer-string heuristic) | high |
+| `H_VIRTUAL_GPU` | `gpu.virtual_gpu` present (diagnostic virtual caps/VRAM) | high |
 | `H_HARDWARE_BELOW_MINIMUM` | detected tier is below-minimum | high |
 | `H_UNIT_TEST_FAILURE` | unit suite did not finish cleanly | high |
 | `H_STARTUP_SMOKE_FAILURE` | title smoke did not exit cleanly | high |
@@ -179,11 +183,11 @@ required.
 | `machine` | OS family/arch/kernel, CPU core class, memory class |
 | `display` | hidden audit window and requested resolution |
 | `audio` | device availability |
-| `gpu` | renderer class (software/hardware heuristic), vendor class, GL/ES/shader level, caps, limits, tier and branch reason; startup-failure class when caps are unavailable |
+| `gpu` | renderer class (software/hardware heuristic), optional virtual-GPU profile/VRAM budget, vendor class, GL/ES/shader level, caps, limits, tier and branch reason; startup-failure class when caps are unavailable |
 | `recipe` | mode, scene/resolution, frames/repeats, settings isolation and network contract |
 | `runs` | quick tests/smoke (unit status, numeric errors, duration and sanitized failure reason) or render hardware/feature-matrix status |
 | `feature_matrix` | render mode: baseline, per-feature deltas, top stage, noise and confidence |
-| `findings` | facts such as below-minimum caps, software renderer, failed runs or observed feature hotspots |
+| `findings` | facts such as below-minimum caps, software renderer, simulated virtual GPU, failed runs or observed feature hotspots |
 | `hypotheses` | deterministic rule ID, confidence, because evidence and next checks |
 | `privacy` | mode and the omitted-field declaration |
 | `limits` | explicit non-benchmark/non-certification statement |

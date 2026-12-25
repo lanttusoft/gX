@@ -177,6 +177,14 @@ gX_I0 gX_Hardware_Report(gX_I0)
         caps->maxColorAttachments, caps->maxUniformComponents);
     gX_TraceLog(gX_LOG_NOTICE, "HW_REPORT: renderer_class=%s",
         (const char *)hw_renderer_class(caps, renderer));
+#ifndef GX_LEAN_RELEASE
+    if (caps->virtualProfile || caps->virtualVramMb > 0) {
+        gX_TraceLog(gX_LOG_NOTICE,
+            "HW_REPORT: virtual_gpu=%s vram_mb=%u simulated=1",
+            caps->virtualProfile ? (const char *)caps->virtualProfile : "none",
+            (unsigned)caps->virtualVramMb);
+    }
+#endif
     gX_I8 reason[192];
     gX_HardwareTier tier = gX_Hardware_Tier_Classify(caps, reason,
         sizeof(reason));
