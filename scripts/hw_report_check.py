@@ -104,6 +104,45 @@ REPORT_ORDER = (
     (RAYLIB_COMPARE_RE, "raylib/RHI compare line"),
 )
 
+# [ai: idea=GX-I301, reason="proposed reference-card simulator profile expectations"]
+REFERENCE_PROFILE_EXPECTATIONS = {
+    "gt210-512mb": {
+        "vram": 512, "tier": "minimum", "gl": (3, 3),
+        "texture_units": 96, "texture_size": 8192,
+        "color_attachments": 8, "uniform_components": 1024,
+        "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 0,
+                  "cubemaparray": 0, "fbo": 1},
+    },
+    "gt420-1gb": {
+        "vram": 1024, "tier": "standard", "gl": (4, 2),
+        "texture_units": 96, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 1024,
+        "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "hd7750-1gb": {
+        "vram": 1024, "tier": "standard", "gl": (4, 2),
+        "texture_units": 32, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 1024,
+        "flags": {"compute": 0, "ssbo": 0, "bindless": 0, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "hd5770-1gb": {
+        "vram": 1024, "tier": "standard", "gl": (4, 4),
+        "texture_units": 32, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 1024,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 0, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+    "uhd620-2gb": {
+        "vram": 2048, "tier": "standard", "gl": (4, 5),
+        "texture_units": 128, "texture_size": 16384,
+        "color_attachments": 8, "uniform_components": 4096,
+        "flags": {"compute": 1, "ssbo": 1, "bindless": 0, "tess": 1,
+                  "cubemaparray": 1, "fbo": 1},
+    },
+}
+
 SELF_TEST_LOG = """\
 HW_REPORT: vendor="vendor" renderer="renderer" version="4.6" glsl="4.60"
 HW_REPORT: gl=4.6 es=0 shader=460
@@ -464,18 +503,57 @@ def run_budget_probe():
 
 
 # [ai: idea=GX-I301, reason="low-sampler preview admission and sampler audit"]
-def run_low_sampler_probe():
-    environment = audit.scene_env({
+def run_low_sampler_probe(profile="gl33-floor", extra=None):
+    overrides = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_SKIP_TESTS": "1",
-        "GX_VIRTUAL_GPU": "gl33-floor",
+        "GX_VIRTUAL_GPU": profile,
         "GX_LOW_SAMPLER_FRAG": "1",
         "GX_T_MSAA": "0",
         "GX_T_SAMPLER_AUDIT": "1",
-    }, clean=True)
+    }
+    if extra:
+        overrides.update(extra)
+    environment = audit.scene_env(overrides, clean=True)
     result = audit.run_scene("--gfx", environment, width=640, height=480,
                              fps=60, frames=10, timeout=180, check=True)
     return audit.strip_ansi(result.stdout or "")
+
+
+def validate_low_sampler_log(log, expected_units):
+    notice = ("LOW_SAMPLER: reduced standard shader interface "
+              f"(fragment_units={expected_units} active<=15)")
+    if notice not in log:
+        raise RuntimeError(f"low-sampler fallback notice missing: {notice}")
+    if ("GFX_SHADER_SAMPLER/BUDGET: rejected "
+            "resources/shader/standard.frag") in log:
+        raise RuntimeError("low-sampler standard shader was rejected")
+    if ("GFX_SHADER_INTERFACE: rejected "
+            "resources/shader/standard.frag") in log:
+        raise RuntimeError("low-sampler standard interface rejected")
+    samplers = re.findall(
+        r"PROGRAM_SAMPLER: label=resources/shader/standard\.frag "
+        r"program=(\d+) name=(\S+) unit=(\d+)", log)
+    if not samplers:
+        raise RuntimeError("low-sampler audit trace missing")
+    last_program = samplers[-1][0]
+    names = {name for program, name, _ in samplers
+             if program == last_program}
+    if len(names) > 16:
+        raise RuntimeError(
+            f"low-sampler standard has {len(names)} active samplers")
+    for required in ("albedoMap", "csmShadowMapArray", "cubeMap",
+                     "lightGridTex", "pointShadowMaps"):
+        if required not in names:
+            raise RuntimeError(
+                f"low-sampler standard missing {required}")
+    for optional in ("contactMap", "cubeMapB", "gXProbeProxySky",
+                     "lightmapMap", "lightsCookieAtlas",
+                     "planarDepthMap", "planarOwnerMap", "reflTex",
+                     "ssaoMap", "terrainAlbedoMap", "terrainDetailMap"):
+        if optional in names:
+            raise RuntimeError(
+                f"low-sampler standard kept optional {optional}")
 
 
 def run_unit_tests():
@@ -503,6 +581,35 @@ def main():
             virtual_log = run_report(
                 Path(temp), {"GX_VIRTUAL_GPU": "gl33-floor"}, "virtual")
             virtual_info = validate_log(virtual_log)
+            for profile, expected in REFERENCE_PROFILE_EXPECTATIONS.items():
+                profile_log = run_report(
+                    Path(temp),
+                    {"GX_VIRTUAL_GPU": profile, "GX_GL43_CONTEXT": "1"},
+                    f"ref-{profile}")
+                profile_info = validate_log(profile_log)
+                if (profile_info["virtual_gpu"] != profile
+                        or profile_info["virtual_vram_mb"]
+                        != expected["vram"]):
+                    raise RuntimeError(
+                        f"{profile} virtual header missing or wrong")
+                if profile_info["tier"] != expected["tier"]:
+                    raise RuntimeError(
+                        f"{profile} tier {profile_info['tier']} != "
+                        f"{expected['tier']}")
+                if (profile_info["gl_major"],
+                        profile_info["gl_minor"]) > expected["gl"]:
+                    raise RuntimeError(
+                        f"{profile} GL clamp exceeds nominal cap")
+                for key in ("texture_units", "texture_size",
+                            "color_attachments", "uniform_components"):
+                    if profile_info[key] != expected[key]:
+                        raise RuntimeError(
+                            f"{profile} {key} {profile_info[key]} != "
+                            f"{expected[key]}")
+                for key, value in expected["flags"].items():
+                    if profile_info["flags"].get(key) != value:
+                        raise RuntimeError(
+                            f"{profile} flag {key} disagrees with clamp")
         if (virtual_info["virtual_gpu"] != "gl33-floor"
                 or virtual_info["virtual_vram_mb"] != 1024):
             raise RuntimeError("virtual profile header missing or wrong")
@@ -525,39 +632,10 @@ def main():
             raise RuntimeError("virtual VRAM budget header missing")
         if "RT_VIRTUAL: denied target" not in budget_log:
             raise RuntimeError("virtual VRAM budget did not deny a target")
-        low_log = run_low_sampler_probe()
-        if ("LOW_SAMPLER: reduced standard shader interface "
-                "(fragment_units=16 active<=15)") not in low_log:
-            raise RuntimeError("low-sampler fallback notice missing")
-        if ("GFX_SHADER_SAMPLER/BUDGET: rejected "
-                "resources/shader/standard.frag") in low_log:
-            raise RuntimeError("low-sampler standard shader was rejected")
-        if ("GFX_SHADER_INTERFACE: rejected "
-                "resources/shader/standard.frag") in low_log:
-            raise RuntimeError("low-sampler standard interface rejected")
-        samplers = re.findall(
-            r"PROGRAM_SAMPLER: label=resources/shader/standard\.frag "
-            r"program=(\d+) name=(\S+) unit=(\d+)", low_log)
-        if not samplers:
-            raise RuntimeError("low-sampler audit trace missing")
-        last_program = samplers[-1][0]
-        names = {name for program, name, _ in samplers
-                 if program == last_program}
-        if len(names) > 16:
-            raise RuntimeError(
-                f"low-sampler standard has {len(names)} active samplers")
-        for required in ("albedoMap", "csmShadowMapArray", "cubeMap",
-                         "lightGridTex", "pointShadowMaps"):
-            if required not in names:
-                raise RuntimeError(
-                    f"low-sampler standard missing {required}")
-        for optional in ("contactMap", "cubeMapB", "gXProbeProxySky",
-                         "lightmapMap", "lightsCookieAtlas",
-                         "planarDepthMap", "planarOwnerMap", "reflTex",
-                         "ssaoMap", "terrainAlbedoMap", "terrainDetailMap"):
-            if optional in names:
-                raise RuntimeError(
-                    f"low-sampler standard kept optional {optional}")
+        validate_low_sampler_log(run_low_sampler_probe(), 16)
+        validate_low_sampler_log(
+            run_low_sampler_probe("hd7750-1gb", {"GX_GL43_CONTEXT": "1"}),
+            16)
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

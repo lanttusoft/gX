@@ -189,7 +189,8 @@ this source beta.
   reports. `gX_RHI_Caps.isSoftware` holds the same renderer-string
   heuristic; `virtualProfile` / `virtualVramMb` expose an active diagnostic
   virtual-GPU clamp and synthetic VRAM budget (`GX_VIRTUAL_GPU` /
-  `GX_VIRTUAL_VRAM_MB`, development builds only). `GX_LOW_SAMPLER_FRAG=1`
+  `GX_VIRTUAL_VRAM_MB`, development builds only; named profiles include the
+  proposed reference cards in `docs/hardware.md`). `GX_LOW_SAMPLER_FRAG=1`
   selects the opt-in development-only 15-sampler `standard.frag` preview
   (default off, compiled out of `GX_LEAN_RELEASE`; see `docs/hardware.md`). `gX_Hardware_ReportParallel`
   adds the debug-only raylib/RHI

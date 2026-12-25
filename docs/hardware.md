@@ -102,6 +102,11 @@ settings.
 | `gtx950-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
 | `gtx1050-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
 | `rx550-2gb` | GL 4.5, full feature flags, same 128/32-unit and 2 GB nominal limits | 2048 MB |
+| `gt210-512mb` | GL 3.3 raster, 96 combined / 32 fragment units, 8K texture, 1K uniforms, 8 attachments, no compute/SSBO/bindless/tessellation/cube-array/immutable storage | 512 MB |
+| `gt420-1gb` | GL 4.2 raster, 96 combined / 32 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no compute/SSBO/bindless/layered shadows | 1024 MB |
+| `hd7750-1gb` | GL 4.2 raster, 32 combined / 16 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no compute/SSBO/bindless/layered shadows | 1024 MB |
+| `hd5770-1gb` | GL 4.4, compute + SSBO, 32 combined / 16 fragment units, 16K texture, 1K uniforms, tessellation/cube-array/immutable/BPTC enabled, no bindless/layered shadows | 1024 MB |
+| `uhd620-2gb` | GL 4.5, compute + SSBO, 128 combined / 32 fragment units, 16K texture, 4K uniforms, tessellation/cube-array/immutable/layered shadows/BPTC enabled, no bindless | 2048 MB |
 
 Clamps only lower what the running context reports (`min`/logical AND); a
 profile can never raise an unsupported capability. The context profile is
@@ -109,7 +114,8 @@ still the real one, so a GL 4.2 profile needs a host context that can request
 it (for example `GX_GL43_CONTEXT=1` where supported). `GX_VIRTUAL_VRAM_MB`
 overrides the profile budget and works without a profile (`virtual_gpu=none`).
 Invalid values and unknown profile names log a warning and leave real caps
-unchanged.
+unchanged. Named card profiles are conservative nominal clamps, not exact
+driver property dumps; check `--hw-report` on the real card first.
 
 ```text
 GX_VIRTUAL_GPU=gl33-floor ./build/gX_build --title --hw-report
@@ -129,6 +135,33 @@ target is unloaded and reported `RT_VIRTUAL: denied target`; a denied point
 shadow array keeps its existing placeholder usable. Use these probes to test
 capability admission, fallback and cleanup—not to claim real hardware support
 or frame rates.
+
+### Proposed real-hardware reference matrix
+
+The proposed physical cards for the next measurement pass are listed below.
+No physical weak/used GPU is available to the current automated environment, so
+these entries are targets, not measured support or performance claims. Keep
+the GTX 1060 6 GB as the reference anchor and use the named simulator profiles
+only for capability and VRAM-budget pre-checks.
+
+| Vendor | Card | Nominal class / memory | Simulator profile | Role in the pass |
+| --- | --- | --- | --- | --- |
+| NVIDIA | GTX 750 Ti 2 GB | Maxwell GM107, GL 4.4+ class, 2 GB GDDR5 | `gtx750ti-2gb` | Primary older NVIDIA candidate; compare against the GTX 1060 anchor |
+| NVIDIA | GT 420 1 GB | Fermi GF108, conservative GL 4.2 raster class, 1 GB GDDR3 | `gt420-1gb` | Older discrete NVIDIA raster/VRAM tier (2 GB variants: `GX_VIRTUAL_VRAM_MB=2048`) |
+| NVIDIA | GT 210 512 MB | Tesla GT218, GL 3.3, 512 MB DDR3 | `gt210-512mb` | Feature-floor, old-driver and low-VRAM stress; not a 60 fps target (1 GB variants: `GX_VIRTUAL_VRAM_MB=1024`) |
+| AMD | Radeon RX 550 2 GB | Polaris 12, GL 4.5 class, 2 GB GDDR5 | `rx550-2gb` | Modern low-end AMD discrete baseline |
+| AMD | Radeon HD 7750 1 GB | GCN 1.0 Cape Verde, conservative GL 4.2 raster class, 1 GB GDDR5 | `hd7750-1gb` | Older AMD 1 GB card and 16-fragment-unit shader stress |
+| AMD | Radeon HD 5770 1 GB | TeraScale 2 Juniper, GL 4.4 driver-dependent class, 1 GB GDDR5 | `hd5770-1gb` | Pre-GCN AMD driver/compatibility and 16-fragment-unit stress |
+| Intel | HD Graphics 4000 | Ivy Bridge GT2 iGPU, GL 4.0/4.2 driver-dependent, 1 GB shared budget | `hd4000-1gb` | Old iGPU minimum-tier example |
+| Intel | UHD Graphics 620 | Kaby Lake-R/Whiskey Lake GT2 iGPU, GL 4.4-4.6 driver-dependent, 2 GB shared budget | `uhd620-2gb` | Common low-end laptop iGPU |
+
+Suggested physical order: first GTX 750 Ti, RX 550, UHD Graphics 620 and HD
+Graphics 4000 for old discrete/laptop coverage; then GT 420 and HD 7750 for
+1 GB raster-tier behavior; then GT 210 and HD 5770 for feature-floor,
+old-driver and VRAM stress. Record the real `--hw-report`, driver/GL limits,
+first correct frame, editor/picking/reload behavior, and 30/60 fps only from
+the benchmark harness. The simulator clamps do not model shader throughput or
+driver performance.
 
 <!-- [ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"] -->
 ## Low-sampler standard shader preview

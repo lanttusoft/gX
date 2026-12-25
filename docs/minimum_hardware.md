@@ -218,8 +218,10 @@ multiple of a GTX 1060:
    `res-defaults` matrix and compare predicted vs observed scaling; restore with
    `sudo nvidia-smi -rgc`. This validates the k-factor model on one axis
    (clocks), not across architectures.
-2. **Real weak-hardware validation** (GTX 750 Ti / GTX 460 / HD 4000 or
-   equivalent): required before any published minimum-spec claim.
+2. **Real weak-hardware validation** (proposed reference matrix in
+   [`hardware.md`](hardware.md): NVIDIA GTX 750 Ti 2 GB, GT 420 1 GB, GT 210
+   512 MB; AMD RX 550 2 GB, HD 7750 1 GB, HD 5770 1 GB; Intel HD Graphics
+   4000, UHD Graphics 620): required before any published minimum-spec claim.
 3. **Contention isolation**: rerun the pinned reference with the desktop
    quiet (no Firefox, compositor idle) to re-anchor the quiet column.
 4. **Raymarch profile** at renderScale 0.35/1.0 via `--raymarch-profile`
