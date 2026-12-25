@@ -170,7 +170,8 @@ gX_I0 gX_GUI_Template_MaterialsLab(gX_I32 canvasindex) {
                 b.curText->color = gui.style.title2.backText;
             }
         gX_GUI_Builder_Text_End(&b);
-        gX_GUI_OnClick(b.currentElement, gX_GUI_Template_Lab_Back, 0);
+        gX_GUI_OnClick(b.currentElement, gX_GUI_Template_Lab_Back,
+            (gX_I0*)(gX_U64)(uintptr_t)gX_GUI_TEMPLATE_MATERIALSLAB);
     gX_GUI_Builder_Element_End(&b);
 
     gX_GUI_Builder_Free(&b);

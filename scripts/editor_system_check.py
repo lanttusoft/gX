@@ -407,6 +407,34 @@ def main():
             if not flash_ok:
                 failures.append(f"themlab: Back flashed black ({flash_mean:.1f})")
 
+            #ai: GX-I307 — native lab Back and Escape close the preview via
+            #  deferred teardown and return to the title without a black frame.
+            for lab in ("materials", "shaderlab"):
+                directory = root / f"native-back-{lab}"
+                directory.mkdir()
+                run(lab, 60, screenshot=directory, shot_frame=50,
+                    extra={"GX_AI_INPUT": "0.3 move 512 721 100; 0.6 click 512 721"})
+                shot = audit.newest_shot(directory)
+                delta = compare(baseline, image(shot)) if shot else 99.0
+                back_ok = shot is not None and delta < CLOSE_MAX
+                print(f"{lab:<12} {'PASS' if back_ok else 'FAIL'}  "
+                      f"native Back delta={delta:.2f}")
+                if not back_ok:
+                    failures.append(f"{lab}: native Back did not return to title ({delta:.2f})")
+
+            escape_dir = root / "native-back-escape"
+            escape_dir.mkdir()
+            run("materials", 60, screenshot=escape_dir, shot_frame=50,
+                extra={"GX_AI_INPUT": "0.3 key 256 1"})
+            escape_shot = audit.newest_shot(escape_dir)
+            escape_delta = compare(baseline, image(escape_shot)) if escape_shot else 99.0
+            escape_ok = escape_shot is not None and escape_delta < CLOSE_MAX
+            print(f"{'materials':<12} {'PASS' if escape_ok else 'FAIL'}  "
+                  f"Escape close delta={escape_delta:.2f}")
+            if not escape_ok:
+                failures.append(
+                    f"materials: Escape did not close lab ({escape_delta:.2f})")
+
             for editor, expected in HOSTABLE:
                 log = run(editor, 25)
                 if "needs the gx_shell module" in log:

@@ -35,6 +35,7 @@
 #include "layout.h"
 #include "markup.h"
 #include "style.h"
+#include "templates/lab_common.h"
 #include "element/element.h"
 #include "element/struct.h"
 #include "../tools/tools.h"
@@ -445,8 +446,12 @@ static gX_I1 gX_GUI_Focus_AdjustSlider(gX_GUI_Element *element,
     gX_F32 next;
     if (!element || element->type != gX_GUI_ELEMENT_TYPE_SLIDER) return false;
     data = gX_GUI_Element_Data_Get(element, 0);
-    if (!data || !data->usePotentio || data->dst.datatype != gX_DATATYPE_F32
-        || !data->dst.ptr) return true;
+    if (!data || !data->usePotentio || data->dst.datatype != gX_DATATYPE_F32)
+        return true;
+    //[ai: idea=GX-I307, reason="keyboard slider adjustment must resolve the bound destination before touching it"]
+    if (data->resolveDstPtr)
+        data->dst.ptr = data->resolveDstPtr(data, element);
+    if (!data->dst.ptr) return true;
     value = (gX_F32*)data->dst.ptr;
     range = data->potentio.max.y - data->potentio.min.y;
     if (!isfinite(range) || range <= 0.0f || !isfinite(*value)) return true;
@@ -462,6 +467,14 @@ static gX_I1 gX_GUI_Focus_AdjustSlider(gX_GUI_Element *element,
     }
     return true;
 }
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I307, reason="headless control for resolver-checked keyboard slider adjustment"]
+gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
+    gX_I32 direction, gX_I1 coarse) {
+    return gX_GUI_Focus_AdjustSlider(element, direction, coarse);
+}
+#endif
 
 //[ai: idea=GX-I304, reason="focus traversal counts and cycles only admitted candidates"]
 static gX_U32 gX_GUI_Focus_Count(gX_I32 *focusIndex) {
@@ -1086,6 +1099,8 @@ gX_I0 gX_GUI_Update(gX_I0) {
     //    only after every canvas update has returned. The dialog canvas and
     //    its callback data heap are no longer executing at this point.
     gX_GUI_Dialog_FlushPending();
+    //[ai: idea=GX-I307, reason="drain deferred lab Back teardown after canvas dispatch completes"]
+    gX_GUI_Template_Lab_FlushPending();
     if (!input.mouse.leftButton.DOWN) gX_GUI_PointerCapture_Clear();
 
 }

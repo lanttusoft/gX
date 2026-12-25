@@ -181,6 +181,11 @@ extern gX_I1 gX_GUI_Test_ScrollListDragging(const gX_GUI_Canvas *canvas,
 #if gX_ENABLE_RENDERER == 1
 extern gX_U32 gX_GUI_Test_RendererDirectOrder(gX_U32 *order, gX_U32 maxOrder);
 #endif
+//[ai: idea=GX-I307] headless controls for template safety (deferred lab close and slider resolver).
+extern gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
+extern gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
+extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
+    gX_I32 direction, gX_I1 coarse);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -4082,8 +4087,9 @@ static gX_I32 gX_Tests_GUIReloadIsolation(gX_I0) {
         errors++;
     }
     gX_I32 baselineBefore[1] = { 0 };
-    baselineBefore[0] = (gX_I32)baseline[0] | ((gX_I32)baseline[1] << 8)
-        | ((gX_I32)baseline[2] << 16) | ((gX_I32)baseline[3] << 24);
+    //[ai: idea=GX-I307, reason="unsigned shifts avoid UBSan signed-overflow in the pre-existing fixture"]
+    baselineBefore[0] = (gX_I32)((gX_U32)baseline[0] | ((gX_U32)baseline[1] << 8)
+        | ((gX_U32)baseline[2] << 16) | ((gX_U32)baseline[3] << 24));
     gX_Color cssBefore = gX_Tests_ThemeButtonBaseColor();
     if (!gX_Tests_ColorEquals(cssBefore, editedColor)) {
         gX_TraceLog(gX_LOG_INFO, "RELOAD ISOLATION FAIL: edited CSS not applied");
@@ -6183,6 +6189,286 @@ editorIdentityCleanup:
     gX_Heap_DeInit(&gui.canvases);
     gX_Heap_Zero(&gui.canvases);
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI editor identity tests: all passed");
+    return errors;
+}
+
+static gX_GUI_Element *gX_Test_FindClickElement(gX_GUI_Canvas *canvas,
+    gX_GUI_ClickCallback callback, gX_GUI_Element_Data **dataOut)
+{
+    if (!canvas || !canvas->elements.data || !callback) return NULL;
+    gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (!canvas->elements.meta || !canvas->elements.meta[i].USED) continue;
+        for (gX_U32 d = 0; d < elements[i].datas.amount; d++) {
+            gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(&elements[i], d);
+            if (!data || !data->isFunctionPtr || data->funcPtr != callback) continue;
+            if (dataOut) *dataOut = data;
+            return &elements[i];
+        }
+    }
+    return NULL;
+}
+
+static gX_U32 gX_Test_CanvasLiveElements(gX_GUI_Canvas *canvas)
+{
+    gX_U32 live = 0;
+    if (!canvas || !canvas->elements.meta) return 0;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (canvas->elements.meta[i].USED) live++;
+    }
+    return live;
+}
+
+static gX_F32 *gX_Test_ResolveSliderTarget = NULL;
+static gX_I32 gX_Test_ResolveSliderCalls = 0;
+static gX_I0 *gX_Test_SliderResolver(gX_GUI_Element_Data *data,
+    gX_GUI_Element *element)
+{
+    (void)data;
+    (void)element;
+    gX_Test_ResolveSliderCalls++;
+    return gX_Test_ResolveSliderTarget;
+}
+
+//[ai: idea=GX-I307, reason="headless regressions for deferred lab teardown and resolver-checked keyboard sliders"]
+static gX_I32 gX_Tests_GUI_TemplateSafety(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedAuditTemplate = gui.auditTemplateID;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I1 savedMake = gui.make;
+    gX_U32 savedMakeAmount = gui.makeAmount;
+    gX_I8 savedMakeToken[sizeof(gui.makeToken)];
+    gX_I8 savedCanvasToken[sizeof(gui.canvasToken)];
+    memcpy(savedMakeToken, gui.makeToken, sizeof(gui.makeToken));
+    memcpy(savedCanvasToken, gui.canvasToken, sizeof(gui.canvasToken));
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "TEMPLATE SAFETY FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        for (gX_U32 i = 0; i < 3; i++) {
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        }
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        gX_I32 labIDs[2] = {gX_GUI_TEMPLATE_MATERIALSLAB,
+            gX_GUI_TEMPLATE_SHADERLAB};
+        for (gX_U32 li = 0; li < 2; li++) {
+            gX_I32 labID = labIDs[li];
+            gX_GUI_Canvas *lab = &canvases[2];
+            gX_GUI_Canvas_Clear(lab);
+            lab->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gui.auditTemplateID = labID;
+            if (gX_GUI_Template_Dispatch(labID, 2) != 0
+                || lab->templateID != labID
+                || gX_Test_CanvasLiveElements(lab) == 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: lab %d did not build", labID);
+                errors++;
+                continue;
+            }
+            gX_GUI_Element_Data *backData = NULL;
+            gX_GUI_Element *back = gX_Test_FindClickElement(lab,
+                gX_GUI_Template_Lab_Back, &backData);
+            if (!back || !backData) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: lab %d Back missing", labID);
+                errors++;
+                continue;
+            }
+            backData->executeAnyway = true;
+            gX_GUI_Element_Update_Datas(back);
+            if (lab->templateID != labID
+                || gX_Test_CanvasLiveElements(lab) == 0
+                || gui.auditTemplateID != labID
+                || !gui.canvases.meta[2].UPDATE || !gui.canvases.meta[2].DRAW
+                || !backData->execute.done) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: lab %d cleared during callback (template=%d live=%u audit=%d upd=%d draw=%d done=%d)",
+                    labID, lab->templateID, gX_Test_CanvasLiveElements(lab),
+                    gui.auditTemplateID, gui.canvases.meta[2].UPDATE,
+                    gui.canvases.meta[2].DRAW, backData->execute.done);
+                errors++;
+            }
+            gX_GUI_Template_Lab_FlushPending();
+            if (lab->templateID != gX_GUI_TEMPLATE_NULL
+                || gX_Test_CanvasLiveElements(lab) != 0
+                || gui.auditTemplateID != -1
+                || gui.canvases.meta[2].UPDATE || gui.canvases.meta[2].DRAW
+                || !canvases[0].refresh) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: lab %d deferred flush incomplete (template=%d live=%u audit=%d upd=%d draw=%d titleRefresh=%d)",
+                    labID, lab->templateID, gX_Test_CanvasLiveElements(lab),
+                    gui.auditTemplateID, gui.canvases.meta[2].UPDATE,
+                    gui.canvases.meta[2].DRAW, canvases[0].refresh);
+                errors++;
+            }
+        }
+        {
+            gX_GUI_Canvas *lab = &canvases[2];
+            gX_GUI_Canvas_Clear(lab);
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gui.auditTemplateID = gX_GUI_TEMPLATE_SHADERLAB;
+            canvases[0].refresh = false;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_SHADERLAB, 2) != 0
+                || !gX_GUI_Handle_Back()) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: Back navigation did not queue close");
+                errors++;
+            }
+            if (lab->templateID != gX_GUI_TEMPLATE_SHADERLAB) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: Back navigation closed synchronously");
+                errors++;
+            }
+            gX_GUI_Template_Lab_FlushPending();
+            if (lab->templateID != gX_GUI_TEMPLATE_NULL
+                || gX_Test_CanvasLiveElements(lab) != 0
+                || !canvases[0].refresh) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: Back navigation flush incomplete");
+                errors++;
+            }
+        }
+        {
+            gX_GUI_Canvas *lab = &canvases[2];
+            gX_GUI_Canvas_Clear(lab);
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gui.auditTemplateID = gX_GUI_TEMPLATE_MATERIALSLAB;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MATERIALSLAB, 2) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element_Data *backData = NULL;
+                gX_GUI_Element *back = gX_Test_FindClickElement(lab,
+                    gX_GUI_Template_Lab_Back, &backData);
+                if (!back || !backData) {
+                    errors++;
+                } else {
+                    backData->executeAnyway = true;
+                    gX_GUI_Element_Update_Datas(back);
+                }
+            }
+            gX_U32 staleGeneration = lab->buildGeneration;
+            gX_GUI_Canvas_Clear(lab);
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gui.auditTemplateID = gX_GUI_TEMPLATE_MATERIALSLAB;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MATERIALSLAB, 2) != 0
+                || lab->buildGeneration == staleGeneration) {
+                errors++;
+            }
+            gX_U32 freshAmount = gX_Test_CanvasLiveElements(lab);
+            gX_GUI_Template_Lab_FlushPending();
+            if (lab->templateID != gX_GUI_TEMPLATE_MATERIALSLAB
+                || gX_Test_CanvasLiveElements(lab) != freshAmount
+                || gui.auditTemplateID != gX_GUI_TEMPLATE_MATERIALSLAB) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "TEMPLATE SAFETY FAIL: stale lab close replaced/cleared new lab");
+                errors++;
+            }
+            gX_GUI_Canvas_Clear(lab);
+            lab->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.auditTemplateID = -1;
+        }
+        for (gX_U32 i = 0; i < 3; i++) {
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        }
+        gX_Heap_DeInit(&gui.canvases);
+
+        {
+            gX_GUI_Canvas canvas = {0};
+            if (gX_GUI_Canvas_Load(&canvas) != 0
+                || gX_GUI_Canvas_Add_Element(&canvas) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *slider =
+                    &((gX_GUI_Element*)canvas.elements.data)[0];
+                slider->type = gX_GUI_ELEMENT_TYPE_SLIDER;
+                slider->state.FOCUSABLE = true;
+                gX_GUI_Element_Add_Data(slider);
+                gX_GUI_Element_Data *data =
+                    gX_GUI_Element_Data_Get(slider, 0);
+                if (!data) {
+                    errors++;
+                } else {
+                    gX_F32 target = 5.0f;
+                    gX_F32 decoy = 77.0f;
+                    data->usePotentio = true;
+                    data->dst.datatype = gX_DATATYPE_F32;
+                    data->resolveDstPtr = gX_Test_SliderResolver;
+                    data->potentio.min.y = 0.0f;
+                    data->potentio.max.y = 10.0f;
+                    data->potentio.min.x = 0.0f;
+                    data->potentio.max.x = 100.0f;
+                    data->dst.ptr = &decoy;
+                    gX_Test_ResolveSliderTarget = &target;
+                    gX_Test_ResolveSliderCalls = 0;
+                    gX_GUI_Test_FocusAdjustSlider(slider, 1, false);
+                    if (gX_Test_ResolveSliderCalls != 1
+                        || target != 5.5f || decoy != 77.0f
+                        || data->dst.ptr != &target
+                        || data->potentio.reg.x != 55.0f) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "TEMPLATE SAFETY FAIL: resolver adjustment wrong target=%.2f decoy=%.2f calls=%d",
+                            (double)target, (double)decoy,
+                            gX_Test_ResolveSliderCalls);
+                        errors++;
+                    }
+                    gX_Test_ResolveSliderTarget = NULL;
+                    gX_Test_ResolveSliderCalls = 0;
+                    data->dst.ptr = &decoy;
+                    gX_F32 frozen = target;
+                    gX_GUI_Test_FocusAdjustSlider(slider, -1, false);
+                    if (gX_Test_ResolveSliderCalls != 1
+                        || target != frozen || decoy != 77.0f
+                        || data->dst.ptr != NULL) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "TEMPLATE SAFETY FAIL: stale resolver wrote cached target");
+                        errors++;
+                    }
+                    gX_Test_ResolveSliderTarget = &target;
+                    target = 9.8f;
+                    gX_GUI_Test_FocusAdjustSlider(slider, 1, true);
+                    if (target != 10.0f || data->potentio.reg.x != 100.0f) {
+                        errors++;
+                    }
+                    target = 0.2f;
+                    gX_GUI_Test_FocusAdjustSlider(slider, -1, false);
+                    if (target != 0.0f || data->potentio.reg.x != 0.0f) {
+                        errors++;
+                    }
+                    gX_Test_ResolveSliderTarget = NULL;
+                }
+                gX_GUI_Canvas_Unload(&canvas);
+            }
+        }
+    }
+    gX_GUI_Template_Lab_FlushPending();
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.auditTemplateID = savedAuditTemplate;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.make = savedMake;
+    gui.makeAmount = savedMakeAmount;
+    memcpy(gui.makeToken, savedMakeToken, sizeof(gui.makeToken));
+    memcpy(gui.canvasToken, savedCanvasToken, sizeof(gui.canvasToken));
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI template safety tests: all passed");
     return errors;
 }
 
@@ -9110,6 +9396,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_CallbackRebuild();
     errors += gX_Tests_GUI_ElementGeneration();
     errors += gX_Tests_GUI_EditorIdentity();
+    errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
     errors += gX_Tests_EditorSession();

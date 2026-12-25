@@ -41,6 +41,10 @@ extern "C" {
 gX_I0 gX_GUI_Template_Lab_Shadow(gX_GUI_Builder *b,
     gX_F32 gridX, gX_F32 gridY);
 gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
+//[ai: idea=GX-I307, reason="deferred validated MaterialsLab/ShaderLab Back teardown and Back navigation"]
+gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID);
+gX_I1 gX_GUI_Template_Lab_RequestActiveClose(gX_I0);
+gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
 
 #ifdef __cplusplus
 }

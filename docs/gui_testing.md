@@ -99,7 +99,13 @@ Headless regressions pin persistence and failure behavior:
   active drags and excludes transient solo visibility from snapshots; markup
   loads reject totals over 128, depth 9, or 33 children and staged template
   reloads keep prior controls on malformed/over-limit files while
-  `Layout_Begin` reports push success; and
+  `Layout_Begin` reports push success; the native MaterialsLab/ShaderLab Back
+  request queues closure and drains only after canvas dispatch, validating the
+  active template and build generation before clearing; `gX_GUI_Handle_Back`
+  routes Escape/East through the same request; native GuiEditor keyboard slider
+  adjustment resolves its generation-checked field handle before touching the
+  destination and rejects stale/missing destinations without writing cached
+  pointers; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -109,9 +115,9 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
 `GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
 `GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
-`GUI CORE RENDERER DIRECT tests`, `EDITOR HISTORY ISOLATION tests`,
-`EDITOR SAVE ISOLATION tests`, `EDITOR LIFECYCLE tests`,
-`EDITOR TRANSFORM ALIGNMENT tests`) and feed the
+`GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
+`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
+`EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
 scope balance and header/field separation, painted-outline snapshot

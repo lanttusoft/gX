@@ -511,8 +511,12 @@ gX_I0 *gX_RMHeap_GetPtr_FileName2(gX_Heap *rmheap, const gX_I8 *filename2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_GetPtr_FileName2",
                          gX_Text_Format("RESOURCE_HEAP: Getting ptr for filename2 %s",filename2))
     gX_I0 *result = 0;
+    //[ai: idea=GX-I307, reason="early return must balance the trace stack so later logs stay visible"]
     if (!rmheap || !filename2 || !filename2[0] || !rmheap->fileName2
-        || !rmheap->meta) return result;
+        || !rmheap->meta) {
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Getting done")
+        return result;
+    }
     
     gX_U32 i = 0;
     for (i = 0; i < rmheap->amount; i++) {

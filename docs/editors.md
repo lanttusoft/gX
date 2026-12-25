@@ -396,6 +396,10 @@ alive just long enough for the invoking menu to close, then hide it.
 capture is ignored when no ImGui frame was drawn recently. `editor-input-check`
 pins both the X close and host-menu close followed by an OPEN GFX click. The tool/lab Back path is also pinned to not
 flash the whole frame to black; scene switches keep the global transition fade.
+Materials Lab and Shader Lab native Back buttons and Escape/East close their
+preview through the same deferred, canvas-generation-validated teardown, and
+`editor-system-check` pins native Back and Escape returns to the title
+<!-- [ai: idea=GX-I307, reason="document deferred lab Back/Escape teardown"] -->.
 
 Saves honor the same harness guard as the other editors: a gate-launched run
 with `GX_NO_SETTINGS_SAVE=1` refuses to write shipped markup. The headless hooks
@@ -413,7 +417,8 @@ make editor-input-check
 activation for the theme/sky/background/textwriter editors, close/reopen for
 every editor and lab, Shift+F10 report opening (with plain F10 still reserved
 for the console), and that closing Theme Lab, Materials Lab, Shader Lab or the
-theme editor returns to the title. It also pins toolbar/status overlap at
+theme editor returns to the title, including Materials Lab/Shader Lab native
+Back and Escape closure. It also pins toolbar/status overlap at
 100%/175%, the theme panel below the host workspace tabs, the report form's
 action row at 175%, the report Reset control, report/host/canvas state
 transitions and the Theme Lab **Back to title** route and a no-black-flash check for that route.

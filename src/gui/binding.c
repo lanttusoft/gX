@@ -31,6 +31,7 @@
 #include "gui.h"
 #include "canvas.h"
 #include "element/element.h"
+#include "templates/lab_common.h"
 #include "../common/log.h"
 #include "../common/enum.h"
 #include "enum.h"
@@ -217,6 +218,8 @@ gX_I0 gX_GUI_Settings_Refresh(gX_I0) {
 //opencode: route keyboard and gamepad Back through the active menu hierarchy.
 gX_I1 gX_GUI_Handle_Back(gX_I0)
 {
+    //[ai: idea=GX-I307, reason="Escape/East closes an active MaterialsLab/ShaderLab preview through deferred teardown"]
+    if (gX_GUI_Template_Lab_RequestActiveClose()) return true;
 #if gX_ENABLE_SCENE == 1
     if (maindata.masterIndex == gX_SCENE_TITLE) {
         if (settings.bindView) {

@@ -31,6 +31,8 @@
 #include "../common/log.h"
 
 gX_JSON_Schema schemaJSON_GUI;
+//[ai: idea=GX-I307, reason="schema keeps field pointers past builder return; the live element count needs stable storage"]
+static gX_U32 schemaGUIElementCount;
 
 //opencode: schema version load target — pre-set to the current version so
 //   files written before versioning load as v1 (no guiVersion key = default)
@@ -625,11 +627,11 @@ gX_I0 gX_GUI_SchemaJSON_Create(gX_I32 id) {
         //opencode: serialize live element slots only. Heap removal leaves the
         //   storage extent intact so amount includes holes; persisting those
         //   zeroed/inert slots produced ghost elements on a later load.
-        gX_U32 elementCount = 0;
+        schemaGUIElementCount = 0;
         for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
-            if (canvas->elements.meta && canvas->elements.meta[i].USED) elementCount++;
+            if (canvas->elements.meta && canvas->elements.meta[i].USED) schemaGUIElementCount++;
         }
-        GX_SCHEMAJSON_ADDOBJECT_TERM(amount,(elementCount),U32)
+        GX_SCHEMAJSON_ADDOBJECT_TERM(amount,(schemaGUIElementCount),U32)
         gX_GUI_Element *elements = canvas->elements.data;
         gX_U32 savedIndex = 0;
         for (gX_U32 i = 0; i < canvas->elements.amount; i++) {

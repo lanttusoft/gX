@@ -4063,8 +4063,11 @@ extern "C" gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0) {
             }
             // layer-order hit testing across live slots
             if (gX_GUI_Canvas_Add_Element(mock) != 2) errors++;
+            //[ai: idea=GX-I307, reason="heap growth above invalidates element pointers; refresh src after Add_Element"]
             gX_GUI_Element *top = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
                 &mock->elements, 2);
+            src = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, 1);
             if (top && src) {
                 tools_string_copy(top->name, sizeof(top->name), (const gX_I8 *)"top");
                 top->rect = src->rect;
@@ -4158,16 +4161,17 @@ extern "C" gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0) {
             gX_I32 labelIdx = gX_GUI_Canvas_Add_Element(mock);
             if (labelIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)labelIdx);
             tools_add_element(1);
-            gX_GUI_Element *label = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
-                &mock->elements, (gX_U32)labelIdx);
             gX_I32 buttonIdx = gX_GUI_Canvas_Add_Element(mock);
             if (buttonIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)buttonIdx);
             tools_add_element(2);
-            gX_GUI_Element *button = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
-                &mock->elements, (gX_U32)buttonIdx);
             gX_I32 containerIdx = gX_GUI_Canvas_Add_Element(mock);
             if (containerIdx >= 0) gX_GUI_Canvas_Remove_Element(mock, (gX_U32)containerIdx);
             tools_add_element(5);
+            //[ai: idea=GX-I307, reason="resolve element pointers after the last heap growth in the fixture"]
+            gX_GUI_Element *label = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, (gX_U32)labelIdx);
+            gX_GUI_Element *button = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
+                &mock->elements, (gX_U32)buttonIdx);
             gX_GUI_Element *container = (gX_GUI_Element *)gX_Heap_SeekPtr_Index(
                 &mock->elements, (gX_U32)containerIdx);
             gX_GUI_Element_Text *labelText = label ? gX_GUI_Element_Text_Get(label, 0) : NULL;

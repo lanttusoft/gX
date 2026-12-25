@@ -49,20 +49,68 @@ gX_I0 gX_GUI_Template_Lab_Shadow(gX_GUI_Builder *b,
     gX_GUI_Builder_Element_End(b);
 }
 
-gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg)
-{
-    (void)arg;
-    gui.auditTemplateID = -1;
+//[ai: idea=GX-I307, reason="defer lab teardown until canvas dispatch completes so the Back callback storage stays valid"]
+static gX_I1 gX_GUI_Template_LabClosePending = false;
+static gX_I32 gX_GUI_Template_LabCloseTemplate = gX_GUI_TEMPLATE_NULL;
+static gX_U32 gX_GUI_Template_LabCloseGeneration = 0;
+
+static gX_I32 gX_GUI_Template_LabActiveID(gX_I0) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
-    if (canvas) {
-        gX_GUI_Canvas_Clear(canvas);
-        canvas->templateID = gX_GUI_TEMPLATE_NULL;
-    }
-    gX_GUI_Canvas *title = gX_GUI_Canvas_FromIndex(0);
-    if (title) title->refresh = true;
-    if (gui.canvases.meta) {
+    if (!canvas) return gX_GUI_TEMPLATE_NULL;
+    if (canvas->templateID != gX_GUI_TEMPLATE_MATERIALSLAB
+        && canvas->templateID != gX_GUI_TEMPLATE_SHADERLAB)
+        return gX_GUI_TEMPLATE_NULL;
+    return canvas->templateID;
+}
+
+gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID) {
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
+    if (!canvas || templateID == gX_GUI_TEMPLATE_NULL) return false;
+    if (templateID != gX_GUI_TEMPLATE_MATERIALSLAB
+        && templateID != gX_GUI_TEMPLATE_SHADERLAB) return false;
+    if (canvas->templateID != templateID
+        || gui.auditTemplateID != templateID) return false;
+    gX_GUI_Template_LabClosePending = true;
+    gX_GUI_Template_LabCloseTemplate = templateID;
+    gX_GUI_Template_LabCloseGeneration = canvas->buildGeneration;
+    return true;
+}
+
+gX_I1 gX_GUI_Template_Lab_RequestActiveClose(gX_I0) {
+    gX_I32 active = gX_GUI_Template_LabActiveID();
+    if (active == gX_GUI_TEMPLATE_NULL) return false;
+    return gX_GUI_Template_Lab_RequestClose(active);
+}
+
+gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
+    if (!gX_GUI_Template_LabClosePending) return;
+    gX_I32 templateID = gX_GUI_Template_LabCloseTemplate;
+    gX_U32 generation = gX_GUI_Template_LabCloseGeneration;
+    gX_GUI_Template_LabClosePending = false;
+    gX_GUI_Template_LabCloseTemplate = gX_GUI_TEMPLATE_NULL;
+    gX_GUI_Template_LabCloseGeneration = 0;
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
+    if (!canvas || canvas->templateID != templateID
+        || canvas->buildGeneration != generation
+        || gui.auditTemplateID != templateID) return;
+    gui.auditTemplateID = -1;
+    gX_GUI_Canvas_Clear(canvas);
+    canvas->templateID = gX_GUI_TEMPLATE_NULL;
+    if (gui.canvases.meta && gui.canvases.amount > 2) {
         gui.canvases.meta[2].UPDATE = false;
         gui.canvases.meta[2].DRAW = false;
     }
+    gX_GUI_Canvas *title = gX_GUI_Canvas_FromIndex(0);
+    if (title) title->refresh = true;
+    //[ai: idea=GX-I307, reason="rebuild the title through its owner path even when a CLI-opened lab replaced the initial build"]
+    gX_GUI_AddMake(gX_GUI_TEMPLATE_TITLEGX, 0);
     gX_GUI_Focus_Clear();
+}
+
+gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg) {
+    gX_I32 requested = (gX_I32)(gX_U64)(uintptr_t)arg;
+    gX_I32 active = gX_GUI_Template_LabActiveID();
+    if (active == gX_GUI_TEMPLATE_NULL) return;
+    if (requested != gX_GUI_TEMPLATE_NULL && requested != active) return;
+    (void)gX_GUI_Template_Lab_RequestClose(active);
 }
