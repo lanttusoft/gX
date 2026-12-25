@@ -520,6 +520,35 @@ def run_low_sampler_probe(profile="gl33-floor", extra=None):
     return audit.strip_ansi(result.stdout or "")
 
 
+# [ai: idea=GX-I301, reason="low-GPU preview profile state and shader admission"]
+def run_low_gpu_probe(profile):
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_VIRTUAL_GPU": profile,
+        "GX_LOW_GPU_PREVIEW": "1",
+        "GX_GL43_CONTEXT": "1",
+        "GX_T_MSAA": "0",
+        "GX_T_SAMPLER_AUDIT": "1",
+    }, clean=True)
+    result = audit.run_scene("--gfx", environment, width=640, height=480,
+                             fps=60, frames=10, timeout=180, check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
+def validate_low_gpu_log(log, expected_units):
+    validate_low_sampler_log(log, expected_units)
+    for token in ("LOW_GPU_PREVIEW: active ",
+                  "preset=0 quality=0 msaa=0 rt_diet=1",
+                  "bloom=0 ssr=0 ssao=0 taa=0 point_shadows=0",
+                  "volumetrics=0 planar=0 env=0 bindless=0",
+                  "auto_exposure=0 pbr_auto_raise=0"):
+        if token not in log:
+            raise RuntimeError(f"low-GPU preview marker missing: {token}")
+    if "PBR model requires MEDIUM quality" in log:
+        raise RuntimeError("low-GPU preview allowed PBR quality raise")
+
+
 def validate_low_sampler_log(log, expected_units):
     notice = ("LOW_SAMPLER: reduced standard shader interface "
               f"(fragment_units={expected_units} active<=15)")
@@ -636,6 +665,8 @@ def main():
         validate_low_sampler_log(
             run_low_sampler_probe("hd7750-1gb", {"GX_GL43_CONTEXT": "1"}),
             16)
+        validate_low_gpu_log(run_low_gpu_probe("hd7750-1gb"), 16)
+        validate_low_gpu_log(run_low_gpu_probe("gt210-512mb"), 32)
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

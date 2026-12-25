@@ -69,6 +69,8 @@
 #include "scene.h"
 #ifndef GX_LEAN_RELEASE
 #include "glb_loader.h"
+extern gX_I1 gfx_low_gpu_preview_enabled(gX_I0);
+extern gX_I0 gfx_low_gpu_preview_apply(gX_RendererGFX *gfx);
 #endif
 //opencode: hunt - implicit-decl sweep
 
@@ -398,6 +400,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         if (ledHook && ledHook[0])
             gfx->state.ENABLE_LED_CLUSTER = (gX_I1)atoi((const char *)ledHook);
     }
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I301, reason="reversible low-GPU runtime preview profile"]
+    gfx_low_gpu_preview_apply(gfx);
+#endif
 
     //opencode: flush deferred shader hot-reload swaps at frame start — swaps
     //   queued during the previous DrawTo (deferred so the old program is never
@@ -514,7 +520,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         //   toggle) always forces the shader reload, even when prevQuality
         //   already reads 1 from an earlier transition.
         gX_I1 pbrForced = 0;
-        if (gfx->state.shaderQuality < 1) {
+        gX_I1 lowGpuPreview = 0;
+#ifndef GX_LEAN_RELEASE
+        lowGpuPreview = gfx_low_gpu_preview_enabled();
+#endif
+        if (gfx->state.shaderQuality < 1 && !lowGpuPreview) {
             gX_I1 pbrWanted = 0;
             GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pbrModel) {
                 if (pbrModel->params.usePBR) pbrWanted = 1;

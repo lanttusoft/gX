@@ -260,6 +260,32 @@ int main(void)
                       "PROGRAM_SAMPLER: label=resources/shader/standard"):
             self.assertIn(token, gate)
 
+    # [ai: idea=GX-I301, reason="opt-in reversible low-GPU preview contract"]
+    def test_low_gpu_preview_contract(self):
+        load = (ROOT / "src/renderer/gfx/load.c").read_text()
+        update = (ROOT / "src/renderer/gfx/update.c").read_text()
+        shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        gate = (ROOT / "scripts/hw_report_check.py").read_text()
+        docs = (ROOT / "docs/hardware.md").read_text()
+        for token in ('getenv("GX_LOW_GPU_PREVIEW")',
+                      "gfx_low_gpu_preview_enabled",
+                      "gfx_low_gpu_preview_apply",
+                      "LOW_GPU_PREVIEW: active",
+                      "preset=0 quality=0 msaa=0 rt_diet=1",
+                      "auto_exposure=0 pbr_auto_raise=0"):
+            self.assertIn(token, load)
+        for token in ("gfx_low_gpu_preview_apply(gfx)",
+                      "gfx_low_gpu_preview_enabled"):
+            self.assertIn(token, update)
+        for token in ('getenv("GX_LOW_GPU_PREVIEW")',
+                      "GX_LOW_SAMPLER_FRAG"):
+            self.assertIn(token, shader)
+        for token in ("run_low_gpu_probe", "validate_low_gpu_log",
+                      "GX_LOW_GPU_PREVIEW",
+                      "PBR model requires MEDIUM quality"):
+            self.assertIn(token, gate)
+        self.assertIn("GX_LOW_GPU_PREVIEW", docs)
+
     def test_limits_failure_safety_contract(self):
         particle_h = (ROOT / "src/renderer/gfx/particle.h").read_text()
         particle_c = (ROOT / "src/renderer/gfx/particle.c").read_text()

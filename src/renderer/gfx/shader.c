@@ -2138,7 +2138,10 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
 #ifndef GX_LEAN_RELEASE
     {
         const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
-        if (lowHook && lowHook[0] && lowHook[0] != '0'
+        const gX_I8 *lowGpuHook = getenv("GX_LOW_GPU_PREVIEW");
+        gX_I1 lowGpuPreview = (lowGpuHook && lowGpuHook[0]
+            && lowGpuHook[0] != '0') ? 1 : 0;
+        if (((lowHook && lowHook[0] && lowHook[0] != '0') || lowGpuPreview)
             && strstr((const char *)shader->fragPath, "standard.frag"))
             lowSampler = 1;
     }

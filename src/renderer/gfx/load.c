@@ -66,6 +66,58 @@
         strcpy(t->wrapper.path, name); \
     }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I301, reason="opt-in reversible low-GPU preview profile"]
+gX_I1 gfx_low_gpu_preview_enabled(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_LOW_GPU_PREVIEW");
+    return (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+}
+
+gX_I0 gfx_low_gpu_preview_apply(gX_RendererGFX *gfx)
+{
+    if (!gfx || !gfx_low_gpu_preview_enabled()) return;
+    gfx->state.qualityPreset = 0;
+    gfx->state.shaderQuality = 0;
+    gfx->state.textureFilter = gX_TEXTURE_FILTER_BILINEAR;
+    gfx->state.mipmapBias = 0.0f;
+    gfx->state.msaaLevel = 0;
+    gfx->state.ENABLE_RT_DIET = 1;
+    gfx->state.ENABLE_MAP_PARALLAX = 0;
+    gfx->state.ENABLE_RIM = 0;
+    gfx->state.ENABLE_DETAIL = 0;
+    gfx->state.ENABLE_BLOOM = 0;
+    gfx->state.ENABLE_SSR = 0;
+    gfx->state.ENABLE_SSR_AUXVIEW = 0;
+    gfx->state.ENABLE_SSAO = 0;
+    gfx->state.ENABLE_TAA = 0;
+    gfx->state.ENABLE_POINT_SHADOWS = 0;
+    gfx->state.ENABLE_LAYERED_SHADOWS = 0;
+    gfx->state.ENABLE_VOLUME_FOG = 0;
+    gfx->state.ENABLE_DOF = 0;
+    gfx->state.ENABLE_MOTION_BLUR = 0;
+    gfx->state.ENABLE_GODRAYS = 0;
+    gfx->state.ENABLE_LENS_FLARE = 0;
+    gfx->state.ENABLE_DIFFRACTION = 0;
+    gfx->state.ENABLE_PLANAR_REFLECTIONS = 0;
+    gfx->state.ENABLE_COOKIES = 0;
+    gfx->state.ENABLE_ENV_AMBIENT = 0;
+    gfx->state.ENABLE_REFLECTIONS = 0;
+    gfx->state.ENABLE_OCCLUSION_CULLING = 0;
+    gfx->state.ENABLE_BINDLESS = 0;
+    gfx->bloom.autoExposure = 0;
+    gX_RendererGFX_RT_DietSet(1);
+    static gX_I1 logged = 0;
+    if (!logged) {
+        logged = 1;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "LOW_GPU_PREVIEW: active (preset=0 quality=0 msaa=0 rt_diet=1 "
+            "bloom=0 ssr=0 ssao=0 taa=0 point_shadows=0 volumetrics=0 "
+            "planar=0 env=0 bindless=0 auto_exposure=0 pbr_auto_raise=0)");
+    }
+}
+#endif
+
 gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
 {
     //ai: view effects are opt-in; reset also supplies deterministic defaults.
@@ -492,6 +544,9 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->state.ENABLE_PROCEDURAL_SKY = true;
         gfx->state.ENABLE_SKYBOX = false;
     }
+#ifndef GX_LEAN_RELEASE
+    gfx_low_gpu_preview_apply(gfx);
+#endif
 
 }
 
@@ -948,7 +1003,11 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //   (radius 0.5, bias 0.025, strength 1.0, kernel 32) match the reference SSAO
     //   example. Stricter bias would be needed at very large scenes.
     gfx->state.ENABLE_SSAO = false;
+#ifndef GX_LEAN_RELEASE
+    gfx->state.ENABLE_RT_DIET = gfx_low_gpu_preview_enabled() ? 1 : 0;
+#else
     gfx->state.ENABLE_RT_DIET = false;
+#endif
     gfx->ssao.radius = 0.5f;
     gfx->ssao.bias = 0.025f;
     gfx->ssao.strength = 2.5f;    // increased from 1.0 for more visible darkening
@@ -1156,7 +1215,11 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.luminanceRT.wrapper.height = 64;
     gfx->bloom.luminanceRT.hdr = true;
     gfx->bloom.luminanceRT.colorOnly = 1;
+#ifndef GX_LEAN_RELEASE
+    gfx->bloom.autoExposure = gfx_low_gpu_preview_enabled() ? 0 : 1;
+#else
     gfx->bloom.autoExposure = true;
+#endif
     gfx->bloom.exposureCompensation = 1.0f;
     gfx->bloom.exposureMin = 0.25f;
     gfx->bloom.exposureMax = 6.0f;
@@ -1233,6 +1296,9 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
 
     //opencode: create MSAA FBO if enabled
     gX_RendererGFX_MSAA_Create(gfx);
+#ifndef GX_LEAN_RELEASE
+    gfx_low_gpu_preview_apply(gfx);
+#endif
 
     //opencode: validate state after all RTs, shaders, and SSBO are initialized
     gX_RendererGFX_ValidateState(gfx);

@@ -191,6 +191,38 @@ policy, saved settings or capable-GPU output. Use it to validate admission
 and the first frame on limited-unit profiles; it is a diagnostic preview, not
 real weak-GPU compatibility or frame-rate evidence.
 
+<!-- [ai: idea=GX-I301, reason="opt-in reversible low-GPU preview profile"] -->
+## Low-GPU preview profile
+
+Development builds accept `GX_LOW_GPU_PREVIEW=1` for an opt-in, reversible
+low-end runtime preview. It is off by default and compiled out of
+`GX_LEAN_RELEASE`; unsetting it restores normal startup with no saved
+settings, preset, quality-policy or default change. While active it forces:
+
+- LOW shader quality (`QUALITY=0`), which also selects the 15-sampler
+  low-sampler `standard.frag` interface, bilinear filtering and no MSAA;
+- render-target diet, no bloom/HDR chain, no SSR, SSAO/SSGI, TAA, point or
+  layered shadows, volumetric fog, DOF, motion blur, god rays, lens flare,
+  diffraction, planar reflections, cookies, environment ambient/reflection
+  capture, occlusion culling or bindless textures;
+- automatic PBR medium-quality escalation suppressed, so LOW quality stays
+  effective, and auto-exposure metering off (no luminance readback);
+- sun shadows, distance fog, sky, FXAA, particles/water/decals and the rest
+  of the scene remain available. Pass `--renderScale 0.5`/`0.75` or a smaller
+  window to lower resolution.
+
+One status line is logged on first use (`LOW_GPU_PREVIEW: active (...)`), and
+the state is re-applied each frame so showcase defaults and runtime toggles
+cannot re-enable the disabled effects while the hook is set. It is a
+diagnostic preview for the reference profiles above—not compatibility or
+frame-rate evidence—and real weak/used-GPU measurements are still required.
+
+```text
+GX_VIRTUAL_GPU=hd7750-1gb GX_LOW_GPU_PREVIEW=1 ./build/gX_build --gfx \
+  --screenWidth 640 --screenHeight 480 --renderScale 0.75
+LOW_GPU_PREVIEW: active (preset=0 quality=0 msaa=0 rt_diet=1 ...)
+```
+
 <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
 ## Parallel raylib diagnostics
 

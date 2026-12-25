@@ -192,7 +192,11 @@ this source beta.
   `GX_VIRTUAL_VRAM_MB`, development builds only; named profiles include the
   proposed reference cards in `docs/hardware.md`). `GX_LOW_SAMPLER_FRAG=1`
   selects the opt-in development-only 15-sampler `standard.frag` preview
-  (default off, compiled out of `GX_LEAN_RELEASE`; see `docs/hardware.md`). `gX_Hardware_ReportParallel`
+  (default off, compiled out of `GX_LEAN_RELEASE`; see `docs/hardware.md`).
+  `GX_LOW_GPU_PREVIEW=1` enables the reversible development-only low-GPU
+  runtime preview (LOW quality + low-sampler shader, RT diet, heavy effects
+  off, PBR auto-raise/auto-exposure off; default off, compiled out of
+  `GX_LEAN_RELEASE`; see `docs/hardware.md`). `gX_Hardware_ReportParallel`
   adds the debug-only raylib/RHI
   comparison under `GX_DUMP_CAPS=1`. Failed context startup prints the
   requested context, driver/session check and `--test-only` CPU-test
