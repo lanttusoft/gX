@@ -117,7 +117,9 @@ Headless regressions pin persistence and failure behavior:
   taken from the target canvas; EscapeMenu and the legacy Example macro
   derive geometry from the established canvasBox across resize, and
   ViewportGrid labels sit on dark backplates with explicit unavailable-view
-  identities; and
+  identities; Message sizes to content with a reserved close column and
+  bounded wrapped text, while Dialog wraps title/body text and shrinks action
+  labels inside bounded buttons across normal and narrow canvas sizes; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -130,7 +132,8 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
 `SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,
 `GUI editor list tests`, `GUI canvas fixture tests`,
-`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
+`GUI overlay composition tests`, `EDITOR HISTORY ISOLATION tests`,
+`EDITOR SAVE ISOLATION tests`,
 `EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID

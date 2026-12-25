@@ -663,45 +663,74 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex);
 gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "Message", "message overlay", gX_GUI_TEMPLATE_MESSAGE);
+    //[ai: idea=GX-I312, reason="compact content-sized toast reserves a close column and bounds wrapped text"]
+    const gX_I8 *message = gui.state.toastMessage[0]
+        ? gui.state.toastMessage : (const gX_I8 *)"message";
+    gX_F32 bodySize = gui.style.bodySize > 0.0f ? gui.style.bodySize : 18.0f;
+    gX_F32 heightDiv = b.heightDiv > 0.0f ? b.heightDiv : 96.0f;
+    gX_F32 charUnits = 0.122f * (bodySize / 18.0f);
+    gX_U32 msgLen = (gX_U32)strlen((const char *)message);
+    if (msgLen == 0) msgLen = 1;
+    gX_F32 panelW = 0.20f + (gX_F32)msgLen * charUnits + 0.62f + 0.10f;
+    if (panelW < 2.6f) panelW = 2.6f;
+    if (panelW > 5.6f) panelW = 5.6f;
+    gX_F32 textW = panelW - 0.20f - 0.62f - 0.10f;
+    if (textW < 0.5f) textW = 0.5f;
+    gX_I32 charsPerLine = (gX_I32)(textW / charUnits);
+    if (charsPerLine < 8) charsPerLine = 8;
+    gX_I32 lineCount = (gX_I32)((msgLen + (gX_U32)charsPerLine - 1u)
+        / (gX_U32)charsPerLine);
+    if (lineCount < 1) lineCount = 1;
+    if (lineCount > 8) lineCount = 8;
+    gX_F32 lineHU = (bodySize * 1.5f) / heightDiv;
+    gX_F32 panelH = (gX_F32)lineCount * lineHU + 0.75f;
+    if (panelH < 1.25f) panelH = 1.25f;
+    if (panelH > 5.4f) panelH = 5.4f;
+    gX_F32 panelX = (8.0f - panelW) * 0.5f;
+    gX_F32 panelY = (8.0f - panelH) * 0.5f;
+    gX_F32 closeSize = 0.38f;
+    gX_F32 closeX = panelX + panelW - 0.14f - closeSize;
+    gX_F32 closeY = panelY + 0.14f;
 
-    //opencode: panel — 5x3 grid units, centered (1.5,2.5)
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.5f, 2.5f, 5.0f, 3.0f);
-        gX_GUI_Builder_Color(&b, 10, 10, 20, 200);
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, panelW, panelH);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
+    gX_GUI_Builder_Element_End(&b);
+    gX_GUI_Builder_Element_Begin(&b);
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, panelW, 0.04f);
+        gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
+    gX_GUI_Builder_Element_End(&b);
+    gX_GUI_Builder_Element_Begin(&b);
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, 0.04f, panelH);
+        gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: accent border (top + left)
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.5f, 2.5f, 5.0f, 0.05f);
-        gX_GUI_Builder_Color(&b, 100, 200, 255, 100);
-    gX_GUI_Builder_Element_End(&b);
-    gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.5f, 2.5f, 0.05f, 3.0f);
-        gX_GUI_Builder_Color(&b, 100, 200, 255, 100);
-    gX_GUI_Builder_Element_End(&b);
-
-    //opencode: toast text — the live toastMessage (rebuilds with the toast)
-    gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.7f, 2.8f, 4.6f, 2.4f);
+        gX_GUI_Builder_RectGrid(&b, panelX + 0.20f, panelY + 0.20f,
+            textW, panelH - 0.34f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
+        b.currentElement->stateRendering.TEXT_CENTER_Y = true;
         gX_GUI_Builder_Text_Begin(&b);
-            gX_GUI_Builder_Text_Set(&b, gui.state.toastMessage[0] ? gui.state.toastMessage : "message");
-            gX_GUI_Builder_Text_Color(&b, (gX_Color){255, 255, 255, 255});
-            gX_GUI_Builder_Text_FontSize(&b, 20.0f);
+            gX_GUI_Builder_Text_Set(&b, message);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
+            gX_GUI_Builder_Text_FontSize(&b, bodySize);
+            gX_GUI_Builder_Text_Wrap(&b, true);
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: close button (X, top-right inside the panel)
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.6f, 2.7f, 0.5f, 0.5f);
-        gX_GUI_Builder_Color(&b, 60, 50, 80, 200);
+        gX_GUI_Builder_RectGrid(&b, closeX, closeY, closeSize, closeSize);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceRaised);
         gX_GUI_Element_Template_Button(b.currentElement);
         b.currentElement->state.FOCUSABLE = true;
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "X");
-            gX_GUI_Builder_Text_Color(&b, gui.style.escape.titleText);
-            gX_GUI_Builder_Text_CenterX(&b);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnRaised);
+            gX_GUI_Builder_Text_FontSize(&b, gui.style.smallSize);
+            b.currentElement->stateRendering.TEXT_CENTER_X = true;
+            b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+            if (b.curText) b.curText->autoShrink = true;
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_DismissToast, 0);
     gX_GUI_Builder_Element_End(&b);
@@ -733,85 +762,148 @@ gX_I0 gX_GUI_Template_Dialog(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "Dialog", "modal dialog", gX_GUI_TEMPLATE_DIALOG);
     gX_I1 hasCancel = gui.dialogHasCancel;
+    //[ai: idea=GX-I312, reason="dialog sizes to wrapped title/body and shrinks action labels inside bounded buttons"]
+    const gX_I8 *title = gui.dialogTitle[0]
+        ? gui.dialogTitle : (const gX_I8 *)"Confirm";
+    const gX_I8 *message = gui.dialogMessage[0]
+        ? gui.dialogMessage : (const gX_I8 *)"Are you sure?";
+    const gX_I8 *okLabel = gui.dialogOkLabel[0]
+        ? gui.dialogOkLabel : (const gX_I8 *)"OK";
+    const gX_I8 *cancelLabel = gui.dialogCancelLabel[0]
+        ? gui.dialogCancelLabel : (const gX_I8 *)"Cancel";
+    gX_F32 bodySize = gui.style.bodySize > 0.0f ? gui.style.bodySize : 18.0f;
+    gX_F32 titleSize = bodySize * 1.35f;
+    gX_F32 heightDiv = b.heightDiv > 0.0f ? b.heightDiv : 96.0f;
+    gX_F32 panelW = 4.6f;
+    gX_F32 panelPadX = 0.22f;
+    gX_F32 innerW = panelW - panelPadX * 2.0f;
+    gX_U32 titleLen = (gX_U32)strlen((const char *)title);
+    gX_U32 msgLen = (gX_U32)strlen((const char *)message);
+    if (titleLen == 0) titleLen = 1;
+    if (msgLen == 0) msgLen = 1;
+    gX_F32 titleCharUnits = 0.17f * (titleSize / 24.0f);
+    gX_F32 bodyCharUnits = 0.13f * (bodySize / 18.0f);
+    gX_I32 titleChars = (gX_I32)(innerW / titleCharUnits);
+    gX_I32 bodyChars = (gX_I32)(innerW / bodyCharUnits);
+    if (titleChars < 8) titleChars = 8;
+    if (bodyChars < 10) bodyChars = 10;
+    gX_I32 titleLines = (gX_I32)((titleLen + (gX_U32)titleChars - 1u)
+        / (gX_U32)titleChars);
+    gX_I32 bodyLines = (gX_I32)((msgLen + (gX_U32)bodyChars - 1u)
+        / (gX_U32)bodyChars);
+    if (titleLines < 1) titleLines = 1;
+    if (titleLines > 6) titleLines = 6;
+    if (bodyLines < 1) bodyLines = 1;
+    if (bodyLines > 10) bodyLines = 10;
+    gX_F32 titleH = (gX_F32)titleLines * (titleSize * 1.5f / heightDiv) + 0.04f;
+    gX_F32 bodyH = (gX_F32)bodyLines * (bodySize * 1.5f / heightDiv) + 0.06f;
+    gX_F32 topPad = 0.18f;
+    gX_F32 titleGap = 0.08f;
+    gX_F32 dividerH = 0.04f;
+    gX_F32 dividerGap = 0.12f;
+    gX_F32 buttonGap = 0.26f;
+    gX_F32 buttonH = 0.55f;
+    gX_F32 bottomPad = 0.22f;
+    gX_F32 panelH = topPad + titleH + titleGap + dividerH + dividerGap
+        + bodyH + buttonGap + buttonH + bottomPad;
+    if (panelH > 7.4f) panelH = 7.4f;
+    gX_F32 panelX = (8.0f - panelW) * 0.5f;
+    gX_F32 panelY = (8.0f - panelH) * 0.5f;
+    if (panelY < 0.2f) panelY = 0.2f;
+    gX_F32 titleY = panelY + topPad;
+    gX_F32 dividerY = titleY + titleH + titleGap;
+    gX_F32 bodyY = dividerY + dividerH + dividerGap;
+    gX_F32 buttonY = bodyY + bodyH + buttonGap;
+    if (buttonY + buttonH > 7.8f) buttonY = 7.8f - buttonH;
 
-    //opencode: dim backdrop — full canvas, swallows clicks (modal scope
-    //   already blocks the background; this gives the visual dim).
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.0f, 8.0f, 8.0f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 140);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: centered panel 4.4 x 2.6 grid units.
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.8f, 2.7f, 4.4f, 2.6f);
-        gX_GUI_Builder_Color(&b, 22, 18, 40, 255);
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, panelW, panelH);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: accent bar under the title.
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 1.8f, 3.25f, 4.4f, 0.05f);
-        gX_GUI_Builder_Color(&b, 100, 200, 255, 120);
+        gX_GUI_Builder_RectGrid(&b, panelX, dividerY, panelW, dividerH);
+        gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
     gX_GUI_Builder_Element_End(&b);
 
-    //opencode: title + message (baked at open time from dialog state).
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 2.0f, 2.8f, 4.0f, 0.45f);
+        gX_GUI_Builder_RectGrid(&b, panelX + panelPadX, titleY,
+            innerW, titleH);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(&b);
-            gX_GUI_Builder_Text_Set(&b, gui.dialogTitle[0] ? gui.dialogTitle : "Confirm");
-            gX_GUI_Builder_Text_Color(&b, (gX_Color){220, 220, 255, 255});
-            gX_GUI_Builder_Text_FontSize(&b, 24.0f);
+            gX_GUI_Builder_Text_Set(&b, title);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnCanvas);
+            gX_GUI_Builder_Text_FontSize(&b, titleSize);
+            gX_GUI_Builder_Text_Wrap(&b, true);
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
 
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 2.0f, 3.35f, 4.0f, 0.9f);
+        gX_GUI_Builder_RectGrid(&b, panelX + panelPadX, bodyY,
+            innerW, bodyH);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(&b);
-            gX_GUI_Builder_Text_Set(&b, gui.dialogMessage[0] ? gui.dialogMessage : "Are you sure?");
-            gX_GUI_Builder_Text_Color(&b, (gX_Color){200, 200, 200, 255});
-            gX_GUI_Builder_Text_FontSize(&b, 16.0f);
+            gX_GUI_Builder_Text_Set(&b, message);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
+            gX_GUI_Builder_Text_FontSize(&b, bodySize);
+            gX_GUI_Builder_Text_Wrap(&b, true);
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
 
     if (hasCancel) {
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 2.1f, 4.45f, 1.8f, 0.55f);
-            gX_GUI_Builder_Color(&b, 70, 60, 100, 255);
+            gX_GUI_Builder_RectGrid(&b, panelX + 0.25f, buttonY, 1.95f, buttonH);
+            gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceRaised);
             gX_GUI_Element_MakeClickable(b.currentElement);
             b.currentElement->state.FOCUSABLE = true;
             gX_GUI_Builder_Text_Begin(&b);
-                gX_GUI_Builder_Text_Set(&b, gui.dialogCancelLabel[0] ? gui.dialogCancelLabel : "Cancel");
-                gX_GUI_Builder_Text_Color(&b, (gX_Color){230, 230, 230, 255});
-                gX_GUI_Builder_Text_CenterX(&b);
+                gX_GUI_Builder_Text_Set(&b, cancelLabel);
+                gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnRaised);
+                gX_GUI_Builder_Text_FontSize(&b, bodySize);
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) b.curText->autoShrink = true;
             gX_GUI_Builder_Text_End(&b);
             gX_GUI_OnClick(b.currentElement, gX_Dialog_OnCancel_Clicked, 0);
         gX_GUI_Builder_Element_End(&b);
 
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 4.1f, 4.45f, 1.8f, 0.55f);
+            gX_GUI_Builder_RectGrid(&b, panelX + panelW - 0.25f - 1.95f,
+                buttonY, 1.95f, buttonH);
             gX_GUI_Builder_Color(&b, 140, 50, 60, 255);
             gX_GUI_Element_MakeClickable(b.currentElement);
             b.currentElement->state.FOCUSABLE = true;
             gX_GUI_Builder_Text_Begin(&b);
-                gX_GUI_Builder_Text_Set(&b, gui.dialogOkLabel[0] ? gui.dialogOkLabel : "OK");
+                gX_GUI_Builder_Text_Set(&b, okLabel);
                 gX_GUI_Builder_Text_Color(&b, (gX_Color){255, 255, 255, 255});
-                gX_GUI_Builder_Text_CenterX(&b);
+                gX_GUI_Builder_Text_FontSize(&b, bodySize);
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) b.curText->autoShrink = true;
             gX_GUI_Builder_Text_End(&b);
             gX_GUI_OnClick(b.currentElement, gX_Dialog_OnOk_Clicked, 0);
         gX_GUI_Builder_Element_End(&b);
     } else {
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 3.0f, 4.45f, 2.0f, 0.55f);
-            gX_GUI_Builder_Color(&b, 70, 90, 140, 255);
+            gX_GUI_Builder_RectGrid(&b, panelX + (panelW - 2.2f) * 0.5f,
+                buttonY, 2.2f, buttonH);
+            gX_GUI_Builder_ColorV(&b, gui.style.selectedBg);
             gX_GUI_Element_MakeClickable(b.currentElement);
             b.currentElement->state.FOCUSABLE = true;
             gX_GUI_Builder_Text_Begin(&b);
-                gX_GUI_Builder_Text_Set(&b, gui.dialogOkLabel[0] ? gui.dialogOkLabel : "OK");
-                gX_GUI_Builder_Text_Color(&b, (gX_Color){255, 255, 255, 255});
-                gX_GUI_Builder_Text_CenterX(&b);
+                gX_GUI_Builder_Text_Set(&b, okLabel);
+                gX_GUI_Builder_Text_Color(&b, gui.style.buttonText);
+                gX_GUI_Builder_Text_FontSize(&b, bodySize);
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
+                if (b.curText) b.curText->autoShrink = true;
             gX_GUI_Builder_Text_End(&b);
             gX_GUI_OnClick(b.currentElement, gX_Dialog_OnOk_Clicked, 0);
         gX_GUI_Builder_Element_End(&b);

@@ -7266,6 +7266,228 @@ static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I312, reason="headless regressions for compact Message/Dialog composition and long-text bounds"]
+static gX_I1 gX_Test_OverlayRectsOverlap(gX_Rectangle a, gX_Rectangle b)
+{
+    return a.x < b.x + b.width && a.x + a.width > b.x
+        && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+static gX_I1 gX_Test_OverlayRectInside(gX_Rectangle rect, gX_Rectangle box)
+{
+    return rect.x >= box.x - 0.5f && rect.y >= box.y - 0.5f
+        && rect.x + rect.width <= box.x + box.width + 0.5f
+        && rect.y + rect.height <= box.y + box.height + 0.5f;
+}
+
+static gX_I32 gX_Tests_GUI_OverlayComposition(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I1 savedShowMsg = gui.state.SHOW_MSG;
+    gX_I8 savedToast[sizeof(gui.state.toastMessage)];
+    memcpy(savedToast, gui.state.toastMessage, sizeof(savedToast));
+    gX_I8 savedTitle[sizeof(gui.dialogTitle)];
+    gX_I8 savedMessage[sizeof(gui.dialogMessage)];
+    gX_I8 savedOk[sizeof(gui.dialogOkLabel)];
+    gX_I8 savedCancel[sizeof(gui.dialogCancelLabel)];
+    memcpy(savedTitle, gui.dialogTitle, sizeof(savedTitle));
+    memcpy(savedMessage, gui.dialogMessage, sizeof(savedMessage));
+    memcpy(savedOk, gui.dialogOkLabel, sizeof(savedOk));
+    memcpy(savedCancel, gui.dialogCancelLabel, sizeof(savedCancel));
+    gX_I1 savedHasCancel = gui.dialogHasCancel;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas_Clear(canvas);
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        strcpy((char*)gui.state.toastMessage, "message");
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MESSAGE, 0) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *textEl =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"message", false);
+            gX_GUI_Element *closeEl =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+            gX_GUI_Element_Text *text = textEl
+                ? gX_GUI_Element_Text_Get(textEl, 0) : NULL;
+            if (!textEl || !closeEl || !text || !text->wrap
+                || !gX_Tests_ColorEquals(text->color,
+                    gui.style.a11y.textOnSunken)
+                || gX_Test_OverlayRectsOverlap(textEl->rect, closeEl->rect)
+                || !gX_Test_OverlayRectInside(textEl->rect,
+                    canvas->canvasBox)
+                || !gX_Test_OverlayRectInside(closeEl->rect,
+                    canvas->canvasBox)
+                || !closeEl->state.CLICKABLE_LEFT
+                || !closeEl->state.FOCUSABLE) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "OVERLAY COMPOSITION FAIL: short Message gutter/wrap");
+                errors++;
+            }
+            gX_F32 shortTextH = textEl ? textEl->rect.height : 0.0f;
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            gX_I8 longToast[sizeof(gui.state.toastMessage)];
+            memset(longToast, 0, sizeof(longToast));
+            const gX_I8 *chunk =
+                (const gX_I8 *)"Long notification text with wrapped words ";
+            for (gX_U32 i = 0; i + strlen((const char*)chunk)
+                < sizeof(longToast); i += (gX_U32)strlen((const char*)chunk)) {
+                strcpy((char*)longToast + i, (const char*)chunk);
+            }
+            memcpy(gui.state.toastMessage, longToast, sizeof(longToast));
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MESSAGE, 0) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *longTextEl = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Long notification text", true);
+                gX_GUI_Element *longCloseEl =
+                    gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+                if (!longTextEl || !longCloseEl
+                    || gX_Test_OverlayRectsOverlap(longTextEl->rect,
+                        longCloseEl->rect)
+                    || !gX_Test_OverlayRectInside(longTextEl->rect,
+                        canvas->canvasBox)
+                    || longTextEl->rect.height <= shortTextH) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "OVERLAY COMPOSITION FAIL: multiline Message bounds");
+                    errors++;
+                }
+            }
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            memset(gui.state.toastMessage, 'W',
+                sizeof(gui.state.toastMessage) - 1);
+            gui.state.toastMessage[sizeof(gui.state.toastMessage) - 1] = '\0';
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MESSAGE, 0) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *wordEl = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"WWWW", true);
+                gX_GUI_Element *wordClose =
+                    gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+                if (!wordEl || !wordClose
+                    || gX_Test_OverlayRectsOverlap(wordEl->rect,
+                        wordClose->rect)
+                    || !gX_Test_OverlayRectInside(wordEl->rect,
+                        canvas->canvasBox)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "OVERLAY COMPOSITION FAIL: unbroken Message word");
+                    errors++;
+                }
+            }
+        }
+        gX_GUI_Canvas_Clear(canvas);
+        canvas->templateID = gX_GUI_TEMPLATE_NULL;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        gui.dialogHasCancel = true;
+        strcpy((char*)gui.dialogTitle,
+            "Long dialog title that wraps across several lines without overflowing its panel");
+        strcpy((char*)gui.dialogMessage,
+            "Long dialog message with enough words to wrap across multiple lines and still keep a clear separation between the question and the action labels.");
+        strcpy((char*)gui.dialogOkLabel,
+            "Confirm long action label");
+        strcpy((char*)gui.dialogCancelLabel,
+            "Cancel long action label");
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_DIALOG, 0) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *titleEl = gX_Test_FindTextElement(canvas,
+                (const gX_I8 *)"Long dialog title", true);
+            gX_GUI_Element *bodyEl = gX_Test_FindTextElement(canvas,
+                (const gX_I8 *)"Long dialog message", true);
+            gX_GUI_Element *cancelEl = gX_Test_FindTextElement(canvas,
+                (const gX_I8 *)"Cancel long action", true);
+            gX_GUI_Element *okEl = gX_Test_FindTextElement(canvas,
+                (const gX_I8 *)"Confirm long action", true);
+            gX_GUI_Element_Text *titleText = titleEl
+                ? gX_GUI_Element_Text_Get(titleEl, 0) : NULL;
+            gX_GUI_Element_Text *bodyText = bodyEl
+                ? gX_GUI_Element_Text_Get(bodyEl, 0) : NULL;
+            gX_GUI_Element_Text *cancelText = cancelEl
+                ? gX_GUI_Element_Text_Get(cancelEl, 0) : NULL;
+            gX_GUI_Element_Text *okText = okEl
+                ? gX_GUI_Element_Text_Get(okEl, 0) : NULL;
+            if (!titleEl || !bodyEl || !cancelEl || !okEl
+                || !titleText || !bodyText || !cancelText || !okText
+                || !titleText->wrap || !bodyText->wrap
+                || !cancelText->autoShrink || !okText->autoShrink
+                || gX_Test_OverlayRectsOverlap(titleEl->rect, bodyEl->rect)
+                || gX_Test_OverlayRectsOverlap(bodyEl->rect, cancelEl->rect)
+                || gX_Test_OverlayRectsOverlap(bodyEl->rect, okEl->rect)
+                || !gX_Test_OverlayRectInside(titleEl->rect,
+                    canvas->canvasBox)
+                || !gX_Test_OverlayRectInside(bodyEl->rect,
+                    canvas->canvasBox)
+                || !gX_Test_OverlayRectInside(cancelEl->rect,
+                    canvas->canvasBox)
+                || !gX_Test_OverlayRectInside(okEl->rect,
+                    canvas->canvasBox)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "OVERLAY COMPOSITION FAIL: long Dialog wrap/bounds");
+                errors++;
+            }
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            canvas->canvasBox = (gX_Rectangle){0, 0, 640, 480};
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_DIALOG, 0) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *narrowBody = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Long dialog message", true);
+                gX_GUI_Element *narrowOk = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Confirm long action", true);
+                if (!narrowBody || !narrowOk
+                    || gX_Test_OverlayRectsOverlap(narrowBody->rect,
+                        narrowOk->rect)
+                    || !gX_Test_OverlayRectInside(narrowBody->rect,
+                        canvas->canvasBox)
+                    || !gX_Test_OverlayRectInside(narrowOk->rect,
+                        canvas->canvasBox)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "OVERLAY COMPOSITION FAIL: narrow Dialog bounds");
+                    errors++;
+                }
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gui.dialogHasCancel = savedHasCancel;
+    memcpy(gui.dialogTitle, savedTitle, sizeof(savedTitle));
+    memcpy(gui.dialogMessage, savedMessage, sizeof(savedMessage));
+    memcpy(gui.dialogOkLabel, savedOk, sizeof(savedOk));
+    memcpy(gui.dialogCancelLabel, savedCancel, sizeof(savedCancel));
+    gui.state.SHOW_MSG = savedShowMsg;
+    memcpy(gui.state.toastMessage, savedToast, sizeof(savedToast));
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI overlay composition tests: all passed");
+    return errors;
+}
+
 //opencode: layout tests — flex grow distribution, min/max clamps, wrap
 //   lines, and anchor/percent placement (pure math + headless builder).
 static gX_I32 gX_Tests_Layout(gX_I0)
@@ -10195,6 +10417,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_GUI_CanvasFixtures();
+    errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
     errors += gX_Tests_EditorSession();
