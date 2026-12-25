@@ -165,6 +165,11 @@ extern gX_I32 gX_Tools_Theme_TestUndo(gX_I0);
 extern gX_I32 gX_Tools_Theme_TestRedo(gX_I0);
 extern const gX_I8 *gX_Tools_Theme_TestPath(gX_I0);
 extern gX_I0 gX_GUI_Test_ResolveAndPick(gX_I0);
+//[ai: idea=GX-I303] headless helper for toast refresh decision.
+extern gX_I1 gX_GUI_Test_ToastNeedsRefresh(gX_I1 wasVisible,
+    const gX_I8 *previous, const gX_I8 *current);
+//[ai: idea=GX-I303] headless helper for outgoing transition focus-input gate.
+extern gX_I1 gX_GUI_Test_KeyboardFocusInputAllowed(gX_I0);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -5111,6 +5116,185 @@ static gX_I32 gX_Tests_GUI_Transition(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I303, reason="regressions for outgoing input gating, toast refresh and legacy Make file helpers"]
+static gX_I32 gX_Test_OutgoingClicks = 0;
+static gX_I0 gX_Test_OutgoingClick(gX_I0 *arg) {
+    (void)arg;
+    gX_Test_OutgoingClicks++;
+}
+
+static gX_I32 gX_Tests_GUI_AuditResiduals(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_I1 savedKeyboard = gui.nativeKeyboardAllowed;
+    gX_I1 savedTools = gui.toolsInputCaptured;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_GUI_Canvas canvas = {0};
+    if (gX_GUI_Canvas_Load(&canvas) != 0) {
+        errors++;
+    } else {
+        canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        if (gX_GUI_Canvas_Add_Element(&canvas) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *el = (gX_GUI_Element *)canvas.elements.data;
+            el->type = gX_GUI_ELEMENT_TYPE_BUTTON;
+            el->rect = (gX_Rectangle){10, 10, 80, 30};
+            el->visible = 1;
+            el->state.FOCUSABLE = true;
+            el->state.CLICKABLE_LEFT = true;
+            el->state.HOVERABLE = true;
+            el->state.FOCUSED = true;
+            gX_GUI_OnClick(el, gX_Test_OutgoingClick, NULL);
+            canvas.elements.meta[0].UPDATE = true;
+            canvas.elements.meta[0].DRAW = true;
+            input = (gX_Input){0};
+            input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+            input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+            gui.nativeKeyboardAllowed = 1;
+            gui.toolsInputCaptured = 0;
+            gui.transition = (gX_GUI_Canvas_Transition){0};
+            gui.transition.out.execute = 1;
+            gX_Test_OutgoingClicks = 0;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_OutgoingClicks != 0 || el->state.CLICKED_LEFT) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: outgoing keyboard activation fired");
+                errors++;
+            }
+            input.keyboard = (gX_Input_Keyboard){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_RIGHT_FACE_DOWN].PRESSED = true;
+            el->state.CLICKED_LEFT = false;
+            gX_Test_OutgoingClicks = 0;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_OutgoingClicks != 0 || el->state.CLICKED_LEFT) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: outgoing gamepad activation fired");
+                errors++;
+            }
+            gui.transition.out.execute = 0;
+            gui.transition.in.execute = 1;
+            el->state.CLICKED_LEFT = false;
+            gX_Test_OutgoingClicks = 0;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_OutgoingClicks != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: incoming gamepad activation blocked");
+                errors++;
+            }
+            input.gamepad[0] = (gX_Input_Gamepad){0};
+            input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+            el->state.CLICKED_LEFT = false;
+            gX_Test_OutgoingClicks = 0;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_OutgoingClicks != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: incoming keyboard activation blocked");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(&canvas);
+    }
+    input = savedInput;
+    gui.transition = savedTransition;
+    gui.nativeKeyboardAllowed = savedKeyboard;
+    gui.toolsInputCaptured = savedTools;
+    gui.focusEnabled = savedFocusEnabled;
+
+    gui.focusEnabled = 1;
+    gui.nativeKeyboardAllowed = 1;
+    gui.transition = (gX_GUI_Canvas_Transition){0};
+    gui.transition.out.execute = 1;
+    if (gX_GUI_Test_KeyboardFocusInputAllowed()) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI AUDIT RESIDUAL FAIL: outgoing focus navigation allowed");
+        errors++;
+    }
+    gui.transition.out.execute = 0;
+    gui.transition.in.execute = 1;
+    if (!gX_GUI_Test_KeyboardFocusInputAllowed()) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI AUDIT RESIDUAL FAIL: incoming focus navigation blocked");
+        errors++;
+    }
+    gui.nativeKeyboardAllowed = 0;
+    if (gX_GUI_Test_KeyboardFocusInputAllowed()) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI AUDIT RESIDUAL FAIL: captured keyboard focus navigation allowed");
+        errors++;
+    }
+    gui.focusEnabled = savedFocusEnabled;
+    gui.nativeKeyboardAllowed = savedKeyboard;
+    gui.transition = savedTransition;
+
+    if (!gX_GUI_Test_ToastNeedsRefresh(0, (const gX_I8 *)"", (const gX_I8 *)"A")
+        || !gX_GUI_Test_ToastNeedsRefresh(1, (const gX_I8 *)"A", (const gX_I8 *)"B")
+        || gX_GUI_Test_ToastNeedsRefresh(1, (const gX_I8 *)"B", (const gX_I8 *)"B")) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI AUDIT RESIDUAL FAIL: toast refresh decision wrong");
+        errors++;
+    }
+
+    gX_Heap savedCanvases = gui.canvases;
+    gX_JSON_Schema *savedSchema = json.schema;
+    gX_I8 validBuf[160], missingBuf[160], badBuf[200];
+    gX_Tests_TempPath("audit_legacy.json", validBuf, sizeof(validBuf));
+    gX_Tests_TempPath("audit_legacy_missing.json", missingBuf, sizeof(missingBuf));
+    gX_Tests_TempPath("audit_legacy_no_dir/legacy.json", badBuf, sizeof(badBuf));
+    const gX_I8 *validPath = validBuf;
+    const gX_I8 *missingPath = missingBuf;
+    const gX_I8 *badPath = badBuf;
+    remove((char *)validPath);
+    remove((char *)missingPath);
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 1);
+    if (gX_Heap_Init(&gui.canvases) != 0) {
+        errors++;
+    } else {
+        gX_GUI_Canvas *schemaCanvas = (gX_GUI_Canvas *)gui.canvases.data;
+        if (gX_GUI_Canvas_Load(schemaCanvas) != 0) {
+            errors++;
+        } else {
+            if (gX_GUI_Make_SaveFile(validPath, 0) != 0
+                || gX_GUI_Make_LoadFile(validPath, 0) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: valid legacy save/load failed");
+                errors++;
+            }
+            if (gX_GUI_Make_LoadFile(missingPath, 0) == 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: missing legacy load reported success");
+                errors++;
+            }
+            if (gX_GUI_Make_SaveFile(badPath, 0) == 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: failing legacy save reported success");
+                errors++;
+            }
+            if (gX_GUI_Make_SaveFile(validPath, 0) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT RESIDUAL FAIL: legacy save failed after error recovery");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(schemaCanvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gui.canvases = savedCanvases;
+    json.schema = savedSchema;
+    remove((char *)validPath);
+    remove((char *)missingPath);
+    if (errors == 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI AUDIT RESIDUAL tests: all passed");
+    }
+    return errors;
+}
+
 //opencode: owner-scoped callback contexts (GUI audit finding 4) — the widget
 //   callback argument lives in the owning element's data module, so two
 //   elements never alias and a partial canvas refresh cannot invalidate it.
@@ -8388,6 +8572,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TitleKeyboardBack();
     errors += gX_Tests_GUI_Dialog();
     errors += gX_Tests_GUI_Transition();
+    errors += gX_Tests_GUI_AuditResiduals();
     errors += gX_Tests_GUI_CallbackContext();
     errors += gX_Tests_GUI_CallbackRebuild();
     errors += gX_Tests_GUI_ElementGeneration();

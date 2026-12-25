@@ -3548,7 +3548,7 @@ static gX_I0 tools_draw_modals(gX_I0) {
         s_confirmRemove = 0;
     }
     if (ImGui::BeginPopupModal("Confirm remove", 0, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Delete the selected element? (cannot be undone)");
+        ImGui::Text("Delete the selected element? Undo restores it.");
         if (ImGui::Button("Delete")) {
             gX_I32 selectionIndex = tools_selection_index(gX_GUI_Canvas_FromIndex(s_targetCanvas));
             if (selectionIndex >= 0) {

@@ -375,8 +375,9 @@ static gX_I0 gX_GUI_Element_Update_State(gX_GUI_Element *element, gX_GUI_Canvas 
     }
 
     //opencode: keyboard focus activation — Enter/Space acts as left click on focused element
+    //[ai: idea=GX-I303, reason="outgoing transition blocks keyboard/gamepad activation"]
     if (state->FOCUSED && state->CLICKABLE_LEFT && !canvas->editLock
-        && gui.nativeKeyboardAllowed
+        && gui.nativeKeyboardAllowed && !gui.transition.out.execute
         //opencode: audit — never activate a hidden/disabled/removed control
         //   (stale focus after rebuild must not fire the occupant of a slot)
         && gX_GUI_Canvas_Element_Eligible(canvas, element->id)) {

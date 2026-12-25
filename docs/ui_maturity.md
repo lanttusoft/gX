@@ -3,7 +3,8 @@
 Settings and editor surfaces have three presentation levels:
 
 - **Basic** — console-style surface: the controls a player needs.
-- **Advanced** — PC-style surface: the practical control set (default).
+- **Advanced** — PC-style surface: the practical control set and usual
+  audit/working level.
 - **Expert** — every persisted value with its type, current value,
   recommended range/unit, and a live override.
 
@@ -26,11 +27,11 @@ toggle and tuning belong in Advanced or Expert. If Basic needs a renderer
 concept to explain a control, the control is wrong. Basic is not “Advanced
 with fewer rows”, it is a different task level.
 
-New installs start in **Basic**. An existing persisted `uiLevel` is never
-overwritten on upgrade. Headless audit runs pin **Advanced** by default so
-editor gates keep exercising the full practical surface; a gate that tests the
-out-of-box experience must explicitly run with no level override and a missing
-settings file.
+New installs start in **Basic** (the fresh-install default). An existing
+persisted `uiLevel` is never overwritten on upgrade. Headless audit fixtures
+pin **Advanced** unless a gate explicitly exercises first-run behavior; a gate
+that tests the out-of-box experience must run with no level override and a
+missing settings file.
 
 ## Local detail levels
 

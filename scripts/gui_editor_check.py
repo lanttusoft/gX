@@ -219,6 +219,9 @@ def main():
     require('ImGui::InputText("text"' not in props_source
         and 'ImGui::GetID("text")' not in props_source,
         "Properties still has the legacy unscoped text header/field collision")
+    require("Delete the selected element? Undo restores it." in editor_source
+        and "cannot be undone" not in editor_source,
+        "Remove confirmation still contradicts undo support")
     SCRATCH.mkdir(parents=True, exist_ok=True)
     temporary = tempfile.TemporaryDirectory(prefix="run_", dir=SCRATCH)
     try:

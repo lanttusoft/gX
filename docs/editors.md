@@ -220,7 +220,8 @@ handles, or nudge with the arrow keys. The left tree has a filter and
 add/duplicate/remove; the right properties panel has plain-language tooltips;
 Ctrl+Z/Ctrl+Y cover value and structural edits, Ctrl+D duplicates, Ctrl+S
 saves, Esc deselects, and F1 opens the guide. First run also shows the
-five-step tour.
+five-step tour. The Remove confirmation states that Undo restores the deleted
+element, matching the actual history behavior.
 
 ### GUI editor transform, modal and host integration (2026-12-24)
 

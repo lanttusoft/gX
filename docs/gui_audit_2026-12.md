@@ -2,12 +2,14 @@
 
 <!-- [ai: idea=GX-I293, model=openai/gpt-6.3-astra, date=2026-12-24] -->
 
-Status: read-only GPT-6.3 Astra review at main `b4d48a3b`; H1–H4 fixed on
-main via GX-I294. <!-- [ai: idea=GX-I295, reason="medium GUI fixes on branch fix/gui-audit-mediums"] -->
-M1, M2, M4, M6, M7 and M11 are implemented on branch
-`fix/gui-audit-mediums` (GX-I295, pending publish); the other medium and low
-findings remain open. This is a follow-up to the November 2026 GUI systems
-audit (GX-I114).
+Status: read-only GPT-6.3 Astra review at main `b4d48a3b`. H1–H4 fixed on
+main via GX-I294; M1, M2, M4, M6, M7 and M11 via GX-I295; M3 and editor
+transform/modal integration via GX-I299; Properties/save identity via
+GX-I300; authored-markup save round-trip via GX-I302. M5, M12, L1, L2 and L3
+are fixed on branch `fix/gui-audit-residuals` (GX-I303, pending publish).
+Remaining open: M8 (native focus/scroll identities), M9 (clipping/picking),
+M10 (renderer-direct modal) and related follow-ups. This is a follow-up to
+the November 2026 GUI systems audit (GX-I114). <!-- [ai: idea=GX-I303, reason="record residual small-fix slice on branch"] -->
 
 **Verdict:** Keep the authored frontend within its current beta scope. Treat GUI and Theme editing as work in progress, especially when editing the only copy of a document. Fix canvas ownership and save/reload behavior first. **4 high, 12 medium, 3 low**. High means a path to losing authored work or replacing the wrong content; medium means incorrect interaction, recovery or test coverage; low means bounded feedback or documentation defects. These are review priorities, independent of November's P numbers.
 

@@ -150,14 +150,13 @@ gX_I32 gX_GUI_Make_LoadFile(const gX_I8 *path, gX_I32 canvasIndex) {
     gX_GUI_SchemaJSON_Create(canvasIndex);
 
     json.schema = &schemaJSON_GUI;
-    gX_JSON_Load(path);
-
-    //opencode: validate schema version after load (warns on mismatch)
-    gX_GUI_Schema_CheckVersion();
+    //[ai: idea=GX-I303, reason="legacy GUI load propagates reader status and checks version only after success"]
+    gX_I32 errors = gX_JSON_Load(path);
+    if (errors == 0) gX_GUI_Schema_CheckVersion();
 
     gX_GUI_SchemaJSON_Delete();
 
-    return 0;
+    return errors;
 }
 
 gX_I32 gX_GUI_Make_SaveFile(const gX_I8 *path, gX_I32 canvasIndex) {
@@ -165,9 +164,10 @@ gX_I32 gX_GUI_Make_SaveFile(const gX_I8 *path, gX_I32 canvasIndex) {
     gX_GUI_SchemaJSON_Create(canvasIndex);
 
     json.schema = &schemaJSON_GUI;
-    gX_JSON_Save(path);
+    //[ai: idea=GX-I303, reason="legacy GUI save propagates writer status after cleanup"]
+    gX_I32 errors = gX_JSON_Save(path);
 
     gX_GUI_SchemaJSON_Delete();
 
-    return 0;
+    return errors;
 }

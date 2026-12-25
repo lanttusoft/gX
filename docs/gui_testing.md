@@ -75,7 +75,11 @@ Headless regressions pin persistence and failure behavior:
   multi-text, negative/zero-size geometry and unverifiable/malformed authored
   targets refuse without touching the file; exports to another path keep the
   opened document dirty; every interactive save action shares the overwrite
-  request and error dialog; and
+  request and error dialog; outgoing transitions block focused keyboard/gamepad
+  activation and focus navigation while incoming phases stay interactive;
+  visible toast replacements request a message refresh; legacy GUI Make
+  load/save helpers return nonzero on missing/failing I/O and recover on the
+  next valid write; and
   undo/redo history is bound to its canvas and build generation, cancels
   active drags and excludes transient solo visibility from snapshots; markup
   loads reject totals over 128, depth 9, or 33 children and staged template
@@ -88,8 +92,9 @@ Headless regressions pin persistence and failure behavior:
 
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
-`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
-`EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
+`GUI AUDIT RESIDUAL tests`, `EDITOR HISTORY ISOLATION tests`,
+`EDITOR SAVE ISOLATION tests`, `EDITOR LIFECYCLE tests`,
+`EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
 scope balance and header/field separation, painted-outline snapshot

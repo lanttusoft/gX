@@ -25,6 +25,8 @@
 
 
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "gui.h"
 #include "binding.h"
@@ -55,6 +57,14 @@
 //   when a new toast replaces an old one (was block-static — rapid toasts were
 //   auto-dismissed almost instantly when the previous toast was near its 3s cap).
 static gX_F32 g_toastTimer = 0.0f;
+
+//[ai: idea=GX-I303, reason="replacing a visible toast message must rebuild the message canvas"]
+static gX_I1 gX_GUI_ToastNeedsRefresh(gX_I1 wasVisible,
+    const gX_I8 *previous, const gX_I8 *current) {
+    if (!wasVisible) return true;
+    if (!previous || !current) return true;
+    return strcmp((const char *)previous, (const char *)current) != 0 ? true : false;
+}
 
 gX_I0 gX_GUI_Toast_ResetTimer(gX_I0) {
     g_toastTimer = 0.0f;
@@ -397,6 +407,25 @@ gX_I0 gX_GUI_Test_ResolveAndPick(gX_I0) {
 }
 #endif
 
+//[ai: idea=GX-I303, reason="outgoing transitions suppress keyboard/gamepad focus navigation and activation"]
+static gX_I1 gX_GUI_KeyboardFocusInputAllowed(gX_I0) {
+    if (!gui.focusEnabled || !gui.nativeKeyboardAllowed) return false;
+    if (gui.transition.out.execute) return false;
+    return true;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I303, reason="headless controls for toast refresh and focus-input gating"]
+gX_I1 gX_GUI_Test_ToastNeedsRefresh(gX_I1 wasVisible,
+    const gX_I8 *previous, const gX_I8 *current) {
+    return gX_GUI_ToastNeedsRefresh(wasVisible, previous, current);
+}
+
+gX_I1 gX_GUI_Test_KeyboardFocusInputAllowed(gX_I0) {
+    return gX_GUI_KeyboardFocusInputAllowed();
+}
+#endif
+
 extern gX_I0 gX_GUI_Respond(gX_I0);
 extern gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra);
 
@@ -618,6 +647,7 @@ gX_I0 gX_GUI_Update(gX_I0) {
     //opencode: pause menu fade animation
     static gX_I1 prevShowMenu = false;
     static gX_I1 prevShowMsg = false;
+    static gX_I8 prevToastMessage[sizeof(gui.state.toastMessage)] = {0};
     static gX_F32 menuAnimTimer = 0.0f;
     gX_U32 menuCanvasIndex = (gX_U32)gui.menuCanvasIndex;
     if (menuCanvasIndex < gui.canvases.amount) {
@@ -692,16 +722,22 @@ gX_I0 gX_GUI_Update(gX_I0) {
         if (gui.state.SHOW_MSG) {
             if (canvasesMeta) canvasesMeta[messagesCanvasIndex].UPDATE = true;
             if (canvasesMeta) canvasesMeta[messagesCanvasIndex].DRAW = true;
-            //opencode: v0.4.1 — rebuild on the toast RISING EDGE so the
-            //   baked text carries the current toastMessage (the template
-            //   builds once at load, before any toast exists)
-            if (!prevShowMsg) canvases[messagesCanvasIndex].refresh = true;
+            //opencode: rebuild on toast rising edge or visible text change so
+            //   the baked text carries the current toastMessage
+            //[ai: idea=GX-I303, reason="replacing a visible toast updates the canvas text"]
+            if (gX_GUI_ToastNeedsRefresh(prevShowMsg, prevToastMessage,
+                    gui.state.toastMessage)) {
+                canvases[messagesCanvasIndex].refresh = true;
+                snprintf((char *)prevToastMessage, sizeof(prevToastMessage),
+                    "%s", (const char *)gui.state.toastMessage);
+            }
             prevShowMsg = true;
         }
         else {
             if (canvasesMeta) canvasesMeta[messagesCanvasIndex].UPDATE = false;
             if (canvasesMeta) canvasesMeta[messagesCanvasIndex].DRAW = false;
             prevShowMsg = false;
+            prevToastMessage[0] = '\0';
         }
     }
     
@@ -809,7 +845,8 @@ gX_I0 gX_GUI_Update(gX_I0) {
 
     //opencode: keyboard focus update — Tab/Shift+Tab cycling, Enter/Space activation
     //opencode: gamepad D-pad navigation — Up/Down cycle focus, A button activates
-    if (gui.focusEnabled && gui.nativeKeyboardAllowed) {
+    //[ai: idea=GX-I303, reason="outgoing transition blocks keyboard/gamepad focus navigation and activation"]
+    if (gX_GUI_KeyboardFocusInputAllowed()) {
         gX_I1 tabPressed = input.keyboard.keys[gX_KEY_TAB].state.PRESSED;
         gX_I1 shiftDown = input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
                        || input.keyboard.keys[gX_KEY_RIGHT_SHIFT].state.DOWN;
