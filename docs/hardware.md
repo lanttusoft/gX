@@ -130,6 +130,34 @@ shadow array keeps its existing placeholder usable. Use these probes to test
 capability admission, fallback and cleanup—not to claim real hardware support
 or frame rates.
 
+<!-- [ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"] -->
+## Low-sampler standard shader preview
+
+Development builds accept `GX_LOW_SAMPLER_FRAG=1` to compile only
+`resources/shader/standard.frag` with `QUALITY=0` forced and guarded optional
+sampler uniforms omitted. The linked interface drops from 26 active samplers
+at Low (32 declared) to 15 required material, shadow, cubemap and light-grid
+samplers, so it fits a 16-fragment-unit context such as `gl33-floor` or
+`hd4000-1gb`. The omitted optional paths are planar owner/depth, reflection
+texture, terrain albedo/detail, lightmap, probe proxy sky, second probe cube,
+SSAO, contact shadow and cookie atlas; their existing disabled/none/unlit
+values are used when the preview is selected.
+
+```text
+GX_VIRTUAL_GPU=gl33-floor GX_LOW_SAMPLER_FRAG=1 GX_T_SAMPLER_AUDIT=1 \
+  ./build/gX_build --gfx --screenWidth 640 --screenHeight 480
+LOW_SAMPLER: reduced standard shader interface (fragment_units=16 active<=15)
+PROGRAM_SAMPLER: label=resources/shader/standard.frag program=... name=... unit=...
+```
+
+The hook is opt-in and defaults off: unset or `GX_LOW_SAMPLER_FRAG=0` keeps
+the full standard shader (which is still rejected at 16 fragment units). It
+only changes the injected define for `standard.frag`, the env hook is compiled
+out of `GX_LEAN_RELEASE`, and it does not change defaults, presets, quality
+policy, saved settings or capable-GPU output. Use it to validate admission
+and the first frame on limited-unit profiles; it is a diagnostic preview, not
+real weak-GPU compatibility or frame-rate evidence.
+
 <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
 ## Parallel raylib diagnostics
 
@@ -161,7 +189,8 @@ runtime feature switch.
 
 ## Gates
 
-- `make hw-report-check` — runtime report + tier consistency + classifier tests.
+- `make hw-report-check` — runtime report + tier consistency + virtual-GPU
+  clamp/VRAM-budget + low-sampler preview admission + classifier tests.
 - `make raymarch-benchmark` / `make raymarch-benchmark-check` — raymarch cost
   rows and the resolution-scaling trend.
 - `make gfx-benchmark` / `make gfx-benchmark-reference-check` — the renderer's

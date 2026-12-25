@@ -463,6 +463,21 @@ def run_budget_probe():
     return audit.strip_ansi(result.stdout or "")
 
 
+# [ai: idea=GX-I301, reason="low-sampler preview admission and sampler audit"]
+def run_low_sampler_probe():
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_VIRTUAL_GPU": "gl33-floor",
+        "GX_LOW_SAMPLER_FRAG": "1",
+        "GX_T_MSAA": "0",
+        "GX_T_SAMPLER_AUDIT": "1",
+    }, clean=True)
+    result = audit.run_scene("--gfx", environment, width=640, height=480,
+                             fps=60, frames=10, timeout=180, check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
 def run_unit_tests():
     import subprocess
     result = subprocess.run([str(audit.BIN), "--test-only"], cwd=str(audit.ROOT),
@@ -510,6 +525,39 @@ def main():
             raise RuntimeError("virtual VRAM budget header missing")
         if "RT_VIRTUAL: denied target" not in budget_log:
             raise RuntimeError("virtual VRAM budget did not deny a target")
+        low_log = run_low_sampler_probe()
+        if ("LOW_SAMPLER: reduced standard shader interface "
+                "(fragment_units=16 active<=15)") not in low_log:
+            raise RuntimeError("low-sampler fallback notice missing")
+        if ("GFX_SHADER_SAMPLER/BUDGET: rejected "
+                "resources/shader/standard.frag") in low_log:
+            raise RuntimeError("low-sampler standard shader was rejected")
+        if ("GFX_SHADER_INTERFACE: rejected "
+                "resources/shader/standard.frag") in low_log:
+            raise RuntimeError("low-sampler standard interface rejected")
+        samplers = re.findall(
+            r"PROGRAM_SAMPLER: label=resources/shader/standard\.frag "
+            r"program=(\d+) name=(\S+) unit=(\d+)", low_log)
+        if not samplers:
+            raise RuntimeError("low-sampler audit trace missing")
+        last_program = samplers[-1][0]
+        names = {name for program, name, _ in samplers
+                 if program == last_program}
+        if len(names) > 16:
+            raise RuntimeError(
+                f"low-sampler standard has {len(names)} active samplers")
+        for required in ("albedoMap", "csmShadowMapArray", "cubeMap",
+                         "lightGridTex", "pointShadowMaps"):
+            if required not in names:
+                raise RuntimeError(
+                    f"low-sampler standard missing {required}")
+        for optional in ("contactMap", "cubeMapB", "gXProbeProxySky",
+                         "lightmapMap", "lightsCookieAtlas",
+                         "planarDepthMap", "planarOwnerMap", "reflTex",
+                         "ssaoMap", "terrainAlbedoMap", "terrainDetailMap"):
+            if optional in names:
+                raise RuntimeError(
+                    f"low-sampler standard kept optional {optional}")
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

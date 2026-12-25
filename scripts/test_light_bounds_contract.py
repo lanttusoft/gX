@@ -220,6 +220,46 @@ int main(void)
                       "bones != 128 || instances != 64"):
             self.assertIn(token, self.tests)
 
+    # [ai: idea=GX-I301, reason="opt-in limited-unit standard shader preview contract"]
+    def test_low_sampler_preview_contract(self):
+        gfx_shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        frag = (ROOT / "resources/shader/standard.frag").read_text()
+        for token in ("GX_LOW_SAMPLER_FRAG",
+                      'getenv("GX_LOW_SAMPLER_FRAG")',
+                      'strstr((const char *)shader->fragPath, "standard.frag")',
+                      "if (lowSampler) q = 0;",
+                      "GX_LOW_SAMPLER_FRAG %d",
+                      "LOW_SAMPLER: reduced standard shader interface",
+                      "fragment_units=%d active<=15"):
+            self.assertIn(token, gfx_shader)
+        self.assertIn("#ifndef GX_LEAN_RELEASE", gfx_shader)
+        self.assertNotIn("fragUnits < 32", gfx_shader)
+        for token in ("#ifndef GX_LOW_SAMPLER_FRAG",
+                      "#if GX_LOW_SAMPLER_FRAG",
+                      "#if !GX_LOW_SAMPLER_FRAG",
+                      "#define GX_LOW_SAMPLER_FRAG 0",
+                      "GX_SAMPLE_SSAO", "GX_COOKIE_SAMPLE",
+                      "uniform sampler2D planarOwnerMap",
+                      "uniform sampler2D terrainAlbedoMap, terrainDetailMap",
+                      "uniform sampler2D lightmapMap",
+                      "uniform sampler2D gXProbeProxySky",
+                      "uniform samplerCube cubeMapB",
+                      "uniform sampler2D reflTex",
+                      "uniform sampler2D planarDepthMap",
+                      "uniform sampler2D ssaoMap",
+                      "uniform sampler2D contactMap",
+                      "uniform sampler2D lightsCookieAtlas",
+                      "gX_MaterialAlbedo", "gX_LightmapContribution",
+                      "gX_Proxy_Sky"):
+            self.assertIn(token, frag)
+        self.assertGreaterEqual(frag.count("#if !GX_LOW_SAMPLER_FRAG"), 10)
+        gate = (ROOT / "scripts/hw_report_check.py").read_text()
+        for token in ("run_low_sampler_probe", "GX_LOW_SAMPLER_FRAG",
+                      "GX_T_SAMPLER_AUDIT",
+                      "LOW_SAMPLER: reduced standard shader interface",
+                      "PROGRAM_SAMPLER: label=resources/shader/standard"):
+            self.assertIn(token, gate)
+
     def test_limits_failure_safety_contract(self):
         particle_h = (ROOT / "src/renderer/gfx/particle.h").read_text()
         particle_c = (ROOT / "src/renderer/gfx/particle.c").read_text()

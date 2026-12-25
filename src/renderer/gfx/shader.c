@@ -2132,21 +2132,46 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
     gX_I32 q = gfx->state.shaderQuality;
     if (q < 0) q = 0;
     if (q > 2) q = 2;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    //[ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"]
+    gX_I1 lowSampler = 0;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
+        if (lowHook && lowHook[0] && lowHook[0] != '0'
+            && strstr((const char *)shader->fragPath, "standard.frag"))
+            lowSampler = 1;
+    }
+    if (lowSampler) {
+        static gX_I1 lowLogged = 0;
+        if (!lowLogged) {
+            lowLogged = 1;
+            gX_I32 fragUnits = caps && caps->maxFragmentTextureUnits > 0
+                ? caps->maxFragmentTextureUnits
+                : (caps ? caps->maxTextureUnits : 0);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "LOW_SAMPLER: reduced standard shader interface "
+                "(fragment_units=%d active<=15)",
+                fragUnits);
+        }
+    }
+#endif
+    if (lowSampler) q = 0;
     //opencode: GX_GLFW_FRAG=1 forces a simplified Phong-only path (avoids unbound
     //   sampler NaN issues on NVIDIA compat profile). On GL 4.0+ the full shader
     //   with sampler arrays (cookies, point shadows) compiles and works correctly.
     //   On GLFW with GL 4.3 Core Profile, GX_GLFW_FRAG=0 to enable cookies + PBR.
     gX_I1 useGXFrag = 0;
-    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
     gX_U32 boneLimit = caps && caps->maxBonePalette > 0
         ? (gX_U32)caps->maxBonePalette : 1u;
     gX_U32 instanceLimit = caps && caps->maxInstancePalette > 0
         ? (gX_U32)caps->maxInstancePalette : 1u;
     snprintf(shader->defines, sizeof(shader->defines),
         "#define QUALITY %d\n#define GX_GLFW_FRAG %d\n"
+        "#define GX_LOW_SAMPLER_FRAG %d\n"
         "#define GX_BONE_PALETTE_SIZE %u\n"
         "#define GX_INSTANCE_PALETTE_SIZE %u\n%s%s", q, useGXFrag,
-        boneLimit, instanceLimit,
+        (gX_I32)lowSampler, boneLimit, instanceLimit,
 #ifdef GX_COMPUTE
         "#define GX_COMPUTE_SSBO 1\n",
 #else

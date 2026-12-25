@@ -17,6 +17,17 @@
 #ifndef GX_LIGHT_PRECOMPUTE
 #define GX_LIGHT_PRECOMPUTE 0
 #endif
+//[ai: idea=GX-I301, reason="opt-in low-sampler standard shader preview"]
+#ifndef GX_LOW_SAMPLER_FRAG
+#define GX_LOW_SAMPLER_FRAG 0
+#endif
+#if GX_LOW_SAMPLER_FRAG
+#define GX_SAMPLE_SSAO(coord) 1.0
+#define GX_COOKIE_SAMPLE(coord) vec3(1.0)
+#else
+#define GX_SAMPLE_SSAO(coord) texture(ssaoMap, (coord)).r
+#define GX_COOKIE_SAMPLE(coord) texture(lightsCookieAtlas, (coord)).rgb
+#endif
 
 //ai: GX-I212 P2 — max-absolute scaling shares CPU/shader normalization policy.
 vec3 gX_LightDirNormalize(vec3 value) {
@@ -86,7 +97,9 @@ int gX_CurvedDirDebugValid = 0;
 //ai: GX-I168 phase 1 — opt-in beauty gate. R=plane id+1, G=position
 //    confidence, B=surface-normal alignment. A gate-enabled draw must find
 //    its own id and a confident G*B sample or planar is disabled.
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D planarOwnerMap;
+#endif
 uniform int hasPlanarOwnerMap = 0;
 uniform int planarOwnerGate = 0;
 uniform int enableLightingAmbient = 1;
@@ -250,13 +263,17 @@ uniform sampler2D albedoMap, normalMap, metalnessMap;
 in float terrainMask;
 uniform int terrainBlend = 0;
 uniform int terrainHasDetail = 0;
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D terrainAlbedoMap, terrainDetailMap;
+#endif
 uniform float terrainDetailScale = 0.1;
 uniform sampler2D roughnessMap, glossMap, occlusionMap, emissionMap, heightMap;
 uniform sampler2D detailNormalMap, detailHeightMap;
 //opencode: opt-in static lightmap, sampled with TEXCOORD_1. The baker writes
 //   linear additive irradiance; production remains disabled by hasLightmap=0.
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D lightmapMap;
+#endif
 uniform int hasLightmap = 0;
 uniform float lightmapStrength = 1.0;
 uniform vec2 lightmapScale = vec2(1.0);
@@ -288,7 +305,9 @@ uniform int gXProbeCoverageCapture = 0;
 //ai: diagnostic-only authored solid fixture; no reflected RGB replacement.
 uniform int gXProbeProxyDiagnostic = 0;
 //ai: isolated direction-only resource, reusing the managed SSR sky LUT on unit 23.
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D gXProbeProxySky;
+#endif
 uniform int gXProbeProxySkyReady = 0;
 uniform vec4 gXProbeTracePixel = vec4(-1.0);
 vec3 gXProbeTraceRefDirection;
@@ -311,13 +330,19 @@ int gXProbeTraceValid;
 //opencode: probe-grid blend — second-nearest probe (unit 31, MAIN pass).
 //   probeBlendB is B's weight (0 = nearest only); per-model uniform, so the
 //   skip branch below is draw-call-coherent, never divergent.
+#if !GX_LOW_SAMPLER_FRAG
 uniform samplerCube cubeMapB;
+#endif
 uniform vec3 cubePosB = vec3(0.0);
 uniform float probeBlendB = 0.0;
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D reflTex;
+#endif
 //ai: GX-I168 — empty planar pixels are not valid reflections; fall back to
 //    the environment instead of sampling clear/black mirror color.
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D planarDepthMap;
+#endif
 uniform int hasPlanarDepth = 0;
 #if QUALITY >= 1
 uniform sampler2D bgTex; //opencode: background for refraction - only needed for QUALITY >= 1
@@ -338,7 +363,9 @@ uniform float detailDistFade = 20.0;
 //opencode: SSAO ambient occlusion - declared unconditionally so the final
 //   color multiply compiles at every quality level; sampling is gated by
 //   enableSSAO (0 at LOW quality).
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D ssaoMap;
+#endif
 uniform int enableSSAO = 0;
 //ai: GTAO-derived specular occlusion strength; 0 = legacy full-AO IBL.
 uniform float specularOcclusion = 0.0;
@@ -347,7 +374,9 @@ uniform float specularOcclusionForceAO = -1.0;
 //opencode: contact shadows (spike 2) - short-range sun occlusion map
 //   (screen space, half-res). Gated by enableContact (0 at LOW quality
 //   and unless GX_T_CONTACTAPPLY opts in).
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D contactMap;
+#endif
 uniform int enableContact = 0;
 uniform float pointShadowFarPlanes[32];
 uniform float pointShadowRanges[32]; //opencode: per-light shadow bounding range, 0=unlimited
@@ -445,7 +474,9 @@ uniform float lightsDiffuseFactor[32];
 uniform float lightsSpecularFactor[32];
 
 uniform int lightsCookieEnabled[32];
+#if !GX_LOW_SAMPLER_FRAG
 uniform sampler2D lightsCookieAtlas; //opencode: packed cookie atlas (8x8 grid)
+#endif
 uniform vec4 lightsCookieRects[32];  //opencode: per-light UV rect into the atlas
 
 uniform int shadowMode = 0;
@@ -502,12 +533,16 @@ vec3 gX_TerrainEncoded(vec3 value) {
 }
 vec3 gX_MaterialAlbedo(vec2 uv) {
     vec3 base = texture(albedoMap, uv).rgb;
+#if GX_LOW_SAMPLER_FRAG
+    return base;
+#else
     if (terrainBlend == 0) return base;
     vec3 mixed = mix(gX_TerrainLinear(base),
         gX_TerrainLinear(texture(terrainAlbedoMap, uv).rgb), clamp(terrainMask, 0.0, 1.0));
     vec3 macro = terrainHasDetail == 1
         ? texture(terrainDetailMap, uv * terrainDetailScale).rgb * 2.0 : vec3(1.0);
     return gX_TerrainEncoded(clamp(mixed * macro, 0.0, 1.0));
+#endif
 }
 
 vec3 gX_TransmissionTint(vec3 base, vec2 tex) {
@@ -520,6 +555,9 @@ vec3 gX_TransmissionTint(vec3 base, vec2 tex) {
 }
 
 vec3 gX_LightmapContribution(vec3 albedo, vec2 texCoords) {
+#if GX_LOW_SAMPLER_FRAG
+    return vec3(0.0);
+#else
     if (hasLightmap == 0) return vec3(0.0);
     if (enableMapAlbedo == 1 && hasAlbedoMap == 1) {
         vec2 albedoUV = albedoMapScale * texCoords - albedoMapOffset;
@@ -528,6 +566,7 @@ vec3 gX_LightmapContribution(vec3 albedo, vec2 texCoords) {
     vec2 uv = lightmapScale * fs_in.fragTexCoord2 - lightmapOffset;
     vec3 irradiance = max(texture(lightmapMap, uv).rgb, vec3(0.0));
     return albedo * irradiance * max(lightmapStrength, 0.0);
+#endif
 }
 
 vec3 gX_SafeNormalize(vec3 value, vec3 fallback) {
@@ -722,7 +761,7 @@ vec3 phong_ambient(vec2 tex) {
     //   when enableSSAO is 0 (cost is one texture sample).
 #if QUALITY >= 1
     if (enableSSAO == 1) {
-        ambient *= texture(ssaoMap, gl_FragCoord.xy / resolution).r;
+        ambient *= GX_SAMPLE_SSAO(gl_FragCoord.xy / resolution);
     }
 #endif
     return ambient;
@@ -894,7 +933,7 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
                 cookieUV = cookieUV * 0.5 + 0.5;
                 float cookieSample = 1.0;
                 if (all(greaterThanEqual(cookieUV, vec2(0.0))) && all(lessThanEqual(cookieUV, vec2(1.0)))) {
-                    cookieSample = texture(lightsCookieAtlas, L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
+                    cookieSample = GX_COOKIE_SAMPLE(L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
                 }
                 atten *= mix(1.0, cookieSample, float(L_COOKIE(i)));
             }
@@ -1097,11 +1136,15 @@ int gX_Proxy_Hit(vec3 origin, vec3 direction, out float distance, out int hitFac
 //ai: RT convention matches the native equirect generator: +X at u0, +Y at v0.
 vec3 gX_Proxy_Sky(vec3 direction)
 {
+#if GX_LOW_SAMPLER_FRAG
+    return vec3(0.0);
+#else
     const float proxyPi = 3.141592653589793;
     vec2 skyUV = vec2(fract(atan(direction.z, direction.x) / (2.0 * proxyPi)),
         acos(clamp(direction.y, -1.0, 1.0)) / proxyPi);
     return (gXProbeProxySkyReady == 1)
         ? textureLod(gXProbeProxySky, skyUV, 0.0).rgb : vec3(0.0);
+#endif
 }
 
 //ai: marker alpha seven identifies diagnostics; geometry, visibility and RGB remain separate.
@@ -1232,18 +1275,21 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
     if (gXProbeTraceMode >= 13) {
         traceExactSampleA = texture(cubeMap, traceExactDirectionA).rgb;
         traceExactBlendedSample = traceExactSampleA;
+#if !GX_LOW_SAMPLER_FRAG
         if (probeBlendB > 0.001) {
             traceExactSampleB = texture(cubeMapB,
                 traceExactDirectionB).rgb;
             traceExactBlendedSample = mix(traceExactSampleA,
                 traceExactSampleB, probeBlendB);
         }
+#endif
     }
     vec3 ref;
     //ai: GX-I173 — outer planar witness values; pconf is block-scoped above.
     float planarDebugR = 0.0;
     float planarDebugG = 0.0;
     float planarDebugB = 0.0;
+#if !GX_LOW_SAMPLER_FRAG
     if (planarReflection == 1) {
         //opencode: non-planar reflection (GTA4/5 style) - per-fragment local
         //   plane from the shading normal; reflect the view ray across it and
@@ -1400,7 +1446,9 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             traceBlendedSample = cref;
         }
         ref = mix(cref, pref, pconf);
-    } else {
+    } else
+#endif
+    {
         //ai: world-space ray-box projection uses the same contract as planar fallback.
         vec3 sampleDir = gX_Probe_BoxDirection(fs_in.fragPosition,
             refDir, cubePos, cubeSize, gXProbeSkyOnlyA);
@@ -1409,6 +1457,7 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         traceSampleA = ref;
         traceBlendedSample = ref;
         //opencode: probe-grid blend — same box projection through probe B.
+#if !GX_LOW_SAMPLER_FRAG
         if (probeBlendB > 0.001) {
             vec3 sampleDirB = gX_Probe_BoxDirection(fs_in.fragPosition,
                 refDir, cubePosB, cubeSize, gXProbeSkyOnlyB);
@@ -1419,6 +1468,7 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             ref = mix(ref, refB, probeBlendB);
             traceBlendedSample = ref;
         }
+#endif
     }
     if (gXProbeTraceMode > 0) {
         gXProbeTraceRefDirection = normalize(refDir);
@@ -1670,15 +1720,18 @@ void main() {
         vec3 diff = vec3(albedoFactor) * sunBrightness * sunColor.rgb * max(dot(normalize(normal), ldir), 0.0);
         color.rgb = color.rgb * (ambient + diff * sunDiffuseFactor * sunDiffuseTint.rgb);
     }
+#if !GX_LOW_SAMPLER_FRAG
     //opencode: keep the GLFW compatibility path behaviorally aligned with the
     //   full raylib path when a lightmap is explicitly enabled.
     color.rgb += gX_LightmapContribution(baseAlbedo * vc.rgb, fs_in.fragTexCoord);
+#endif
     //opencode: planar reflection + refraction for the GLFW compat path.
     //   Both reflTex (unit 19) and bgTex (unit 14) are ALWAYS bound by
     //   gX_RendererGFX_Model_Draw when planarReflection/enableRefraction are
     //   set - unlike cubeMap/ssaoMap/etc., so sampling them here is safe
     //   (no NaN risk on NVIDIA compat profile).
     if (planarReflection == 1) {
+#if !GX_LOW_SAMPLER_FRAG
         vec4 reflClip = reflMVP * vec4(fs_in.fragPosition, 1.0);
         if (reflClip.w > 0.0) {
             vec3 reflNDC = reflClip.xyz / reflClip.w;
@@ -1688,6 +1741,7 @@ void main() {
             float wFade = smoothstep(-1.0, 0.5, reflClip.w);
             color.rgb += reflectionBias * texture(reflTex, uv).rgb * edgeFade * wFade;
         }
+#endif
     }
 #if QUALITY >= 1
     if (enableRefraction == 1) refraction(color, normal, pos,
@@ -1695,13 +1749,15 @@ void main() {
 #endif
     //opencode: Reinhard tone mapping - prevents HDR clipping when sunBrightness > 1.0
     {
-        float ssaoFactor = (enableSSAO == 1) ? texture(ssaoMap, gl_FragCoord.xy / resolution).r : 1.0;
+        float ssaoFactor = (enableSSAO == 1) ? GX_SAMPLE_SSAO(gl_FragCoord.xy / resolution) : 1.0;
 
         color.rgb *= mix(1.0, ssaoFactor, 0.6);
     }
     color.rgb = aces_tonemap(color.rgb * exposure);
     //opencode: dummy refs to prevent GLSL from eliminating cookie uniforms
+#if !GX_LOW_SAMPLER_FRAG
     color.rgb += texture(lightsCookieAtlas, lightsCookieRects[0].xy).rgb * 1e-6;
+#endif
     color.rgb += float(lightsCookieEnabled[0]) * 1e-6;
     //opencode: carry per-pixel roughness in the alpha - the MRT location-1
     //   output is silently dropped by the NVIDIA driver when the fragment
@@ -1955,7 +2011,9 @@ void main() {
             //   CSM owns them) - correct division of labor, nothing to
             //   double-count in either regime.
             if (enableContact == 1) {
+#if !GX_LOW_SAMPLER_FRAG
                 radiance *= texture(contactMap, gl_FragCoord.xy / resolution).r;
+#endif
             }
             //opencode: split-sum IBL (image-based lighting) for PBR path.
             //   QUALITY >= 1 required - at LOW quality the PBR path is dead
@@ -1996,7 +2054,7 @@ void main() {
                                  acos(clamp(R.y, -1.0, 1.0)) / 3.14159265);
                 specularIBL += texture(fogLutMap, flUv).rgb;
             }
-            float ssaoFactor = (enableSSAO == 1) ? texture(ssaoMap, gl_FragCoord.xy / resolution).r : 1.0;
+            float ssaoFactor = (enableSSAO == 1) ? GX_SAMPLE_SSAO(gl_FragCoord.xy / resolution) : 1.0;
             //ai: audit-only forced AO applies to both terms so the A/B
             //    isolates full-AO vs specular-AO, not the scene's GTAO mask.
             if (specularOcclusionForceAO >= 0.0)
@@ -2012,7 +2070,7 @@ void main() {
             color.rgb += pbr_direct_light(N, V, L, H, albedo, F0, rough, metalness, radiance) * occlusion;
 #else
             //opencode: LOW quality - no IBL, direct light only with simple ambient
-            float ssaoFactor = (enableSSAO == 1) ? texture(ssaoMap, gl_FragCoord.xy / resolution).r : 1.0;
+            float ssaoFactor = (enableSSAO == 1) ? GX_SAMPLE_SSAO(gl_FragCoord.xy / resolution) : 1.0;
             color.rgb = occlusion * ambientFactor * ambientColor.rgb * ssaoFactor;
             color.rgb += pbr_direct_light(N, V, L, H, albedo, F0, rough, metalness, radiance) * occlusion;
 #endif
@@ -2123,7 +2181,7 @@ void main() {
                     cookieUV = cookieUV * 0.5 + 0.5;
                     float cookieSample = 1.0;
                     if (all(greaterThanEqual(cookieUV, vec2(0.0))) && all(lessThanEqual(cookieUV, vec2(1.0)))) {
-                        cookieSample = texture(lightsCookieAtlas, L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
+                        cookieSample = GX_COOKIE_SAMPLE(L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
                     }
                     atten *= mix(1.0, cookieSample, float(L_COOKIE(i)));
                 }
@@ -2286,7 +2344,7 @@ void main() {
                     cookieUV = cookieUV * 0.5 + 0.5;
                     float cookieSample = 1.0;
                     if (all(greaterThanEqual(cookieUV, vec2(0.0))) && all(lessThanEqual(cookieUV, vec2(1.0)))) {
-                        cookieSample = texture(lightsCookieAtlas, L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
+                        cookieSample = GX_COOKIE_SAMPLE(L_COOKIERECT(i).xy + cookieUV * L_COOKIERECT(i).zw).r;
                     }
                     atten *= mix(1.0, cookieSample, float(L_COOKIE(i)));
                 }
@@ -2389,7 +2447,7 @@ void main() {
     //   fog so a fully fogged surface converges to the fog color.
     if (lightingModel != 0) {
         float ssaoGate = (1.0 - float(mirrorFill)) * float(enableSSAO == 1);
-        float ssaoFactor = mix(1.0, texture(ssaoMap, gl_FragCoord.xy / resolution).r, ssaoGate);
+        float ssaoFactor = mix(1.0, GX_SAMPLE_SSAO(gl_FragCoord.xy / resolution), ssaoGate);
 
         color.rgb *= mix(1.0, ssaoFactor, 0.6 * (1.0 - float(mirrorFill)));
     }
@@ -2532,7 +2590,9 @@ void main() {
     //ai: the flat-sky fog arm already applied exposure before mixing toward B.
     if (fogExposureApplied == 0.0) color.rgb *= exposure;
     //opencode: dummy ref to prevent GLSL from eliminating lightsCookieMap
+#if !GX_LOW_SAMPLER_FRAG
     color.rgb += texture(lightsCookieAtlas, lightsCookieRects[0].xy).rgb * 1e-6;
+#endif
     color.rgb += float(lightsCookieEnabled[0]) * 1e-6;
     //opencode: NaN sanitize at end of main (NOT a graceful-degradation
     //   fallback - it never fires): 125 clustered pixels (button rim +
