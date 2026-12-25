@@ -14,8 +14,12 @@
 #   DISPLAY=:1 python3 scripts/gui_interaction_check.py --only title-quit-cancel
 
 import argparse
+from pathlib import Path
 import re
 import sys
+import tempfile
+
+import numpy as np
 
 import audit_common as audit
 
@@ -138,8 +142,33 @@ def click_actions(*actions):
     return ";".join(parts)
 
 
+def click_point(when, x, y):
+    parts = [
+        f"{when:.2f} move {int(round(x))} {int(round(y))} 200",
+        f"{when + 0.30:.2f} click {int(round(x))} {int(round(y))}",
+    ]
+    return ";".join(parts)
+
+
 def frames_for(last_click):
     return int((last_click + 1.1) / FRAME_DT)
+
+
+def trace_run_shot(scene, overrides, frames, shot_frame, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = trace_env(overrides)
+    result = audit.run_scene(
+        scene, environment, width=None, height=None, fps=None,
+        frames=frames, shot_frame=shot_frame,
+        screenshot_dir=directory, timeout=TIMEOUT)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"capture exited {result.returncode}: "
+            f"{audit.strip_ansi(result.stdout or '')[-500:]}")
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError("capture screenshot missing")
+    return audit.load_rgb(shot), audit.strip_ansi(result.stdout or "")
 
 
 def matches(event, spec):
@@ -396,6 +425,56 @@ def row_escape_resume(rows):
     return ok, "escape-menu Resume dispatches and keeps the current scene"
 
 
+#ai: GX-I304 — renderer-direct presentation draws the active modal over the menu.
+def row_renderer_direct_dialog(rows):
+    base = {"GX_GUI_SHOW_MENU": "1", "GX_GUI_TEST_DIALOG": "gfx"}
+    code, log = trace_run("--gfx", base, 150)
+    if code != 0:
+        return False, f"renderer dialog discovery exited {code}"
+    elements = parse_elements(log)
+    cancel = find_element(elements, "Cancel", canvas=DIALOG_CANVAS)
+    resume = find_element(elements, "Resume", canvas=MENU_CANVAS)
+    if not cancel or not resume:
+        return False, "renderer dialog/menu targets missing"
+    if not any(event["type"] == "dialog-open"
+               and event["canvas"] == DIALOG_CANVAS
+               for event in parse_events(log)):
+        return False, "renderer dialog did not open"
+    script = click_actions((1.6, resume), (2.4, cancel))
+    code, log = trace_run("--gfx", {**base, "GX_AI_INPUT": script},
+                          frames_for(2.4))
+    events = parse_events(log)
+    if any(event["type"] == "click" and event["detail"] == "Resume"
+           for event in events):
+        return False, "background Resume click passed through renderer dialog"
+    ok = code == 0 and ordered(events, [
+        {"type": "dialog-open", "canvas": DIALOG_CANVAS},
+        {"type": "click", "detail": "Cancel"},
+        {"type": "dialog-cancel", "canvas": DIALOG_CANVAS},
+        {"type": "modal-close", "canvas": MENU_CANVAS},
+    ])
+    if not ok:
+        return False, "renderer-direct dialog open/block/cancel events missing"
+    with tempfile.TemporaryDirectory(prefix="gx304_dialog_") as tmp:
+        menu_img, _ = trace_run_shot(
+            "--gfx", {"GX_GUI_SHOW_MENU": "1"}, 120, 110,
+            Path(tmp) / "menu")
+        dialog_img, _ = trace_run_shot(
+            "--gfx", base, 120, 110, Path(tmp) / "dialog")
+    height, width = dialog_img.shape[:2]
+    diff = np.abs(dialog_img.astype(np.float32)
+                  - menu_img.astype(np.float32))
+    center_region = diff[int(height * 0.36):int(height * 0.64),
+                         int(width * 0.25):int(width * 0.75)]
+    center_delta = float(center_region.mean())
+    whole_delta = float(diff.mean())
+    if center_delta < 12.0 or whole_delta < 3.0:
+        return False, (f"renderer-direct dialog pixels missing "
+                       f"(center {center_delta:.1f}, whole {whole_delta:.1f})")
+    return True, (f"renderer dialog draws over menu; background blocked; "
+                  f"Cancel restores (pixel delta {center_delta:.0f}/{whole_delta:.0f})")
+
+
 def row_guitester_checkbox(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
     if code != 0:
@@ -417,6 +496,74 @@ def row_guitester_checkbox(rows):
         {"type": "click", "detail": before},
     ]) and rebuilt and toggled
     return ok, f"checkbox '{before}' click rebuilds as checked"
+
+
+#ai: GX-I304 — clipped canvas regions stay unpainted and unpickable in flat and SDF modes.
+def row_clip_picking_sdf(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
+    if code != 0:
+        return False, f"clip discovery exited {code}"
+    checkbox = find_prefix(parse_elements(log), "[", canvas=2)
+    if not checkbox:
+        return False, "guitester checkbox target missing"
+    x, y, width, height = checkbox["rect"]
+    if width < 8.0 or height < 4.0:
+        return False, f"checkbox target too small: {width}x{height}"
+    cx = int(round(x))
+    cy = int(round(y))
+    cw = max(4, int(width * 0.5))
+    ch = max(2, int(height))
+    left = (int(round(x + width * 0.25)), int(round(y + height * 0.5)))
+    right = (int(round(x + width * 0.75)), int(round(y + height * 0.5)))
+    before = checkbox["text"].strip()
+    clip = f"2,{cx},{cy},{cw},{ch}"
+    notes = []
+    with tempfile.TemporaryDirectory(prefix="gx304_clip_") as tmp:
+        root = Path(tmp)
+        for label, extra in (("flat", {"GX_GUI_SDF": "0"}), ("sdf", {})):
+            base_over = {"GX_GUI_TEMPLATE_FORCE": "GUITESTER", **extra}
+            base_img, _ = trace_run_shot(
+                "--title", base_over, 40, 30, root / f"{label}_base")
+            clip_over = {**base_over, "GX_GUI_TEST_CLIP": clip}
+            right_over = {**clip_over,
+                          "GX_AI_INPUT": click_point(1.0, right[0], right[1])}
+            right_img, right_log = trace_run_shot(
+                "--title", right_over, frames_for(1.3), 30,
+                root / f"{label}_right")
+            if any(event["type"] == "click" and event["detail"] == before
+                   for event in parse_events(right_log)):
+                return False, f"{label}: clipped half still clicked"
+            if any(element["canvas"] == 2
+                   and element["text"].strip().startswith("[X]")
+                   for element in parse_elements(right_log)):
+                return False, f"{label}: clipped half toggled checkbox"
+            left_patch = base_img[left[1] - 2:left[1] + 3,
+                                  left[0] - 2:left[0] + 3].astype(np.float32)
+            left_clipped = right_img[left[1] - 2:left[1] + 3,
+                                     left[0] - 2:left[0] + 3].astype(np.float32)
+            right_patch = base_img[right[1] - 2:right[1] + 3,
+                                   right[0] - 2:right[0] + 3].astype(np.float32)
+            right_clipped = right_img[right[1] - 2:right[1] + 3,
+                                      right[0] - 2:right[0] + 3].astype(np.float32)
+            left_delta = float(np.abs(left_clipped - left_patch).mean())
+            right_delta = float(np.abs(right_clipped - right_patch).mean())
+            if left_delta > 2.0 or right_delta < 15.0:
+                return False, (f"{label}: clip paint mismatch "
+                               f"(left {left_delta:.1f}, right {right_delta:.1f})")
+            left_over = {**clip_over,
+                         "GX_AI_INPUT": click_point(1.0, left[0], left[1])}
+            code, left_log = trace_run("--title", left_over, frames_for(1.3))
+            if code != 0 or not any(
+                    event["type"] == "click" and event["detail"] == before
+                    for event in parse_events(left_log)):
+                return False, f"{label}: visible half click missing"
+            if not any(element["canvas"] == 2
+                       and element["text"].strip().startswith("[X]")
+                       for element in parse_elements(left_log)):
+                return False, f"{label}: visible half click did not toggle"
+            notes.append(f"{label} {left_delta:.1f}/{right_delta:.1f}")
+    return True, ("clip hides and blocks the clipped half in flat+SDF; "
+                  "visible half clicks (" + ", ".join(notes) + ")")
 
 
 def row_settings_toggle(rows):
@@ -457,7 +604,9 @@ ROWS = [
     ("title-quit-cancel", row_title_quit_cancel),
     ("menu-continue", row_menu_continue),
     ("escape-resume", row_escape_resume),
+    ("renderer-direct-dialog", row_renderer_direct_dialog),
     ("guitester-checkbox", row_guitester_checkbox),
+    ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),
 ]
 

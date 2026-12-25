@@ -48,6 +48,7 @@
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_buf.h"
 #include "../rhi/batch.h"
+#include <math.h>
 #include <string.h>
 
 //opencode: PS2 backend uses GS draw library
@@ -627,12 +628,28 @@ gX_I0 gX_Drawing_EndShader(gX_I0) {
 }
 
 //opencode: scissor test wrapper
-gX_I0 gX_Drawing_BeginScissor(gX_Rectangle rect) {
+//[ai: idea=GX-I304, reason="clip rect is top-left logical space; map through the active viewport to GL bottom-left scissor"]
+gX_I0 gX_Drawing_BeginScissor(gX_Rectangle rect, gX_F32 logicalWidth, gX_F32 logicalHeight) {
     if (!maindata.backendLoaded) return;
     raylib_Drawing_Flush();
     gX_Batch_Flush();
+    if (logicalWidth <= 0.0f) logicalWidth = (gX_F32)drawinfo.vpW;
+    if (logicalHeight <= 0.0f) logicalHeight = (gX_F32)drawinfo.vpH;
+    if (logicalWidth <= 0.0f || logicalHeight <= 0.0f) return;
+    gX_F32 sx = (gX_F32)drawinfo.vpW / logicalWidth;
+    gX_F32 sy = (gX_F32)drawinfo.vpH / logicalHeight;
+    gX_I32 px = drawinfo.vpX + (gX_I32)floorf(rect.x * sx);
+    gX_I32 right = drawinfo.vpX + (gX_I32)ceilf((rect.x + rect.width) * sx);
+    gX_I32 top = drawinfo.vpY + drawinfo.vpH
+        - (gX_I32)ceilf((rect.y + rect.height) * sy);
+    gX_I32 bottom = drawinfo.vpY + drawinfo.vpH
+        - (gX_I32)floorf(rect.y * sy);
+    gX_I32 pw = right - px;
+    gX_I32 ph = bottom - top;
+    if (pw < 0) pw = 0;
+    if (ph < 0) ph = 0;
     gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
-    gX_RHI_Scissor((gX_I32)rect.x, (gX_I32)rect.y, (gX_I32)rect.width, (gX_I32)rect.height);
+    gX_RHI_Scissor(px, top, pw, ph);
 }
 
 gX_I0 gX_Drawing_EndScissor(gX_I0) {

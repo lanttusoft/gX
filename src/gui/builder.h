@@ -349,6 +349,8 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
 //   canvases are rebuilt. Per-element callback contexts are element-owned, so
 //   they need no reset.
 gX_I0 gX_GUI_Builder_Widget_ScrollList_ResetRegistry(gX_I0);
+//[ai: idea=GX-I304, reason="per-canvas rebuild drops only that canvas scroll geometry and drag state"]
+gX_I0 gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(gX_GUI_Canvas *canvas);
 //opencode: scroll-list runtime — wheel over the list, keyboard nav on focused
 //   items, and thumb drag via pointer capture. Called from gX_GUI_Update;
 //   returns true when the input was consumed.

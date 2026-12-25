@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gui.h"
@@ -45,6 +46,9 @@
 
 #include "../common/log.h"
 #include "../gxmath/constants.h"
+#if gX_ENABLE_SCENE == 1
+#include "../scene/scene.h"
+#endif
 
 //opencode: widget callback contexts are owner-scoped now (builder.h); only the
 //   scroll-list geometry registry needs an explicit reset on a full rebuild.
@@ -148,6 +152,8 @@ static gX_I32 gX_GUI_Update_Make(gX_I0) {
             errors++;
             continue;
         }
+        //[ai: idea=GX-I304, reason="invalidate scroll geometry for the canvas being rebuilt"]
+        gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
         if (!markupMake) {
             gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
             errors = gX_GUI_Canvas_Clear(canvas);
@@ -180,19 +186,8 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
         if (!gui.transition.refreshNow) return errors;
     }
     
-    //opencode: recyclable global state is limited to the scroll-list geometry
-    //   registry; element-owned callback contexts survive partial refreshes.
-    gX_I1 allCanvasesRefreshing = true;
-    for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
-        if (!canvases[i].refresh) {
-            allCanvasesRefreshing = false;
-            break;
-        }
-    }
-    if (allCanvasesRefreshing) {
-        gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
-    }
-    
+    //opencode: element-owned callback contexts survive partial refreshes; the
+    //   rebuilt canvas drops its own scroll-list geometry entries below.
     gX_TraceLog_GUI(gX_LOG_DEBUG,"Refreshing stuff");
     for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
         gX_TraceLog_GUI(gX_LOG_TRACE,"i = %i",i);
@@ -206,6 +201,8 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
                 errors++;
                 continue;
             }
+            //[ai: idea=GX-I304, reason="partial refreshes invalidate only the rebuilt canvas scroll entries"]
+            gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
             if (!markupReload) {
                 gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
                 errors = gX_GUI_Canvas_Clear(canvas);
@@ -363,7 +360,14 @@ static gX_I0 gX_GUI_OcclusionCheck_Update(gX_GUI_OcclusionCheck *oc) {
         gX_I1 hasBuffer = canvas->buffer.loadingState.loaded;
         if (hasBuffer) {
             if (!gX_GUI_Canvas_ToBufferPoint(canvas, mouseCoord, &testCoord)) continue;
+            //[ai: idea=GX-I304, reason="clipped and off-buffer canvas regions are not pickable"]
+            gX_Rectangle bufferBounds = {0.0f, 0.0f,
+                (gX_F32)canvas->buffer.width, (gX_F32)canvas->buffer.height};
+            if (!gX_Rectangle_Point_CheckCollision(bufferBounds, testCoord)) continue;
         }
+        //[ai: idea=GX-I304, reason="same enabled clip bounds picking and flat/SDF painting"]
+        if (canvas->clipRect.width > 0.0f
+            && !gX_Rectangle_Point_CheckCollision(canvas->clipRect, testCoord)) continue;
 
         //opencode: drawing uses stable layer order, not raw heap order. Pick
         //   in its reverse order so the visually topmost eligible element wins.
@@ -458,6 +462,95 @@ static gX_I1 gX_GUI_Focus_AdjustSlider(gX_GUI_Element *element,
     }
     return true;
 }
+
+//[ai: idea=GX-I304, reason="focus traversal counts and cycles only admitted candidates"]
+static gX_U32 gX_GUI_Focus_Count(gX_I32 *focusIndex) {
+    gX_U32 total = 0;
+    gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+    gX_Heap_Meta *meta = gui.canvases.meta;
+    if (focusIndex) *focusIndex = -1;
+    if (!canvases || !meta) return 0;
+    for (gX_U32 ci = 0; ci < gui.canvases.amount; ci++) {
+        if (!meta[ci].UPDATE) continue;
+        if (!gX_GUI_Canvas_InputAllowed((gX_I32)ci)) continue;
+        gX_GUI_Element *elements = (gX_GUI_Element*)canvases[ci].elements.data;
+        if (!elements) continue;
+        for (gX_U32 ei = 0; ei < canvases[ci].elements.amount; ei++) {
+            if (!gX_GUI_Focus_Admitted((gX_I32)ci, (gX_I32)ei)) continue;
+            if ((gX_I32)ci == gui.focusCanvasID
+                && (gX_I32)ei == gui.focusElementID && focusIndex)
+                *focusIndex = (gX_I32)total;
+            total++;
+        }
+    }
+    return total;
+}
+
+static gX_I1 gX_GUI_Focus_Cycle(gX_I1 previous) {
+    gX_I32 focusIndex = -1;
+    gX_U32 total = gX_GUI_Focus_Count(&focusIndex);
+    if (total == 0) {
+        gX_GUI_Focus_Clear();
+        return false;
+    }
+    gX_I32 nextFocus = previous
+        ? ((focusIndex <= 0) ? (gX_I32)total - 1 : focusIndex - 1)
+        : ((focusIndex < 0 || focusIndex >= (gX_I32)total - 1) ? 0 : focusIndex + 1);
+    gX_I32 counter = -1;
+    gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+    gX_Heap_Meta *meta = gui.canvases.meta;
+    if (!canvases || !meta) return false;
+    for (gX_U32 ci = 0; ci < gui.canvases.amount; ci++) {
+        if (!meta[ci].UPDATE) continue;
+        if (!gX_GUI_Canvas_InputAllowed((gX_I32)ci)) continue;
+        gX_GUI_Element *elements = (gX_GUI_Element*)canvases[ci].elements.data;
+        if (!elements) continue;
+        for (gX_U32 ei = 0; ei < canvases[ci].elements.amount; ei++) {
+            if (!gX_GUI_Focus_Admitted((gX_I32)ci, (gX_I32)ei)) continue;
+            counter++;
+            if (counter == nextFocus)
+                return gX_GUI_Focus_Set((gX_I32)ci, (gX_I32)ei);
+        }
+    }
+    return false;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I304, reason="headless control for admitted focus traversal"]
+gX_I1 gX_GUI_Test_FocusCycle(gX_I1 previous) {
+    return gX_GUI_Focus_Cycle(previous);
+}
+
+//[ai: idea=GX-I304, reason="development-only live probes for clip picking and renderer-direct modal"]
+static gX_I0 gX_GUI_TestApplyEnv(gX_I0) {
+    const gX_I8 *clipSpec = getenv("GX_GUI_TEST_CLIP");
+    if (clipSpec && clipSpec[0]) {
+        gX_I32 canvasIndex = -1, x = 0, y = 0, w = 0, h = 0;
+        if (sscanf((const char*)clipSpec, "%d,%d,%d,%d,%d",
+                &canvasIndex, &x, &y, &w, &h) == 5) {
+            gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasIndex);
+            if (canvas) {
+                canvas->clipRect = (gX_Rectangle){(gX_F32)x, (gX_F32)y,
+                    (gX_F32)w, (gX_F32)h};
+            }
+        }
+    }
+    static gX_I1 dialogOpened = false;
+    const gX_I8 *dialogSpec = getenv("GX_GUI_TEST_DIALOG");
+    if (dialogSpec && dialogSpec[0] && !dialogOpened
+        && maindata.masterIndexSuccessful
+        && !gui.clearAll && !maindata.masterIndexSwitched) {
+#if gX_ENABLE_SCENE == 1
+        if (strcmp((const char*)dialogSpec, "gfx") == 0
+            && maindata.masterIndex != gX_SCENE_RENDERER_GFX)
+            return;
+#endif
+        dialogOpened = true;
+        gX_GUI_Dialog_Open("Probe Dialog", "Renderer-direct modal probe",
+            "OK", "Cancel", NULL, NULL, NULL, NULL);
+    }
+}
+#endif
 
 //ai: the east face button closes the gX-240 pause overlay through the shared Back path.
 //opencode: an active ImGui tool owns native GUI input to avoid key and click-through.
@@ -777,6 +870,11 @@ gX_I0 gX_GUI_Update(gX_I0) {
         gX_GUI_Canvas_Transition_Update(&gui.transition);
     }
 
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I304, reason="apply opt-in live clip/dialog probe overrides after rebuild"]
+    gX_GUI_TestApplyEnv();
+#endif
+
     //ai: a label refresh restores its own row before the first-focus fallback.
     if (gui.focusRestoreCanvasID >= 0 && gui.focusRestoreElementID >= 0) {
         gX_I32 restoreCanvas = gui.focusRestoreCanvasID;
@@ -935,80 +1033,27 @@ gX_I0 gX_GUI_Update(gX_I0) {
         if (tabPressed || enterPressed || spacePressed
             || (!focusedIsTextInput && (keyUp || keyDown || keyLeft || keyRight))
             || dpadUp || dpadDown || dpadLeft || dpadRight || gpActivate) {
-            //pass 1: count total focusable elements across all canvases, build virtual index
-            gX_U32 totalFocusable = 0;
-            gX_I32 focusIndex = -1; // virtual index of current focus
-
-            for (gX_U32 ci = 0; ci < gui.canvases.amount; ci++) {
-                gX_GUI_Canvas *c = &canvases[ci];
-                if (!gX_GUI_Canvas_InputAllowed((gX_I32)ci)) continue;
-                if (!gui.canvases.meta[ci].UPDATE) continue;
-                gX_GUI_Element *elems = c->elements.data;
-                if (!elems) continue;
-                for (gX_U32 ei = 0; ei < c->elements.amount; ei++) {
-                    //opencode: audit — focus traversal visits only live
-                    //   (USED), visible, enabled, focusable elements.
-                    if (elems[ei].state.FOCUSABLE && gX_GUI_Canvas_Element_Eligible(c, ei)) {
-                        if ((gX_I32)ci == gui.focusCanvasID && (gX_I32)ei == gui.focusElementID) {
-                            focusIndex = (gX_I32)totalFocusable;
-                        }
-                        totalFocusable++;
-                    }
-                }
-            }
+            //pass 1: count admitted focusable candidates across active canvases
+            gX_U32 totalFocusable = gX_GUI_Focus_Count(NULL);
 
             if (totalFocusable == 0) {
                 gX_GUI_Focus_Clear();
             } else if (enterPressed || spacePressed || gpActivate) {
                 //activate focused element if exists (also on gamepad A-button)
-                if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0) {
-                    gX_GUI_Canvas *fc = &canvases[gui.focusCanvasID];
-                    //opencode: verify the focused element is still valid (canvas
-                    //   updated, element still focusable + live/visible/enabled)
-                    //   before firing a click — stale focus after a rebuild or a
-                    //   hidden/disabled control must never activate.
-                    if (fc && gX_GUI_Canvas_InputAllowed(gui.focusCanvasID)
-                        && gui.canvases.meta[gui.focusCanvasID].UPDATE
-                        && (gX_U32)gui.focusElementID < fc->elements.amount) {
-                        gX_GUI_Element *fe = &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
-                        if (fe->state.FOCUSABLE
-                            && gX_GUI_Canvas_Element_Eligible(fc, (gX_U32)gui.focusElementID)
-                            && !fc->editLock) {
-                            gX_GUI_Focus_Set(gui.focusCanvasID, gui.focusElementID);
-                            fe->state.CLICKED_LEFT = true;
-                        }
-                    }
+                if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0
+                    && (gX_U32)gui.focusCanvasID < gui.canvases.amount
+                    && gui.canvases.meta[gui.focusCanvasID].UPDATE
+                    && gX_GUI_Focus_Admitted(gui.focusCanvasID, gui.focusElementID)) {
+                    gX_GUI_Canvas *fc = gX_GUI_Canvas_FromIndex(gui.focusCanvasID);
+                    gX_GUI_Element *fe = &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
+                    gX_GUI_Focus_Set(gui.focusCanvasID, gui.focusElementID);
+                    fe->state.CLICKED_LEFT = true;
                 }
             } else if (tabPressed || keyUp || keyDown || keyLeft || keyRight
                     || dpadDown || dpadRight || dpadUp || dpadLeft) {
-                //cycle to next/prev
-                gX_I32 nextFocus = focusIndex;
                 // D-pad/arrow up/left = previous, down/right = next
                 gX_I1 cyclePrev = shiftDown || dpadUp || dpadLeft || keyUp || keyLeft;
-                if (cyclePrev) {
-                    nextFocus = (focusIndex <= 0) ? (gX_I32)totalFocusable - 1 : focusIndex - 1;
-                } else {
-                    nextFocus = (focusIndex < 0 || focusIndex >= (gX_I32)totalFocusable - 1) ? 0 : focusIndex + 1;
-                }
-
-                //walk to find the element at nextFocus
-                gX_I32 counter = -1;
-                gX_I1 found = false;
-                for (gX_U32 ci = 0; ci < gui.canvases.amount && !found; ci++) {
-                    gX_GUI_Canvas *c = &canvases[ci];
-                    if (!gX_GUI_Canvas_InputAllowed((gX_I32)ci)) continue;
-                    if (!gui.canvases.meta[ci].UPDATE) continue;
-                    gX_GUI_Element *elems = c->elements.data;
-                    for (gX_U32 ei = 0; ei < c->elements.amount && !found; ei++) {
-                        if (elems[ei].state.FOCUSABLE && gX_GUI_Canvas_Element_Eligible(c, ei)) {
-                            counter++;
-                            if (counter == nextFocus) {
-                                gX_GUI_Focus_Set((gX_I32)ci, (gX_I32)ei);
-                                found = true;
-                            }
-                        }
-                    }
-                }
+                gX_GUI_Focus_Cycle(cyclePrev);
             }
         }
     }

@@ -280,7 +280,6 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
         ? (gX_F32)canvas->buffer.height : (gX_F32)maindata.windowHeight;
     gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
     gX_I1 depthWas = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
-    gX_I1 scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
     gX_Drawing_BeginShader(s_widgetShader);
         const GLfloat c[4] = { fill.r/255.0f, fill.g/255.0f, fill.b/255.0f, fill.a/255.0f };
         const GLfloat rv[2] = { resW, resH };
@@ -344,10 +343,9 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
         glUniform4fv(s_cursorColorLoc, 1, cc);
         gX_RHI_Disable(gX_RHI_CULL_FACE);
         gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-        gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+        //[ai: idea=GX-I304, reason="SDF surfaces inherit the canvas scissor clip instead of bypassing it"]
         gX_Drawing_DrawScreenQuad(element->rect.x, element->rect.y,
             element->rect.width, element->rect.height);
-        if (scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
         if (depthWas) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
         if (cullWas) gX_RHI_Enable(gX_RHI_CULL_FACE);
     gX_Drawing_EndShader();

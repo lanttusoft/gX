@@ -13,7 +13,11 @@ The GUI has four complementary test paths:
 - `make gui-check-fast` captures the EscapeMenu, GuiTester, and Settings
   templates for a shorter GPU-backed smoke run.
 - `make gui-interaction-check` drives the real canvas GUI through
-  `GX_AI_INPUT` and asserts the `GX_GUI_TRACE` interaction readout.
+  `GX_AI_INPUT` and asserts the `GX_GUI_TRACE` interaction readout. It also
+  covers renderer-direct dialog pixels, background blocking and Cancel
+  restoration, plus clipped flat/SDF checkbox painting and picking through
+  development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
+  probes (default off, compiled out of `GX_LEAN_RELEASE`).
 - `make gui-layout-check` is the layout pass: every template's text must fit
   its element box (draw-truth bounds from the engine's prepared text path).
 - `make gui-shadow-check` forces the themed text shadow on every label
@@ -59,6 +63,8 @@ The GUI has four complementary test paths:
 
 ## Snapshot and theme round-trips
 
+<!-- [ai: idea=GX-I304, reason="document shared clip policy, focus/scroll/modal and renderer-direct evidence"] -->
+
 Headless regressions pin persistence and failure behavior:
 
 - the GUI editor snapshot path (canvas -> markup file -> load -> rebuild) must
@@ -79,7 +85,16 @@ Headless regressions pin persistence and failure behavior:
   activation and focus navigation while incoming phases stay interactive;
   visible toast replacements request a message refresh; legacy GUI Make
   load/save helpers return nonzero on missing/failing I/O and recover on the
-  next valid write; and
+  next valid write;
+  focus traversal and activation share `gX_GUI_Focus_Admitted` (a locked or
+  hidden canvas cannot stall Tab), modal close restores focus only to the
+  same element generation, partial canvas rebuilds invalidate only that
+  canvas's scroll geometry, and a modal taking input ownership cancels an
+  underlying scroll drag; `clipRect` is logical top-left and applies to
+  picking (with buffer bounds when buffered) and to flat/direct/SDF paint
+  through the same viewport-mapped scissor (SDF surfaces inherit the canvas
+  scissor), while renderer-direct draw includes the active modal above the
+  menu; and
   undo/redo history is bound to its canvas and build generation, cancels
   active drags and excludes transient solo visibility from snapshots; markup
   loads reject totals over 128, depth 9, or 33 children and staged template
@@ -92,7 +107,9 @@ Headless regressions pin persistence and failure behavior:
 
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
-`GUI AUDIT RESIDUAL tests`, `EDITOR HISTORY ISOLATION tests`,
+`GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
+`GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
+`GUI CORE RENDERER DIRECT tests`, `EDITOR HISTORY ISOLATION tests`,
 `EDITOR SAVE ISOLATION tests`, `EDITOR LIFECYCLE tests`,
 `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and

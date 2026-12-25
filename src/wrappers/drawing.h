@@ -61,7 +61,8 @@ gX_I0 gX_Drawing_BeginTexture(  gX_RenderTexture rt);
 gX_I0 gX_Drawing_BeginShader(   gX_Shader shader);
 gX_I0 gX_Drawing_BeginBlend(                gX_I32 mode);
 gX_I0 gX_Drawing_BeginBlendCustomSeparate(   gX_I32 srcRGB, gX_I32 dstRGB, gX_I32 srcAlpha, gX_I32 dstAlpha);
-gX_I0 gX_Drawing_BeginScissor(              gX_Rectangle rect);
+//[ai: idea=GX-I304, reason="clip rect is top-left logical space; wrapper maps it to GL scissor coordinates"]
+gX_I0 gX_Drawing_BeginScissor(              gX_Rectangle rect, gX_F32 logicalWidth, gX_F32 logicalHeight);
 
 //opencode: blend factor constants for use with BeginBlendCustomSeparate (matching rlgl/OpenGL values)
 #define gX_BLEND_ZERO                 0

@@ -893,6 +893,56 @@ gX_I0 gX_GUI_Builder_Widget_ScrollList_ResetRegistry(gX_I0) {
     g_scrollListCount = 0;
 }
 
+//[ai: idea=GX-I304, reason="partial canvas rebuild invalidates only that canvas scroll geometry and cancels its drag"]
+gX_I0 gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(gX_GUI_Canvas *canvas) {
+    if (!canvas) return;
+    gX_U32 oldCount = g_scrollListCount;
+    gX_U32 kept = 0;
+    for (gX_U32 i = 0; i < oldCount; i++) {
+        if (g_scrollLists[i].canvas == canvas) continue;
+        if (kept != i) g_scrollLists[kept] = g_scrollLists[i];
+        kept++;
+    }
+    for (gX_U32 i = kept; i < oldCount; i++)
+        memset(&g_scrollLists[i], 0, sizeof(g_scrollLists[i]));
+    g_scrollListCount = kept;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I304, reason="headless scroll registry seed and inspection controls"]
+gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas, gX_I32 *scrollPtr,
+    gX_I32 totalItems, gX_I32 visibleItems, gX_Rectangle listRect,
+    gX_Rectangle thumbRect) {
+    if (!canvas || !scrollPtr || g_scrollListCount >= SCROLL_LIST_MAX) return;
+    gX_U32 li = g_scrollListCount++;
+    memset(&g_scrollLists[li], 0, sizeof(g_scrollLists[li]));
+    g_scrollLists[li].scrollPtr = scrollPtr;
+    g_scrollLists[li].totalItems = totalItems;
+    g_scrollLists[li].visibleItems = visibleItems;
+    g_scrollLists[li].listRect = listRect;
+    g_scrollLists[li].thumbRect = thumbRect;
+    g_scrollLists[li].canvas = canvas;
+}
+
+gX_U32 gX_GUI_Test_ScrollListCountForCanvas(const gX_GUI_Canvas *canvas) {
+    gX_U32 count = 0;
+    for (gX_U32 i = 0; i < g_scrollListCount; i++) {
+        if (g_scrollLists[i].canvas == canvas) count++;
+    }
+    return count;
+}
+
+gX_I1 gX_GUI_Test_ScrollListDragging(const gX_GUI_Canvas *canvas,
+    const gX_I32 *scrollPtr) {
+    for (gX_U32 i = 0; i < g_scrollListCount; i++) {
+        if (g_scrollLists[i].canvas == canvas
+            && g_scrollLists[i].scrollPtr == scrollPtr)
+            return g_scrollLists[i].dragging;
+    }
+    return false;
+}
+#endif
+
 gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
     gX_F32 gridX, gX_F32 gridY, gX_F32 gridW, gX_F32 gridH,
     const gX_I8 *items, gX_I32 itemCount, gX_I32 *selectedIndex,
@@ -1127,13 +1177,20 @@ gX_I1 gX_GUI_ScrollList_UpdateWheel(gX_I0) {
 //   motion maps the buffer-space Y onto the scroll range (clamped).
 gX_I1 gX_GUI_ScrollList_UpdateDrag(gX_I0) {
     gX_I1 any = false;
+    gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
     for (gX_U32 li = 0; li < g_scrollListCount; li++) {
         gX_GUI_Canvas *canvas = g_scrollLists[li].canvas;
         gX_F32v2 buf = input.mouse.coord;
         gX_I32 want = 0;
         gX_I32 maxScroll = 0;
         if (!g_scrollLists[li].scrollPtr) continue;
-        if (!gX_GUI_Widget_CanvasLive(canvas)) {
+        if (!gX_GUI_Widget_CanvasLive(canvas) || !base) {
+            g_scrollLists[li].dragging = false;
+            continue;
+        }
+        //[ai: idea=GX-I304, reason="modal/input ownership change cancels an underlying scroll drag"]
+        gX_I32 canvasIndex = (gX_I32)(canvas - base);
+        if (!gX_GUI_Canvas_InputAllowed(canvasIndex)) {
             g_scrollLists[li].dragging = false;
             continue;
         }

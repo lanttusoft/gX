@@ -109,13 +109,21 @@ gX_I0 gX_GUI_Focus_Clear(gX_I0) {
     gui.focusElementID = -1;
 }
 
-gX_I1 gX_GUI_Focus_Set(gX_I32 canvasID, gX_I32 elementID) {
+//[ai: idea=GX-I304, reason="one focus admission predicate shared by focus set, traversal and activation"]
+gX_I1 gX_GUI_Focus_Admitted(gX_I32 canvasID, gX_I32 elementID) {
     if (!gX_GUI_Canvas_InputAllowed(canvasID)) return false;
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasID);
     if (!canvas || elementID < 0 || (gX_U32)elementID >= canvas->elements.amount) return false;
     if (canvas->editLock || !gX_GUI_Canvas_Element_Eligible(canvas, (gX_U32)elementID)) return false;
     gX_GUI_Element *element = &((gX_GUI_Element*)canvas->elements.data)[elementID];
     if (!element->state.FOCUSABLE) return false;
+    return true;
+}
+
+gX_I1 gX_GUI_Focus_Set(gX_I32 canvasID, gX_I32 elementID) {
+    if (!gX_GUI_Focus_Admitted(canvasID, elementID)) return false;
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasID);
+    gX_GUI_Element *element = &((gX_GUI_Element*)canvas->elements.data)[elementID];
     gX_GUI_Focus_Clear();
     gui.focusCanvasID = canvasID;
     gui.focusElementID = elementID;
@@ -132,8 +140,7 @@ gX_I1 gX_GUI_Focus_First(gX_I0) {
         gX_GUI_Element *elements = (gX_GUI_Element*)canvases[ci].elements.data;
         if (!elements) continue;
         for (gX_U32 ei = 0; ei < canvases[ci].elements.amount; ei++) {
-            if (elements[ei].state.FOCUSABLE
-                && gX_GUI_Canvas_Element_Eligible(&canvases[ci], ei)) {
+            if (gX_GUI_Focus_Admitted((gX_I32)ci, (gX_I32)ei)) {
                 return gX_GUI_Focus_Set((gX_I32)ci, (gX_I32)ei);
             }
         }
@@ -141,13 +148,35 @@ gX_I1 gX_GUI_Focus_First(gX_I0) {
     return false;
 }
 
+//[ai: idea=GX-I304, reason="modal return focus must not land on a reused slot occupant"]
+static gX_U32 gX_GUI_Focus_Generation(gX_I32 canvasID, gX_I32 elementID) {
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasID);
+    if (!canvas || !canvas->elements.data || elementID < 0
+        || (gX_U32)elementID >= canvas->elements.amount) return 0;
+    return ((gX_GUI_Element*)canvas->elements.data)[elementID].generation;
+}
+
+static gX_I1 gX_GUI_Focus_Restore(gX_I32 canvasID, gX_I32 elementID,
+    gX_U32 generation) {
+    if (generation == 0) return false;
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasID);
+    if (!canvas || !canvas->elements.data || elementID < 0
+        || (gX_U32)elementID >= canvas->elements.amount) return false;
+    if (((gX_GUI_Element*)canvas->elements.data)[elementID].generation
+        != generation) return false;
+    return gX_GUI_Focus_Set(canvasID, elementID);
+}
+
 gX_I32 gX_GUI_Modal_Open(gX_I32 canvasID, gX_I1 dismissOnOutside) {
     if (canvasID < 0 || (gX_U32)canvasID >= gui.canvases.amount
         || !gui.canvases.meta || !gui.canvases.meta[canvasID].USED) return -1;
     if (gui.modalCanvasID == canvasID) return 0;
+    gX_U32 focusGeneration = gX_GUI_Focus_Generation(gui.focusCanvasID,
+        gui.focusElementID);
     if (gui.modalCanvasID < 0) {
         gui.modalPreviousFocusCanvasID = gui.focusCanvasID;
         gui.modalPreviousFocusElementID = gui.focusElementID;
+        gui.modalPreviousFocusGeneration = focusGeneration;
     } else {
         //opencode: nested modal (dialog over menu) — push the superseded
         //   modal plus its inner focus; the outer previous-focus stays put
@@ -157,6 +186,7 @@ gX_I32 gX_GUI_Modal_Open(gX_I32 canvasID, gX_I1 dismissOnOutside) {
         gui.modalStack[gui.modalDepth].dismissOnOutside = gui.modalDismissOnOutside;
         gui.modalStack[gui.modalDepth].returnFocusCanvasID = gui.focusCanvasID;
         gui.modalStack[gui.modalDepth].returnFocusElementID = gui.focusElementID;
+        gui.modalStack[gui.modalDepth].returnFocusGeneration = focusGeneration;
         gui.modalDepth++;
     }
     gui.modalCanvasID = canvasID;
@@ -171,6 +201,7 @@ gX_I32 gX_GUI_Modal_Open(gX_I32 canvasID, gX_I1 dismissOnOutside) {
 gX_I0 gX_GUI_Modal_Close(gX_I0) {
     gX_I32 previousCanvas = gui.modalPreviousFocusCanvasID;
     gX_I32 previousElement = gui.modalPreviousFocusElementID;
+    gX_U32 previousGeneration = gui.modalPreviousFocusGeneration;
     gX_GUI_PointerCapture_Clear();
     gX_GUI_Focus_Clear();
     if (gui.modalDepth > 0) {
@@ -180,10 +211,11 @@ gX_I0 gX_GUI_Modal_Close(gX_I0) {
         gui.modalDismissOnOutside = gui.modalStack[stackIndex].dismissOnOutside;
         previousCanvas = gui.modalStack[stackIndex].returnFocusCanvasID;
         previousElement = gui.modalStack[stackIndex].returnFocusElementID;
+        previousGeneration = gui.modalStack[stackIndex].returnFocusGeneration;
         memset(&gui.modalStack[stackIndex], 0, sizeof(gui.modalStack[stackIndex]));
         gui.focusFirstPending = false;
-        if (previousCanvas < 0 || previousElement < 0
-            || !gX_GUI_Focus_Set(previousCanvas, previousElement)) {
+        if (!gX_GUI_Focus_Restore(previousCanvas, previousElement,
+                previousGeneration)) {
             gX_GUI_Focus_First();
         }
         gX_GUI_Trace_Event("modal-close", gui.modalCanvasID,
@@ -193,10 +225,11 @@ gX_I0 gX_GUI_Modal_Close(gX_I0) {
     gui.modalCanvasID = -1;
     gui.modalPreviousFocusCanvasID = -1;
     gui.modalPreviousFocusElementID = -1;
+    gui.modalPreviousFocusGeneration = 0;
     gui.modalDismissOnOutside = false;
     gui.focusFirstPending = false;
-    if (previousCanvas < 0 || previousElement < 0
-        || !gX_GUI_Focus_Set(previousCanvas, previousElement))
+    if (!gX_GUI_Focus_Restore(previousCanvas, previousElement,
+            previousGeneration))
         gX_GUI_Focus_First();
     gX_GUI_Trace_Event("modal-close", -1, 0, NULL);
 }
@@ -861,6 +894,7 @@ gX_I32 gX_GUI_Load(gX_I0) {
     gui.modalCanvasID = -1;
     gui.modalPreviousFocusCanvasID = -1;
     gui.modalPreviousFocusElementID = -1;
+    gui.modalPreviousFocusGeneration = 0;
     gui.modalDismissOnOutside = false;
     gui.focusFirstPending = false;
     gui.modalDepth = 0;
@@ -969,6 +1003,7 @@ gX_I32 gX_GUI_Remove_Canvas(gX_U32 index) {
         if (gui.modalStack[i].returnFocusCanvasID == (gX_I32)index) {
             gui.modalStack[i].returnFocusCanvasID = -1;
             gui.modalStack[i].returnFocusElementID = -1;
+            gui.modalStack[i].returnFocusGeneration = 0;
         }
         if (kept != i) gui.modalStack[kept] = gui.modalStack[i];
         kept++;
@@ -979,6 +1014,7 @@ gX_I32 gX_GUI_Remove_Canvas(gX_U32 index) {
     if (gui.modalPreviousFocusCanvasID == (gX_I32)index) {
         gui.modalPreviousFocusCanvasID = -1;
         gui.modalPreviousFocusElementID = -1;
+        gui.modalPreviousFocusGeneration = 0;
     }
 
     gX_GUI_Canvas *canvas = gX_Heap_Remove_Index_NoPtr(&(gui.canvases),index);
@@ -1809,6 +1845,38 @@ static gX_I0 console_idle_draw(gX_I0) {
     gX_Drawing_Flush();
 }
 
+#if gX_ENABLE_RENDERER == 1
+//[ai: idea=GX-I304, reason="renderer-direct draw includes the active modal above the menu"]
+static gX_U32 gX_GUI_RendererDirectCanvasOrder(gX_U32 *order, gX_U32 maxOrder) {
+    gX_U32 count = 0;
+    if (!order || maxOrder == 0 || !gui.canvases.data || !gui.canvases.meta)
+        return 0;
+    if (gui.state.SHOW_MENU && gui.menuCanvasIndex >= 0
+        && (gX_U32)gui.menuCanvasIndex < gui.canvases.amount
+        && gui.canvases.meta[gui.menuCanvasIndex].DRAW) {
+        order[count++] = (gX_U32)gui.menuCanvasIndex;
+    }
+    if (gui.modalCanvasID >= 0
+        && (gX_U32)gui.modalCanvasID < gui.canvases.amount) {
+        gX_U32 modalIndex = (gX_U32)gui.modalCanvasID;
+        gX_I1 modalIsMenu = (gui.menuCanvasIndex >= 0
+            && modalIndex == (gX_U32)gui.menuCanvasIndex);
+        if (!modalIsMenu && count < maxOrder
+            && gui.canvases.meta[modalIndex].DRAW) {
+            order[count++] = modalIndex;
+        }
+    }
+    return count;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I304, reason="headless control for renderer-direct canvas order"]
+gX_U32 gX_GUI_Test_RendererDirectOrder(gX_U32 *order, gX_U32 maxOrder) {
+    return gX_GUI_RendererDirectCanvasOrder(order, maxOrder);
+}
+#endif
+#endif
+
 gX_I0 gX_GUI_Draw(gX_I0) {    //opencode: full-frame GL state diff gated behind --gl-diagnostics (see
     //   canvas.c — two snapshots + diff per frame is debug-only overhead).
     gX_GL_State guiDrawBefore = {0};
@@ -1895,14 +1963,13 @@ gX_I0 gX_GUI_Draw(gX_I0) {    //opencode: full-frame GL state diff gated behind 
         //   skipped for renderer scenes — the 3D canvas blits directly to
         //   screen. Without this, the escape menu (SHOW_MENU=true) never
         //   appears during GFX/water/sky/wireframe scenes.
+        //[ai: idea=GX-I304, reason="renderer-direct route draws the active modal (dialog) above the menu"]
         gX_GUI_Canvas *gfxCanvases = gui.canvases.data;
-        if (gfxCanvases && gui.state.SHOW_MENU &&
-            gui.menuCanvasIndex >= 0 && (gX_U32)gui.menuCanvasIndex < gui.canvases.amount)
-        {
-            gX_GUI_Canvas *mc = &gfxCanvases[gui.menuCanvasIndex];
-            if (gui.canvases.meta[gui.menuCanvasIndex].DRAW) {
-                gX_GUI_Canvas_Draw(mc);
-            }
+        gX_U32 directOrder[2] = {0, 0};
+        gX_U32 directCount = gX_GUI_RendererDirectCanvasOrder(directOrder, 2);
+        if (gfxCanvases) {
+            for (gX_U32 di = 0; di < directCount; di++)
+                gX_GUI_Canvas_Draw(&gfxCanvases[directOrder[di]]);
         }
 
         //opencode: tools overlay on renderer scenes (GFX editor lives

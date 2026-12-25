@@ -563,6 +563,8 @@ gX_U32  makeAmount;
     gX_I32 modalCanvasID;
     gX_I32 modalPreviousFocusCanvasID;
     gX_I32 modalPreviousFocusElementID;
+    //[ai: idea=GX-I304, reason="validate saved modal return focus against the element generation"]
+    gX_U32 modalPreviousFocusGeneration;
     gX_I1  modalDismissOnOutside;
     gX_I1  focusFirstPending;
 #define GX_GUI_MODAL_STACK 3
@@ -571,6 +573,8 @@ gX_U32  makeAmount;
         gX_I1  dismissOnOutside;
         gX_I32 returnFocusCanvasID;
         gX_I32 returnFocusElementID;
+        //[ai: idea=GX-I304, reason="nested modal return focus keeps the element generation"]
+        gX_U32 returnFocusGeneration;
     } modalStack[GX_GUI_MODAL_STACK];
     gX_U32 modalDepth;
     //opencode: modal dialog state — one confirm/alert at a time on its own
@@ -751,6 +755,8 @@ gX_I0 gX_GUI_Composite_ApplyBlur(gX_I0);
 //   element heap slots.
 gX_I1 gX_GUI_Canvas_InputAllowed(gX_I32 canvasID);
 gX_I0 gX_GUI_Focus_Clear(gX_I0);
+//[ai: idea=GX-I304, reason="one focus admission predicate shared by focus set, traversal and activation"]
+gX_I1 gX_GUI_Focus_Admitted(gX_I32 canvasID, gX_I32 elementID);
 gX_I1 gX_GUI_Focus_Set(gX_I32 canvasID, gX_I32 elementID);
 gX_I1 gX_GUI_Focus_First(gX_I0);
 gX_I32 gX_GUI_Modal_Open(gX_I32 canvasID, gX_I1 dismissOnOutside);

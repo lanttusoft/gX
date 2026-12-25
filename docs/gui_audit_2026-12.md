@@ -7,9 +7,14 @@ main via GX-I294; M1, M2, M4, M6, M7 and M11 via GX-I295; M3 and editor
 transform/modal integration via GX-I299; Properties/save identity via
 GX-I300; authored-markup save round-trip via GX-I302. M5, M12, L1, L2 and L3
 are fixed on branch `fix/gui-audit-residuals` (GX-I303, pending publish).
-Remaining open: M8 (native focus/scroll identities), M9 (clipping/picking),
-M10 (renderer-direct modal) and related follow-ups. This is a follow-up to
-the November 2026 GUI systems audit (GX-I114). <!-- [ai: idea=GX-I303, reason="record residual small-fix slice on branch"] -->
+M8, M9 and M10 are fixed on stacked branch `fix/gui-audit-core-residuals`
+(GX-I304, pending publish): shared focus admission and generation-checked
+modal restore, per-canvas scroll invalidation and modal drag gating,
+buffer/clip-aware picking with consistent flat/SDF/direct scissor clipping,
+and renderer-direct modal drawing. Remaining open: related follow-ups from
+the November disposition (trace provenance, cleanup and gate-scope notes)
+rather than the December findings. This is a follow-up to the November 2026
+GUI systems audit (GX-I114). <!-- [ai: idea=GX-I304, reason="record core residual fixes on stacked branch"] -->
 
 **Verdict:** Keep the authored frontend within its current beta scope. Treat GUI and Theme editing as work in progress, especially when editing the only copy of a document. Fix canvas ownership and save/reload behavior first. **4 high, 12 medium, 3 low**. High means a path to losing authored work or replacing the wrong content; medium means incorrect interaction, recovery or test coverage; low means bounded feedback or documentation defects. These are review priorities, independent of November's P numbers.
 

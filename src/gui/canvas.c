@@ -30,6 +30,7 @@
 #include "canvas.h"
 #include "widgetsdf.h"
 #include "layout.h"
+#include "builder.h"
 #include "element/element.h"
 #include "../ui/layout_debug.h"
 #include "../main.h"
@@ -204,6 +205,8 @@ gX_I32 gX_GUI_Canvas_Clear(gX_GUI_Canvas *canvas) {
     //[ai: idea=GX-I302, reason="clearing a canvas drops its authored markup root identity"]
     canvas->markupCss[0] = '\0';
     canvas->markupScript[0] = '\0';
+    //[ai: idea=GX-I304, reason="clearing a canvas invalidates its scroll geometry and drag state"]
+    gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
     
     gX_TRACELOG_EPILOGUE_MODULE(gX_LOG_MODULE_GUI, gX_LOG_TRACE,"Clearing done")
     return errors;
@@ -286,6 +289,8 @@ gX_I32 gX_GUI_Canvas_Remove_Element(gX_GUI_Canvas *canvas, gX_U32 index) {
             canvas->elements.meta[index].UNLOAD_AFTER_MASTERINDEX_CHANGE = false;
         }
         gX_Heap_ClearBlock(&(canvas->elements), index);
+        //[ai: idea=GX-I304, reason="removing an element invalidates that canvas scroll geometry"]
+        gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
         //opencode: focus robustness — removal invalidates the slot; clear
         //   global focus when it referenced exactly this (canvas,index) pair.
         if (gui.focusCanvasID >= 0 && gui.canvases.data) {
@@ -474,7 +479,8 @@ gX_I0 gX_GUI_Canvas_Draw( gX_GUI_Canvas *canvas) {
             );
             //opencode: scissor clip — hardware-accelerated clipping to clipRect
             if (canvas->clipRect.width > 0) {
-                gX_Drawing_BeginScissor(canvas->clipRect);
+                gX_Drawing_BeginScissor(canvas->clipRect,
+                    (gX_F32)canvas->buffer.width, (gX_F32)canvas->buffer.height);
             }
             gX_Rectangle cullRect = {0, 0, (gX_F32)canvas->buffer.width, (gX_F32)canvas->buffer.height};
             for (gX_U32 oi = 0; oi < drawCount; oi++) {
@@ -540,6 +546,11 @@ gX_I0 gX_GUI_Canvas_Draw( gX_GUI_Canvas *canvas) {
         //   in place, which would produce wrong alpha results for direct draws.
         gX_Drawing_EndBlend();
         gX_Rectangle cullRect = {0, 0, (gX_F32)maindata.screenWidth, (gX_F32)maindata.screenHeight};
+        //[ai: idea=GX-I304, reason="direct canvases apply the same enabled clipRect as buffered canvases"]
+        if (canvas->clipRect.width > 0) {
+            gX_Drawing_BeginScissor(canvas->clipRect,
+                (gX_F32)maindata.screenWidth, (gX_F32)maindata.screenHeight);
+        }
         for (gX_U32 oi = 0; oi < drawCount; oi++) {
             gX_U32 i = drawOrder[oi];
             gX_GUI_Element *element = &elements[i];
@@ -567,6 +578,9 @@ gX_I0 gX_GUI_Canvas_Draw( gX_GUI_Canvas *canvas) {
                 }
                 gX_GUI_Element_Draw(element,canvas);
             }
+        }
+        if (canvas->clipRect.width > 0) {
+            gX_Drawing_EndScissor();
         }
         gui_element_tooltip_flush(canvas);
         gX_Drawing_EndBlend();

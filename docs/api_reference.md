@@ -247,7 +247,9 @@ this source beta.
 - `gX_Input_*` — keyboard/mouse/gamepad state, `gX_Bind_*` bind system
 - `gX_Camera_*` (wrappers) — conversion helpers
 - `gX_Drawing_*` — Begin/End, ClearBG, BeginTexture, blend modes,
-  scissor, viewport
+  scissor (`BeginScissor(rect, logicalWidth, logicalHeight)` maps a logical
+  top-left clip rect through the active viewport to GL scissor coordinates),
+  viewport
 - `gX_Rectangle_Draw_Parameters` — colored/gradient rects
 - `gX_RawString_Draw` — text rendering
 - `gX_Image_*`, `gX_File_*` / `gX_FileData_*`, `gX_Physics_*` (ODE),
@@ -721,7 +723,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `gX_GUI_Element_Shader/Texture/Model_Resolve(element)` — re-bind a GUI
   element to its live resource-manager slot from the stable path; call before
   draw after heap growth instead of caching the returned pointer.
-- `gX_GUI_Canvas_*` — canvas boxes, buffers, composites
+- `gX_GUI_Canvas_*` — canvas boxes, buffers, composites; `clipRect` is a
+  logical top-left clip shared by picking and flat/direct/SDF paint;
+  `gX_GUI_Focus_Admitted` shares focus admission, modal close validates the
+  saved element generation, `gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas`
+  drops one canvas's scroll geometry and drag state on rebuild, and
+  renderer-direct drawing includes the active modal above the menu <!-- [ai: idea=GX-I304, reason="document shared clip and focus/scroll/modal contracts"] -->
 - `gX_GUI_Style/CSS/Markup` — theme.json + css + markup templates;
   `gX_GUI_Markup_Load/Validate/Preflight` reject totals over 128, nesting
   beyond 8 containers, or more than 32 children per node before a reload

@@ -170,6 +170,17 @@ extern gX_I1 gX_GUI_Test_ToastNeedsRefresh(gX_I1 wasVisible,
     const gX_I8 *previous, const gX_I8 *current);
 //[ai: idea=GX-I303] headless helper for outgoing transition focus-input gate.
 extern gX_I1 gX_GUI_Test_KeyboardFocusInputAllowed(gX_I0);
+//[ai: idea=GX-I304] headless controls for focus admission, scroll ownership and renderer-direct modal order.
+extern gX_I1 gX_GUI_Test_FocusCycle(gX_I1 previous);
+extern gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas,
+    gX_I32 *scrollPtr, gX_I32 totalItems, gX_I32 visibleItems,
+    gX_Rectangle listRect, gX_Rectangle thumbRect);
+extern gX_U32 gX_GUI_Test_ScrollListCountForCanvas(const gX_GUI_Canvas *canvas);
+extern gX_I1 gX_GUI_Test_ScrollListDragging(const gX_GUI_Canvas *canvas,
+    const gX_I32 *scrollPtr);
+#if gX_ENABLE_RENDERER == 1
+extern gX_U32 gX_GUI_Test_RendererDirectOrder(gX_U32 *order, gX_U32 maxOrder);
+#endif
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -5295,6 +5306,522 @@ static gX_I32 gX_Tests_GUI_AuditResiduals(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I304, reason="headless regressions for focus admission, modal identity and clip-aware picking"]
+static gX_I32 gX_Test_FocusableElement(gX_GUI_Canvas *canvas)
+{
+    gX_I32 slot = gX_GUI_Canvas_Add_Element(canvas);
+    if (slot < 0) return slot;
+    gX_GUI_Element *element =
+        &((gX_GUI_Element*)canvas->elements.data)[slot];
+    element->visible = true;
+    element->state.FOCUSABLE = true;
+    return slot;
+}
+
+static gX_I32 gX_Tests_GUI_FocusModalResiduals(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_I32 savedModalCanvas = gui.modalCanvasID;
+    gX_I32 savedPrevCanvas = gui.modalPreviousFocusCanvasID;
+    gX_I32 savedPrevElement = gui.modalPreviousFocusElementID;
+    gX_U32 savedPrevGeneration = gui.modalPreviousFocusGeneration;
+    gX_I1 savedDismiss = gui.modalDismissOnOutside;
+    gX_I1 savedFirstPending = gui.focusFirstPending;
+    gX_U32 savedModalDepth = gui.modalDepth;
+    gX_U8 savedStack[sizeof(gui.modalStack)];
+    memcpy(savedStack, gui.modalStack, sizeof(gui.modalStack));
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE FOCUS FAIL: heap init");
+        errors++;
+    } else {
+        for (gX_U32 i = 0; i < 3; i++) {
+            if (gX_GUI_Add_Canvas() != 0) errors++;
+        }
+        gui.focusEnabled = true;
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        gui.modalCanvasID = -1;
+        gui.modalPreviousFocusCanvasID = -1;
+        gui.modalPreviousFocusElementID = -1;
+        gui.modalPreviousFocusGeneration = 0;
+        gui.modalDismissOnOutside = false;
+        gui.focusFirstPending = false;
+        gui.modalDepth = 0;
+        memset(gui.modalStack, 0, sizeof(gui.modalStack));
+        gX_GUI_PointerCapture_Clear();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        for (gX_U32 ci = 0; ci < 2; ci++) {
+            for (gX_U32 ei = 0; ei < 2; ei++) {
+                if (gX_Test_FocusableElement(&canvases[ci]) != (gX_I32)ei)
+                    errors++;
+            }
+        }
+        gX_GUI_Canvas *c0 = &canvases[0];
+        gX_GUI_Element *e0 = &((gX_GUI_Element*)c0->elements.data)[0];
+        if (!gX_GUI_Focus_Admitted(0, 0) || gX_GUI_Focus_Admitted(0, 9)
+            || gX_GUI_Focus_Admitted(-1, 0) || gX_GUI_Focus_Admitted(0, -1)
+            || !gX_GUI_Focus_Set(0, 1)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: base admission rejected or accepted bad slot");
+            errors++;
+        }
+        e0->visible = false;
+        if (gX_GUI_Focus_Admitted(0, 0) || gX_GUI_Focus_Set(0, 0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: hidden element admitted");
+            errors++;
+        }
+        e0->visible = true;
+        c0->editLock = 1;
+        if (gX_GUI_Focus_Admitted(0, 0) || gX_GUI_Focus_Set(0, 0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: locked canvas admitted focus");
+            errors++;
+        }
+        if (!gX_GUI_Focus_Set(1, 0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: unlocked canvas focus rejected");
+            errors++;
+        }
+        if (!gX_GUI_Test_FocusCycle(false)
+            || gui.focusCanvasID != 1 || gui.focusElementID != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: cycle next entered locked canvas (%d,%d)",
+                gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        if (!gX_GUI_Test_FocusCycle(false)
+            || gui.focusCanvasID != 1 || gui.focusElementID != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: cycle wrap entered locked canvas (%d,%d)",
+                gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        if (!gX_GUI_Test_FocusCycle(true)
+            || gui.focusCanvasID != 1 || gui.focusElementID != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE FOCUS FAIL: cycle previous entered locked canvas (%d,%d)",
+                gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        c0->editLock = 0;
+        if (!gX_GUI_Focus_Set(0, 1)
+            || gX_GUI_Modal_Open(2, false) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: unchanged restore setup");
+            errors++;
+        }
+        if (gui.focusCanvasID != -1 || gui.focusElementID != -1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: focus not cleared on open");
+            errors++;
+        }
+        gX_GUI_Modal_Close();
+        if (gui.focusCanvasID != 0 || gui.focusElementID != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: unchanged focus not restored (%d,%d)",
+                gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        if (!gX_GUI_Focus_Set(0, 1)
+            || gX_GUI_Modal_Open(2, false) != 0
+            || gX_GUI_Canvas_Clear(c0) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: rebuilt underlay setup");
+            errors++;
+        }
+        if (gX_Test_FocusableElement(c0) != 0
+            || gX_Test_FocusableElement(c0) != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: rebuilt underlay add");
+            errors++;
+        }
+        gX_GUI_Modal_Close();
+        if (gui.focusCanvasID != 0 || gui.focusElementID != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: rebuilt slot restored stale identity (%d,%d)",
+                gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        if (!gX_GUI_Focus_Set(0, 0)
+            || gX_GUI_Modal_Open(1, false) != 0
+            || !gX_GUI_Focus_Set(1, 1)
+            || gX_GUI_Modal_Open(2, false) != 0
+            || gX_GUI_Canvas_Clear(&canvases[1]) != 0
+            || gX_Test_FocusableElement(&canvases[1]) != 0
+            || gX_Test_FocusableElement(&canvases[1]) != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: nested rebuilt setup");
+            errors++;
+        }
+        gX_GUI_Modal_Close();
+        if (gui.modalCanvasID != 1
+            || gui.focusCanvasID != 1 || gui.focusElementID != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: nested rebuilt slot restored stale identity (%d,%d,%d)",
+                gui.modalCanvasID, gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        gX_GUI_Modal_Close();
+        if (gui.modalCanvasID != -1
+            || gui.focusCanvasID != 0 || gui.focusElementID != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE MODAL FAIL: nested close did not restore background (%d,%d,%d)",
+                gui.modalCanvasID, gui.focusCanvasID, gui.focusElementID);
+            errors++;
+        }
+        for (gX_U32 i = 0; i < gui.canvases.amount; i++)
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusEnabled = savedFocusEnabled;
+    gui.modalCanvasID = savedModalCanvas;
+    gui.modalPreviousFocusCanvasID = savedPrevCanvas;
+    gui.modalPreviousFocusElementID = savedPrevElement;
+    gui.modalPreviousFocusGeneration = savedPrevGeneration;
+    gui.modalDismissOnOutside = savedDismiss;
+    gui.focusFirstPending = savedFirstPending;
+    gui.modalDepth = savedModalDepth;
+    memcpy(gui.modalStack, savedStack, sizeof(gui.modalStack));
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE FOCUS MODAL tests: all passed");
+    return errors;
+}
+
+static gX_I32 gX_Test_ClipPick(gX_F32 x, gX_F32 y, gX_I1 expectHit,
+    const gX_I8 *label)
+{
+    input.mouse.coord = (gX_F32v2){x, y};
+    gX_GUI_Test_ResolveAndPick();
+    gX_I1 hit = (gui.occlusion.canvasID == 0 && gui.occlusion.elementID == 0);
+    if (hit != expectHit) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI CORE CLIP FAIL: %s at %.1f,%.1f hit=%d want=%d",
+            label, (double)x, (double)y, hit, expectHit);
+        return 1;
+    }
+    return 0;
+}
+
+static gX_I32 gX_Tests_GUI_ClipPicking(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_GUI_OcclusionCheck savedOcclusion = gui.occlusion;
+    gX_F32v2 savedMouse = input.mouse.coord;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I1 savedPtrActive = gui.pointerCaptureActive;
+    gX_I32 savedPtrCanvas = gui.pointerCaptureCanvasID;
+    gX_I32 savedPtrElement = gui.pointerCaptureElementID;
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE CLIP FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = &((gX_GUI_Canvas*)gui.canvases.data)[0];
+        canvas->canvasBox = (gX_Rectangle){0, 0, 200, 100};
+        canvas->buffer.loadingState.loaded = true;
+        canvas->buffer.width = 200;
+        canvas->buffer.height = 100;
+        gui.modalCanvasID = -1;
+        gui.pointerCaptureActive = false;
+        gui.pointerCaptureCanvasID = -1;
+        gui.pointerCaptureElementID = -1;
+        if (gX_GUI_Canvas_Add_Element(canvas) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE CLIP FAIL: element add");
+            errors++;
+        } else {
+            gX_GUI_Element *element =
+                &((gX_GUI_Element*)canvas->elements.data)[0];
+            element->visible = true;
+            element->rect = (gX_Rectangle){20, 10, 120, 60};
+            canvas->clipRect = (gX_Rectangle){60, 0, 80, 100};
+            errors += gX_Test_ClipPick(30, 30, false, "buffered left clip");
+            errors += gX_Test_ClipPick(100, 30, true, "buffered visible center");
+            errors += gX_Test_ClipPick(150, 30, false, "buffered right clip");
+            errors += gX_Test_ClipPick(70, 5, false, "buffered above element");
+            errors += gX_Test_ClipPick(70, 75, false, "buffered below element");
+            element->stateRendering.RECT_SDF_SURFACE = 1;
+            errors += gX_Test_ClipPick(30, 30, false, "SDF left clip");
+            errors += gX_Test_ClipPick(100, 30, true, "SDF visible center");
+            errors += gX_Test_ClipPick(150, 30, false, "SDF right clip");
+            element->stateRendering.RECT_SDF_SURFACE = 0;
+            canvas->clipRect = (gX_Rectangle){150, 0, 100, 100};
+            element->rect = (gX_Rectangle){150, 0, 80, 40};
+            errors += gX_Test_ClipPick(190, 20, true, "buffered in bounds");
+            errors += gX_Test_ClipPick(210, 20, false, "buffered outside buffer");
+            canvas->buffer.loadingState.loaded = false;
+            canvas->clipRect = (gX_Rectangle){60, 0, 80, 100};
+            element->rect = (gX_Rectangle){20, 10, 120, 60};
+            errors += gX_Test_ClipPick(30, 30, false, "direct left clip");
+            errors += gX_Test_ClipPick(100, 30, true, "direct visible center");
+            errors += gX_Test_ClipPick(150, 30, false, "direct right clip");
+            element->stateRendering.RECT_SDF_SURFACE = 1;
+            errors += gX_Test_ClipPick(30, 30, false, "direct SDF left clip");
+            errors += gX_Test_ClipPick(100, 30, true, "direct SDF visible center");
+            element->stateRendering.RECT_SDF_SURFACE = 0;
+            canvas->clipRect = (gX_Rectangle){0, 0, 0, 0};
+            errors += gX_Test_ClipPick(30, 30, true, "direct no clip");
+        }
+        canvas->buffer.loadingState.loaded = false;
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.occlusion = savedOcclusion;
+    input.mouse.coord = savedMouse;
+    gui.modalCanvasID = savedModal;
+    gui.pointerCaptureActive = savedPtrActive;
+    gui.pointerCaptureCanvasID = savedPtrCanvas;
+    gui.pointerCaptureElementID = savedPtrElement;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE CLIP tests: all passed");
+    return errors;
+}
+
+static gX_I32 gX_Tests_GUI_ScrollRegistry(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_Input savedInput = input;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I32 savedPrevCanvas = gui.modalPreviousFocusCanvasID;
+    gX_I32 savedPrevElement = gui.modalPreviousFocusElementID;
+    gX_U32 savedPrevGeneration = gui.modalPreviousFocusGeneration;
+    gX_I1 savedDismiss = gui.modalDismissOnOutside;
+    gX_I1 savedFirstPending = gui.focusFirstPending;
+    gX_U32 savedModalDepth = gui.modalDepth;
+    gX_U8 savedStack[sizeof(gui.modalStack)];
+    memcpy(savedStack, gui.modalStack, sizeof(gui.modalStack));
+
+    gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 2);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE SCROLL FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        gui.modalCanvasID = -1;
+        gui.modalPreviousFocusCanvasID = -1;
+        gui.modalPreviousFocusElementID = -1;
+        gui.modalPreviousFocusGeneration = 0;
+        gui.modalDismissOnOutside = false;
+        gui.focusFirstPending = false;
+        gui.modalDepth = 0;
+        memset(gui.modalStack, 0, sizeof(gui.modalStack));
+        gX_I32 scroll0 = 0;
+        gX_I32 scroll1 = 0;
+        gX_GUI_Test_ScrollListSeed(&canvases[0], &scroll0, 10, 2,
+            (gX_Rectangle){0, 0, 100, 100}, (gX_Rectangle){90, 0, 10, 20});
+        gX_GUI_Test_ScrollListSeed(&canvases[1], &scroll1, 10, 2,
+            (gX_Rectangle){200, 200, 50, 50}, (gX_Rectangle){240, 200, 10, 20});
+        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 1
+            || gX_GUI_Test_ScrollListCountForCanvas(&canvases[1]) != 1) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE SCROLL FAIL: seed count");
+            errors++;
+        }
+        input = (gX_Input){0};
+        input.mouse.coord = (gX_F32v2){95, 10};
+        input.mouse.leftButton.PRESSED = 1;
+        input.mouse.leftButton.DOWN = 1;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (!gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || scroll0 != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: drag start (%d, dragging=%d)",
+                scroll0, gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0));
+            errors++;
+        }
+        input.mouse.leftButton.PRESSED = 0;
+        input.mouse.coord = (gX_F32v2){95, 90};
+        gX_I32 beforeModal = scroll0;
+        if (gX_GUI_Modal_Open(1, false) != 0) errors++;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (scroll0 != beforeModal
+            || gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: modal did not cancel underlying drag (%d/%d)",
+                scroll0, beforeModal);
+            errors++;
+        }
+        input.mouse.coord = (gX_F32v2){50, 50};
+        input.mouse.scroll = 1.0f;
+        if (gX_GUI_ScrollList_UpdateWheel() || scroll0 != beforeModal) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: modal allowed underlying wheel");
+            errors++;
+        }
+        gX_GUI_Modal_Close();
+        input.mouse.scroll = 0.0f;
+        input.mouse.coord = (gX_F32v2){95, 10};
+        input.mouse.leftButton.PRESSED = 1;
+        input.mouse.leftButton.DOWN = 1;
+        gX_GUI_ScrollList_UpdateDrag();
+        gX_I32 afterRestart = scroll0;
+        input.mouse.leftButton.PRESSED = 0;
+        input.mouse.coord = (gX_F32v2){95, 90};
+        gX_GUI_ScrollList_UpdateDrag();
+        if (scroll0 <= afterRestart) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: drag did not resume after modal (%d/%d)",
+                scroll0, afterRestart);
+            errors++;
+        }
+        gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(&canvases[1]);
+        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[1]) != 0
+            || gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: per-canvas invalidation wrong");
+            errors++;
+        }
+        gX_GUI_Canvas_Clear(&canvases[0]);
+        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: canvas clear kept registry entry");
+            errors++;
+        }
+        input.mouse.coord = (gX_F32v2){95, 90};
+        gX_I32 frozen = scroll0;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (scroll0 != frozen
+            || gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: cleared canvas kept drag state");
+            errors++;
+        }
+        gX_GUI_Canvas_Unload(&canvases[0]);
+        gX_GUI_Canvas_Unload(&canvases[1]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    input = savedInput;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.modalCanvasID = savedModal;
+    gui.modalPreviousFocusCanvasID = savedPrevCanvas;
+    gui.modalPreviousFocusElementID = savedPrevElement;
+    gui.modalPreviousFocusGeneration = savedPrevGeneration;
+    gui.modalDismissOnOutside = savedDismiss;
+    gui.focusFirstPending = savedFirstPending;
+    gui.modalDepth = savedModalDepth;
+    memcpy(gui.modalStack, savedStack, sizeof(gui.modalStack));
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE SCROLL tests: all passed");
+    return errors;
+}
+
+#if gX_ENABLE_RENDERER == 1
+static gX_I32 gX_Tests_GUI_RendererDirectOrder(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I1 savedShowMenu = gui.state.SHOW_MENU;
+    gX_I32 savedMenu = gui.menuCanvasIndex;
+    gX_I32 savedModal = gui.modalCanvasID;
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_U32 order[2] = {99, 99};
+        gui.menuCanvasIndex = 0;
+        gui.state.SHOW_MENU = true;
+        gui.modalCanvasID = -1;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 1
+            || order[0] != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: menu only");
+            errors++;
+        }
+        gui.modalCanvasID = 2;
+        order[0] = 99;
+        order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 2
+            || order[0] != 0 || order[1] != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE DIRECT FAIL: modal not drawn above menu (%u:%u,%u)",
+                gX_GUI_Test_RendererDirectOrder(order, 2), order[0], order[1]);
+            errors++;
+        }
+        gui.modalCanvasID = 0;
+        order[0] = 99;
+        order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 1
+            || order[0] != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: menu modal duplicated");
+            errors++;
+        }
+        gui.state.SHOW_MENU = false;
+        gui.modalCanvasID = -1;
+        order[0] = 99;
+        order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: hidden scene drew");
+            errors++;
+        }
+        gui.modalCanvasID = 2;
+        order[0] = 99;
+        order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 1
+            || order[0] != 2) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: renderer dialog bare");
+            errors++;
+        }
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gui.canvases.meta[2].DRAW = false;
+        order[0] = 99;
+        order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: non-DRAW modal drawn");
+            errors++;
+        }
+        for (gX_U32 i = 0; i < gui.canvases.amount; i++)
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.state.SHOW_MENU = savedShowMenu;
+    gui.menuCanvasIndex = savedMenu;
+    gui.modalCanvasID = savedModal;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI CORE RENDERER DIRECT tests: all passed");
+    return errors;
+}
+#endif
+
 //opencode: owner-scoped callback contexts (GUI audit finding 4) — the widget
 //   callback argument lives in the owning element's data module, so two
 //   elements never alias and a partial canvas refresh cannot invalidate it.
@@ -8573,6 +9100,12 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_Dialog();
     errors += gX_Tests_GUI_Transition();
     errors += gX_Tests_GUI_AuditResiduals();
+    errors += gX_Tests_GUI_FocusModalResiduals();
+    errors += gX_Tests_GUI_ClipPicking();
+    errors += gX_Tests_GUI_ScrollRegistry();
+#if gX_ENABLE_RENDERER == 1
+    errors += gX_Tests_GUI_RendererDirectOrder();
+#endif
     errors += gX_Tests_GUI_CallbackContext();
     errors += gX_Tests_GUI_CallbackRebuild();
     errors += gX_Tests_GUI_ElementGeneration();
