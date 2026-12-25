@@ -751,6 +751,21 @@ gX_I0 gX_GUI_Builder_Widget_ProgressBar(gX_GUI_Builder *b,
     //opencode: percent overlay ABOVE the fill — the track label painted
     //   underneath, so the fill edge swallowed its leading digit (audit).
     if (showPercent) {
+        //[ai: idea=GX-I309, reason="progress percentage sits on a stable dark plate so contrast does not depend on fill position"]
+        gX_F32 plateW = gridW * 0.42f;
+        if (plateW < 0.5f) plateW = 0.5f;
+        if (plateW > gridW - 0.08f) plateW = gridW - 0.08f;
+        gX_F32 plateH = gridH * 0.78f;
+        if (plateH < 0.2f) plateH = 0.2f;
+        if (plateH > gridH) plateH = gridH;
+        gX_GUI_Builder_Element_Begin(b);
+        if (!b->currentElement) return;
+        b->currentElement->type = gX_GUI_ELEMENT_TYPE_PANEL;
+            gX_GUI_Builder_RectGrid(b, gridX + (gridW - plateW) * 0.5f,
+                gridY + (gridH - plateH) * 0.5f, plateW, plateH);
+            gX_GUI_Builder_ColorV(b, gui.style.a11y.surfaceOverlay);
+        gX_GUI_Builder_Element_End(b);
+
         gX_GUI_Builder_Element_Begin(b);
         if (!b->currentElement) return;
         b->currentElement->type = gX_GUI_ELEMENT_TYPE_LABEL;
@@ -761,7 +776,11 @@ gX_I0 gX_GUI_Builder_Widget_ProgressBar(gX_GUI_Builder *b,
                 gX_GUI_Builder_Text_Set(b, label);
                 b->currentElement->stateRendering.TEXT_CENTER_X = true;
                 b->currentElement->stateRendering.TEXT_CENTER_Y = true;
-                if (b->curText) { b->curText->fontSize = 18; b->curText->color = gX_LIGHTGRAY; }
+                if (b->curText) {
+                    b->curText->fontSize = 18;
+                    b->curText->autoShrink = true;
+                    b->curText->color = gui.style.a11y.textOnCanvas;
+                }
             gX_GUI_Builder_Text_End(b);
         gX_GUI_Builder_Element_End(b);
     }
@@ -1416,7 +1435,11 @@ gX_I0 gX_GUI_Builder_Widget_TabPanel(gX_GUI_Builder *b,
                 b->currentElement->stateRendering.TEXT_CENTER_Y = true;
                 //opencode: 11px tabs — 0.8-unit buttons fit ~5 smallSize chars
                 //   (theme-lab audit: design/tokens/export ellipsized at 14).
-                if (b->curText) { b->curText->fontSize = 11; }
+                if (b->curText) {
+                    b->curText->fontSize = 11;
+                    //[ai: idea=GX-I309, reason="pair tab labels with their selected/unselected surfaces"]
+                    b->curText->color = gui.style.buttonText;
+                }
             gX_GUI_Builder_Text_End(b);
             //opencode: owner-scoped callback — old SET operator never refreshed
             //   the highlight/content area
@@ -1435,7 +1458,8 @@ gX_I0 gX_GUI_Builder_Widget_TabPanel(gX_GUI_Builder *b,
         gX_GUI_Builder_Element_Begin(b);
             b->currentElement->type = gX_GUI_ELEMENT_TYPE_PANEL;
             gX_GUI_Builder_RectGrid(b, gridX, contentY, gridW, contentH);
-            gX_GUI_Builder_ColorV(b, gui.style.scrollbarTrack);
+            //[ai: idea=GX-I309, reason="pair tab content panel and text with the a11y sunken surface tokens"]
+            gX_GUI_Builder_ColorV(b, gui.style.a11y.surfaceSunken);
             //text showing active tab name
             gX_GUI_Builder_Text_Begin(b);
                 const gX_I8 *activeLabel = tabLabels[*activeTab] ? tabLabels[*activeTab] : "";
@@ -1445,7 +1469,11 @@ gX_I0 gX_GUI_Builder_Widget_TabPanel(gX_GUI_Builder *b,
                 b->currentElement->stateRendering.TEXT_CENTER_X = true;
                 b->currentElement->stateRendering.TEXT_CENTER_Y = true;
                 //opencode: widget-scale type (theme-lab audit).
-                if (b->curText) { b->curText->fontSize = gui.style.smallSize; b->curText->autoShrink = true; }
+                if (b->curText) {
+                    b->curText->fontSize = gui.style.smallSize;
+                    b->curText->autoShrink = true;
+                    b->curText->color = gui.style.a11y.textOnSunken;
+                }
             gX_GUI_Builder_Text_End(b);
         gX_GUI_Builder_Element_End(b);
     }

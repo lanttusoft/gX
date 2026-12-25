@@ -186,6 +186,8 @@ extern gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
 extern gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
 extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
+//[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
+extern gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -6685,6 +6687,281 @@ static gX_I32 gX_Tests_GUI_TemplateSafety(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I309, reason="headless regressions for ThemLab sample truthfulness and token contrast"]
+static gX_GUI_Element *gX_Test_FindTextElement(gX_GUI_Canvas *canvas,
+    const gX_I8 *text, gX_I1 prefix)
+{
+    if (!canvas || !canvas->elements.data || !canvas->elements.meta || !text)
+        return NULL;
+    gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (!canvas->elements.meta[i].USED) continue;
+        for (gX_U32 t = 0; t < elements[i].texts.amount; t++) {
+            gX_GUI_Element_Text *textData =
+                gX_GUI_Element_Text_Get(&elements[i], t);
+            if (!textData) continue;
+            if (prefix) {
+                if (strncmp((const char *)textData->text, (const char *)text,
+                        strlen((const char *)text)) == 0)
+                    return &elements[i];
+            } else if (strcmp((const char *)textData->text,
+                    (const char *)text) == 0) {
+                return &elements[i];
+            }
+        }
+    }
+    return NULL;
+}
+
+static gX_F32 gX_Test_ColorLuminance(gX_Color color)
+{
+    gX_F32 channels[3] = {
+        color.r / 255.0f, color.g / 255.0f, color.b / 255.0f
+    };
+    for (gX_I32 i = 0; i < 3; i++) {
+        channels[i] = channels[i] <= 0.04045f
+            ? channels[i] / 12.92f
+            : powf((channels[i] + 0.055f) / 1.055f, 2.4f);
+    }
+    return 0.2126f * channels[0] + 0.7152f * channels[1]
+        + 0.0722f * channels[2];
+}
+
+static gX_F32 gX_Test_Contrast(gX_Color a, gX_Color b)
+{
+    gX_F32 la = gX_Test_ColorLuminance(a);
+    gX_F32 lb = gX_Test_ColorLuminance(b);
+    if (la < lb) {
+        gX_F32 swap = la;
+        la = lb;
+        lb = swap;
+    }
+    return (la + 0.05f) / (lb + 0.05f);
+}
+
+static gX_I1 gX_Test_InvokeClickElement(gX_GUI_Element *element)
+{
+    if (!element) return false;
+    gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(element, 0);
+    if (!data || !data->isFunctionPtr || !data->funcPtr) return false;
+    gX_I0 *arg = data->funcPtrArg;
+    if (data->usesCallbackContext) {
+        arg = data->callbackReceivesOwnerData
+            ? (gX_I0 *)data : (gX_I0 *)data->callbackCtx.bytes;
+    }
+    data->funcPtr(arg);
+    return true;
+}
+
+static gX_I32 gX_Tests_GUI_ThemLabSamples(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedToastShow = gui.state.SHOW_MSG;
+    gX_I8 savedToast[sizeof(gui.state.toastMessage)];
+    memcpy(savedToast, gui.state.toastMessage, sizeof(savedToast));
+    gX_GUI_Template_ThemLab_ResetState();
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "THEMLAB SAMPLES FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_THEMLAB, 0) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "THEMLAB SAMPLES FAIL: template build");
+            errors++;
+        } else {
+            const gX_I8 *previewLabels[3] = {
+                "RESUME", "RUN DEMO", "LOAD SAVE"
+            };
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Element *preview =
+                    gX_Test_FindTextElement(canvas, previewLabels[i], false);
+                if (!preview || preview->state.FOCUSABLE
+                    || preview->state.CLICKABLE_LEFT
+                    || preview->state.PRESSABLE_LEFT) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEMLAB SAMPLES FAIL: preview '%s' still interactive",
+                        previewLabels[i]);
+                    errors++;
+                }
+            }
+            if (!gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Button samples (preview only)", false)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: preview-only button heading missing");
+                errors++;
+            }
+            gX_GUI_Element *play =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"PLAY", false);
+            if (!gX_Test_InvokeClickElement(play)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: PLAY sample missing callback");
+                errors++;
+            }
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_THEMLAB, 0) != 0
+                || !gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Button sample: PLAY (preview only)", false)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: PLAY sample result not observable");
+                errors++;
+            }
+            gX_GUI_Element *toast =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"TOAST", false);
+            if (!toast
+                || gX_Test_FindTextElement(canvas, (const gX_I8 *)"APPLY", false)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: toast demo label missing");
+                errors++;
+            }
+            gui.state.SHOW_MSG = false;
+            gui.state.toastMessage[0] = '\0';
+            if (!gX_Test_InvokeClickElement(toast)
+                || !gui.state.SHOW_MSG
+                || strcmp((const char *)gui.state.toastMessage,
+                    "Toast demo (preview only)") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: toast demo claimed a committed change");
+                errors++;
+            }
+            gX_GUI_Element *dialog =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"DIALOG", false);
+            gX_GUI_Element_Data *dialogData = dialog
+                ? gX_GUI_Element_Data_Get(dialog, 0) : NULL;
+            if (!dialog || !dialog->state.FOCUSABLE
+                || !dialog->state.CLICKABLE_LEFT || !dialogData
+                || !dialogData->funcPtr) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: reset dialog sample lost");
+                errors++;
+            }
+
+            gX_GUI_Element *tabContent = gX_Test_FindTextElement(canvas,
+                (const gX_I8 *)"[tokens content]", false);
+            gX_GUI_Element_Text *tabText = tabContent
+                ? gX_GUI_Element_Text_Get(tabContent, 0) : NULL;
+            if (!tabContent || !tabText
+                || !gX_Tests_ColorEquals(tabContent->color,
+                    gui.style.a11y.surfaceSunken)
+                || !gX_Tests_ColorEquals(tabText->color,
+                    gui.style.a11y.textOnSunken)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: tab content contrast tokens wrong");
+                errors++;
+            }
+            const gX_I8 *tabLabels[3] = {
+                "design", "tokens", "export"
+            };
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Element *tab =
+                    gX_Test_FindTextElement(canvas, tabLabels[i], false);
+                gX_GUI_Element_Text *text = tab
+                    ? gX_GUI_Element_Text_Get(tab, 0) : NULL;
+                if (!tab || !text
+                    || gX_Test_Contrast(tab->color, text->color) < 4.5f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEMLAB SAMPLES FAIL: tab '%s' contrast", tabLabels[i]);
+                    errors++;
+                }
+            }
+            gX_GUI_Element *progress =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"73%", false);
+            gX_GUI_Element_Text *progressText = progress
+                ? gX_GUI_Element_Text_Get(progress, 0) : NULL;
+            if (!progress || !progressText
+                || !gX_Tests_ColorEquals(progressText->color,
+                    gui.style.a11y.textOnCanvas)
+                || gX_Test_Contrast(gui.style.a11y.surfaceOverlay,
+                    progressText->color) < 4.5f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: progress percentage contrast");
+                errors++;
+            }
+            const gX_I8 *readoutPrefixes[3] = { "ink ", "accent ", "cell " };
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Element *readout = gX_Test_FindTextElement(canvas,
+                    readoutPrefixes[i], true);
+                gX_GUI_Element_Text *text = readout
+                    ? gX_GUI_Element_Text_Get(readout, 0) : NULL;
+                if (!readout || !text
+                    || !gX_Tests_ColorEquals(text->color,
+                        gui.style.a11y.textOnSunken)
+                    || gX_Test_Contrast(gui.style.a11y.surfaceSunken,
+                        text->color) < 4.5f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEMLAB SAMPLES FAIL: readout '%s' contrast",
+                        readoutPrefixes[i]);
+                    errors++;
+                }
+            }
+            const gX_I8 *swatches[3] = { "ink", "accent", "lattice" };
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Element *swatch =
+                    gX_Test_FindTextElement(canvas, swatches[i], false);
+                gX_GUI_Element_Text *text = swatch
+                    ? gX_GUI_Element_Text_Get(swatch, 0) : NULL;
+                if (!swatch || !text
+                    || gX_Test_Contrast(swatch->color, text->color) < 4.5f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEMLAB SAMPLES FAIL: swatch '%s' contrast %f",
+                        swatches[i], (double)(swatch && text
+                            ? gX_Test_Contrast(swatch->color, text->color) : 0.0f));
+                    errors++;
+                }
+            }
+            gX_GUI_Element *hero =
+                gX_Test_FindTextElement(canvas, (const gX_I8 *)"hero band", false);
+            gX_GUI_Element_Text *heroText = hero
+                ? gX_GUI_Element_Text_Get(hero, 0) : NULL;
+            if (!hero || !heroText
+                || gX_Test_Contrast(gui.style.blueprint.accentColor,
+                    heroText->color) < 4.5f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "THEMLAB SAMPLES FAIL: hero band label contrast");
+                errors++;
+            }
+            const gX_I8 *surfaces[4] = {
+                "canvas", "raised", "overlay", "sunken"
+            };
+            for (gX_I32 i = 0; i < 4; i++) {
+                gX_GUI_Element *chip =
+                    gX_Test_FindTextElement(canvas, surfaces[i], false);
+                gX_GUI_Element_Text *text = chip
+                    ? gX_GUI_Element_Text_Get(chip, 0) : NULL;
+                if (!chip || !text
+                    || gX_Test_Contrast(chip->color, text->color) < 4.5f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "THEMLAB SAMPLES FAIL: surface '%s' contrast",
+                        surfaces[i]);
+                    errors++;
+                }
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_GUI_Template_ThemLab_ResetState();
+    gui.state.SHOW_MSG = savedToastShow;
+    memcpy(gui.state.toastMessage, savedToast, sizeof(savedToast));
+    gui.focusFirstPending = savedFocusFirst;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "THEMLAB sample/contrast tests: all passed");
+    return errors;
+}
+
 //opencode: layout tests — flex grow distribution, min/max clamps, wrap
 //   lines, and anchor/percent placement (pure math + headless builder).
 static gX_I32 gX_Tests_Layout(gX_I0)
@@ -9611,6 +9888,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_ElementGeneration();
     errors += gX_Tests_GUI_EditorIdentity();
     errors += gX_Tests_GUI_TemplateSafety();
+    errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
     errors += gX_Tests_EditorSession();

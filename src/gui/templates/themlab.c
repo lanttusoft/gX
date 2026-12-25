@@ -32,6 +32,8 @@
 //   lattice-canvas backdrop + a mini title hero/menu mockup fed by the
 //   title2 + blueprint token groups.
 
+#include <stdio.h>
+
 #include "template_header.h"
 
 #include "../binding.h"
@@ -61,6 +63,34 @@ static const gX_I8 g_listItems[] =
 //   refreshed so the rebuild picks up the reset values.
 gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0);
 static gX_GUI_Canvas *g_labCanvas = NULL;
+
+//[ai: idea=GX-I309, reason="pick readable text against live swatch/hero surfaces"]
+static gX_F32 lab_luminance(gX_Color color) {
+    gX_F32 channels[3] = {
+        color.r / 255.0f, color.g / 255.0f, color.b / 255.0f
+    };
+    for (gX_I32 i = 0; i < 3; i++) {
+        channels[i] = channels[i] <= 0.04045f
+            ? channels[i] / 12.92f
+            : powf((channels[i] + 0.055f) / 1.055f, 2.4f);
+    }
+    return 0.2126f * channels[0] + 0.7152f * channels[1]
+        + 0.0722f * channels[2];
+}
+
+static gX_Color lab_contrast_text(gX_Color background) {
+    gX_F32 bg = lab_luminance(background);
+    gX_F32 lightLum = lab_luminance(gui.style.a11y.textOnCanvas);
+    gX_F32 darkLum = lab_luminance(gX_BLACK);
+    gX_F32 lightContrast = (lightLum > bg)
+        ? (lightLum + 0.05f) / (bg + 0.05f)
+        : (bg + 0.05f) / (lightLum + 0.05f);
+    gX_F32 darkContrast = (darkLum > bg)
+        ? (darkLum + 0.05f) / (bg + 0.05f)
+        : (bg + 0.05f) / (darkLum + 0.05f);
+    return lightContrast >= darkContrast ? gui.style.a11y.textOnCanvas : gX_BLACK;
+}
+
 static gX_I0 lab_reset_confirmed(gX_I0 *arg) {
     (void)arg;
     gX_GUI_Template_ThemLab_ResetState();
@@ -74,10 +104,20 @@ static gX_I0 lab_open_reset_dialog(gX_I0 *arg) {
         lab_reset_confirmed, NULL, NULL, NULL);
 }
 
-//opencode: widget-lab APPLY demo — toast proves the raw-funcPtr click path.
+//[ai: idea=GX-I309, reason="sample buttons report preview-only state instead of writing a shared zero"]
+static gX_I0 lab_sample_action(gX_I0 *arg) {
+    gX_I32 which = (gX_I32)(gX_U64)(uintptr_t)arg;
+    if (which < 1 || which > 3) return;
+    g_btnState = which;
+    gui.refresh = 1;
+    if (g_labCanvas) g_labCanvas->refresh = 1;
+}
+
+//[ai: idea=GX-I309, reason="toast demo states preview-only scope instead of claiming an applied change"]
 static gX_I0 lab_apply_toast(gX_I0 *arg) {
     (void)arg;
-    strncpy(gui.state.toastMessage, "Applied!", sizeof(gui.state.toastMessage) - 1);
+    strncpy(gui.state.toastMessage, "Toast demo (preview only)",
+        sizeof(gui.state.toastMessage) - 1);
     gui.state.toastMessage[sizeof(gui.state.toastMessage) - 1] = '\0';
     gui.state.SHOW_MSG = true;
 }
@@ -99,9 +139,9 @@ gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0) {
     g_blueprintOn = true;
 }
 
-//opencode: one live-token chip — surface bg + its textOn label
+//opencode: one live-token chip — surface bg + its paired textOn label
 static gX_I0 lab_surface_chip(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy,
-    gX_Color bg, const gX_I8 *label) {
+    gX_Color bg, gX_Color textColor, const gX_I8 *label) {
     gX_GUI_Builder_Element_Begin(b);
         gX_GUI_Builder_RectGrid(b, gx, gy, 1.35f, 0.30f);
         gX_GUI_Builder_ColorV(b, bg);
@@ -109,7 +149,7 @@ static gX_I0 lab_surface_chip(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy,
             gX_GUI_Builder_Text_Set(b, label);
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             b->currentElement->stateRendering.TEXT_CENTER_Y = true;
-            if (b->curText) { b->curText->fontSize = 12; b->curText->color = gui.style.a11y.textOnCanvas; }
+            if (b->curText) { b->curText->fontSize = 12; b->curText->color = textColor; }
         gX_GUI_Builder_Text_End(b);
     gX_GUI_Builder_Element_End(b);
 }
@@ -129,7 +169,12 @@ static gX_I0 lab_title_menu(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy, gX_I1 bluep
         gX_GUI_Builder_Element_Begin(b);
             gX_GUI_Builder_RectGrid(b, gx, gy + 0.42f * (gX_F32)i, 1.5f, 0.36f);
             gX_GUI_Builder_ColorV(b, ramps[i][0]);
+            //[ai: idea=GX-I309, reason="miniature title menu is a visual preview, not a focusable navigation surface"]
             gX_GUI_Element_Template_Button(b->currentElement);
+            b->currentElement->state.HOVERABLE = false;
+            b->currentElement->state.CLICKABLE_LEFT = false;
+            b->currentElement->state.PRESSABLE_LEFT = false;
+            b->currentElement->state.FOCUSABLE = false;
             gX_GUI_Builder_Text_Begin(b);
                 gX_GUI_Builder_Text_Set(b, labels[i]);
                 b->currentElement->stateRendering.TEXT_CENTER_X = true;
@@ -174,10 +219,26 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
 
     //opencode: declutter — fewer, wider buttons so labels never ellipsize.
     //--- LEFT: widget gallery (live tokens) ---
-    gX_GUI_Builder_Widget_Section(&b, 0.1f, 0.6f, 4.6f, "Buttons", 14);
-    gX_GUI_Builder_Widget_Button(&b, 0.15f, 1.05f, 1.4f, 0.38f, "PLAY", 0, &g_btnState);
-    gX_GUI_Builder_Widget_Button(&b, 1.65f, 1.05f, 1.4f, 0.38f, "BACK", 0, &g_btnState);
-    gX_GUI_Builder_Widget_Button(&b, 3.15f, 1.05f, 1.4f, 0.38f, "QUIT", 0, &g_btnState);
+    {
+        static const gX_I8 *sampleNames[4] = {
+            "Button samples (preview only)",
+            "Button sample: PLAY (preview only)",
+            "Button sample: BACK (preview only)",
+            "Button sample: QUIT (preview only)"
+        };
+        gX_I32 sampleIndex = (g_btnState >= 1 && g_btnState <= 3) ? g_btnState : 0;
+        gX_GUI_Builder_Widget_Section(&b, 0.1f, 0.6f, 4.6f,
+            sampleNames[sampleIndex], 14);
+    }
+    gX_GUI_Builder_Widget_TextButton(&b, 0.15f, 1.05f, 1.4f, 0.38f, "PLAY",
+        gui.style.buttonBase, 0.35f, 0, 0, lab_sample_action,
+        (gX_I0*)(gX_U64)(uintptr_t)1);
+    gX_GUI_Builder_Widget_TextButton(&b, 1.65f, 1.05f, 1.4f, 0.38f, "BACK",
+        gui.style.buttonBase, 0.35f, 0, 0, lab_sample_action,
+        (gX_I0*)(gX_U64)(uintptr_t)2);
+    gX_GUI_Builder_Widget_TextButton(&b, 3.15f, 1.05f, 1.4f, 0.38f, "QUIT",
+        gui.style.buttonBase, 0.35f, 0, 0, lab_sample_action,
+        (gX_I0*)(gX_U64)(uintptr_t)3);
 
     //opencode: declutter — one widget family per row with room to breathe.
     gX_GUI_Builder_Widget_Section(&b, 0.1f, 1.55f, 4.6f, "Inputs", 14);
@@ -208,14 +269,14 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
     //   moved here; the flex playground already lives in guitester row 11.
     gX_Texture *labTex = (gX_Texture*)gX_RMHeap_CheckElseLoad(
         b.textureHeap, "texture/background/000.png", NULL);
-    gX_GUI_Builder_Widget_Section(&b, 0.1f, 6.4f, 4.6f, "More widgets", 14);
+    gX_GUI_Builder_Widget_Section(&b, 0.1f, 6.4f, 4.6f, "More samples", 14);
     gX_GUI_Builder_Widget_Spinner(&b, 0.15f, 6.85f, 0.5f, 0.5f,
         gui.style.blueprint.accentColor);
     if (labTex) {
         gX_GUI_Builder_Widget_TextureButton(&b, 0.75f, 6.85f, 0.9f, 0.5f, labTex);
     }
     gX_GUI_Builder_Widget_ActionButton(&b, 1.75f, 6.85f, 1.2f, 0.5f,
-        "APPLY", lab_apply_toast);
+        "TOAST", lab_apply_toast);
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 3.05f, 6.85f, 1.35f, 0.5f);
         gX_GUI_Builder_Color(&b, 140, 50, 60, 255);
@@ -258,25 +319,38 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
 
     //opencode: hero band + caption + title mockup, pulled up to close the
     //   dead gap the audit found between the swatch and the wordmark.
-    gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.15f, 0.9f, 2.65f, 0.4f);
-        gX_GUI_Builder_ColorV(&b, g_blueprintOn ? gui.style.blueprint.accentColor : gui.style.title2.heroBand);
-    gX_GUI_Builder_Element_End(&b);
-    gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.15f, 1.32f, 2.65f, 0.22f);
-        gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
-        b.currentElement->stateRendering.RECT_NO_DRAW = true;
-        gX_GUI_Builder_Text_Begin(&b);
-            gX_GUI_Builder_Text_Set(&b, "hero band");
-            b.currentElement->stateRendering.TEXT_CENTER_X = true;
-            if (b.curText) { b.curText->fontSize = 10; b.curText->color = gui.style.a11y.textOnCanvas; }
-        gX_GUI_Builder_Text_End(&b);
-    gX_GUI_Builder_Element_End(&b);
+    {
+        gX_Color heroBg = g_blueprintOn
+            ? gui.style.blueprint.accentColor : gui.style.title2.heroBand;
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 5.15f, 0.9f, 2.65f, 0.4f);
+            gX_GUI_Builder_ColorV(&b, heroBg);
+        gX_GUI_Builder_Element_End(&b);
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_RectGrid(&b, 5.15f, 1.32f, 2.65f, 0.22f);
+            gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
+            b.currentElement->stateRendering.RECT_NO_DRAW = true;
+            gX_GUI_Builder_Text_Begin(&b);
+                gX_GUI_Builder_Text_Set(&b, "hero band");
+                b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                if (b.curText) {
+                    b.curText->fontSize = 10;
+                    //[ai: idea=GX-I309, reason="hero label contrasts with the active hero band surface"]
+                    b.curText->color = lab_contrast_text(heroBg);
+                }
+            gX_GUI_Builder_Text_End(&b);
+        gX_GUI_Builder_Element_End(&b);
+    }
     lab_title_menu(&b, 5.55f, 2.45f, g_blueprintOn);
 
     //opencode: widened toggle ("blueprint: ON" clipped at 1.4) + one-line
     //   readouts so nothing truncates.
     gX_GUI_Builder_Widget_ToggleSwitch(&b, 5.2f, 3.85f, 2.2f, 0.36f, "blue", &g_blueprintOn);
+    //[ai: idea=GX-I309, reason="put numeric token readouts on a quiet sunken surface with paired text"]
+    gX_GUI_Builder_Element_Begin(&b);
+        gX_GUI_Builder_RectGrid(&b, 5.15f, 4.23f, 2.7f, 0.99f);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
+    gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 5.2f, 4.3f, 2.6f, 0.3f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
@@ -285,7 +359,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             snprintf(readout, sizeof(readout), "ink %u,%u,%u",
                 gui.style.blueprint.inkColor.r, gui.style.blueprint.inkColor.g, gui.style.blueprint.inkColor.b);
             gX_GUI_Builder_Text_Set(&b, readout);
-            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.blueprint.accentColor; }
+            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.a11y.textOnSunken; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
@@ -296,7 +370,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             snprintf(readout2, sizeof(readout2), "accent %u,%u,%u",
                 gui.style.blueprint.accentColor.r, gui.style.blueprint.accentColor.g, gui.style.blueprint.accentColor.b);
             gX_GUI_Builder_Text_Set(&b, readout2);
-            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.blueprint.accentColor; }
+            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.a11y.textOnSunken; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
@@ -307,7 +381,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             snprintf(readout3, sizeof(readout3), "cell %.0fpx a=%.2f",
                 gui.style.blueprint.latticeCell, gui.style.blueprint.latticeAlpha);
             gX_GUI_Builder_Text_Set(&b, readout3);
-            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.blueprint.latticeColor; }
+            if (b.curText) { b.curText->fontSize = 11; b.curText->color = gui.style.a11y.textOnSunken; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
 
@@ -323,17 +397,26 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
                     gX_GUI_Builder_Text_Set(&b, nm[si]);
                     b.currentElement->stateRendering.TEXT_CENTER_X = true;
                     b.currentElement->stateRendering.TEXT_CENTER_Y = true;
-                    if (b.curText) { b.curText->fontSize = 10; b.curText->color = gui.style.a11y.textOnCanvas; }
+                    if (b.curText) {
+                        b.curText->fontSize = 10;
+                        //[ai: idea=GX-I309, reason="swatch label contrasts with the swatch token color"]
+                        b.curText->color = lab_contrast_text(sw[si]);
+                    }
                 gX_GUI_Builder_Text_End(&b);
             gX_GUI_Builder_Element_End(&b);
         }
     }
     //opencode: a11y surface stack — chips + On- pair labels
     gX_GUI_Builder_Widget_Section(&b, 5.2f, 5.7f, 2.5f, "Surfaces", 12);
-    lab_surface_chip(&b, 5.2f, 6.15f, gui.style.a11y.surfaceCanvas,  "canvas");
-    lab_surface_chip(&b, 6.6f, 6.15f, gui.style.a11y.surfaceRaised,  "raised");
-    lab_surface_chip(&b, 5.2f, 6.5f, gui.style.a11y.surfaceOverlay,  "overlay");
-    lab_surface_chip(&b, 6.6f, 6.5f, gui.style.a11y.surfaceSunken,   "sunken");
+    //[ai: idea=GX-I309, reason="each surface chip uses its paired a11y text token"]
+    lab_surface_chip(&b, 5.2f, 6.15f, gui.style.a11y.surfaceCanvas,
+        gui.style.a11y.textOnCanvas, "canvas");
+    lab_surface_chip(&b, 6.6f, 6.15f, gui.style.a11y.surfaceRaised,
+        gui.style.a11y.textOnRaised, "raised");
+    lab_surface_chip(&b, 5.2f, 6.5f, gui.style.a11y.surfaceOverlay,
+        gui.style.a11y.textOnOverlay, "overlay");
+    lab_surface_chip(&b, 6.6f, 6.5f, gui.style.a11y.surfaceSunken,
+        gui.style.a11y.textOnSunken, "sunken");
 
     //opencode: text-card banner fills the reclaimed tail (a missing widget).
     gX_GUI_Builder_Widget_TextCard(&b, 5.2f, 6.95f, 2.5f, 0.6f, "gX");

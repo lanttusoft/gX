@@ -2,7 +2,7 @@
 
 <!-- [ai: idea=GX-I306, model=openai/gpt-6.3-astra, date=2026-12-25] Read-only aesthetic review of native GUI template captures for owner triage. -->
 
-**Status:** Read-only visual review; draft for owner triage.
+**Status:** Read-only visual review; draft for owner triage. A2 remediation on stacked branch `fix/gui-themlab-clarity` (GX-I309, pending publish): ThemLab tab content uses the sunken surface/text pair, numeric readouts sit on a quiet sunken panel with paired text, progress percentages use a stable dark overlay plate, and swatch/hero labels choose readable dark/light ink while surface chips use their paired a11y text tokens. <!-- [ai: idea=GX-I309, reason="record A2 contrast remediation on branch"] -->
 
 **Revision:** `d515c9d9` — `feature/gui-template-visual-audit`, stacked on GX-I305/GX-I304.
 

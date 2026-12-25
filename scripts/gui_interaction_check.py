@@ -627,6 +627,39 @@ def row_settings_bind_reset(rows):
     return ok, "binding page Reset Keys resets only bindings and states Escape recovery"
 
 
+#ai: GX-I309 — ThemLab sample buttons report preview-only results and the
+#  miniature title menu is an inert visual preview; TOAST demonstrates a toast.
+def row_themlab_samples(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "THEMLAB"}, 90)
+    if code != 0:
+        return False, f"themlab discovery exited {code}"
+    elements = parse_elements(log)
+    play = find_element(elements, "PLAY", canvas=2)
+    toast = find_element(elements, "TOAST", canvas=2)
+    preview = find_element(elements, "RESUME", canvas=2, clickable=False)
+    if not play or not toast or not preview:
+        return False, "themlab sample targets missing"
+    if preview["clickable"] or preview["focusable"]:
+        return False, "themlab miniature menu is still focusable/clickable"
+    script = click_actions((1.0, play), (2.0, toast))
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "THEMLAB",
+                           "GX_AI_INPUT": script},
+                          frames_for(2.6))
+    events = parse_events(log)
+    elements = parse_elements(log)
+    ok = (code == 0
+          and ordered(events, [
+              {"type": "click", "detail": "PLAY"},
+              {"type": "click", "detail": "TOAST"},
+          ])
+          and find_element(elements, "Button sample: PLAY (preview only)",
+                           canvas=2, clickable=False) is not None
+          and find_element(elements, "Toast demo (preview only)",
+                           clickable=False) is not None)
+    return ok, "sample buttons report preview-only state; TOAST shows its demo; preview menu inert"
+
+
 ROWS = [
     ("title-saves-back", row_title_saves_back),
     ("title-help-back", row_title_help_back),
@@ -644,6 +677,7 @@ ROWS = [
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),
     ("settings-bind-reset", row_settings_bind_reset),
+    ("themlab-samples", row_themlab_samples),
 ]
 
 

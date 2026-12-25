@@ -108,7 +108,10 @@ Headless regressions pin persistence and failure behavior:
   pointers; the binding page Reset Keys resets keyboard bindings only (no
   global settings reset or capture left active), native Confirm activation
   and Cancel/Menu back handling read the captured persistent bindings, and
-  Escape remains a documented recovery key; and
+  Escape remains a documented recovery key; ThemLab sample buttons report
+  preview-only state, the toast demo does not claim a committed change, the
+  miniature title menu is inert, and tab/readout/progress/swatch labels keep
+  readable contrast against their actual surfaces; and
 - the theme save/load path must be a byte-identical fixed point, with a reload
   overwriting in-memory token mutations. A failed manual or watcher reload
   keeps the active theme path, tokens, derived CSS, baseline and dirty guard;
@@ -119,8 +122,8 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
 `GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
-`SETTINGS keyboard binding tests`, `EDITOR HISTORY ISOLATION tests`,
-`EDITOR SAVE ISOLATION tests`,
+`SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,
+`EDITOR HISTORY ISOLATION tests`, `EDITOR SAVE ISOLATION tests`,
 `EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
@@ -283,7 +286,9 @@ trace event stream. Rows cover the title menu views (LOAD GAME/BACK,
 SETTINGS/BACK), the quit confirm dialog (including background clicks staying
 blocked while the modal is open), scene-continue dispatch, the escape-menu
 Resume action, a GuiTester checkbox toggle, a Settings toggle switch, and
-the Settings Key Bindings page's Reset Keys action and Escape-recovery hint.
+the Settings Key Bindings page's Reset Keys action and Escape-recovery hint,
+and ThemLab's preview-only sample status, TOAST demo/toast, and inert miniature
+title menu.
 
 `GX_GUI_TRACE=1` prints one structured line per event:
 
