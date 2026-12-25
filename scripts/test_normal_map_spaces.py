@@ -28,7 +28,7 @@ class NormalMapSpaceContract(unittest.TestCase):
             cls.shader.index("} else if (lightingModel == 3) {", main)]
 
     def test_calc_positions_selects_tangent_space_with_a_map(self):
-        start = self.shader.index("void calc_positions(inout Positions pos)")
+        start = self.shader.index("void calc_positions(out Positions pos)")
         end = self.shader.index("\n}", start) + 2
         helper = self.shader[start:end]
         self.assertIn("if (GX_TANGENT_NORMAL) {", helper)

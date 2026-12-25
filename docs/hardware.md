@@ -227,9 +227,15 @@ the state is re-applied each frame so showcase defaults and runtime toggles
 cannot re-enable the disabled effects while the hook is set. The editor locks
 its quality controls while the preview is active, and preset saves are refused
 with an explanatory status so the effective preview state is never persisted
-into authored presets. It is a diagnostic preview for the reference profiles
-above—not compatibility or frame-rate evidence—and real weak/used-GPU
-measurements are still required.
+into authored presets. Forced Mesa llvmpipe (`__GLX_VENDOR_LIBRARY_NAME=mesa`,
+`LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`) is exercised by
+`scripts/hw_report_check.py` under `hd7750-1gb`: the probe must report
+`renderer_class=software` and the `software=1` hardware flag, admit the
+compacted 15-sampler interface, show no high/error GL diagnostics and render a
+valid 320x240 smoke frame. That is a bounded software-GL diagnostic check; the
+default showcase still cannot host llvmpipe. It is a diagnostic preview for
+the reference profiles above—not compatibility or frame-rate evidence—and
+real weak/used-GPU measurements are still required.
 
 ```text
 GX_VIRTUAL_GPU=hd7750-1gb GX_LOW_GPU_PREVIEW=1 ./build/gX_build --gfx \

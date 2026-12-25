@@ -163,7 +163,11 @@ single most valuable knob for weak hardware.
   with every effect off, 320x240 settles at ~50 ms/frame after multiple
   seconds of per-shader LLVM compilation (frames 2-3 took 8.8 s / 6.1 s).
   llvmpipe timers are not trustworthy, but the qualitative verdict is
-  solid: software rendering cannot host the showcase.
+  solid: software rendering cannot host the showcase. The opt-in low-GPU
+  preview now passes a bounded 320x240 forced-llvmpipe smoke probe in
+  `scripts/hw_report_check.py` (reports `renderer_class=software`, renders a
+  valid frame); that does not change the default-showcase verdict or provide
+  FPS evidence.
 
 ## 3. The floor (model)
 

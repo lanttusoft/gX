@@ -507,7 +507,7 @@ struct LightInfo {
     vec4 color;
 };
 
-void calc_positions(inout Positions pos) {
+void calc_positions(out Positions pos) {
     pos.lightpos = lightPosition;
     pos.viewpos = viewPosition;
     pos.fragpos = fs_in.fragPosition;

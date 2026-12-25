@@ -645,6 +645,36 @@ def run_low_sampler_probe(profile="gl33-floor", extra=None):
 
 
 # [ai: idea=GX-I301, reason="low-GPU preview profile state and shader admission"]
+SOFTWARE_GL_ENV = {
+    "__GLX_VENDOR_LIBRARY_NAME": "mesa",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe",
+}
+
+
+def run_software_gl_probe(shot_dir):
+    overrides = {
+        **SOFTWARE_GL_ENV,
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_SKIP_TESTS": "1",
+        "GX_VIRTUAL_GPU": "hd7750-1gb",
+        "GX_GL43_CONTEXT": "1",
+        "GX_LOW_GPU_PREVIEW": "1",
+        "GX_T_MSAA": "0",
+        "GX_T_SAMPLER_AUDIT": "1",
+        "GX_RT_MEMORY": "1",
+        "GX_HW_REPORT": "1",
+        "GX_DUMP_CAPS": "1",
+        "GX_T_VELOCITY_RESIZE_TRACE": "1",
+    }
+    environment = audit.scene_env(overrides, clean=True)
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    result = audit.run_scene("--gfx", environment, width=320, height=240,
+                             fps=60, frames=6, shot_frame=5,
+                             screenshot_dir=shot_dir, timeout=180, check=True)
+    return audit.strip_ansi(result.stdout or "")
+
+
 def run_low_gpu_probe(profile, shot_dir, extra=None, *, editor=False,
                       frames=10, shot_frame=8):
     overrides = {
@@ -975,6 +1005,23 @@ def main():
                 editor=True, frames=12, shot_frame=10)
             validate_low_gpu_reload_probe(reload_log, denied_save)
             validate_presented_shot(audit.newest_shot(preview_reload))
+            preview_software = Path(preview) / "software"
+            software_log = run_software_gl_probe(preview_software)
+            software_info = validate_log(software_log)
+            if software_info["renderer_class"] != "software":
+                raise RuntimeError(
+                    "forced software-GL probe did not report software")
+            if "llvmpipe" not in software_info["renderer"].lower():
+                raise RuntimeError(
+                    "forced software-GL probe did not select llvmpipe: "
+                    f"{software_info['renderer']!r}")
+            if (software_info["virtual_gpu"] != "hd7750-1gb"
+                    or software_info["tier"] != "standard"):
+                raise RuntimeError(
+                    "forced software-GL profile/tier mismatch")
+            validate_low_gpu_log(software_log, 16, forbid_velocity=True,
+                                 forbid_shadow_array=True)
+            validate_presented_shot(audit.newest_shot(preview_software))
         unit_log = run_unit_tests()
         if "HW TESTS: all passed" not in unit_log:
             raise RuntimeError("hardware classifier unit tests did not pass")

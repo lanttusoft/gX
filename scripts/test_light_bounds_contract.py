@@ -328,6 +328,8 @@ int main(void)
         for token in ("run_low_gpu_probe", "validate_low_gpu_log",
                       "validate_low_sampler_log", "validate_presented_shot",
                       "validate_low_gpu_reload_probe",
+                      "run_software_gl_probe", "SOFTWARE_GL_ENV",
+                      "renderer_class",
                       "run_point_shadow_deny_probe",
                       "derive_profile_expectations",
                       "WEAK_BASELINE",
