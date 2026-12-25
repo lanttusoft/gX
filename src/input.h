@@ -220,6 +220,10 @@ gX_I0 gX_Input_Bind_Clear(  gX_U32 index);
 gX_I0 gX_Input_Bind_Set(    gX_U32 index, gX_I32 key, gX_U32 keyindex);
 gX_I0 gX_Input_Bind_SetPersistent(gX_U32 index, gX_I32 key, gX_U32 keyindex);
 gX_I1 gX_Input_Bind_CaptureKey(gX_I32 key);
+//[ai: idea=GX-I308, reason="native UI actions read the captured persistent bindings and keep Escape as recovery"]
+gX_I1 gX_Input_Action_Pressed(gX_U32 index);
+gX_I1 gX_Input_BackActionPressed(gX_I0);
+gX_I0 gX_Input_Bind_ApplySettings(gX_I0);
 gX_I0 gX_Input_Bind_SetName(gX_Input_Bind *bind, const gX_I8 *name);
 gX_I0 gX_Input_Bind_Process(gX_Input_Bind *bind);
 //ai: synthesize D-pad button states from the left-stick axes of digital pads;

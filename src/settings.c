@@ -32,6 +32,7 @@
 #include <stddef.h> //opencode: reject non-finite persisted tool UI scale values.
 
 #include "settings.h"
+#include "input.h"
 #include "audio.h"
 #include "audio/filter.h"
 #include "camera.h"
@@ -501,6 +502,15 @@ gX_I32 gX_Settings_Init(gX_I0) {
     //   present, re-pushes the loaded values in gX_Settings_Load).
     gX_Settings_AudioSync(1);
 
+    return 0;
+}
+
+//[ai: idea=GX-I308, reason="binding-page reset only restores keyboard bindings and re-applies active slots"]
+gX_I32 gX_Settings_ResetBindings(gX_I0) {
+    gX_Settings_Bind_Defaults();
+    gX_Input_Bind_ApplySettings();
+    settings.dirtyFlag = true;
+    gX_TraceLog(gX_LOG_INFO, "Settings keyboard bindings reset to defaults");
     return 0;
 }
 

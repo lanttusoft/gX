@@ -31,6 +31,7 @@
 #include "template_header.h"
 
 #include "../builder.h"
+#include "../binding.h"
 #include "../gui.h"
 #include "../canvas.h"
 #include "../element/element.h"
@@ -132,14 +133,29 @@ static gX_I0 gX_GUI_Template_Settings_Bindings(gX_GUI_Builder *b) {
         }
     }
 
-    gX_GUI_Builder_Widget_Button(b, 1.1f, 6.62f, 1.8f, 0.42f,
-        "Defaults", 1, &settings.resetFlag);
+    //[ai: idea=GX-I308, reason="binding-page Defaults resets keyboard bindings only and states the Escape recovery key"]
+    gX_GUI_Builder_Widget_TextButton(b, 1.1f, 6.62f, 1.8f, 0.42f,
+        "Reset Keys", gui.style.blueprint.accentColor, 0.35f,
+        0, 0, gX_Widget_OnClick_ResetBindings, 0);
     gX_GUI_Builder_Widget_Button(b, 3.1f, 6.62f, 1.8f, 0.42f,
         "Save", 1, &settings.saveFlag);
     gX_GUI_Builder_Widget_TextButton(b, 5.1f, 6.62f, 1.8f, 0.42f,
         "Back", gui.style.title2.backBg, 0.35f,
         0, 0, gX_Widget_OnClick_BackToSettings, 0);
     gX_GUI_Template_Settings_TintCurrent(b, gui.style.blueprint.accentColor);
+    gX_GUI_Builder_Element_Begin(b);
+        gX_GUI_Builder_RectGrid(b, 1.1f, 6.14f, 5.0f, 0.34f);
+        gX_GUI_Builder_Color(b, 0, 0, 0, 0);
+        b->currentElement->stateRendering.RECT_NO_DRAW = true;
+        gX_GUI_Builder_Text_Begin(b);
+            gX_GUI_Builder_Text_Set(b, "Esc always backs out (recovery key)");
+            b->currentElement->stateRendering.TEXT_CENTER_X = true;
+            if (b->curText) {
+                b->curText->fontSize = 11;
+                b->curText->color = (gX_Color){190, 190, 215, 255};
+            }
+        gX_GUI_Builder_Text_End(b);
+    gX_GUI_Builder_Element_End(b);
 }
 
 

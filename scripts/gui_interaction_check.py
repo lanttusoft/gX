@@ -592,6 +592,41 @@ def row_settings_toggle(rows):
     return ok, f"settings toggle '{before}' click rebuilds its state"
 
 
+#ai: GX-I308 — binding-page Reset Keys resets bindings only and states the
+#  Escape recovery key; the live row guards the callback/label wiring.
+def row_settings_bind_reset(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    bindings = find_element(parse_elements(log), "Key Bindings", canvas=2)
+    if not bindings:
+        return False, "settings Key Bindings target missing"
+    script = click_actions((1.0, bindings))
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "SETTINGS", "GX_AI_INPUT": script},
+                          frames_for(1.5))
+    elements = parse_elements(log)
+    reset = find_element(elements, "Reset Keys", canvas=2)
+    hint = find_element(elements, "Esc always backs out (recovery key)",
+                        canvas=2, clickable=False)
+    if code != 0 or not reset or not hint:
+        return False, "bindings page Reset Keys/recovery hint missing"
+    script = click_actions((1.0, bindings), (2.0, reset))
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "SETTINGS", "GX_AI_INPUT": script},
+                          frames_for(2.6))
+    events = parse_events(log)
+    echo = "Settings keyboard bindings reset to defaults" in log
+    ok = (code == 0
+          and ordered(events, [
+              {"type": "click", "detail": "Key Bindings"},
+              {"type": "click", "detail": "Reset Keys"},
+          ])
+          and echo
+          and find_element(parse_elements(log), "Reset Keys", canvas=2) is not None)
+    return ok, "binding page Reset Keys resets only bindings and states Escape recovery"
+
+
 ROWS = [
     ("title-saves-back", row_title_saves_back),
     ("title-help-back", row_title_help_back),
@@ -608,6 +643,7 @@ ROWS = [
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),
+    ("settings-bind-reset", row_settings_bind_reset),
 ]
 
 

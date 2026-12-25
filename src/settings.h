@@ -165,6 +165,8 @@ extern gX_Settings settings;
 
 gX_I32 gX_Settings_Init(gX_I0);
 gX_I32 gX_Settings_Reset(gX_I0);
+//[ai: idea=GX-I308, reason="binding-page Defaults resets keyboard slots without touching other settings"]
+gX_I32 gX_Settings_ResetBindings(gX_I0);
 gX_I32 gX_Settings_Load(gX_I0);
 //ai: H2 — test/audit override for the persisted settings path. Unset or empty
 //   uses the default resources/settings.json path.

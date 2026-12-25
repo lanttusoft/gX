@@ -2,7 +2,7 @@
 
 <!-- [ai: idea=GX-I305, model=openai/gpt-6.3-astra, date=2026-12-25] Read-only native GUI template review for owner triage. -->
 
-**Status:** Read-only GPT-6.3 Astra review at `9aeb8524`, branch `feature/gui-template-audit`, 2026-12-25. Source evidence only; no runtime verification. Remediation: T1 and T5 fixed plus T12 partial (deferred generation-validated lab teardown and Escape/East closure, resolver-checked native editor keyboard slider adjustment) on stacked branch `fix/gui-template-safety` (GX-I307, pending publish). <!-- [ai: idea=GX-I307, reason="record T1/T5 fixes and T12 partial remediation on branch"] -->
+**Status:** Read-only GPT-6.3 Astra review at `9aeb8524`, branch `feature/gui-template-audit`, 2026-12-25. Source evidence only; no runtime verification. Remediation: T1 and T5 fixed plus T12 partial on stacked branch `fix/gui-template-safety` (GX-I307); T2 and T3 fixed on stacked branch `fix/gui-settings-bindings` (GX-I308): binding-page Reset Keys resets keyboard bindings only, native Confirm activation and Cancel/Menu back/pause handling consume captured bindings, with Escape retained as the documented recovery key. Pending publish. <!-- [ai: idea=GX-I308, reason="record T2/T3 binding remediation on branch"] -->
 
 ## 1. Verdict
 

@@ -267,6 +267,14 @@ gX_I0 gX_Widget_OnClick_CaptureBind(gX_I0 *arg) {
     gX_GUI_Settings_Refresh();
 }
 
+//[ai: idea=GX-I308, reason="binding-page Reset Keys cancels capture and restores only keyboard bindings"]
+gX_I0 gX_Widget_OnClick_ResetBindings(gX_I0 *arg) {
+    (void)arg;
+    input.bindCaptureActive = false;
+    gX_Settings_ResetBindings();
+    gX_GUI_Settings_Refresh();
+}
+
 //opencode: back to escape menu from settings
 gX_I0 gX_Widget_OnClick_BackToEscapeMenu(gX_I0 *arg) {
     (void)arg;

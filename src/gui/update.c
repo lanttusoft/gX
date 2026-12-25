@@ -961,9 +961,8 @@ gX_I0 gX_GUI_Update(gX_I0) {
         gX_I1 tabPressed = input.keyboard.keys[gX_KEY_TAB].state.PRESSED;
         gX_I1 shiftDown = input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
                        || input.keyboard.keys[gX_KEY_RIGHT_SHIFT].state.DOWN;
-        gX_I1 enterPressed = input.keyboard.keys[gX_KEY_ENTER].state.PRESSED
-                          || input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED;
-        gX_I1 spacePressed = input.keyboard.keys[gX_KEY_SPACE].state.PRESSED;
+        //[ai: idea=GX-I308, reason="native focus activation follows the captured Confirm binding"]
+        gX_I1 confirmPressed = gX_Input_Action_Pressed(gX_BIND_CONFIRM);
         //opencode: keyboard arrow keys for focus navigation
         gX_I1 keyUp    = input.keyboard.keys[gX_KEY_UP].state.PRESSED;
         gX_I1 keyDown  = input.keyboard.keys[gX_KEY_DOWN].state.PRESSED;
@@ -1043,7 +1042,7 @@ gX_I0 gX_GUI_Update(gX_I0) {
             }
         }
 
-        if (tabPressed || enterPressed || spacePressed
+        if (tabPressed || confirmPressed
             || (!focusedIsTextInput && (keyUp || keyDown || keyLeft || keyRight))
             || dpadUp || dpadDown || dpadLeft || dpadRight || gpActivate) {
             //pass 1: count admitted focusable candidates across active canvases
@@ -1051,7 +1050,7 @@ gX_I0 gX_GUI_Update(gX_I0) {
 
             if (totalFocusable == 0) {
                 gX_GUI_Focus_Clear();
-            } else if (enterPressed || spacePressed || gpActivate) {
+            } else if (confirmPressed || gpActivate) {
                 //activate focused element if exists (also on gamepad A-button)
                 if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0
                     && (gX_U32)gui.focusCanvasID < gui.canvases.amount

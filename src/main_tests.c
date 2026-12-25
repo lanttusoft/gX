@@ -1132,6 +1132,219 @@ static gX_I32 gX_Tests_Input_Transitions(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I308, reason="headless regressions for binding-only reset and mapped native actions"]
+static gX_I32 gX_Test_BindingClicks = 0;
+static gX_I0 gX_Test_BindingClick(gX_I0 *arg)
+{
+    (void)arg;
+    gX_Test_BindingClicks++;
+}
+
+static gX_I32 gX_Tests_SettingsBindings(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_Settings savedSettings = settings;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_I1 savedKeyboard = gui.nativeKeyboardAllowed;
+    gX_I1 savedTools = gui.toolsInputCaptured;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_GUI_Canvas *savedMenuCanvas = gui.menuCanvas;
+    gX_I32 savedScene = maindata.masterIndex;
+
+    settings.fullScreen = true;
+    settings.masterVolume = 0.25f;
+    settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+    settings.cameraSens = 7.5f;
+    settings.toolUiScale = 1.5f;
+    settings.resetFlag = 0;
+    settings.dirtyFlag = false;
+    settings.bindKeys[gX_BIND_CONFIRM][0] = gX_KEY_F;
+    settings.bindKeys[gX_BIND_CONFIRM][1] = gX_KEY_G;
+    settings.bindKeys[gX_BIND_CANCEL][0] = gX_KEY_J;
+    settings.bindKeys[gX_BIND_MENU][0] = gX_KEY_M;
+    settings.bindKeys[gX_BIND_MOVE_FORWARD][0] = gX_KEY_I;
+    gX_Settings_ResetBindings();
+    if (settings.bindKeys[gX_BIND_CONFIRM][0] != gX_KEY_ENTER
+        || settings.bindKeys[gX_BIND_CONFIRM][1] != gX_KEY_SPACE
+        || settings.bindKeys[gX_BIND_CANCEL][0] != gX_KEY_ESCAPE
+        || settings.bindKeys[gX_BIND_MENU][0] != gX_KEY_ESCAPE
+        || settings.bindKeys[gX_BIND_MOVE_FORWARD][0] != gX_KEY_W
+        || settings.bindKeys[gX_BIND_MOVE_FORWARD][1] != gX_KEY_UP
+        || !settings.dirtyFlag
+        || !settings.fullScreen || settings.masterVolume != 0.25f
+        || settings.uiLevel != GX_SETTINGS_UI_EXPERT
+        || settings.cameraSens != 7.5f || settings.toolUiScale != 1.5f
+        || settings.resetFlag) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: reset touched unrelated settings or missed defaults");
+        errors++;
+    }
+
+    settings.bindKeys[gX_BIND_CONFIRM][0] = gX_KEY_F;
+    settings.dirtyFlag = false;
+    input = (gX_Input){0};
+    input.bindCaptureActive = true;
+    maindata.masterIndex = gX_SCENE_TITLE;
+    gui.canvases = (gX_Heap){0};
+    gui.menuCanvas = NULL;
+    gX_Widget_OnClick_ResetBindings(NULL);
+    if (input.bindCaptureActive
+        || settings.bindKeys[gX_BIND_CONFIRM][0] != gX_KEY_ENTER
+        || settings.bindKeys[gX_BIND_CONFIRM][1] != gX_KEY_SPACE
+        || !settings.dirtyFlag || !gui.focusFirstPending) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: Reset Keys callback did not reset bindings/capture");
+        errors++;
+    }
+
+    settings.bindKeys[gX_BIND_CONFIRM][0] = gX_KEY_F;
+    settings.bindKeys[gX_BIND_CONFIRM][1] = -1;
+    input = (gX_Input){0};
+    input.bindCaptureActive = true;
+    input.bindCaptureIndex = gX_BIND_CONFIRM;
+    input.bindCaptureSlot = 0;
+    if (!gX_Input_Bind_CaptureKey(gX_KEY_G)
+        || input.bindCaptureActive
+        || settings.bindKeys[gX_BIND_CONFIRM][0] != gX_KEY_G) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: capture did not update Confirm binding");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_G].state.PRESSED = true;
+    if (!gX_Input_Action_Pressed(gX_BIND_CONFIRM)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: captured Confirm binding did not fire");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_G].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+    if (gX_Input_Action_Pressed(gX_BIND_CONFIRM)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: remapped Confirm still fired on Enter");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = false;
+
+    {
+        gX_GUI_Canvas canvas = {0};
+        if (gX_GUI_Canvas_Load(&canvas) != 0
+            || gX_GUI_Canvas_Add_Element(&canvas) != 0) {
+            errors++;
+        } else {
+            canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gX_GUI_Element *el = (gX_GUI_Element *)canvas.elements.data;
+            el->type = gX_GUI_ELEMENT_TYPE_BUTTON;
+            el->rect = (gX_Rectangle){10, 10, 80, 30};
+            el->visible = 1;
+            el->state.FOCUSABLE = true;
+            el->state.CLICKABLE_LEFT = true;
+            el->state.HOVERABLE = true;
+            el->state.FOCUSED = true;
+            gX_GUI_OnClick(el, gX_Test_BindingClick, NULL);
+            input = (gX_Input){0};
+            input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+            gui.nativeKeyboardAllowed = 1;
+            gui.toolsInputCaptured = 0;
+            gui.transition = (gX_GUI_Canvas_Transition){0};
+            gX_Test_BindingClicks = 0;
+            input.keyboard.keys[gX_KEY_G].state.PRESSED = true;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_BindingClicks != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS BINDINGS FAIL: remapped Confirm did not activate");
+                errors++;
+            }
+            input.keyboard.keys[gX_KEY_G].state.PRESSED = false;
+            input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+            el->state.CLICKED_LEFT = false;
+            gX_Test_BindingClicks = 0;
+            gX_GUI_Element_Update(el, &canvas);
+            if (gX_Test_BindingClicks != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS BINDINGS FAIL: old Confirm key activated after remap");
+                errors++;
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+        }
+    }
+
+    input = (gX_Input){0};
+    settings.bindKeys[gX_BIND_CANCEL][0] = gX_KEY_J;
+    settings.bindKeys[gX_BIND_CANCEL][1] = -1;
+    settings.bindKeys[gX_BIND_MENU][0] = gX_KEY_M;
+    settings.bindKeys[gX_BIND_MENU][1] = -1;
+    input.keyboard.keys[gX_KEY_J].state.PRESSED = true;
+    if (!gX_Input_BackActionPressed()
+        || !gX_Input_Action_Pressed(gX_BIND_CANCEL)
+        || gX_Input_Action_Pressed(gX_BIND_MENU)) {
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_J].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_M].state.PRESSED = true;
+    if (!gX_Input_BackActionPressed()
+        || !gX_Input_Action_Pressed(gX_BIND_MENU)
+        || gX_Input_Action_Pressed(gX_BIND_CANCEL)) {
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_M].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED = true;
+    if (!gX_Input_BackActionPressed()) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: Escape recovery stopped working");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+    if (gX_Input_BackActionPressed()) {
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = false;
+
+    gX_Settings_ResetBindings();
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+    if (!gX_Input_Action_Pressed(gX_BIND_CONFIRM)
+        || gX_Input_BackActionPressed()) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: default Confirm binding broken");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED = true;
+    if (!gX_Input_Action_Pressed(gX_BIND_CONFIRM)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS BINDINGS FAIL: keypad Enter alias lost");
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_SPACE].state.PRESSED = true;
+    if (!gX_Input_Action_Pressed(gX_BIND_CONFIRM)
+        || gX_Input_BackActionPressed()) {
+        errors++;
+    }
+    input.keyboard.keys[gX_KEY_SPACE].state.PRESSED = false;
+    input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED = true;
+    if (!gX_Input_BackActionPressed()) {
+        errors++;
+    }
+
+    input = savedInput;
+    settings = savedSettings;
+    gui.transition = savedTransition;
+    gui.nativeKeyboardAllowed = savedKeyboard;
+    gui.toolsInputCaptured = savedTools;
+    gui.focusEnabled = savedFocusEnabled;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.canvases = savedCanvases;
+    gui.menuCanvas = savedMenuCanvas;
+    maindata.masterIndex = savedScene;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "SETTINGS keyboard binding tests: all passed");
+    return errors;
+}
+
 //ai: GX-I244 — cursor stack rejects full-stack pushes and overlength owners.
 static gX_I32 gX_Tests_CursorOwnership(gX_I0) {
     gX_I32 errors = 0;
@@ -9308,6 +9521,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_Math();
     errors += gX_Tests_Input();
     errors += gX_Tests_Input_Transitions();
+    errors += gX_Tests_SettingsBindings();
     errors += gX_Tests_CursorOwnership();
     errors += gX_Tests_JSON();
     errors += gX_Tests_ResourceAdmission();

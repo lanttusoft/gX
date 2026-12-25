@@ -855,7 +855,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_Bind_*` — per-scene input binds; `gX_Input_*` — raw
   keyboard/mouse/gamepad state (input.c), including D-pad axis synthesis for
   digital pads; F4 exit + ESC-cancel handling; `gX_AI_Input_Synth` feeds
-  scripted keyboard/mouse events to ImGui
+  scripted keyboard/mouse events to ImGui;
+  `gX_Input_Action_Pressed` and `gX_Input_BackActionPressed` resolve captured
+  Confirm/Cancel/Menu bindings for native actions (Escape recovery), and
+  `gX_Input_Bind_ApplySettings` re-applies persisted keyboard slots
+  <!-- [ai: idea=GX-I308, reason="document mapped native action binding helpers"] -->
 - `gX_Cursor_*` — cursor state machine (input.h): UI (visible/free) vs
   captured (hidden/locked), owner stack with priorities
   (`gX_Cursor_Push(state, owner, priority)`, `Pop`, `SetDefault`, `Reset`),
@@ -1161,6 +1165,7 @@ the not-in-slice list live in `docs/scripting.md`.
   (the locally generated `settings.json` under `resources/`), including tool UI scale, keyboard navigation,
   and live-previewable Default, High Contrast, and Color Vision Friendly themes;
   dirty-flag + save-on-exit; CLI overrides window size/FOV;
+  `gX_Settings_ResetBindings` restores keyboard bindings only;
   `GX_SETTINGS_PATH` points tests and audits at a private settings file
 - `gX_MainData_*` — global state, scene switching, exit
 - `gX_asm_*` — register/hello debug helpers (src/asm)

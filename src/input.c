@@ -119,6 +119,37 @@ gX_I1 gX_Input_Bind_CaptureKey(gX_I32 key) {
     return true;
 }
 
+//[ai: idea=GX-I308, reason="native UI actions resolve the same persisted bindings the settings page edits"]
+gX_I1 gX_Input_Action_Pressed(gX_U32 index) {
+    if (index >= gX_BIND_COMMON_AMOUNT) return false;
+    for (gX_U32 slot = 0; slot < 2; slot++) {
+        gX_I32 key = settings.bindKeys[index][slot];
+        if (key < 0 || key >= gX_INPUT_KEYBOARD_KEYS) continue;
+        if (input.keyboard.keys[key].state.PRESSED) return true;
+    }
+    if (index == gX_BIND_CONFIRM) {
+        for (gX_U32 slot = 0; slot < 2; slot++) {
+            if (settings.bindKeys[index][slot] == gX_KEY_ENTER
+                && input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED)
+                return true;
+        }
+    }
+    return false;
+}
+
+//[ai: idea=GX-I308, reason="Cancel/Menu bindings share native back handling while Escape remains a recovery key"]
+gX_I1 gX_Input_BackActionPressed(gX_I0) {
+    if (gX_Input_Action_Pressed(gX_BIND_CANCEL)
+        || gX_Input_Action_Pressed(gX_BIND_MENU)) return true;
+    return input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED;
+}
+
+//[ai: idea=GX-I308, reason="re-apply persisted keyboard slots after a binding reset"]
+gX_I0 gX_Input_Bind_ApplySettings(gX_I0) {
+    for (gX_U32 i = 0; i < input.bindAmount && i < gX_BIND_COMMON_AMOUNT; i++)
+        gX_Input_Bind_ApplyPersistent(i);
+}
+
 //ai: digital-only pads (e.g. a PS1 controller without analog sticks) still
 //   need free-camera movement; mirror the D-pad onto the movement axes.
 static gX_I32 gX_Input_MovementDpad(gX_I32 bindIndex) {
@@ -1384,18 +1415,19 @@ gX_I0 gX_Input_Update(gX_I0) {
     gX_I1 consoleStartPressed = gX_Input_ConsoleController_Enabled()
         && input.gamepad[0].available
         && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_MIDDLE_RIGHT].PRESSED;
-    gX_I1 escPressed = input.keyboard.keys[input.menuKey].state.PRESSED;
+    //[ai: idea=GX-I308, reason="native Cancel/Menu bindings route back and pause, with Escape as recovery"]
+    gX_I1 backPressed = gX_Input_BackActionPressed();
     gX_I1 escConsumed = 0;
     //ai: X2-01 — one editor Esc edge. Modal/text/popup/free-camera owners get
     //   first refusal; an ordinary press requests the guarded editor close and
     //   never falls through to the native pause branch in the same frame.
-    if (escPressed && gX_Tools_RuntimeActive()) {
+    if (backPressed && gX_Tools_RuntimeActive()) {
         extern gX_I1 gX_Tools_EscapeAvailable(gX_I0);
         extern gX_I1 gX_Tools_RequestClose(gX_I0);
         if (gX_Tools_EscapeAvailable()) gX_Tools_RequestClose();
         escConsumed = 1;
     }
-    if (!escConsumed && (escPressed || consoleStartPressed)
+    if (!escConsumed && (backPressed || consoleStartPressed)
         && !gX_Tools_RuntimeActive()) {
         //opencode: ignore ESC during scene transition (fade in progress, canvases may not exist)
         if (gui.directdraw.fadeActive || maindata.masterIndexSwitch) return;
