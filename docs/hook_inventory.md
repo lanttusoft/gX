@@ -24,10 +24,10 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 481 |
-| `documented` | 254 |
+| `documented` | 255 |
 | `failure-injection` | 70 |
 | `gate-only` | 167 |
-| `internal-unreferenced` | 24 |
+| `internal-unreferenced` | 23 |
 
 ## Hooks
 
@@ -259,7 +259,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GUEST_MODEL` | `documented` | `src/main_load.c:416` | - | `docs/architecture.md`, `docs/dogfooding.md` (+1) |
 | `GX_GUI_CURSOR_GLINT` | `documented` | `src/gui/widgetsdf.c:99` | `scripts/gui_cursor_light_check.py` | `docs/gui_testing.md`, `docs/gui_visual_backlog.md` |
 | `GX_GUI_DEPTH_TRACE` | `diagnostic` | `src/gui/widgetsdf.c:87` | `scripts/gui_depth_check.py` | - |
-| `GX_GUI_EDITOR_TARGET` | `internal-unreferenced` | `src/gui/templates/guieditor.c:61`, `src/main_tests.c:6084` | - | - |
+| `GX_GUI_EDITOR_TARGET` | `documented` | `src/gui/templates/guieditor.c:61`, `src/main_tests.c:6084` | - | `docs/gui_template_audit_2026-12.md` |
 | `GX_GUI_GLASS` | `documented` | `src/gui/builder.c:665` | `scripts/gui_glass_check.py` | `docs/gui_testing.md` |
 | `GX_GUI_MARKUP` | `documented` | `src/main_load.c:686` | `scripts/scripting_check.py` | `docs/scripting.md`, `docs/tiers.md` |
 | `GX_GUI_SDF` | `documented` | `src/gui/widgetsdf.c:252` | `scripts/gui_depth_check.py`, `scripts/gui_interaction_check.py` | `docs/gui_testing.md` |

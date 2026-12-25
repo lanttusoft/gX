@@ -479,10 +479,10 @@ user settings remain the authority.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 481 |
-| `documented` | 254 |
+| `documented` | 255 |
 | `failure-injection` | 70 |
 | `gate-only` | 167 |
-| `internal-unreferenced` | 24 |
+| `internal-unreferenced` | 23 |
 
 ## Checked-in fixture index
 
