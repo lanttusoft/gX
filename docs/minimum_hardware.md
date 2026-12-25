@@ -242,8 +242,11 @@ multiple of a GTX 1060:
 
 ## See also
 
-- [`hardware.md`](hardware.md) — runtime feature tiers, `--hw-report` and
-  its gate; this study supplies the measured performance bands.
+<!-- [ai: idea=GX-I301, reason="link runtime capability/startup diagnostics without changing measured bands"] -->
+- [`hardware.md`](hardware.md) — runtime feature tiers, `--hw-report`,
+  `renderer_class` (software-renderer heuristic) and its gate; this study
+  supplies the measured performance bands. Runtime capability, tier and
+  startup diagnostics do not change those bands or certify a minimum GPU.
 - [`architecture.md`](architecture.md) — renderer feature list and the
   effect presets; [`raymarch.md`](raymarch.md) — the raymarch cost ladder.
 - [`docs/gfx_benchmark_reference.json`](gfx_benchmark_reference.json) —

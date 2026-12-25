@@ -285,6 +285,7 @@ gX_I32 gX_MainData_Init(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I301, reason="actionable backend/context failure guidance"]
 static gX_I32 gX_Backend_Init(gX_I0) {
     gX_I32 errors = 0;
     
@@ -314,7 +315,7 @@ static gX_I32 gX_Backend_Init(gX_I0) {
         errors = gX_Backend_Load(maindata.windowWidth,maindata.windowHeight,maindata.name);
         if (errors != 0) {
             gX_TraceLog_MAIN(gX_LOG_ERROR,
-                "MAIN: backend window acquisition failed");
+                "MAIN: backend window/context acquisition failed");
             return errors;
         }
         //opencode: benchmark-only uncapped presentation; simulation timing is
@@ -526,7 +527,9 @@ gX_I32 gX_Load(gX_I0) {
     errors = gX_Backend_Init();
     if (errors != 0) {
         gX_TraceLog_MAIN(gX_LOG_ERROR,
-            "MAIN: backend init failed; load not committed");
+            "MAIN: backend init failed (window/OpenGL context unavailable); load not committed");
+        gX_TraceLog_MAIN(gX_LOG_ERROR,
+            "MAIN: check the graphical session and active OpenGL driver; CPU tests: --test-only");
         return errors;
     }
     maindata.loadStarted = true;

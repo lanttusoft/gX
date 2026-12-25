@@ -69,12 +69,14 @@ typedef struct gX_RHI_Caps {
     gX_I32 maxColorAttachments;    // GL_MAX_COLOR_ATTACHMENTS
     gX_F32 maxAnisotropy;          // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT (<=1 = unsupported)
     gX_I1 isGLES;                  // OpenGL ES context (vs desktop GL)
-    gX_I1 hasFBO;                  // framebuffer objects (GL 3.0+ / ES 3.0+)
-    gX_I1 hasTransformFeedback;    // transform feedback (GL 3.0+ / ES 3.0+)
+    //[ai: idea=GX-I301, reason="report a software rasterizer without claiming acceleration"]
+    gX_I1 isSoftware;              // GL_RENDERER string matches known software rasterizer
+    gX_I1 hasFBO;                  // framebuffer objects (GL 3.0+ / ES 3.0+ or extension)
+    gX_I1 hasTransformFeedback;    // transform feedback (GL 3.0+ / ES 3.0+ or extension)
     gX_I1 hasTessellation;         // GL 4.0+ / GL_ARB_tessellation_shader (never in ES)
     gX_I1 hasShaderSubroutine;     // GL 4.0+ / GL_ARB_shader_subroutine (never in ES)
     gX_I1 hasProgramBinary;        // GL 4.1+ / ES 3.0+ / GL_ARB_get_program_binary
-    gX_I1 hasBindless;             // GL 4.2+ / GL_ARB_bindless_texture (never in ES)
+    gX_I1 hasBindless;             // extension + entry points resolved (never in ES)
     gX_I1 hasMultiDrawIndirect;    // GL 4.2+ / ES 3.1+ / GL_ARB_multi_draw_indirect
     gX_I1 hasCompute;              // GL 4.3+ / ES 3.1+ / GL_ARB_compute_shader
     gX_I1 hasSSBO;                 // GL 4.3+ / ES 3.1+ / GL_ARB_shader_storage_buffer_object

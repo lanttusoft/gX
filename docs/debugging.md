@@ -221,10 +221,12 @@ on-screen `gX_Msg` feed. Env hooks:
   `/mnt/Data1`, `/mnt/Data3` or `/mnt/share` is refused. It never launches
   the whole matrix at once. See `docs/check_pipeline.md`.
 - `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at startup after backend/debug setup:
+  <!-- [ai: idea=GX-I301, reason="report software renderer class in caps hardware line"] -->
   GL/GLES version, context profile/flags, renderer/vendor/GLSL, default
   framebuffer samples, texture/UBO/SSBO/image/compute limits, extension and
-  format counts, anisotropy, and the full hardware/extension feature flag set
-  (not the selected GL level). It then prints a parallel `RAYLIB_GL` snapshot
+  format counts, anisotropy, the hardware/extension feature flag set (not the
+  selected GL level including honest FBO/bindless probes) and the `software`
+  renderer-class bit. It then prints a parallel `RAYLIB_GL` snapshot
   (compiled API, cached framebuffer, default resource ids, raylib's
   `ExtSupported` flags, anisotropy/depth bits) and a `compare` line with
   raylib/RHI pairs. Differences such as raylib's GL 3.3 build reporting no

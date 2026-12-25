@@ -6,6 +6,7 @@
 #ai: GX-I116 K2 — a mandatory backend failure must stop before window/GL
 #   resource acquisition, exit nonzero, skip full teardown and leave the
 #   existing settings file byte-identical. This is a CPU-only startup witness.
+# [ai: idea=GX-I301, reason="assert actionable startup guidance on failure"]
 
 import hashlib
 import os
@@ -55,17 +56,32 @@ def main():
                   file=sys.stderr)
             print(output[-3000:], file=sys.stderr)
             return 1
+        if "Backend: InitWindow(" in output:
+            print("STARTUP_FAILURE: FAIL — forced failure reached InitWindow",
+                  file=sys.stderr)
+            print(output[-3000:], file=sys.stderr)
+            return 1
         if "load not committed" not in output:
             print("STARTUP_FAILURE: FAIL — load did not report uncommitted",
                   file=sys.stderr)
             print(output[-3000:], file=sys.stderr)
             return 1
+        for guidance in (
+                "MAIN: backend init failed (window/OpenGL context unavailable)",
+                "check the graphical session and active OpenGL driver",
+                "CPU tests: --test-only"):
+            if guidance not in output:
+                print(f"STARTUP_FAILURE: FAIL — actionable message missing: "
+                      f"{guidance}", file=sys.stderr)
+                print(output[-3000:], file=sys.stderr)
+                return 1
         if before != after:
             print("STARTUP_FAILURE: FAIL — failed boot rewrote settings",
                   file=sys.stderr)
             return 1
         print("STARTUP_FAILURE: PASS — backend failure exits nonzero, "
-              "skips commit/unload persistence, settings unchanged")
+              "reports actionable context guidance, skips commit/unload "
+              "persistence, settings unchanged")
     return 0
 
 

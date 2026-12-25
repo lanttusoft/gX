@@ -6953,35 +6953,47 @@ static gX_I32 gX_Tests_Polisher(gX_I0)
     return errors;
 }
 
-//ai: hardware tier classifier — synthetic caps only, no GL context needed.
+//[ai: idea=GX-I301, reason="assert branch-specific tier reasons and missing requirements"]
 static gX_I32 gX_Tests_Hardware(gX_I0)
 {
     gX_I32 errors = 0;
     gX_I8 reason[192];
     gX_RHI_Caps caps;
 
-    // below minimum: no GLSL 3.30
+    if (gX_Hardware_Tier_Classify(NULL, reason, sizeof(reason))
+            != gX_HW_TIER_BELOW_MINIMUM
+        || strstr((const char *)reason, "no RHI capability data") == NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: null caps reason");
+        errors++;
+    }
+    // below minimum: no GLSL 3.30 (reason names shader only when FBO exists)
     caps = (gX_RHI_Caps){0};
     caps.glMajor = 2; caps.glMinor = 1; caps.shaderModel = 120; caps.hasFBO = 1;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_BELOW_MINIMUM) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GLSL 120 not below minimum");
+            != gX_HW_TIER_BELOW_MINIMUM
+        || strstr((const char *)reason, "GLSL 330") == NULL
+        || strstr((const char *)reason, "found 120") == NULL
+        || strstr((const char *)reason, "framebuffer") != NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GLSL 120 not below minimum or reason wrong");
         errors++;
     }
-    // below minimum: no framebuffer objects
+    // below minimum: no framebuffer objects (reason names FBO only when shader fits)
     caps = (gX_RHI_Caps){0};
     caps.glMajor = 3; caps.glMinor = 3; caps.shaderModel = 330; caps.hasFBO = 0;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_BELOW_MINIMUM) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: no-FBO caps not below minimum");
+            != gX_HW_TIER_BELOW_MINIMUM
+        || strstr((const char *)reason, "framebuffer objects") == NULL
+        || strstr((const char *)reason, "GLSL") != NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: no-FBO caps not below minimum or reason wrong");
         errors++;
     }
     // minimum: desktop GL 3.3
     caps = (gX_RHI_Caps){0};
     caps.glMajor = 3; caps.glMinor = 3; caps.shaderModel = 330; caps.hasFBO = 1;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_MINIMUM) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 3.3 not minimum");
+            != gX_HW_TIER_MINIMUM
+        || strstr((const char *)reason, "compute+SSBO tier unavailable") == NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 3.3 not minimum or reason wrong");
         errors++;
     }
     // standard: compute + SSBO without the bindless/cube-map set
@@ -6989,27 +7001,33 @@ static gX_I32 gX_Tests_Hardware(gX_I0)
     caps.glMajor = 4; caps.glMinor = 3; caps.shaderModel = 430;
     caps.hasFBO = 1; caps.hasCompute = 1; caps.hasSSBO = 1;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_STANDARD) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 4.3 compute not standard");
+            != gX_HW_TIER_STANDARD
+        || strstr((const char *)reason, "compute + SSBO available") == NULL
+        || strstr((const char *)reason, "raster path") != NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 4.3 compute not standard or reason wrong");
         errors++;
     }
-    // standard: GL 4.2 bindless-era raster path without compute
+    // standard: GL 4.2 raster path without compute+SSBO names its own branch
     caps = (gX_RHI_Caps){0};
     caps.glMajor = 4; caps.glMinor = 2; caps.shaderModel = 420;
     caps.hasFBO = 1; caps.hasBindless = 1; caps.hasImmutableStorage = 1;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_STANDARD) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 4.2 bindless not standard");
+            != gX_HW_TIER_STANDARD
+        || strstr((const char *)reason, "GL 4.2+ raster path") == NULL
+        || strstr((const char *)reason, "compute + SSBO available") != NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: GL 4.2 bindless not standard or reason wrong");
         errors++;
     }
     // recommended: the full desktop feature set (capability-driven — the
-    //   engine's default compatibility context advertises 3.3)
+    //   default desktop core context advertises 3.3 while extensions carry
+    //   the probed feature flags)
     caps = (gX_RHI_Caps){0};
     caps.glMajor = 3; caps.glMinor = 3; caps.shaderModel = 330;
     caps.hasFBO = 1; caps.hasCompute = 1; caps.hasSSBO = 1;
     caps.hasBindless = 1; caps.hasCubeMapArray = 1; caps.hasTessellation = 1;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_RECOMMENDED) {
+            != gX_HW_TIER_RECOMMENDED
+        || strstr((const char *)reason, "full feature set") == NULL) {
         gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: full feature caps not recommended");
         errors++;
     }
@@ -7037,8 +7055,10 @@ static gX_I32 gX_Tests_Hardware(gX_I0)
     }
     caps.shaderModel = 100;
     if (gX_Hardware_Tier_Classify(&caps, reason, sizeof(reason))
-            != gX_HW_TIER_BELOW_MINIMUM) {
-        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: ES 2.0 not below minimum");
+            != gX_HW_TIER_BELOW_MINIMUM
+        || strstr((const char *)reason, "GLSL ES 300") == NULL
+        || strstr((const char *)reason, "found 100") == NULL) {
+        gX_TraceLog(gX_LOG_ERROR, "HW TEST FAIL: ES 2.0 not below minimum or reason wrong");
         errors++;
     }
     // tier strings stay stable (the gate greps them)

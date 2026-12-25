@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "rhi_caps.h"
+#include "rhi_bindless.h"
 #include "rhi_gl.h"
 #include "rhi.h"
 #include "rhi_state.h"
@@ -81,6 +82,47 @@ static gX_I0 parseVersion(const gX_I8 *str, gX_I32 *major, gX_I32 *minor)
 static gX_RHI_Caps gX_Caps;
 static gX_I1 gX_CapsDetected = 0;
 
+//[ai: idea=GX-I301, reason="software renderer classification and real entry-point probes"]
+static gX_I1 gX_RHI_ContainsCI(const gX_I8 *text, const gX_I8 *needle)
+{
+    if (!text || !needle || !needle[0]) return 0;
+    for (const gX_I8 *start = text; *start; start++) {
+        const gX_I8 *h = start;
+        const gX_I8 *n = needle;
+        while (*h && *n) {
+            gX_I8 a = *h;
+            gX_I8 b = *n;
+            if (a >= 'A' && a <= 'Z') a = (gX_I8)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (gX_I8)(b - 'A' + 'a');
+            if (a != b) break;
+            h++;
+            n++;
+        }
+        if (!*n) return 1;
+    }
+    return 0;
+}
+
+static gX_I1 gX_RHI_IsSoftwareRenderer(const gX_I8 *renderer)
+{
+    if (!renderer || !renderer[0]) return 0;
+    return gX_RHI_ContainsCI(renderer, "llvmpipe")
+        || gX_RHI_ContainsCI(renderer, "softpipe")
+        || gX_RHI_ContainsCI(renderer, "swrast")
+        || gX_RHI_ContainsCI(renderer, "software")
+        || gX_RHI_ContainsCI(renderer, "swiftshader")
+        || gX_RHI_ContainsCI(renderer, "basic render driver")
+        || gX_RHI_ContainsCI(renderer, "gdi generic");
+}
+
+static gX_I1 gX_RHI_HasBindlessProcs(gX_I0)
+{
+    return gX_RHI_GetProcAddress("glGetTextureSamplerHandleARB") != NULL
+        && gX_RHI_GetProcAddress("glMakeTextureHandleResidentARB") != NULL
+        && gX_RHI_GetProcAddress("glReleaseTextureHandleResidentARB") != NULL
+        && gX_RHI_GetProcAddress("glUniformHandleui64ARB") != NULL;
+}
+
 //ai: GX-I237 — derive skin/instance palette sizes from the vertex uniform
 //    component budget, reserving headroom for other active uniforms.
 GX_NOINLINE_OPTIMIZE_OS
@@ -107,6 +149,8 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
     // --- GL version strings → major/minor + shaderModel ---
     const gX_I8 *verStr = gX_RHI_GetString(GL_VERSION);
     const gX_I8 *glslStr = gX_RHI_GetString(GL_SHADING_LANGUAGE_VERSION);
+    const gX_I8 *rendererStr = gX_RHI_GetString(gX_RHI_RENDERER);
+    gX_Caps.isSoftware = gX_RHI_IsSoftwareRenderer(rendererStr);
 
     //opencode: detect OpenGL ES — GL_VERSION on an ES context reads like
     //   "OpenGL ES 3.2 Mesa 24.x" (or "OpenGL ES-CM" on very old ES2), and
@@ -146,9 +190,16 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
             &gX_Caps.maxAnisotropy);
 
     // --- feature flags (hardware support, ignores user level gating) ---
-    // Base FBO/transform-feedback features (GL 3.0+ / ES 3.0+):
-    gX_Caps.hasFBO = 1;
-    gX_Caps.hasTransformFeedback = 1;
+    // Base FBO/transform-feedback features (GL 3.0+ / ES 3.0+ or extension):
+    gX_Caps.hasFBO = isGLES
+        ? (major >= 3 || hasExt("GL_OES_framebuffer_object")
+            || hasExt("GL_EXT_framebuffer_object"))
+        : (major >= 3 || hasExt("GL_ARB_framebuffer_object")
+            || hasExt("GL_EXT_framebuffer_object"));
+    gX_Caps.hasTransformFeedback = isGLES
+        ? (major >= 3 || hasExt("GL_EXT_transform_feedback"))
+        : (major >= 3 || hasExt("GL_EXT_transform_feedback")
+            || hasExt("GL_ARB_transform_feedback2"));
     //opencode: program binary is core in ES 3.0+ (glGetProgramBinary); desktop
     //   needs GL 4.1+ or the ARB extension.
     gX_Caps.hasProgramBinary = isGLES
@@ -212,19 +263,20 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
 
         gX_Caps.hasTessellation      = (lvl >= GX_RHI_LEVEL_400) || hasExt("GL_ARB_tessellation_shader");
         gX_Caps.hasShaderSubroutine  = (lvl >= GX_RHI_LEVEL_400) || hasExt("GL_ARB_shader_subroutine");
-        gX_Caps.hasBindless          = (lvl >= GX_RHI_LEVEL_420) || hasExt("GL_ARB_bindless_texture");
+        gX_Caps.hasBindless          = hasExt("GL_ARB_bindless_texture")
+            && gX_RHI_HasBindlessProcs();
         gX_Caps.hasMultiDrawIndirect = (lvl >= GX_RHI_LEVEL_420) || hasExt("GL_ARB_multi_draw_indirect");
         gX_Caps.hasCompute           = (lvl >= GX_RHI_LEVEL_430) || hasExt("GL_ARB_compute_shader");
         gX_Caps.hasSSBO              = (lvl >= GX_RHI_LEVEL_430) || hasExt("GL_ARB_shader_storage_buffer_object");
         gX_Caps.hasCubeMapArray      = (lvl >= GX_RHI_LEVEL_400) || hasExt("GL_ARB_texture_cube_map_array");
     }
 
-    gX_TraceLog(gX_LOG_INFO, "RHI caps: %s %d.%d (GLSL %d) units=%d tex=%d uniforms=%d attachments=%d compute=%d ssbo=%d bindless=%d geom=%d ms=%d instancing=%d immStorage=%d",
+    gX_TraceLog(gX_LOG_INFO, "RHI caps: %s %d.%d (GLSL %d) units=%d tex=%d uniforms=%d attachments=%d compute=%d ssbo=%d bindless=%d geom=%d ms=%d instancing=%d immStorage=%d software=%d",
         isGLES ? "GLES" : "GL", gX_Caps.glMajor, gX_Caps.glMinor, gX_Caps.shaderModel,
         gX_Caps.maxTextureUnits, gX_Caps.maxTextureSize, gX_Caps.maxUniformComponents,
         gX_Caps.maxColorAttachments, gX_Caps.hasCompute, gX_Caps.hasSSBO, gX_Caps.hasBindless,
         gX_Caps.hasGeometryShaders, gX_Caps.hasMSTexture, gX_Caps.hasInstancing,
-        gX_Caps.hasImmutableStorage);
+        gX_Caps.hasImmutableStorage, (gX_I32)gX_Caps.isSoftware);
 
     return &gX_Caps;
 }

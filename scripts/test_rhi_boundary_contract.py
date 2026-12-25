@@ -466,9 +466,10 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("foreign_thread_probe", gl33)
         self.assertIn("thread-ownership", GL33_GATE.read_text())
 
+    # [ai: idea=GX-I301, reason="software bit in RHI hardware flags"]
     def test_capability_report_and_portability_guards(self):
         for token in ("gX_RHI_Debug_DumpCaps", "RHI_CAPS hardware gles=",
-                      "hasMSTexture"):
+                      "hasMSTexture", "software=%d"):
             self.assertIn(token, RHI_DEBUG)
         self.assertIn("GX_DUMP_CAPS", MAIN_LOAD)
         self.assertIn('gX_RHI_Debug_DumpCaps("startup")', MAIN_LOAD)

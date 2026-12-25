@@ -183,9 +183,14 @@ this source beta.
   module's preset/polisher documentation in its header.
 - `gX_Hardware_Tier_*` / `gX_Hardware_Report` — hardware tier classifier
   (below-minimum/minimum/standard/recommended) over the RHI caps and the
-  `--hw-report` capability report; `gX_Hardware_ReportParallel` adds the
-  debug-only raylib/RHI comparison under `GX_DUMP_CAPS=1`; see
-  `docs/hardware.md` <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
+  `--hw-report` capability report; tier reasons name the missing
+  shader/FBO requirement or the deciding standard branch, and
+  `renderer_class` separates software rasterizers from hardware-string
+  reports. `gX_RHI_Caps.isSoftware` holds the same renderer-string
+  heuristic; `gX_Hardware_ReportParallel` adds the debug-only raylib/RHI
+  comparison under `GX_DUMP_CAPS=1`. Failed context startup prints the
+  requested context, driver/session check and `--test-only` CPU-test
+  guidance; see `docs/hardware.md` <!-- [ai: GX-I185 parallel raylib/RHI GL report; GX-I301 diagnostics] -->
 - `gX_Heap (alloc)` / `gX_Random_*` / `gX_HashMap_*` / `gX_Pool_*` /
   `gX_Alloc_*` — allocation helpers
 - `gX_Thread_*` / `gX_Mutex_*` / `gX_AtomicI32_*` / `gX_WorkQueue_*` /

@@ -45,6 +45,8 @@ HW_LIMITS_RE = re.compile(
     r"HW_REPORT: limits texture_units=(\d+) texture_size=(\d+) "
     r"color_attachments=(\d+) uniform_components=(\d+)")
 HW_TIER_RE = re.compile(r'HW_REPORT: tier=(\S+) reason="([^"]*)"')
+HW_RENDERER_CLASS_RE = re.compile(
+    r"HW_REPORT: renderer_class=(hardware|software|unknown)")
 TEST_RE = re.compile(r"TEST_ONLY: (\d+) errors")
 VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+)(?:_([0-9A-Za-z]+))?\s+\(([^)]+)\)")
 CACHE_BUILD_RE = re.compile(r"^CMAKE_BUILD_TYPE:[A-Z]+=(.*)$", re.M)
@@ -235,17 +237,47 @@ def vendor_class(vendor):
     return "other"
 
 
+# [ai: idea=GX-I301, reason="renderer class and startup failure codes"]
+def classify_startup_failure(log):
+    text = (log or "").lower()
+    if not text:
+        return None
+    if ("display environment variable is missing" in text
+            or "failed to connect to the wayland display" in text
+            or "cannot open display" in text
+            or "failed to open x11 display" in text):
+        return "no_display"
+    if ("failed to initialize graphics device" in text
+            or "failed to initialize window" in text
+            or "backend: initwindow failed" in text
+            or "backend window/context acquisition failed" in text
+            or "glx:" in text or "egl:" in text or "wgl:" in text):
+        return "context_failed"
+    if "backend: forced failure" in text:
+        return "forced_failure"
+    if "failed to initialize glfw" in text:
+        return "glfw_init_failed"
+    return None
+
+
 def parse_hardware_report(log, include_identifiers):
     vendor = HW_VENDOR_RE.search(log)
     level = HW_LEVEL_RE.search(log)
     flags = HW_FLAGS_RE.search(log)
     limits = HW_LIMITS_RE.search(log)
     tier = HW_TIER_RE.search(log)
+    renderer_class = HW_RENDERER_CLASS_RE.search(log)
     if not (vendor and level and flags and limits and tier):
-        return {"status": "unavailable"}
+        data = {"status": "unavailable"}
+        failure = classify_startup_failure(log)
+        if failure:
+            data["startup_failure"] = failure
+        return data
     data = {
         "status": "pass",
         "vendor_class": vendor_class(vendor.group(1)),
+        "renderer_class": (renderer_class.group(1)
+                           if renderer_class else "unknown"),
         "gl": f"{int(level.group(1))}.{int(level.group(2))}",
         "es": bool(int(level.group(3))),
         "shader_model": int(level.group(4)),
@@ -399,6 +431,11 @@ def smoke_result(run):
 
 def build_findings(hardware, audio, tests, smoke):
     findings = []
+    if hardware.get("renderer_class") == "software":
+        findings.append(finding(
+            "software_renderer", "medium", "high",
+            "the OpenGL renderer identifies a software rasterizer; timings "
+            "are not hardware-GPU evidence"))
     if hardware.get("tier") == "below-minimum":
         findings.append(finding(
             "hardware_below_minimum", "high", "high",
@@ -449,12 +486,38 @@ def quick_hypotheses(document):
     engine = document.get("engine", {})
     runs = document.get("runs", {})
     if gpu.get("status") != "pass":
+        because = ["gpu.status is not pass"]
+        next_steps = ["run --hw-report on the same machine",
+                      "check driver/context creation and the log for GL errors"]
+        failure = gpu.get("startup_failure")
+        if failure:
+            because.append(f"gpu.startup_failure={failure}")
+            if failure == "no_display":
+                next_steps = [
+                    "start the app from a graphical session with DISPLAY or "
+                    "Wayland available",
+                    "for CPU-only checks use a development build with --test-only"]
+            elif failure in ("context_failed", "glfw_init_failed"):
+                next_steps = [
+                    "check the active graphics adapter/driver and desktop "
+                    "OpenGL support",
+                    "retry --hw-report after a desktop OpenGL context can be created",
+                    "for CPU-only checks use a development build with --test-only"]
+            elif failure == "forced_failure":
+                next_steps = [
+                    "unset GX_FORCE_BACKEND_FAIL and retry",
+                    "forced backend failure is a test hook, not a hardware diagnosis"]
         hypotheses.append(hypothesis(
             "H_GPU_REPORT_UNAVAILABLE", "high",
             "the hardware capability report is incomplete",
-            ["gpu.status is not pass"],
-            ["run --hw-report on the same machine",
-             "check driver/context creation and the log for GL errors"]))
+            because, next_steps))
+    if gpu.get("renderer_class") == "software":
+        hypotheses.append(hypothesis(
+            "H_SOFTWARE_RENDERER", "high",
+            "the session uses a software OpenGL renderer",
+            ["gpu.renderer_class=software"],
+            ["do not use this report as a GPU performance baseline",
+             "check the active graphics adapter/driver and session GL path"]))
     if gpu.get("tier") == "below-minimum":
         hypotheses.append(hypothesis(
             "H_HARDWARE_BELOW_MINIMUM", "high",
@@ -675,6 +738,7 @@ def markdown_report(document):
     if hardware.get("status") == "pass":
         lines += [
             f"- GPU vendor class: {hardware['vendor_class']}",
+            f"- Renderer class: {hardware.get('renderer_class', 'unknown')}",
             f"- GL: {hardware['gl']} (ES={int(hardware['es'])}, "
             f"shader {hardware['shader_model']})",
             f"- Tier: {hardware['tier']}",
@@ -682,6 +746,9 @@ def markdown_report(document):
         ]
     else:
         lines.append("- GPU report: unavailable")
+        if hardware.get("startup_failure"):
+            lines.append(
+                f"- Startup failure class: {hardware['startup_failure']}")
     lines += [
         f"- Audio device: {document['audio'].get('available')}",
         "",
@@ -1212,6 +1279,11 @@ def make_render_document(engine, hardware, audio, matrix,
                          include_identifiers, frames, repeats):
     now = datetime.datetime.now(datetime.timezone.utc)
     findings = []
+    if hardware.get("renderer_class") == "software":
+        findings.append(finding(
+            "software_renderer", "medium", "high",
+            "the OpenGL renderer identifies a software rasterizer; timings "
+            "are not hardware-GPU evidence"))
     if hardware.get("tier") == "below-minimum":
         findings.append(finding(
             "hardware_below_minimum", "high", "high",

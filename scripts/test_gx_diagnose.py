@@ -18,10 +18,12 @@ from unittest import mock
 import gx_diagnose
 
 
+# [ai: idea=GX-I301, reason="software renderer class in quick report"]
 HW_REPORT = '''HW_REPORT: vendor="NVIDIA Corporation" renderer="NVIDIA GeForce GTX 1060/PCIe/SSE2" version="3.3.0 NVIDIA 580.196.07" glsl="3.30 NVIDIA via Cg compiler"
 HW_REPORT: gl=3.3 es=0 shader=330
 HW_REPORT: flags compute=1 ssbo=1 bindless=1 tess=1 fbo=1
 HW_REPORT: limits texture_units=192 texture_size=32768 color_attachments=8 uniform_components=4096
+HW_REPORT: renderer_class=hardware
 HW_REPORT: tier=recommended reason="full feature set"
 '''
 
@@ -32,6 +34,7 @@ class QuickReportTests(unittest.TestCase):
         self.assertEqual(anonymous["status"], "pass")
         self.assertEqual(anonymous["vendor_class"], "nvidia")
         self.assertEqual(anonymous["tier"], "recommended")
+        self.assertEqual(anonymous["renderer_class"], "hardware")
         self.assertEqual(anonymous["limits"]["texture_units"], 192)
         self.assertNotIn("vendor", anonymous)
         self.assertNotIn("renderer", anonymous)
@@ -39,6 +42,58 @@ class QuickReportTests(unittest.TestCase):
         self.assertEqual(named["renderer"],
                          "NVIDIA GeForce GTX 1060/PCIe/SSE2")
         self.assertIn("glsl", named)
+
+    def test_software_renderer_and_startup_failure_classes(self):
+        software = (
+            HW_REPORT
+            .replace("renderer=\"NVIDIA GeForce GTX 1060/PCIe/SSE2\"",
+                     "renderer=\"llvmpipe (LLVM 15.0, 256 bits)\"")
+            .replace("renderer_class=hardware", "renderer_class=software"))
+        parsed = gx_diagnose.parse_hardware_report(software, False)
+        self.assertEqual(parsed["status"], "pass")
+        self.assertEqual(parsed["renderer_class"], "software")
+        engine = {
+            "version": "0.46.0", "channel": "beta", "label": "v0.46.0",
+            "revision": "abc", "dirty": False, "build_type": "Debug",
+            "compiler": "cc",
+        }
+        document = gx_diagnose.make_document(
+            engine, parsed, {"available": True},
+            {"status": "pass", "exit_code": 0, "errors": 0,
+             "duration_ms": 1},
+            {"status": "pass", "exit_code": 0, "duration_ms": 1}, False)
+        self.assertIn("software_renderer",
+                      {item["kind"] for item in document["findings"]})
+        self.assertIn("H_SOFTWARE_RENDERER",
+                      {item["rule"] for item in document["hypotheses"]})
+        self.assertNotIn("llvmpipe", json.dumps(document))
+        self.assertEqual(
+            gx_diagnose.classify_startup_failure(
+                "GLFW: Error: 65550 Description: X11: The DISPLAY "
+                "environment variable is missing\n"), "no_display")
+        self.assertEqual(
+            gx_diagnose.classify_startup_failure(
+                "PLATFORM: Failed to initialize graphics device\n"),
+            "context_failed")
+        self.assertEqual(
+            gx_diagnose.classify_startup_failure(
+                "Backend: forced failure (GX_FORCE_BACKEND_FAIL)\n"),
+            "forced_failure")
+        self.assertIsNone(gx_diagnose.classify_startup_failure(""))
+        missing = gx_diagnose.parse_hardware_report(
+            "GLFW: Error: 65550 Description: X11: The DISPLAY environment "
+            "variable is missing\n", False)
+        self.assertEqual(missing["status"], "unavailable")
+        self.assertEqual(missing["startup_failure"], "no_display")
+        unavailable = gx_diagnose.make_document(
+            engine, missing, {"available": None},
+            {"status": "pass", "exit_code": 0, "errors": 0,
+             "duration_ms": 1},
+            {"status": "fail", "exit_code": 1, "duration_ms": 1}, False)
+        hypothesis = next(item for item in unavailable["hypotheses"]
+                          if item["rule"] == "H_GPU_REPORT_UNAVAILABLE")
+        self.assertIn("gpu.startup_failure=no_display", hypothesis["because"])
+        self.assertIn("graphical session", " ".join(hypothesis["next"]))
 
     def test_machine_classes(self):
         self.assertEqual(gx_diagnose.cores_class(2), "1-2")

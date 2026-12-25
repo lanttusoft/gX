@@ -9,6 +9,7 @@
 #   Cross-checks repeated fields instead of accepting presence alone, and
 #   runs a synthetic positive/negative parser self-test. The classifier is
 #   cross-checked against the same tier rules.
+# [ai: idea=GX-I301, reason="validate renderer class and honest software flag"]
 
 import os
 import re
@@ -26,6 +27,12 @@ LIMITS_RE = re.compile(
     r"HW_REPORT: limits texture_units=(\d+) texture_size=(\d+) "
     r"color_attachments=(\d+) uniform_components=(\d+)")
 TIER_RE = re.compile(r'HW_REPORT: tier=(\S+) reason="([^"]*)"')
+RENDERER_CLASS_RE = re.compile(
+    r"HW_REPORT: renderer_class=(hardware|software|unknown)")
+SOFTWARE_RENDERER_NAMES = (
+    "llvmpipe", "softpipe", "swrast", "software", "swiftshader",
+    "basic render driver", "gdi generic",
+)
 STARTUP_RE = re.compile(
     r"RHI_CAPS label=startup backend=(?:GL|GLES) version=.+ "
     r"renderer=.+ vendor=.+ glsl=.+$", re.MULTILINE)
@@ -100,6 +107,7 @@ HW_REPORT: vendor="vendor" renderer="renderer" version="4.6" glsl="4.60"
 HW_REPORT: gl=4.6 es=0 shader=460
 HW_REPORT: flags compute=1 ssbo=1 bindless=1 tess=1 cubemaparray=1 fbo=1
 HW_REPORT: limits texture_units=32 texture_size=32768 color_attachments=8 uniform_components=4096
+HW_REPORT: renderer_class=hardware
 HW_REPORT: tier=recommended reason="full feature set"
 RHI_CAPS label=startup backend=GL version=4.6.0 renderer=renderer vendor=vendor glsl=4.60
 RHI_CAPS limits textureUnits=32 combined=192 vertexTexture=32 textureSize=32768 cubeSize=32768 renderbuffer=32768 viewport=32768x32768 drawBuffers=8 samples=32 anisotropy=16.00
@@ -108,7 +116,7 @@ RHI_CAPS framebuffer samples=0 sampleBuffers=0 double=1 stereo=0
 RHI_CAPS limits2 maxSamples=32 vertexAttribs=16 arrayLayers=2048 texture3D=16384 extensions=390 compressed=23 programBinary=1
 RHI_CAPS limits3 uboAlign=256 ssboAlign=16
 RHI_CAPS compute invocations=1536 count=2147483647x65535x65535 size=1536x1024x64 shared=49152
-RHI_CAPS hardware gles=0 fbo=1 transformFeedback=1 tessellation=1 subroutine=1 programBinary=1 bindless=1 multiDraw=1 compute=1 ssbo=1 cubeArray=1 geometry=1 ms=1 instancing=1 immutable=1 layered=1 bptc=1 rgtc=1
+RHI_CAPS hardware gles=0 fbo=1 transformFeedback=1 tessellation=1 subroutine=1 programBinary=1 bindless=1 multiDraw=1 compute=1 ssbo=1 cubeArray=1 geometry=1 ms=1 instancing=1 immutable=1 layered=1 bptc=1 rgtc=1 software=0
 RAYLIB_GL: compiled=3.3 es=0 gpuReady=1 fbCache=320x240 render=320x240 screen=320x240 dpi=1.00x1.00
 RAYLIB_GL: state activeFbo=0 defaultShader=3 defaultTexture=1 defaultVS=1 defaultFS=2
 RAYLIB_GL: support vao=1 instancing=1 texNPOT=1 texDepth=1 texFloat32=1 texFloat16=1 texCompDXT=1 texCompETC1=0 texCompETC2=1 texCompPVRT=0 texCompASTC=0 texMirrorClamp=1 texAniso=1 compute=0 ssbo=0 aniso=16.00 raylibDepthBits=32
@@ -147,6 +155,7 @@ def validate_log(log):
     flags_line = FLAGS_RE.search(log)
     limits = LIMITS_RE.search(log)
     tier = TIER_RE.search(log)
+    renderer_class = RENDERER_CLASS_RE.search(log)
     startup = STARTUP_RE.search(log)
     context = CONTEXT_RE.search(log)
     framebuffer = FB_RE.search(log)
@@ -189,6 +198,8 @@ def validate_log(log):
         problems.append("limit line missing")
     if not tier:
         problems.append("tier line missing")
+    if not renderer_class:
+        problems.append("renderer class line missing")
     if not startup:
         problems.append("extended caps report missing (use the Debug build; "
                         "GX_LEAN_RELEASE compiles it out)")
@@ -270,6 +281,22 @@ def validate_log(log):
     hardware_flags = {key: int(value) for key, value in
                       FLAG_ITEM_RE.findall(hardware.group(1))}
     rhi_anisotropy = float(anisotropy.group(1))
+    if "software" not in hardware_flags or hardware_flags["software"] not in (
+            0, 1):
+        raise RuntimeError("RHI software flag missing or invalid")
+    renderer_text = (vendor.group(2) if vendor else "").strip()
+    expected_renderer_class = (
+        "unknown" if not renderer_text else
+        ("software" if any(name in renderer_text.lower()
+                           for name in SOFTWARE_RENDERER_NAMES)
+         else "hardware"))
+    if renderer_class.group(1) != expected_renderer_class:
+        raise RuntimeError(
+            f"renderer class {renderer_class.group(1)} != expected "
+            f"{expected_renderer_class} for renderer {renderer_text!r}")
+    if hardware_flags["software"] != int(
+            renderer_class.group(1) == "software"):
+        raise RuntimeError("RHI software flag disagrees with renderer class")
     for key in ("compute", "ssbo", "instancing", "aniso"):
         if key not in support:
             raise RuntimeError(f"raylib support flag missing: {key}")
@@ -321,6 +348,7 @@ def validate_log(log):
         raise RuntimeError("tier reason is empty")
     return {
         "renderer": vendor.group(2),
+        "renderer_class": renderer_class.group(1),
         "gl_major": gl_major,
         "gl_minor": gl_minor,
         "profile": context.group(1),
@@ -334,9 +362,20 @@ def validate_log(log):
 def self_test():
     try:
         validate_log(SELF_TEST_LOG)
+        software_log = (SELF_TEST_LOG
+            .replace('renderer="renderer"', 'renderer="llvmpipe (LLVM 15.0)"')
+            .replace("renderer_class=hardware", "renderer_class=software")
+            .replace("rgtc=1 software=0", "rgtc=1 software=1"))
+        validate_log(software_log)
     except (RuntimeError, ValueError):
         return False
     mutations = [
+        SELF_TEST_LOG.replace("HW_REPORT: renderer_class=hardware\n", ""),
+        SELF_TEST_LOG.replace("renderer_class=hardware",
+                              "renderer_class=software"),
+        SELF_TEST_LOG.replace("rgtc=1 software=0", "rgtc=1 software=1"),
+        SELF_TEST_LOG.replace('renderer="renderer"',
+                              'renderer="llvmpipe"'),
         SELF_TEST_LOG.replace("RHI_CAPS limits3 uboAlign=256 ssboAlign=16\n",
                               ""),
         SELF_TEST_LOG.replace("RHI_CAPS compute invocations=1536", ""),
@@ -413,6 +452,7 @@ def main():
         print(f"HW_REPORT_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print(f"HW_REPORT_CHECK: PASS (renderer \"{info['renderer']}\", "
+          f"class={info['renderer_class']}, "
           f"gl={info['gl_major']}.{info['gl_minor']}, "
           f"profile={info['profile']}, tier={info['tier']}, "
           f"texture units {info['texture_units']}, "

@@ -52,13 +52,60 @@ static gX_F64 gX_Time_GetSeconds(gX_I0) {
 
 gX_I32 exitKey;
 
+//[ai: idea=GX-I301, reason="report the requested desktop context before creation"]
+#if !defined(GX_GLES)
+static gX_I0 gX_Backend_RequestedContext(gX_I8 *out, gX_U32 size)
+{
+    const gX_I8 *gl43 = getenv("GX_GL43_CONTEXT");
+    const gX_I8 *gl30 = getenv("GX_GL30_CONTEXT");
+    const gX_I8 *gl31 = getenv("GX_GL31_CONTEXT");
+    const gX_I8 *gl32 = getenv("GX_GL32_CONTEXT");
+    gX_I32 major = 3;
+    gX_I32 minor = 3;
+    const gX_I8 *profile = "core";
+    gX_I32 api = rlGetVersion();
+    if (api == RL_OPENGL_43) {
+        major = 4;
+        minor = 3;
+    } else if (api == RL_OPENGL_21) {
+        major = 2;
+        minor = 1;
+        profile = "any";
+    } else if (api == RL_OPENGL_11) {
+        major = 1;
+        minor = 1;
+        profile = "any";
+    }
+    if (gl43 && gl43[0] && gl43[0] != '0') {
+        major = 4;
+        minor = 3;
+        profile = "core";
+    } else if (gl30 && gl30[0] && gl30[0] != '0') {
+        major = 3;
+        minor = 0;
+        profile = "any";
+    } else if (gl31 && gl31[0] && gl31[0] != '0') {
+        major = 3;
+        minor = 1;
+        profile = "any";
+    } else if (gl32 && gl32[0] && gl32[0] != '0') {
+        major = 3;
+        minor = 2;
+        profile = "any";
+    }
+    snprintf((char *)out, size, "desktop OpenGL %d.%d %s",
+        (int)major, (int)minor, (const char *)profile);
+}
+#endif
+
 gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     GX_WRAPPER_BACKEND_PROLOGUE
+    gX_I8 requested[64] = {0};
     //ai: GX-I116 K2 — deterministic CPU-only failure control for the startup
     //    unwind gate. It must fail before InitWindow creates anything.
     if (getenv("GX_FORCE_BACKEND_FAIL")) {
         gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
-            "Backend: forced failure (GX_FORCE_BACKEND_FAIL)");
+            "Backend: forced failure (GX_FORCE_BACKEND_FAIL); skipping InitWindow");
         return 1;
     }
 #if defined(GX_GLES)
@@ -69,8 +116,12 @@ gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
         "Backend: windowed GLES is disabled (P0 external-effect guard); use the headless rhi-gles fixture");
     return 1;
+#else
+    gX_Backend_RequestedContext(requested, sizeof(requested));
 #endif
-    gX_TraceLog_WRAPPERS(gX_LOG_NOTICE, "Backend: InitWindow(%ux%u, \"%s\")", width, height, name ? name : "");
+    gX_TraceLog_WRAPPERS(gX_LOG_NOTICE,
+        "Backend: InitWindow(%ux%u, \"%s\") requesting %s",
+        width, height, name ? name : "", requested);
     SetTraceLogCallback(gX_TraceLog_Print);
     //ai: public-beta UI is locked to its design resolution until the A2 reflow
     //    lands; arbitrary aspect resizing mixes logical canvas and live text space.
@@ -78,7 +129,11 @@ gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     SetConfigFlags((unsigned int)maindata.configFlags);
     InitWindow((gX_I32)width,(gX_I32)height,(const char*)name);
     if (!IsWindowReady()) {
-        gX_TraceLog_WRAPPERS(gX_LOG_ERROR, "Backend: InitWindow failed (no display?)");
+        gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
+            "Backend: InitWindow failed: %s unavailable (see preceding GLFW error for driver detail)",
+            requested);
+        gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
+            "Backend: check the graphical session and active OpenGL driver; CPU tests: --test-only");
         return 1;
     }
     SetWindowMinSize(320, 240);

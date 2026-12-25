@@ -260,6 +260,7 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
 
 #ifndef GX_LEAN_RELEASE
 // [ai: GX-I185 read-only GL diagnostics; context-ready guard.]
+//[ai: idea=GX-I301, reason="include software renderer class in caps report"]
 static gX_I1 s_rhiContextReady = 0;
 
 gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
@@ -412,7 +413,7 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
         "RHI_CAPS hardware gles=%d fbo=%d transformFeedback=%d "
         "tessellation=%d subroutine=%d programBinary=%d bindless=%d "
         "multiDraw=%d compute=%d ssbo=%d cubeArray=%d geometry=%d ms=%d "
-        "instancing=%d immutable=%d layered=%d bptc=%d rgtc=%d",
+        "instancing=%d immutable=%d layered=%d bptc=%d rgtc=%d software=%d",
         (gX_I32)caps->isGLES, (gX_I32)caps->hasFBO,
         (gX_I32)caps->hasTransformFeedback, (gX_I32)caps->hasTessellation,
         (gX_I32)caps->hasShaderSubroutine, (gX_I32)caps->hasProgramBinary,
@@ -421,7 +422,8 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
         (gX_I32)caps->hasCubeMapArray, (gX_I32)caps->hasGeometryShaders,
         (gX_I32)caps->hasMSTexture, (gX_I32)caps->hasInstancing,
         (gX_I32)caps->hasImmutableStorage, (gX_I32)caps->hasLayeredShadows,
-        (gX_I32)caps->hasBPTC, (gX_I32)caps->hasRGTC);
+        (gX_I32)caps->hasBPTC, (gX_I32)caps->hasRGTC,
+        (gX_I32)caps->isSoftware);
 }
 #endif
 

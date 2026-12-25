@@ -50,6 +50,7 @@ const gX_I8 *gX_Hardware_Tier_String(gX_HardwareTier tier)
     }
 }
 
+//[ai: idea=GX-I301, reason="branch-specific tier reasons and renderer class"]
 static gX_I1 hw_meets_shader_base(const gX_RHI_Caps *caps)
 {
     if (!caps) return false;
@@ -59,9 +60,9 @@ static gX_I1 hw_meets_shader_base(const gX_RHI_Caps *caps)
 
 static gX_I1 hw_is_recommended(const gX_RHI_Caps *caps)
 {
-    //ai: capability-driven — the engine's default context advertises 3.3 (a
-    //   compatibility profile) while the ARB extensions carry the real
-    //   features, so the tier follows the flags, not the version string.
+    //ai: capability-driven — the default desktop core context may advertise
+    //   3.3 while ARB extensions carry the real features, so the tier follows
+    //   the probed flags, not the version string.
     if (caps->isGLES) return false;
     return caps->hasCompute && caps->hasSSBO && caps->hasBindless
         && caps->hasCubeMapArray && caps->hasTessellation;
@@ -79,11 +80,26 @@ gX_HardwareTier gX_Hardware_Tier_Classify(const gX_RHI_Caps *caps,
     gX_I8 *reason, gX_U32 reasonSize)
 {
     if (reason && reasonSize > 0) reason[0] = '\0';
-    if (!caps || !hw_meets_shader_base(caps) || !caps->hasFBO) {
+    if (!caps) {
+        if (reason && reasonSize > 0)
+            snprintf((char *)reason, reasonSize, "no RHI capability data");
+        return gX_HW_TIER_BELOW_MINIMUM;
+    }
+    gX_I1 shaderOk = hw_meets_shader_base(caps);
+    if (!shaderOk || !caps->hasFBO) {
         if (reason && reasonSize > 0) {
-            snprintf((char *)reason, reasonSize,
-                "needs %s shader support and framebuffer objects",
-                caps && caps->isGLES ? "GLSL ES 3.00" : "GLSL 3.30");
+            const char *label = caps->isGLES ? "GLSL ES 300" : "GLSL 330";
+            if (!shaderOk && !caps->hasFBO)
+                snprintf((char *)reason, reasonSize,
+                    "needs %s shader support (found %d) and framebuffer objects",
+                    label, caps->shaderModel);
+            else if (!shaderOk)
+                snprintf((char *)reason, reasonSize,
+                    "needs %s shader support (found %d)",
+                    label, caps->shaderModel);
+            else
+                snprintf((char *)reason, reasonSize,
+                    "needs framebuffer objects");
         }
         return gX_HW_TIER_BELOW_MINIMUM;
     }
@@ -97,17 +113,31 @@ gX_HardwareTier gX_Hardware_Tier_Classify(const gX_RHI_Caps *caps,
     }
     if (hw_is_standard(caps)) {
         if (reason && reasonSize > 0) {
-            snprintf((char *)reason, reasonSize,
-                "compute + SSBO available (GPU light culling, compute "
-                "effects)");
+            if (caps->hasCompute && caps->hasSSBO)
+                snprintf((char *)reason, reasonSize,
+                    "compute + SSBO available (GPU light culling, compute "
+                    "effects)");
+            else
+                snprintf((char *)reason, reasonSize,
+                    "desktop GL 4.2+ raster path (compute+SSBO tier "
+                    "unavailable)");
         }
         return gX_HW_TIER_STANDARD;
     }
     if (reason && reasonSize > 0) {
         snprintf((char *)reason, reasonSize,
-            "forward renderer + GUI; compute-tier and bindless paths unavailable");
+            "forward renderer + GUI; compute+SSBO tier unavailable");
     }
     return gX_HW_TIER_MINIMUM;
+}
+
+//[ai: idea=GX-I301, reason="expose software rasterizers without guessing acceleration"]
+static const gX_I8 *hw_renderer_class(const gX_RHI_Caps *caps,
+    const gX_I8 *renderer)
+{
+    if (!caps || !renderer || !renderer[0]) return (const gX_I8 *)"unknown";
+    return caps->isSoftware ? (const gX_I8 *)"software"
+                            : (const gX_I8 *)"hardware";
 }
 
 gX_I0 gX_Hardware_Report(gX_I0)
@@ -145,6 +175,8 @@ gX_I0 gX_Hardware_Report(gX_I0)
         "texture_size=%d color_attachments=%d uniform_components=%d",
         caps->maxTextureUnits, caps->maxTextureSize,
         caps->maxColorAttachments, caps->maxUniformComponents);
+    gX_TraceLog(gX_LOG_NOTICE, "HW_REPORT: renderer_class=%s",
+        (const char *)hw_renderer_class(caps, renderer));
     gX_I8 reason[192];
     gX_HardwareTier tier = gX_Hardware_Tier_Classify(caps, reason,
         sizeof(reason));
