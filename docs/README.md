@@ -189,6 +189,8 @@ Start here:
 - [GUI quality review — 2026-12-24](gui_audit_2026-12.md) — read-only GPT-6.3 Astra follow-up to GX-I114; 4 high, 12 medium and 3 low quality findings with prior-item dispositions and test ideas (GX-I293); H1–H4 fixed on GX-I294; M1/M2/M4/M6/M7/M11 implemented on GX-I295 branch pending publish.
 <!-- [ai: idea=GX-I305] native GUI template audit index link. -->
 - [Native GUI template audit — 2026-12-25](gui_template_audit_2026-12.md) — read-only GPT-6.3 Astra review of all native GUI templates, shared builders/callbacks and coverage (GX-I305); 19 source-evidence findings (5 High, 10 Medium, 4 Low), no implementation or gate/default changes.
+<!-- [ai: idea=GX-I306] native GUI template visual audit index link. -->
+- [Native GUI template visual audit — 2026-12-25](gui_template_visual_audit_2026-12.md) — read-only GPT-6.3 Astra aesthetic review of 18/18 template captures (GX-I306); 14 visual findings (3 High, 7 Medium, 4 Low), no implementation/theme/default/gate changes.
 - [gxmath systems audit — 2026-11-20](gxmath_systems_audit_2026-11.md) — matrix/quaternion conventions, FFT, easing, SDF, SIMD and edge domains; no P0, FFT fallback and easing defects.
 - [Kernel systems audit — 2026-11-20](kernel_systems_audit_2026-11.md) — cluster-off build/link, lifecycle, settings/RM/audio teardown and gate coverage; no P0, kernel-only build restored.
 - [Input, cursor and camera systems audit — 2026-11-21](input_camera_systems_audit_2026-11.md) — channel ownership, focus/capture, bindings, camera modes and picking; no P0, input ownership not exclusive.
