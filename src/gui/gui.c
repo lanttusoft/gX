@@ -1856,7 +1856,8 @@ static gX_U32 gX_GUI_RendererDirectCanvasOrder(gX_U32 *order, gX_U32 maxOrder) {
     gX_U32 count = 0;
     if (!order || maxOrder == 0 || !gui.canvases.data || !gui.canvases.meta)
         return 0;
-    if (gui.state.SHOW_MENU && gui.menuCanvasIndex >= 0
+    //[ai: idea=GX-I333, reason="renderer-direct order draws the menu while its fade-out keeps the canvas DRAW flag set"]
+    if (gui.menuCanvasIndex >= 0
         && (gX_U32)gui.menuCanvasIndex < gui.canvases.amount
         && gui.canvases.meta[gui.menuCanvasIndex].DRAW) {
         order[count++] = (gX_U32)gui.menuCanvasIndex;

@@ -936,9 +936,16 @@ gX_I0 gX_GUI_Update(gX_I0) {
     gX_U32 menuCanvasIndex = (gX_U32)gui.menuCanvasIndex;
     if (menuCanvasIndex < gui.canvases.amount) {
         gX_GUI_Canvas *mc = &canvases[menuCanvasIndex];
+        gX_F32 fadeStep = 0.0f;
+        if (!gui.style.a11y.motionReduced) {
+            gX_F32 fadeMs = gui.style.a11y.motionShort > 0.0f ? gui.style.a11y.motionShort : 150.0f;
+            fadeStep = (gX_F32)gX_FrameTime_Get() * (255.0f / (fadeMs / 1000.0f));
+        }
         if (gui.state.SHOW_MENU) {
-            if (canvasesMeta) canvasesMeta[menuCanvasIndex].UPDATE = true;
-            if (canvasesMeta) canvasesMeta[menuCanvasIndex].DRAW = true;
+            if (canvasesMeta) {
+                canvasesMeta[menuCanvasIndex].UPDATE = true;
+                canvasesMeta[menuCanvasIndex].DRAW = true;
+            }
             if (!prevShowMenu) {
                 gX_GUI_Modal_Open((gX_I32)menuCanvasIndex, false);
                 //opencode: rebuild escape menu when it opens
@@ -956,30 +963,30 @@ gX_I0 gX_GUI_Update(gX_I0) {
             //   Timer clamped to [0,255] so the close path below can't wrap
             //   a gX_U8 alpha cast (menu reopened after long open time).
             else if (mc->canvasHue.a < 255) {
-                gX_F32 fadeMs = gui.style.a11y.motionShort > 0.0f ? gui.style.a11y.motionShort : 150.0f;
-                menuAnimTimer += (gX_F32)gX_FrameTime_Get() * (255.0f / (fadeMs / 1000.0f));
+                menuAnimTimer += fadeStep;
                 if (menuAnimTimer > 255.0f) menuAnimTimer = 255.0f;
                 mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
             }
+            else {
+                menuAnimTimer = 255.0f;
+            }
         }
         else {
-            if (prevShowMenu) {
-                //opencode: reduced motion — snap the pause overlay away
-                if (gui.style.a11y.motionReduced) {
-                    menuAnimTimer = 0.0f;
-                    mc->canvasHue.a = 0;
-                }
-                //opencode: fade out before hiding
-                else if (mc->canvasHue.a > 0) {
-                    gX_F32 fadeMs = gui.style.a11y.motionShort > 0.0f ? gui.style.a11y.motionShort : 150.0f;
-                    menuAnimTimer -= (gX_F32)gX_FrameTime_Get() * (255.0f / (fadeMs / 1000.0f));
-                    if (menuAnimTimer < 0.0f) menuAnimTimer = 0.0f;
-                    mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
-                }
+            //[ai: idea=GX-I333, reason="pause-menu fade-out continues across updates until alpha reaches zero before hiding"]
+            if (fadeStep > 0.0f && menuAnimTimer > 0.0f) {
+                menuAnimTimer -= fadeStep;
+                if (menuAnimTimer < 0.0f) menuAnimTimer = 0.0f;
+                mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
             }
-            if (mc->canvasHue.a == 0 || !prevShowMenu) {
-                if (canvasesMeta) canvasesMeta[menuCanvasIndex].UPDATE = false;
-                if (canvasesMeta) canvasesMeta[menuCanvasIndex].DRAW = false;
+            else {
+                menuAnimTimer = 0.0f;
+                mc->canvasHue.a = 0;
+            }
+            if (mc->canvasHue.a == 0) {
+                if (canvasesMeta) {
+                    canvasesMeta[menuCanvasIndex].UPDATE = false;
+                    canvasesMeta[menuCanvasIndex].DRAW = false;
+                }
                 if (gui.modalCanvasID == (gX_I32)menuCanvasIndex) gX_GUI_Modal_Close();
             }
         }

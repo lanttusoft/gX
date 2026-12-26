@@ -15,19 +15,22 @@ scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
 ScrollableList construction when element allocation fails. Low LL-15 is fixed
 on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
 tolerance-aware three-row ScrollableList sizing plus headless and live tests.
-Medium LL-05–LL-13 and Low LL-14 remain open in the GX-I325 queue except
-LL-07, LL-08 and LL-10, which are fixed on stacked branch
-`fix/gui-low-level-mediums` (GX-I328, pending publish): UTF-8 backward
-navigation returns the lead-byte index, commit callbacks run after
-external-buffer sync, and slider/list key navigation revalidates canvas
-activity plus focus admission. LL-13 is fixed on stacked branch
-`fix/gui-sdf-unload-order` (GX-I332, pending publish): the shared SDF widget
-program is released after canvas element teardown so element clears cannot
-lazily recreate it during GUI unload.
+Medium LL-05–LL-12 remain open in the GX-I325 queue. LL-07, LL-08 and LL-10
+are fixed on stacked branch `fix/gui-low-level-mediums` (GX-I328, pending
+publish): UTF-8 backward navigation returns the lead-byte index, commit
+callbacks run after external-buffer sync, and slider/list key navigation
+revalidates canvas activity plus focus admission. LL-13 is fixed on stacked
+branch `fix/gui-sdf-unload-order` (GX-I332, pending publish): the shared SDF
+widget program is released after canvas element teardown so element clears
+cannot lazily recreate it during GUI unload. LL-14 is fixed on stacked branch
+`fix/gui-escape-fade` (GX-I333, pending publish): EscapeMenu fade-out continues
+across updates until alpha reaches zero, and renderer-direct ordering draws the
+menu from its canvas DRAW flag during the fade.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
 <!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation on branch"] -->
+<!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -206,7 +209,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 
 ## 3. Low findings
 
-### LL-14 — EscapeMenu fade-out lasts one update
+### LL-14 — EscapeMenu fade-out lasts one update (fixed GX-I333)
 
 - **Evidence:** `src/gui/update.c:963–983`
 - **Mechanism:** The falling edge decrements alpha once, then

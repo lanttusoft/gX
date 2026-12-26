@@ -222,7 +222,9 @@ their canvas (LL-03).
 - **EscapeMenu:** dim/glass panel per theme; centered heading at heading scale;
   action labels fit with side padding; close glyph uses shared overlay scale;
   keyboard hint is caption-scale on a quiet backing and vertically centered in
-  its chip (R9).
+  its chip (R9); close fade-out runs across updates until alpha reaches zero
+  before hiding, and renderer-direct draw sends the menu while its DRAW flag is
+  set (GX-I333).
 - **Dialog:** dimmed backdrop, opaque framed panel, wrapped title/body with
   deliberate spacing, bounded auto-shrunk actions; heading is the first content
   read after opening.
@@ -261,7 +263,7 @@ not normalized into production templates.
 |---|---|---|
 | TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row); preserve |
 | Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; dirty tracking for direct edits (LL-09) still open |
-| EscapeMenu | Pause overlay | Partial: shared overlay hierarchy, sliders and hint centering fixed (GX-I317/GX-I324/GX-I327); fade-out state (LL-14) open |
+| EscapeMenu | Pause overlay | Shared overlay hierarchy, sliders, hint centering and multi-frame close fade fixed (GX-I317/GX-I324/GX-I327/GX-I333); preserve |
 | Message | Notification overlay | Top-anchored compact panel, backdrop dim and actual-line height fixed (GX-I312/GX-I330); preserve |
 | ShaderLab | Effect gallery | Caption strips/top row (GX-I318) and centered lower-row columns (GX-I327) fixed; preserve |
 | ThemLab | Live theme preview | Contrast, sliders, hero label, three-row list and visible spinner fixed (GX-I309/GX-I324/GX-I327); preserve |
@@ -356,13 +358,15 @@ live `gui_interaction_check` rows) for every invariant they claim.
    branch `fix/gui-low-level-highs` (GX-I326, pending publish), Low LL-15 is
    fixed on `fix/gui-audit-polish` (GX-I327, pending publish), Medium
    LL-07/LL-08/LL-10 are fixed on `fix/gui-low-level-mediums` (GX-I328, pending
-   publish), and Medium LL-13 is fixed on `fix/gui-sdf-unload-order` (GX-I332,
-   pending publish); Medium LL-05/LL-06/LL-09/LL-11/LL-12 and Low LL-14 remain
-   open and each needs its focused test.
+   publish), Medium LL-13 is fixed on `fix/gui-sdf-unload-order` (GX-I332,
+   pending publish), and Low LL-14 is fixed on `fix/gui-escape-fade` (GX-I333,
+   pending publish); Medium LL-05/LL-06/LL-09/LL-11/LL-12 remain open and each
+   needs its focused test.
 <!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I327, reason="record R1/R3/R4/R8/R9 and LL-15 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation in canon gaps"] -->
+<!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

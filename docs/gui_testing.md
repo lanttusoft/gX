@@ -106,6 +106,11 @@ Headless `GUI SDF unload order tests` force a loaded SDF widget program,
 unload the GUI with a canvas element, and assert element attachment still saw
 the program loaded while unload released it afterward (LL-13, GX-I332).
 <!-- [ai: idea=GX-I332, reason="document LL-13 SDF unload-order test"] -->
+Headless `GUI menu fade tests` drive `gX_GUI_Update` with deterministic frame
+time across fade-in, three closing frames, hidden cleanup and reduced-motion
+snap; `GUI CORE RENDERER DIRECT tests` cover menu draw admission from the DRAW
+flag during fade-out (LL-14, GX-I333).
+<!-- [ai: idea=GX-I333, reason="document LL-14 EscapeMenu fade-out tests"] -->
 
 ## Snapshot and theme round-trips
 

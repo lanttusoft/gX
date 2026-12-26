@@ -195,6 +195,8 @@ extern gX_I0 gX_GUI_Test_WidgetSDFForceLoaded(gX_I1 loaded);
 extern gX_I0 gX_GUI_Test_WidgetSDFTrackAttach(gX_I1 enabled);
 extern gX_U32 gX_GUI_Test_WidgetSDFAttachCalls(gX_I0);
 extern gX_I1 gX_GUI_Test_WidgetSDFAttachSawLoaded(gX_I0);
+extern gX_I0 gX_FrameTime_SetSimulationOverride(gX_F64 dt);
+extern gX_I0 gX_FrameTime_ClearSimulationOverride(gX_I0);
 extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
 //[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
@@ -6580,6 +6582,15 @@ static gX_I32 gX_Tests_GUI_RendererDirectOrder(gX_I0)
         gui.modalCanvasID = -1;
         order[0] = 99;
         order[1] = 99;
+        if (gX_GUI_Test_RendererDirectOrder(order, 2) != 1
+            || order[0] != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE DIRECT FAIL: fading menu not drawn");
+            errors++;
+        }
+        gui.canvases.meta[0].DRAW = false;
+        order[0] = 99;
+        order[1] = 99;
         if (gX_GUI_Test_RendererDirectOrder(order, 2) != 0) {
             gX_TraceLog(gX_LOG_INFO, "GUI CORE DIRECT FAIL: hidden scene drew");
             errors++;
@@ -10241,6 +10252,117 @@ static gX_I32 gX_Tests_GUI_SdfUnloadOrder(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I333, reason="headless multi-frame EscapeMenu fade-out regression using deterministic frame time"]
+static gX_I32 gX_Tests_GUI_MenuFade(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI savedGui = gui;
+    gX_MainData savedMain = maindata;
+    gX_Input savedInput = input;
+    gui = (gX_GUI){0};
+    gui.style = savedGui.style;
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI MENU FADE FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        maindata.backendLoaded = false;
+        maindata.refreshOngoing = false;
+        maindata.masterIndex = gX_SCENE_TITLE;
+        maindata.masterIndexSwitch = 0;
+        maindata.masterIndexSwitched = 0;
+        gui.menuCanvasIndex = 0;
+        gui.menuCanvas = canvas;
+        gui.messagesCanvasIndex = -1;
+        gui.debugDisplayCanvasIndex = -1;
+        gui.dialogCanvasIndex = -1;
+        gui.modalCanvasID = -1;
+        gui.modalDepth = 0;
+        gui.modalDismissOnOutside = false;
+        gui.state = (gX_GUI_State){0};
+        gui.state.SHOW_MENU = true;
+        gui.style.a11y.motionReduced = false;
+        gui.style.a11y.motionShort = 150.0f;
+        input = (gX_Input){0};
+        gX_FrameTime_SetSimulationOverride(0.05);
+        for (gX_I32 i = 0; i < 4; i++)
+            gX_GUI_Update();
+        gX_U8 fullAlpha = canvas->canvasHue.a;
+        if (!gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+            || fullAlpha < 250) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: fade-in upd=%d draw=%d alpha=%u",
+                gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
+                fullAlpha);
+            errors++;
+        }
+        gui.state.SHOW_MENU = false;
+        gX_GUI_Update();
+        gX_U8 midAlpha = canvas->canvasHue.a;
+        if (!gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+            || midAlpha == 0 || midAlpha >= fullAlpha) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: close frame 1 upd=%d draw=%d alpha=%u full=%u",
+                gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
+                midAlpha, fullAlpha);
+            errors++;
+        }
+        gX_GUI_Update();
+        gX_U8 lateAlpha = canvas->canvasHue.a;
+        if (!gui.canvases.meta[0].DRAW || lateAlpha == 0
+            || lateAlpha >= midAlpha) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: close frame 2 draw=%d alpha=%u mid=%u",
+                gui.canvases.meta[0].DRAW, lateAlpha, midAlpha);
+            errors++;
+        }
+        gX_GUI_Update();
+        if (gui.canvases.meta[0].DRAW || gui.canvases.meta[0].UPDATE
+            || canvas->canvasHue.a != 0 || gui.modalCanvasID == 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: close frame 3 draw=%d upd=%d alpha=%u modal=%d",
+                gui.canvases.meta[0].DRAW, gui.canvases.meta[0].UPDATE,
+                canvas->canvasHue.a, gui.modalCanvasID);
+            errors++;
+        }
+        gui.state.SHOW_MENU = true;
+        gui.style.a11y.motionReduced = true;
+        gX_GUI_Update();
+        if (!gui.canvases.meta[0].DRAW || canvas->canvasHue.a != 255) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: reduced open draw=%d alpha=%u",
+                gui.canvases.meta[0].DRAW, canvas->canvasHue.a);
+            errors++;
+        }
+        gui.state.SHOW_MENU = false;
+        gX_GUI_Update();
+        if (gui.canvases.meta[0].DRAW || canvas->canvasHue.a != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI MENU FADE FAIL: reduced close draw=%d alpha=%u",
+                gui.canvases.meta[0].DRAW, canvas->canvasHue.a);
+            errors++;
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_FrameTime_ClearSimulationOverride();
+    gui = savedGui;
+    maindata = savedMain;
+    input = savedInput;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI menu fade tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -13601,6 +13723,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_GUI_LabOwnership();
     errors += gX_Tests_GUI_SdfUnloadOrder();
+    errors += gX_Tests_GUI_MenuFade();
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_GUI_EditorSync();
