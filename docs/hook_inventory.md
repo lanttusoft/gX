@@ -990,7 +990,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_WIREFRAME` | `diagnostic` | `src/renderer/gfx/showcase.c:517,517` | `scripts/bloom_audit.py`, `scripts/fog_light_check.py` (+8) | - |
 | `GX_T_WORLDGAP` | `diagnostic` | `src/renderer/gfx/showcase.c:346,346` | `scripts/ssr_lab.py` | - |
 | `GX_UI_DOMAIN_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:177` | - | - |
-| `GX_UI_LEVEL` | `documented` | `src/settings.c:141,210` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+9) | `docs/README.md`, `docs/gfx_basic_mode.md` (+3) |
+| `GX_UI_LEVEL` | `documented` | `src/settings.c:141,210` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+9) | `docs/README.md`, `docs/gfx_basic_mode.md` (+4) |
 | `GX_UI_SCALE` | `documented` | `src/settings.c:326` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+10) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+7) |
 | `GX_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:76` | `scripts/editor_host_check.py`, `scripts/gfx_basic_mode_check.py` (+1) | `docs/gfx_feature_editor_map.md`, `docs/ui_maturity.md` |
 | `GX_UNIFORM_TRACE` | `diagnostic` | `src/wrappers/shader.c:862` | `scripts/uniform_trace_check.py` | `docs/ideas.md`, `docs/lean_reassessment.md` (+1) |
