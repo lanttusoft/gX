@@ -30,6 +30,7 @@
 
 #include "gui.h"
 #include "canvas.h"
+#include "builder.h"
 #include "css.h"
 #include "style.h"
 #include "markup.h"
@@ -939,6 +940,8 @@ gX_I32 gX_GUI_Unload(gX_I0) {
         gX_GUI_Canvas *canvas = &canvases[i];
         gX_GUI_Canvas_Unload(canvas);
     }
+    //[ai: idea=GX-I326, reason="GUI unload resets the scroll geometry registry after all canvases are gone"]
+    gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
     gX_TraceLog_GUI(gX_LOG_DEBUG,"Unloading done");
     
     gX_TraceLog_GUI(gX_LOG_DEBUG,"Deinitíalizing canvas heap");

@@ -329,8 +329,10 @@ live `gui_interaction_check` rows) for every invariant they claim.
    and actual-line height estimator (R5), GuiEditor opaque sidebars (R7).
 4. **Ownership/navigation:** unify gallery close/return-focus paths (R6/T12)
    and title view/callback metadata (R10/T18).
-5. **Low-level audit remediation:** triage and fix LL-01–LL-04 (High) first,
-   then LL-05–LL-13 (Medium) and LL-14–LL-15 (Low), each with its focused test.
+5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
+   branch `fix/gui-low-level-highs` (GX-I326, pending publish); Medium LL-05–LL-13
+   and Low LL-14–LL-15 remain open and each needs its focused test.
+<!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

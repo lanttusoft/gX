@@ -1836,6 +1836,8 @@ typedef gX_F32 (*gX_GUI_TextMeasureFn)(const gX_I8 *segment, gX_I0 *userData);
 extern gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
                                        gX_GUI_TextMeasureFn measure, gX_I0 *userData,
                                        gX_I8 *out, gX_U32 outSize);
+extern gX_I32 gX_GUI_Element_Text_Ellipsize(gX_I8 *text, gX_U32 capacity,
+                                            gX_I32 keep);
 static gX_F32 gX_Test_Wrap_Measure(const gX_I8 *segment, gX_I0 *userData) {
     (void)userData;
     gX_F32 w = 0.0f;
@@ -1888,6 +1890,71 @@ static gX_I32 gX_Tests_Wrap(gX_I0) {
     in = "abcdefghij";
     gX_GUI_Element_Text_Wrap(in, 200.0f, gX_Test_Wrap_Measure, NULL, out, 6);
     if (strlen(out) >= 6 || out[5] != '\0') { gX_TraceLog(gX_LOG_INFO, "WRAP 8 (cap) FAIL: got [%s]", out); errors++; }
+
+    //[ai: idea=GX-I326, reason="LL-01 wrap/ellipsis terminator and capacity canaries"]
+    out[0] = 'X';
+    if (gX_GUI_Element_Text_Wrap("ab", 200.0f, gX_Test_Wrap_Measure,
+            NULL, out, 1) != 0 || out[0] != '\0') {
+        gX_TraceLog(gX_LOG_INFO, "WRAP LL01a FAIL: cap1"); errors++;
+    }
+    memset(out, 0x5A, sizeof(out));
+    gX_I32 nnewline = gX_GUI_Element_Text_Wrap("ab\ncd", 200.0f,
+        gX_Test_Wrap_Measure, NULL, out, 4);
+    if (nnewline != 3 || strcmp(out, "ab\n") != 0
+        || (gX_U8)out[4] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "WRAP LL01b FAIL: newline cap"); errors++;
+    }
+    {
+        const gX_I8 *multi = "\xe4\xbd\xa0\xe5\xa5\xbd\nab\ncd ef";
+        gX_I8 guard[32];
+        gX_I1 boundsOk = true;
+        for (gX_U32 cap = 1; cap <= 8 && boundsOk; cap++) {
+            memset(guard, 0x5A, sizeof(guard));
+            gX_I8 *slot = guard + 8;
+            gX_I32 n = gX_GUI_Element_Text_Wrap(multi, 16.0f,
+                gX_Test_Wrap_Measure, NULL, slot, cap);
+            if (n < 0 || (gX_U32)n >= cap
+                || memchr(slot, '\0', cap) == NULL || slot[n] != '\0') {
+                boundsOk = false;
+                break;
+            }
+            for (gX_U32 bi = 0; bi < 8; bi++)
+                if ((gX_U8)guard[bi] != 0x5A) boundsOk = false;
+            for (gX_U32 ai = 8 + cap; ai < sizeof(guard); ai++)
+                if ((gX_U8)guard[ai] != 0x5A) boundsOk = false;
+        }
+        if (!boundsOk) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LL01c FAIL: CJK/newline caps"); errors++;
+        }
+        gX_I8 longIn[gX_GUI_ELEMENT_TEXT_MAX];
+        for (gX_U32 i = 0; i + 1 < sizeof(longIn); i++)
+            longIn[i] = (i % 17 == 16) ? '\n' : 'a';
+        longIn[sizeof(longIn) - 1] = '\0';
+        memset(guard, 0x5A, sizeof(guard));
+        gX_I32 longN = gX_GUI_Element_Text_Wrap(longIn, 40.0f,
+            gX_Test_Wrap_Measure, NULL, guard + 4, 24);
+        if (longN < 0 || longN >= 24
+            || memchr(guard + 4, '\0', 24) == NULL
+            || (gX_U8)guard[3] != 0x5A || (gX_U8)guard[28] != 0x5A) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LL01d FAIL: 255-byte lines"); errors++;
+        }
+    }
+    {
+        gX_I8 ell[16];
+        memset(ell, 'Z', sizeof(ell));
+        if (gX_GUI_Element_Text_Ellipsize(ell, 3, 1) != 0
+            || ell[0] != 'Z') {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LL01e FAIL: ellipsis cap<4"); errors++;
+        }
+        memset(ell, 'Z', sizeof(ell));
+        memcpy(ell + 1, "abcdef", 7);
+        ell[7] = 'Z';
+        if (gX_GUI_Element_Text_Ellipsize(ell + 1, 6, 99) != 5
+            || strcmp(ell + 1, "ab...") != 0
+            || ell[0] != 'Z' || ell[7] != 'Z') {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LL01f FAIL: ellipsis clamp"); errors++;
+        }
+    }
 
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI WRAP tests: all passed");
     return errors;
@@ -6419,7 +6486,19 @@ static gX_I32 gX_Tests_GUI_ScrollRegistry(gX_I0)
                 "GUI CORE SCROLL FAIL: cleared canvas kept drag state");
             errors++;
         }
+        gX_GUI_Test_ScrollListSeed(&canvases[0], &scroll0, 10, 2,
+            (gX_Rectangle){0, 0, 100, 100}, (gX_Rectangle){90, 0, 10, 20});
+        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: reseed failed");
+            errors++;
+        }
         gX_GUI_Canvas_Unload(&canvases[0]);
+        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: canvas unload kept registry entry");
+            errors++;
+        }
         gX_GUI_Canvas_Unload(&canvases[1]);
         gX_Heap_DeInit(&gui.canvases);
     }
@@ -8794,6 +8873,83 @@ static gX_I32 gX_Tests_GUI_GuiTesterWitness(gX_I0)
     gui.canvases = savedCanvases;
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "GUI GuiTester witness tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I326, reason="headless regressions for slider format safety and ScrollableList allocation-failure bounds"]
+static gX_I32 gX_Tests_GUI_LowLevelHighs(gX_I0)
+{
+    gX_I32 errors = 0;
+
+    // LL-02: label percents must stay literal while the value uses one numeric conversion.
+    {
+        gX_GUI_Canvas canvas = {0};
+        canvas.state.doNotLoadBuffer = 1;
+        if (gX_GUI_Canvas_Load(&canvas) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI LOW LEVEL HIGHS FAIL: slider canvas");
+            errors++;
+        } else {
+            canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gX_F32 value = 0.5f;
+            gX_GUI_Builder builder = gX_GUI_Builder_New(&canvas,
+                "FmtSlider", "slider format safety", 0);
+            gX_GUI_Builder_Widget_Slider(&builder, 0.5f, 0.5f, 2.0f, 0.4f,
+                (const gX_I8*)"100% %s %d", &value, 0.0f, 1.0f);
+            gX_GUI_Builder_Free(&builder);
+            gX_GUI_Element *slider = canvas.elements.amount > 0
+                ? &((gX_GUI_Element*)canvas.elements.data)[0] : NULL;
+            gX_GUI_Element_Text *label = slider
+                ? gX_GUI_Element_Text_Get(slider, 0) : NULL;
+            if (!slider || !label) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI LOW LEVEL HIGHS FAIL: slider elements missing");
+                errors++;
+            } else {
+                gX_GUI_Element_Update_Datas(slider);
+                if (strcmp((const char*)label->text, "100% %s %d: 0.500") != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI LOW LEVEL HIGHS FAIL: slider label format");
+                    errors++;
+                }
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+        }
+    }
+
+    // LL-04: composite ScrollableList construction must stop safely at element capacity.
+    {
+        static const gX_I8 items[] = "alpha\0beta\0gamma\0delta\0epsilon\0zeta\0eta\0theta\0";
+        for (gX_U32 slots = 1; slots <= 8; slots++) {
+            gX_GUI_Canvas canvas = {0};
+            canvas.state.doNotLoadBuffer = 1;
+            if (gX_GUI_Canvas_Load(&canvas) != 0) {
+                errors++;
+                break;
+            }
+            canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gX_Heap_SetMax(&canvas.elements, slots);
+            gX_I32 sel = 0, off = 0;
+            gX_GUI_Builder builder = gX_GUI_Builder_New(&canvas,
+                "CapList", "scroll list capacity", 0);
+            gX_GUI_Builder_Widget_ScrollableList(&builder, 1.0f, 1.0f,
+                2.0f, 1.8f, items, 8, &sel, &off);
+            gX_GUI_Builder_Free(&builder);
+            if (canvas.elements.amount > slots) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI LOW LEVEL HIGHS FAIL: scroll list exceeded slots");
+                errors++;
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+            if (gX_GUI_Test_ScrollListCountForCanvas(&canvas) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI LOW LEVEL HIGHS FAIL: unloaded scroll registry");
+                errors++;
+            }
+        }
+    }
+
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI low-level High tests: all passed");
     return errors;
 }
 
@@ -12227,6 +12383,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_SpacingRhythm();
     errors += gX_Tests_GUI_RegistryHardening();
     errors += gX_Tests_GUI_GuiTesterWitness();
+    errors += gX_Tests_GUI_LowLevelHighs();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();

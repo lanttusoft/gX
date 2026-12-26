@@ -8,6 +8,14 @@ changed by the reviewer. All triggers below are source-derived and await
 runtime reproduction. Severity ordering: **4 High, 9 Medium, 2 Low; no Critical
 finding established.**
 
+**Remediation:** High findings LL-01–LL-04 are fixed on stacked branch
+`fix/gui-low-level-highs` (GX-I326, pending publish): bounded wrap/ellipsis
+terminators, escaped literal slider labels with a single numeric conversion,
+scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
+ScrollableList construction when element allocation fails. Medium LL-05–LL-13
+and Low LL-14–LL-15 remain open in the GX-I325 queue.
+<!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
+
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
 rebuilds, Settings/bind/save/reset integration, gallery and title routes,
@@ -15,7 +23,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 
 ## 1. High findings
 
-### LL-01 — Wrapped and ellipsized text can lose its terminator or overflow
+### LL-01 — Wrapped and ellipsized text can lose its terminator or overflow (fixed GX-I326)
 
 - **Evidence:** `src/gui/element/text.c:107–115,176–178,208,340–357`
 - **Mechanism:** Newline insertion overwrites the existing terminator before
@@ -28,7 +36,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** ASan/canary-backed wrap tests with capacities 1–8, explicit
   newlines, CJK and 255-byte multi-line inputs.
 
-### LL-02 — Slider labels are interpolated as variadic format strings
+### LL-02 — Slider labels are interpolated as variadic format strings (fixed GX-I326)
 
 - **Evidence:** `src/gui/builder_widgets.c:485–492`;
   `src/gui/element/data.c:343–346`;
@@ -44,7 +52,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Slider labels containing `%s`/`%d`-looking text, percent signs
   and maximum-length labels; verify rendered text and no format warnings.
 
-### LL-03 — Scroll-list registry outlives canvas destruction
+### LL-03 — Scroll-list registry outlives canvas destruction (fixed GX-I326)
 
 - **Evidence:** `src/gui/gui.c:1020–1026,936–945`; `src/gui/canvas.c:128–166`;
   `src/gui/builder_widgets.c:59–64,1175–1203`
@@ -57,7 +65,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Register a list, unload its canvas, reuse the slot for
   unrelated content, inject wheel input and assert no old entry survives.
 
-### LL-04 — Composite ScrollableList construction dereferences NULL on allocation failure
+### LL-04 — Composite ScrollableList construction dereferences NULL on allocation failure (fixed GX-I326)
 
 - **Evidence:** `src/gui/builder.c:154–158`;
   `src/gui/builder_widgets.c:1014–1016,1058–1063,1068–1070,1092–1096,1101–1103`

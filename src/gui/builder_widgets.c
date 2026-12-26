@@ -483,10 +483,24 @@ gX_I0 gX_GUI_Builder_Widget_Slider(gX_GUI_Builder *b,
             data->potentio.enableX = true; data->potentio.limit = true;
             data->executeAnyway = true;
             data->dst.textIndex = 0; data->dst.textUse = true; data->dst.textArraySize = 1;
-            //build format string: "label: %.3f" or just "%.3f"
-            //use strcpy/snprintf with %s to pass the literal "%.3f" — NOT as a format argument
+            //[ai: idea=GX-I326, reason="escape literal label percents so the label is never a variadic format string"]
             if (label && label[0]) {
-                snprintf(data->format, gX_GUI_ELEMENT_FORMAT_MAX, "%s: %s", label, gX_GUI_BUILDER_WIDGET_SLIDER_FORMAT);
+                gX_U32 fi = 0;
+                const gX_U32 fmax = gX_GUI_ELEMENT_FORMAT_MAX;
+                for (const gX_I8 *lp = label; *lp; lp++) {
+                    if (*lp == '%') {
+                        if (fi + 2 >= fmax) break;
+                        data->format[fi++] = '%';
+                        data->format[fi++] = '%';
+                        continue;
+                    }
+                    if (fi + 1 >= fmax) break;
+                    data->format[fi++] = *lp;
+                }
+                const gX_I8 *suffix = ": " gX_GUI_BUILDER_WIDGET_SLIDER_FORMAT;
+                for (const gX_I8 *sp = suffix; *sp && fi + 1 < fmax; sp++)
+                    data->format[fi++] = *sp;
+                data->format[fi] = '\0';
             } else {
                 strcpy(data->format, gX_GUI_BUILDER_WIDGET_SLIDER_FORMAT);
             }
@@ -1011,7 +1025,9 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
         gX_F32 iy = gridY + (gX_F32)i * itemH;
         gX_I1 isSelected = (itemIdx == *selectedIndex);
 
+            //[ai: idea=GX-I326, reason="composite ScrollableList construction stops safely when any element/text allocation fails"]
             gX_GUI_Builder_Element_Begin(b);
+            if (!b->currentElement) return;
                 b->currentElement->type = gX_GUI_ELEMENT_TYPE_BUTTON;
                 gX_GUI_Builder_RectGrid(b, gridX, iy, listW, itemH);
                 if (isSelected) {
@@ -1056,6 +1072,7 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
         //buffer-space thumb rect; the element is re-seeked by slot because a
         //later element addition can reallocate the canvas element heap.
         gX_GUI_Builder_Element_Begin(b);
+        if (!b->currentElement) return;
             b->currentElement->type = gX_GUI_ELEMENT_TYPE_PANEL;
             gX_GUI_Builder_RectGrid(b, gridX + listW, gridY, scrollbarW, gridH);
             gX_GUI_Builder_ColorV(b, gui.style.scrollbarTrack);
@@ -1066,6 +1083,7 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
         //up arrow
         {
             gX_GUI_Builder_Element_Begin(b);
+            if (!b->currentElement) return;
                 b->currentElement->type = gX_GUI_ELEMENT_TYPE_BUTTON;
                 gX_GUI_Builder_RectGrid(b, gridX + listW, gridY, scrollbarW, 0.4f);
                 gX_GUI_Builder_ColorV(b, gui.style.scrollbarArrow);
@@ -1090,6 +1108,7 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
 
         //thumb (dragged via the list registry — hit-tested by rect)
         gX_GUI_Builder_Element_Begin(b);
+        if (!b->currentElement) return;
             b->currentElement->type = gX_GUI_ELEMENT_TYPE_PANEL;
             gX_GUI_Builder_RectGrid(b, gridX + listW, thumbY, scrollbarW, thumbH);
             gX_GUI_Builder_ColorV(b, gui.style.scrollbarThumb);
@@ -1099,6 +1118,7 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
         //down arrow
         {
             gX_GUI_Builder_Element_Begin(b);
+            if (!b->currentElement) return;
                 b->currentElement->type = gX_GUI_ELEMENT_TYPE_BUTTON;
                 gX_GUI_Builder_RectGrid(b, gridX + listW, gridY + gridH - 0.4f, scrollbarW, 0.4f);
                 gX_GUI_Builder_ColorV(b, gui.style.scrollbarArrow);

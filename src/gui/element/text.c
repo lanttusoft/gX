@@ -104,13 +104,19 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
     const gX_I8 *ws = NULL;
 
     //opencode: emit the accumulated line (drops pending trailing whitespace)
+    //[ai: idea=GX-I326, reason="reserve the trailing terminator before newline/copy emission"]
     #define GX_WRAP_EMIT_LINE() do { \
         line[lineLen] = '\0'; \
-        if (outLen > 0) { out[outLen++] = '\n'; if (outLen >= outSize - 1) goto gx_wrap_done; } \
+        if (outLen > 0) { \
+            if (outLen + 1 >= outSize) goto gx_wrap_done; \
+            out[outLen++] = '\n'; \
+        } \
         { gX_U32 cpl = lineLen; \
-          if (cpl > outSize - outLen - 1) cpl = outSize - outLen - 1; \
-          if (cpl > 0) memcpy(out + outLen, line, cpl); \
-          outLen += cpl; \
+          if (outLen < outSize - 1) { \
+              if (cpl > outSize - outLen - 1) cpl = outSize - outLen - 1; \
+              if (cpl > 0) memcpy(out + outLen, line, cpl); \
+              outLen += cpl; \
+          } \
           out[outLen] = '\0'; } \
         lineLen = 0; \
     } while (0)
@@ -176,6 +182,16 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
     GX_WRAP_EMIT_LINE();
 gx_wrap_done:
     return (gX_I32)outLen;
+}
+
+//[ai: idea=GX-I326, reason="capacity-bounded ellipsis for wrapped-line truncation"]
+gX_I32 gX_GUI_Element_Text_Ellipsize(gX_I8 *text, gX_U32 capacity, gX_I32 keep) {
+    if (!text || capacity < 4) return 0;
+    if (keep < 0) keep = 0;
+    if ((gX_U32)keep > capacity - 4) keep = (gX_I32)(capacity - 4);
+    text[keep] = '\0';
+    memcpy(text + keep, "...", 4);
+    return keep + 3;
 }
 
 //opencode: v0.6.0 — font-backed wrap entry for the draw path
@@ -348,14 +364,16 @@ static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
                 gX_F32 avgCharW = (llen > 0) ? lastLen.x / (gX_F32)llen : 1.0f;
                 gX_I32 maxChars = (gX_I32)((p.rect.width - 8.0f) / avgCharW);
                 if (maxChars < 1) maxChars = 1;
-                if (maxChars > (gX_I32)llen - 3) maxChars = (gX_I32)llen - 3;
+                if ((gX_I32)llen > 3 && maxChars > (gX_I32)llen - 3)
+                    maxChars = (gX_I32)llen - 3;
                 if (maxChars < 0) maxChars = 0;
-                gX_I8 *dst = (gX_I8*)lastLine;
-                strncpy(dst, lastLine, (gX_U32)maxChars);
-                dst[maxChars] = '\0';
-                strcat(dst, "...");
-                p.truncated = true;
-                p.measure = gX_RawString_Measure(drawText, p.font, p.fontsize, p.spacing);
+                gX_U32 cap = (gX_U32)((p.drawBuf + sizeof(p.drawBuf))
+                    - (gX_I8*)lastLine);
+                if (gX_GUI_Element_Text_Ellipsize((gX_I8*)lastLine, cap,
+                        maxChars) > 0) {
+                    p.truncated = true;
+                    p.measure = gX_RawString_Measure(drawText, p.font, p.fontsize, p.spacing);
+                }
             }
         }
         p.textFromBuf = (drawText == p.drawBuf);

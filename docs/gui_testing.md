@@ -69,6 +69,10 @@ verification ideas (slider min/mid/max captures, wrap boundary fuzzing, slider
 format-string checks, rebuild-stable scroll drag, canvas-local slider mapping,
 UTF-8 navigation, stale external-buffer commit, direct-edit dirty tracking and
 focus admission); they are triage inputs until the corresponding tests land.
+Headless `GUI low-level High tests` and `GUI WRAP tests` now cover
+capacity-bounded wrap/ellipsis canaries, literal-percent slider labels,
+scroll-registry invalidation on canvas unload and ScrollableList
+element-capacity failure (GX-I326). <!-- [ai: idea=GX-I326, reason="document High LL-01..LL-04 tests"] -->
 
 ## Snapshot and theme round-trips
 
