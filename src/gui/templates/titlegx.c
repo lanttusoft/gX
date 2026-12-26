@@ -59,6 +59,13 @@
 
 static gX_I32 titleView = TITLEGX_VIEW_MENU;
 static gX_I1 s_consoleBootApplied = 0;
+//[ai: idea=GX-I331, reason="remember EXTRAS card slots so gallery close restores focus after title rebuild"]
+static gX_I32 s_titleToolCardSlots[12];
+
+gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which) {
+    if (which < 0 || which >= 12) return -1;
+    return s_titleToolCardSlots[which];
+}
 
 //opencode: v0.2.0-pre8 — menu density variants per frontend_iteration1.png:
 //   FULL = continue/new/load/settings/demos/extras/quit,
@@ -692,6 +699,8 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                 gX_F32 tx = (tools[ti].col == 0) ? 1.25f : 4.15f;
                 gX_F32 ty = 1.55f + tools[ti].row * 0.86f;
                 gX_GUI_Builder_Element_Begin(&b);
+                    s_titleToolCardSlots[ti] =
+                        b.currentElement ? b.elementIndex : -1;
                     gX_GUI_Builder_RectGrid(&b, tx, ty, 2.6f, 0.74f);
                     gX_GUI_Builder_ColorV(&b, gui.style.title2.saveSlotBg);
                     gX_GUI_Element_Template_Button(b.currentElement);

@@ -32,14 +32,21 @@ is fixed by moving both GuiEditor sidebars to the opaque paired
 `surfaceSunken` token so title controls no longer bleed through, and R10/T18 by
 sharing `TITLEGX_VIEW_*` ids in `binding.h`, routing title navigation through
 one focus/view/refresh helper, and storing extras tool callbacks beside their
-card metadata. R5 and R6/T12 remain open.
+card metadata. R6/T12 remained open.
 <!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata remediation on branch"] -->
 On stacked branch `fix/gui-message-layout` (GX-I330, pending publish), R5 is
 fixed by top-anchoring a compact toast over a subtle backdrop dim, sizing its
 height from actual wrapped-line analysis (with an estimate fallback when font
 metrics are unavailable) so explicit newlines and narrow layouts stay covered
-while keeping the close column and text bounded. R6/T12 remains open.
+while keeping the close column and text bounded.
 <!-- [ai: idea=GX-I330, reason="record R5 Message anchoring/dim and actual-line height remediation on branch"] -->
+On stacked branch `fix/gui-lab-ownership` (GX-I331, pending publish), R6/T12 is
+fixed by routing tools gallery closure through the validated
+MaterialsLab/ShaderLab/ThemeLab owner, including ThemLab in that owner path,
+and restoring focus to the originating EXTRAS card slot after the title
+rebuild. All current-state audit items R1–R10 are now addressed on stacked
+branches pending publish.
+<!-- [ai: idea=GX-I331, reason="record R6/T12 gallery ownership and EXTRAS focus restore remediation on branch"] -->
 
 ## 1. Remediation verification
 
@@ -74,11 +81,12 @@ while keeping the close column and text bounded. R6/T12 remains open.
   pairing and overlay composition remain incomplete. Message now anchors a
   compact top toast over a backdrop dim with height from actual wrapped-line
   analysis (GX-I330), covering explicit newlines and narrow layouts.
-- **T12/T18:** Escape/East request deferred lab closure, but `tools.c:166–186`
-  retains an independent immediate teardown path and both clear focus without
-  explicitly restoring the originating EXTRAS card; numeric title view IDs and
-  callback dispatch were shared on `fix/gui-current-audit-polish` (GX-I329,
-  pending publish).
+- **T12/T18:** Escape/East request deferred lab closure, `tools.c` routes
+  gallery closure through the same validated MaterialsLab/ShaderLab/ThemeLab
+  owner, and both paths restore the originating EXTRAS card focus after the
+  title rebuild on `fix/gui-lab-ownership` (GX-I331, pending publish); numeric
+  title view IDs and callback dispatch were shared on
+  `fix/gui-current-audit-polish` (GX-I329, pending publish).
 
 ## 2. Prioritized findings
 

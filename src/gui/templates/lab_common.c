@@ -28,6 +28,7 @@
 #include "lab_common.h"
 
 #include "template_header.h"
+#include "../binding.h"
 #include "../style.h"
 
 gX_I0 gX_GUI_Template_Lab_Shadow(gX_GUI_Builder *b,
@@ -54,20 +55,10 @@ static gX_I1 gX_GUI_Template_LabClosePending = false;
 static gX_I32 gX_GUI_Template_LabCloseTemplate = gX_GUI_TEMPLATE_NULL;
 static gX_U32 gX_GUI_Template_LabCloseGeneration = 0;
 
-static gX_I32 gX_GUI_Template_LabActiveID(gX_I0) {
-    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
-    if (!canvas) return gX_GUI_TEMPLATE_NULL;
-    if (canvas->templateID != gX_GUI_TEMPLATE_MATERIALSLAB
-        && canvas->templateID != gX_GUI_TEMPLATE_SHADERLAB)
-        return gX_GUI_TEMPLATE_NULL;
-    return canvas->templateID;
-}
-
 gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
-    if (!canvas || templateID == gX_GUI_TEMPLATE_NULL) return false;
-    if (templateID != gX_GUI_TEMPLATE_MATERIALSLAB
-        && templateID != gX_GUI_TEMPLATE_SHADERLAB) return false;
+    if (!canvas || (gX_U32)(templateID - gX_GUI_TEMPLATE_THEMLAB) > 2u)
+        return false;
     if (canvas->templateID != templateID
         || gui.auditTemplateID != templateID) return false;
     gX_GUI_Template_LabClosePending = true;
@@ -77,9 +68,8 @@ gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID) {
 }
 
 gX_I1 gX_GUI_Template_Lab_RequestActiveClose(gX_I0) {
-    gX_I32 active = gX_GUI_Template_LabActiveID();
-    if (active == gX_GUI_TEMPLATE_NULL) return false;
-    return gX_GUI_Template_Lab_RequestClose(active);
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
+    return canvas ? gX_GUI_Template_Lab_RequestClose(canvas->templateID) : false;
 }
 
 gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
@@ -93,6 +83,8 @@ gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
     if (!canvas || canvas->templateID != templateID
         || canvas->buildGeneration != generation
         || gui.auditTemplateID != templateID) return;
+    extern gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
+    extern gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which);
     gui.auditTemplateID = -1;
     gX_GUI_Canvas_Clear(canvas);
     canvas->templateID = gX_GUI_TEMPLATE_NULL;
@@ -105,12 +97,21 @@ gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
     //[ai: idea=GX-I307, reason="rebuild the title through its owner path even when a CLI-opened lab replaced the initial build"]
     gX_GUI_AddMake(gX_GUI_TEMPLATE_TITLEGX, 0);
     gX_GUI_Focus_Clear();
+    //[ai: idea=GX-I331, reason="closing a gallery returns focus to its originating EXTRAS card after title rebuild"]
+    if (gX_GUI_Template_TitleGX_GetView() == TITLEGX_VIEW_EXTRAS) {
+        gX_I32 which = templateID == gX_GUI_TEMPLATE_THEMLAB ? 2
+            : (templateID == gX_GUI_TEMPLATE_MATERIALSLAB ? 4 : 5);
+        gui.focusRestoreCanvasID = 0;
+        gui.focusRestoreElementID =
+            gX_GUI_Template_TitleGX_ExtrasCardSlot(which);
+    }
 }
 
 gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg) {
     gX_I32 requested = (gX_I32)(gX_U64)(uintptr_t)arg;
-    gX_I32 active = gX_GUI_Template_LabActiveID();
-    if (active == gX_GUI_TEMPLATE_NULL) return;
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
+    if (!canvas) return;
+    gX_I32 active = canvas->templateID;
     if (requested != gX_GUI_TEMPLATE_NULL && requested != active) return;
     (void)gX_GUI_Template_Lab_RequestClose(active);
 }

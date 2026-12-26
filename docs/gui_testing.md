@@ -97,6 +97,11 @@ Headless `GUI overlay composition tests` now cover Message's top-anchored
 compact panel, backdrop dim ordering, actual/newline wrapped-height growth and
 existing close-gutter/wrapping bounds (R5, GX-I330).
 <!-- [ai: idea=GX-I330, reason="document R5 Message layout tests"] -->
+Headless `GUI lab ownership tests` cover validated tools/runtime gallery
+closure for MaterialsLab, ShaderLab and ThemeLab, stale generation handling via
+the owner, EXTRAS card slot metadata and focus restoration after the title
+rebuild (R6/T12, GX-I331).
+<!-- [ai: idea=GX-I331, reason="document R6/T12 gallery ownership/focus tests"] -->
 
 ## Snapshot and theme round-trips
 

@@ -47,6 +47,7 @@
 #include "../gui/element/element.h"
 #include "../gui/element/struct.h"
 #include "../gui/style.h"
+#include "../gui/templates/lab_common.h"
 #include "../common/enum.h"
 #include "../common/log.h"
 
@@ -164,25 +165,9 @@ static gX_I0 tools_lab_show(gX_I32 templateID) {
 }
 
 static gX_I0 tools_lab_hide(gX_I32 templateID) {
-    gX_TraceLog(gX_LOG_INFO,
-        "EDITOR_SYSTEM: lab hide template=%d active=%d",
-        templateID, gui.auditTemplateID);
-    if (gui.auditTemplateID == templateID) gui.auditTemplateID = -1;
-    gX_GUI_Canvas *lab = gX_GUI_Canvas_FromIndex(2);
-    if (lab) {
-        gX_GUI_Canvas_Clear(lab);
-        lab->templateID = gX_GUI_TEMPLATE_NULL;
-    }
-    if (gui.canvases.meta) {
-        gui.canvases.meta[2].UPDATE = false;
-        gui.canvases.meta[2].DRAW = false;
-    }
-    gX_GUI_Canvas *title = gX_GUI_Canvas_FromIndex(0);
-    if (title) title->refresh = true;
-    //ai: rebuild the title after hiding a lab; keeping the cleared lab canvas
-    //   visible left the next frame without the title elements.
-    gX_GUI_AddMake(gX_GUI_TEMPLATE_TITLEGX, 0);
-    gX_GUI_Focus_Clear();
+    //[ai: idea=GX-I331, reason="tools closure routes through the validated lab owner and its focus-restoring teardown"]
+    if (gX_GUI_Template_Lab_RequestClose(templateID))
+        gX_GUI_Template_Lab_FlushPending();
 }
 
 static gX_I0 tools_host_open(gX_I0) {
@@ -812,10 +797,9 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     //ai: v0.44.1 — close the paired Theme Lab and any active GUI lab before
     //   flags reset, otherwise the preview canvas stays visible.
     tools_close_theme_runtime();
-    if (gui.auditTemplateID == gX_GUI_TEMPLATE_MATERIALSLAB
-        || gui.auditTemplateID == gX_GUI_TEMPLATE_SHADERLAB) {
+    if (gui.auditTemplateID >= gX_GUI_TEMPLATE_THEMLAB
+        && gui.auditTemplateID <= gX_GUI_TEMPLATE_SHADERLAB)
         tools_lab_hide(gui.auditTemplateID);
-    }
     gX_EditorModal_Close((const gX_I8 *)"gfx.close");
     gX_Tools_Editor_ClearEditLock();
     gX_Tools_Editor_SoloRestore();

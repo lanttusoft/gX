@@ -232,7 +232,10 @@ their canvas (LL-03).
   competing title/menu controls quiet (R5, GX-I330). Toast replacement
   refreshes visible text.
 - All overlays share one close-glyph box/optical center and clear
-  Escape/East/Close routing and return focus.
+  Escape/East/Close routing and return focus. Gallery close (Back, Escape/East
+  or tools closure) routes through the validated MaterialsLab/ShaderLab/ThemeLab
+  owner and restores the originating EXTRAS card focus after the title rebuild
+  (GX-I331).
 
 ### 6.7 Binding rows
 
@@ -342,10 +345,13 @@ live `gui_interaction_check` rows) for every invariant they claim.
    `fix/gui-message-layout` (GX-I330, pending publish).
 4. **Ownership/navigation:** title view IDs, navigation helper and extras tool
    callback metadata were shared on `fix/gui-current-audit-polish` (GX-I329,
-   pending publish); unify gallery close/return-focus paths (R6/T12) remain
-   open.
+   pending publish); gallery close ownership for MaterialsLab, ShaderLab and
+   ThemeLab plus EXTRAS card focus restoration landed on `fix/gui-lab-ownership`
+   (GX-I331, pending publish). All current-state audit R1–R10 items are
+   implemented on stacked branches pending owner publish approval.
 <!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata progress in canon gaps"] -->
 <!-- [ai: idea=GX-I330, reason="record R5 Message anchoring/dim and actual-line height in canon gaps"] -->
+<!-- [ai: idea=GX-I331, reason="record R6/T12 gallery ownership and EXTRAS focus restore in canon gaps"] -->
 5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
    branch `fix/gui-low-level-highs` (GX-I326, pending publish), Low LL-15 is
    fixed on `fix/gui-audit-polish` (GX-I327, pending publish), and Medium

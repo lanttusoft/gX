@@ -186,6 +186,8 @@ extern gX_U32 gX_GUI_Test_RendererDirectOrder(gX_U32 *order, gX_U32 maxOrder);
 #endif
 //[ai: idea=GX-I307] headless controls for template safety (deferred lab close and slider resolver).
 extern gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
+extern gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID);
+extern gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which);
 extern gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
 extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
@@ -10014,6 +10016,175 @@ static gX_I32 gX_Tests_GUI_CurrentAuditPolish(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I331, reason="headless regressions for validated gallery closure, THEMLAB ownership and EXTRAS card focus restoration"]
+static gX_I32 gX_Tests_GUI_LabOwnership(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedAudit = gui.auditTemplateID;
+    gX_I32 savedView = gX_GUI_Template_TitleGX_GetView();
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedMake = gui.make;
+    gX_U32 savedMakeAmount = gui.makeAmount;
+    gX_I8 savedMakeToken[sizeof(gui.makeToken)];
+    gX_I8 savedCanvasToken[sizeof(gui.canvasToken)];
+    gX_Input savedInput = input;
+    gX_I32 savedScene = maindata.masterIndex;
+    memcpy(savedMakeToken, gui.makeToken, sizeof(gui.makeToken));
+    memcpy(savedCanvasToken, gui.canvasToken, sizeof(gui.canvasToken));
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "LAB OWNERSHIP FAIL: canvas setup");
+        errors++;
+    } else {
+        static const gX_I32 labIDs[3] = {
+            gX_GUI_TEMPLATE_MATERIALSLAB, gX_GUI_TEMPLATE_SHADERLAB,
+            gX_GUI_TEMPLATE_THEMLAB
+        };
+        static const gX_I32 expectedWhich[3] = { 4, 5, 2 };
+        static const gX_I8 *expectedLabels[3] = {
+            "MATERIAL LAB", "SHADER LAB", "THEME LAB"
+        };
+        gX_I32 expectedSlots[3] = { -1, -1, -1 };
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        for (gX_U32 i = 0; i < 3; i++)
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        gX_GUI_Template_TitleGX_SetView(TITLEGX_VIEW_EXTRAS);
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_TITLEGX, 0) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "LAB OWNERSHIP FAIL: title extras build");
+            errors++;
+        } else {
+            gX_GUI_Element *elements =
+                (gX_GUI_Element*)canvases[0].elements.data;
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Element *card = gX_Test_FindTextElement(&canvases[0],
+                    expectedLabels[i], false);
+                expectedSlots[i] = card
+                    ? (gX_I32)(card - elements) : -1;
+                if (!card || expectedSlots[i] < 0
+                    || gX_GUI_Template_TitleGX_ExtrasCardSlot(
+                        expectedWhich[i]) != expectedSlots[i]) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAB OWNERSHIP FAIL: extras slot %d found %d slot=%d",
+                        i, expectedSlots[i],
+                        gX_GUI_Template_TitleGX_ExtrasCardSlot(
+                            expectedWhich[i]));
+                    errors++;
+                }
+            }
+            for (gX_I32 i = 0; i < 3; i++) {
+                gX_GUI_Canvas *lab = &canvases[2];
+                gX_GUI_Canvas_Clear(lab);
+                lab->templateID = gX_GUI_TEMPLATE_NULL;
+                gui.canvases.meta[2].UPDATE = true;
+                gui.canvases.meta[2].DRAW = true;
+                gui.auditTemplateID = labIDs[i];
+                gui.focusCanvasID = 2;
+                gui.focusElementID = 0;
+                gui.focusRestoreCanvasID = -1;
+                gui.focusRestoreElementID = -1;
+                canvases[0].refresh = false;
+                if (gX_GUI_Template_Dispatch(labIDs[i], 2) != 0
+                    || lab->templateID != labIDs[i]) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAB OWNERSHIP FAIL: lab %d build", labIDs[i]);
+                    errors++;
+                    continue;
+                }
+                if (i == 0) {
+                    gX_Tools_Close_Runtime();
+                } else if (i == 1) {
+                    if (!gX_GUI_Template_Lab_RequestClose(labIDs[i]))
+                        errors++;
+                    gX_GUI_Template_Lab_FlushPending();
+                } else {
+                    gX_GUI_Template_Lab_Back(0);
+                    gX_GUI_Template_Lab_FlushPending();
+                }
+                if (lab->templateID != gX_GUI_TEMPLATE_NULL
+                    || gX_Test_CanvasLiveElements(lab) != 0
+                    || gui.auditTemplateID != -1
+                    || gui.canvases.meta[2].UPDATE
+                    || gui.canvases.meta[2].DRAW
+                    || !canvases[0].refresh
+                    || gui.focusRestoreCanvasID != 0
+                    || gui.focusRestoreElementID != expectedSlots[i]) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAB OWNERSHIP FAIL: closure/restore %d template=%d live=%u audit=%d upd=%d draw=%d refresh=%d restore=%d,%d",
+                        i, lab->templateID,
+                        gX_Test_CanvasLiveElements(lab), gui.auditTemplateID,
+                        gui.canvases.meta[2].UPDATE,
+                        gui.canvases.meta[2].DRAW, canvases[0].refresh,
+                        gui.focusRestoreCanvasID, gui.focusRestoreElementID);
+                    errors++;
+                    continue;
+                }
+                gX_GUI_Canvas_Clear(&canvases[0]);
+                canvases[0].templateID = gX_GUI_TEMPLATE_NULL;
+                gui.canvases.meta[0].UPDATE = true;
+                gui.canvases.meta[0].DRAW = true;
+                if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_TITLEGX, 0) != 0) {
+                    errors++;
+                    continue;
+                }
+                gX_GUI_Test_ApplyPendingFocus();
+                elements = (gX_GUI_Element*)canvases[0].elements.data;
+                gX_GUI_Element_Text *focusText =
+                    (gui.focusCanvasID == 0
+                        && (gX_U32)gui.focusElementID
+                            < canvases[0].elements.amount)
+                    ? gX_GUI_Element_Text_Get(
+                        &elements[gui.focusElementID], 0) : NULL;
+                if (gui.focusCanvasID != 0
+                    || gui.focusElementID != expectedSlots[i]
+                    || !focusText
+                    || strcmp((const char*)focusText->text,
+                        (const char*)expectedLabels[i]) != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAB OWNERSHIP FAIL: focus restore %d focus=%d,%d label=%s",
+                        i, gui.focusCanvasID, gui.focusElementID,
+                        focusText ? (const char*)focusText->text : "(none)");
+                    errors++;
+                }
+            }
+        }
+        for (gX_U32 i = 0; i < 3; i++)
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_GUI_Template_Lab_FlushPending();
+    gX_GUI_Template_TitleGX_SetView(savedView);
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.auditTemplateID = savedAudit;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.make = savedMake;
+    gui.makeAmount = savedMakeAmount;
+    memcpy(gui.makeToken, savedMakeToken, sizeof(gui.makeToken));
+    memcpy(gui.canvasToken, savedCanvasToken, sizeof(gui.canvasToken));
+    input = savedInput;
+    maindata.masterIndex = savedScene;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI lab ownership tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -13372,6 +13543,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_ElementGeneration();
     errors += gX_Tests_GUI_EditorIdentity();
     errors += gX_Tests_GUI_TemplateSafety();
+    errors += gX_Tests_GUI_LabOwnership();
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_GUI_EditorSync();
