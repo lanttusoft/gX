@@ -65,10 +65,19 @@ static gX_I1 gX_GUI_Widget_CanvasLive(const gX_GUI_Canvas *canvas)
 
 //opencode: v0.6.x — request a rebuild of the widget's canvas. Shared by the
 //   owner-scoped widget callbacks below.
+//[ai: idea=GX-I316, reason="in-place widget refresh preserves the focused control on the rebuilt canvas"]
 static gX_I0 gX_GUI_Widget_RequestRefresh(gX_GUI_Canvas *canvas)
 {
+    gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
     gui.refresh = 1;
-    if (gX_GUI_Widget_CanvasLive(canvas)) canvas->refresh = 1;
+    if (!gX_GUI_Widget_CanvasLive(canvas)) return;
+    canvas->refresh = 1;
+    if (base && gui.focusCanvasID >= 0 && gui.focusElementID >= 0
+        && (gX_U32)gui.focusCanvasID < gui.canvases.amount
+        && canvas == &base[gui.focusCanvasID]) {
+        gui.focusRestoreCanvasID = gui.focusCanvasID;
+        gui.focusRestoreElementID = gui.focusElementID;
+    }
 }
 
 //=============================================================================
@@ -1303,10 +1312,12 @@ gX_I1 gX_GUI_ScrollList_HandleNavKeys(gX_I1 up, gX_I1 down, gX_I1 pgup,
             ctx->totalItems, ctx->visibleItems);
     }
     if (*ctx->selectedPtr != oldSel || *ctx->scrollPtr != oldScroll) {
-        gui.refresh = 1;
-        if (gX_GUI_Widget_CanvasLive(ctx->canvas)) {
-            ctx->canvas->refresh = 1;
-        }
+        gX_I8 detail[64];
+        snprintf(detail, sizeof(detail), "selected=%d scroll=%d",
+            (int)*ctx->selectedPtr, (int)*ctx->scrollPtr);
+        gX_GUI_Trace_Event("list-select", gui.focusCanvasID,
+            gui.focusElementID, detail);
+        gX_GUI_Widget_RequestRefresh(ctx->canvas);
     }
     return true;
 }

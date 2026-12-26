@@ -303,11 +303,16 @@ editor dock's template text alignment on the logical viewport,
 ViewportGrid's camera labels/unavailable-tile identity, and the Settings
 lifecycle rows (`settings-reset-exit`, `settings-bind-capture`: reset refresh
 with unsaved-exit toast, plus Escape capture cancel/focus restore and
-replacement commit). The docked-text row samples the title control labels in
+replacement commit), plus the GuiEditor live-sync row (`guieditor-live-sync`:
+timer rebuilds changed readouts and restores focused slider across repeated
+keyboard edits) and directional-parity row (`gui-directional-parity`: D-pad
+slider adjustments match keyboard values and D-pad list navigation matches
+arrow selection). The docked-text row samples the title control labels in
 the captured editor-open viewport and checks their ink center/width against
 the trace rect at the docked scale.
 <!-- [ai: idea=GX-I313, reason="document the docked editor text alignment row"] -->
 <!-- [ai: idea=GX-I315, reason="document settings lifecycle interaction rows"] -->
+<!-- [ai: idea=GX-I316, reason="document editor live-sync and directional parity interaction rows"] -->
 
 `GX_GUI_TRACE=1` prints one structured line per event:
 
@@ -317,6 +322,10 @@ GUITRACE: title-view canvas=1 element=-1 detail=""
 GUITRACE: dialog-open canvas=8 element=-1 detail="Quit"
 GUITRACE: modal-close canvas=-1 element=0 detail=""
 ```
+
+Slider keyboard/pad adjustments also emit `slider-adjust` (`dir=`, `coarse=`,
+`value=`) and scroll-list selection moves emit `list-select` (`selected=`,
+`scroll=`) events for the parity gate.
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and

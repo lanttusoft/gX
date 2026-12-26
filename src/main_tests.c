@@ -190,6 +190,10 @@ extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
 //[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
 extern gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0);
+//[ai: idea=GX-I316] headless controls for GuiEditor sync focus retention and directional input parity.
+extern gX_I1 gX_GUI_Test_EditorSyncTick(gX_I0);
+extern gX_I0 gX_GUI_Test_KeyboardFocusUpdate(gX_I0);
+extern gX_I0 gX_GUI_Test_ApplyPendingFocus(gX_I0);
 
 //ai: bounded screen-color-code encoder/decoder and synthetic camera round trip.
 gX_I32 gX_Tests_ColorCode(gX_I0);
@@ -7615,6 +7619,417 @@ static gX_I32 gX_Tests_GUI_EditorList(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I316, reason="headless regressions for GuiEditor sync focus retention and D-pad directional parity"]
+static gX_I32 gX_Tests_GUI_EditorSync(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedRefresh = gui.refresh;
+    gX_I8 savedTarget[32] = {0};
+    const gX_I8 *savedTargetEnv = getenv("GX_GUI_EDITOR_TARGET");
+    if (savedTargetEnv)
+        snprintf((char*)savedTarget, sizeof(savedTarget), "%s",
+            (const char*)savedTargetEnv);
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "EDITOR SYNC FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas *target = &canvases[0];
+        gX_GUI_Canvas *editor = &canvases[2];
+        for (gX_U32 i = 0; i < 3; i++)
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        if (gX_GUI_Canvas_Add_Element(target) != 0
+            || gX_GUI_Canvas_Add_Element(target) != 1) errors++;
+        gX_GUI_Element *targetElements =
+            (gX_GUI_Element*)target->elements.data;
+        targetElements[0].rect = (gX_Rectangle){10, 20, 120, 40};
+        targetElements[1].rect = (gX_Rectangle){30, 60, 80, 30};
+        targetElements[0].type = gX_GUI_ELEMENT_TYPE_BUTTON;
+        targetElements[1].type = gX_GUI_ELEMENT_TYPE_BUTTON;
+        setenv("GX_GUI_EDITOR_TARGET", "0", 1);
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        gui.focusRestoreCanvasID = -1;
+        gui.focusRestoreElementID = -1;
+        gui.focusFirstPending = false;
+        gX_GUI_Editor_Selection_Set(0);
+        gui.canvases.meta[2].UPDATE = true;
+        gui.canvases.meta[2].DRAW = true;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "EDITOR SYNC FAIL: editor build");
+            errors++;
+        } else {
+            gX_GUI_Element *slider = gX_Test_FindSliderFor(editor,
+                &targetElements[0].rect.x);
+            gX_I32 sliderSlot = slider
+                ? (gX_I32)(slider - (gX_GUI_Element*)editor->elements.data)
+                : -1;
+            input = (gX_Input){0};
+            input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+            if (!slider || sliderSlot < 0
+                || !gX_GUI_Focus_Set(2, sliderSlot)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR SYNC FAIL: slider focus setup (%d)", sliderSlot);
+                errors++;
+            } else {
+                gX_I1 periodicRebuild = false;
+                gui.refresh = false;
+                editor->refresh = false;
+                for (gX_I32 tick = 0; tick < 3; tick++) {
+                    if (gX_GUI_Test_EditorSyncTick()) periodicRebuild = true;
+                }
+                if (periodicRebuild || gui.refresh || editor->refresh
+                    || gui.focusCanvasID != 2
+                    || gui.focusElementID != sliderSlot) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR SYNC FAIL: idle timer rebuilt or dropped focus");
+                    errors++;
+                }
+                targetElements[0].rect.x += 12.0f;
+                gui.refresh = false;
+                editor->refresh = false;
+                if (!gX_GUI_Test_EditorSyncTick() || !gui.refresh
+                    || !editor->refresh || gui.focusRestoreCanvasID != 2
+                    || gui.focusRestoreElementID != sliderSlot) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR SYNC FAIL: changed readout did not queue restore");
+                    errors++;
+                }
+                input.mouse.leftButton.DOWN = true;
+                targetElements[0].rect.x += 4.0f;
+                gui.refresh = false;
+                editor->refresh = false;
+                if (gX_GUI_Test_EditorSyncTick() || gui.refresh
+                    || editor->refresh) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR SYNC FAIL: drag-active refresh not suppressed");
+                    errors++;
+                }
+                input.mouse.leftButton.DOWN = false;
+                if (!gX_GUI_Test_EditorSyncTick()) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR SYNC FAIL: release did not defer changed refresh");
+                    errors++;
+                }
+                gX_GUI_Focus_Clear();
+                gX_GUI_Canvas_Clear(editor);
+                editor->templateID = gX_GUI_TEMPLATE_NULL;
+                gui.canvases.meta[2].UPDATE = true;
+                gui.canvases.meta[2].DRAW = true;
+                if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 2) != 0) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "EDITOR SYNC FAIL: rebuild dispatch failed");
+                    errors++;
+                } else {
+                    gX_GUI_Element *refocused = NULL;
+                    gX_GUI_Element_Data *rd = NULL;
+                    gui.focusFirstPending = false;
+                    gX_GUI_Test_ApplyPendingFocus();
+                    if (gui.focusCanvasID == 2 && gui.focusElementID >= 0
+                        && (gX_U32)gui.focusElementID < editor->elements.amount)
+                        refocused = &((gX_GUI_Element*)editor->elements.data)
+                            [gui.focusElementID];
+                    if (refocused)
+                        rd = gX_GUI_Element_Data_Get(refocused, 0);
+                    if (!refocused || gui.focusElementID != sliderSlot
+                        || refocused->type != gX_GUI_ELEMENT_TYPE_SLIDER || !rd
+                        || rd->dst.ptr != &targetElements[0].rect.x
+                        || strncmp((const char*)rd->format, "x: ", 3) != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR SYNC FAIL: focus did not return to same field");
+                        errors++;
+                    }
+                    gui.refresh = false;
+                    editor->refresh = false;
+                    if (gX_GUI_Test_EditorSyncTick() || gui.refresh
+                        || editor->refresh) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "EDITOR SYNC FAIL: snapshot not refreshed after rebuild");
+                        errors++;
+                    }
+                }
+            }
+        }
+        gX_GUI_Editor_Selection_Set(-1);
+        for (gX_U32 i = 0; i < 3; i++)
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    if (savedTargetEnv) setenv("GX_GUI_EDITOR_TARGET", (const char*)savedTarget, 1);
+    else unsetenv("GX_GUI_EDITOR_TARGET");
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.refresh = savedRefresh;
+    input = savedInput;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI editor sync tests: all passed");
+    return errors;
+}
+
+static gX_I32 gX_Test_ScrollSel = 0;
+static gX_I32 gX_Test_ScrollOff = 0;
+static const gX_I8 gX_Test_ListItems[] =
+    "alpha\0beta\0gamma\0delta\0epsilon\0zeta\0eta\0theta\0";
+
+static gX_I32 gX_Test_BuildScrollList(gX_I32 canvasIndex)
+{
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasIndex);
+    gX_GUI_Builder builder;
+    if (!canvas) return 1;
+    canvas->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+    builder = gX_GUI_Builder_New(canvas, "TestList", "test scroll list", 0);
+    gui.canvases.meta[canvasIndex].UPDATE = true;
+    gui.canvases.meta[canvasIndex].DRAW = true;
+    gX_GUI_Builder_Widget_ScrollableList(&builder, 1.0f, 1.0f, 2.0f, 2.0f,
+        gX_Test_ListItems, 8, &gX_Test_ScrollSel, &gX_Test_ScrollOff);
+    gX_GUI_Builder_Free(&builder);
+    return 0;
+}
+
+static gX_I32 gX_Tests_GUI_DirectionalParity(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedRefresh = gui.refresh;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_I1 savedNativeKeyboard = gui.nativeKeyboardAllowed;
+    gX_I1 savedToolsInput = gui.toolsInputCaptured;
+    gX_I32 savedModalCanvas = gui.modalCanvasID;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_F32 sliderValue = 5.0f;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 2);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "DIRECTIONAL PARITY FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas *c0 = &canvases[0];
+        gX_GUI_Canvas *c1 = &canvases[1];
+        gX_GUI_Builder builder;
+        gX_GUI_Element *slider;
+        gX_GUI_Element *other;
+        gX_I32 otherSlot;
+        c0->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        builder = gX_GUI_Builder_New(c0, "TestSlider", "test slider", 0);
+        gX_GUI_Builder_Widget_Slider(&builder, 0.5f, 0.5f, 2.0f, 0.4f,
+            "val", &sliderValue, 0.0f, 10.0f);
+        gX_GUI_Builder_Free(&builder);
+        otherSlot = gX_GUI_Canvas_Add_Element(c0);
+        if (otherSlot != 1) errors++;
+        slider = &((gX_GUI_Element*)c0->elements.data)[0];
+        other = &((gX_GUI_Element*)c0->elements.data)[otherSlot];
+        slider->visible = 1;
+        other->visible = 1;
+        other->type = gX_GUI_ELEMENT_TYPE_BUTTON;
+        other->rect = (gX_Rectangle){400, 50, 100, 30};
+        other->state.FOCUSABLE = true;
+        other->state.CLICKABLE_LEFT = true;
+        gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+        gX_Test_ScrollSel = 0;
+        gX_Test_ScrollOff = 0;
+        if (gX_Test_BuildScrollList(1) != 0) errors++;
+        gX_GUI_Element *row = gX_Test_FindTextElement(c1,
+            (const gX_I8*)"alpha", false);
+        gX_I32 rowSlot = row
+            ? (gX_I32)(row - (gX_GUI_Element*)c1->elements.data) : -1;
+        input = (gX_Input){0};
+        input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+        gui.focusEnabled = true;
+        gui.nativeKeyboardAllowed = true;
+        gui.toolsInputCaptured = false;
+        gui.modalCanvasID = -1;
+        gui.transition = (gX_GUI_Canvas_Transition){0};
+        gui.focusRestoreCanvasID = -1;
+        gui.focusRestoreElementID = -1;
+        gui.focusFirstPending = false;
+        gui.focusCanvasID = -1;
+        gui.focusElementID = -1;
+        if (!gX_GUI_Focus_Set(0, 0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "DIRECTIONAL PARITY FAIL: slider focus setup");
+            errors++;
+        } else {
+            input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_F32 afterKeyLeft = sliderValue;
+            input = (gX_Input){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_LEFT].PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_F32 afterPadLeft = sliderValue;
+            input = (gX_Input){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_RIGHT].PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_F32 afterPadRight = sliderValue;
+            input = (gX_Input){0};
+            input.keyboard.keys[gX_KEY_RIGHT].state.PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_F32 afterKeyRight = sliderValue;
+            input = (gX_Input){0};
+            input.keyboard.keys[gX_KEY_PAGE_UP].state.PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_F32 afterPageUp = sliderValue;
+            gX_F32 keyStep = afterKeyLeft - 5.0f;
+            gX_F32 padStep = afterPadLeft - afterKeyLeft;
+            if (fabsf(keyStep + 0.5f) > 0.001f
+                || fabsf(padStep - keyStep) > 0.001f
+                || fabsf(afterPadRight - afterPadLeft - 0.5f) > 0.001f
+                || fabsf(afterKeyRight - 5.0f) > 0.001f
+                || fabsf(afterPageUp - 7.0f) > 0.001f
+                || gui.focusCanvasID != 0 || gui.focusElementID != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: slider key/pad %f/%f/%f/%f/%f focus=%d,%d",
+                    (double)afterKeyLeft, (double)afterPadLeft,
+                    (double)afterPadRight, (double)afterKeyRight,
+                    (double)afterPageUp, gui.focusCanvasID, gui.focusElementID);
+                errors++;
+            }
+            input = (gX_Input){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_UP].PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            if (fabsf(sliderValue - afterPageUp) > 0.001f
+                || (gui.focusCanvasID == 0 && gui.focusElementID == 0)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: pad up did not leave slider focus");
+                errors++;
+            }
+        }
+        if (rowSlot < 0 || !gX_GUI_Focus_Set(1, rowSlot)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "DIRECTIONAL PARITY FAIL: scroll row focus setup (%d)", rowSlot);
+            errors++;
+        } else {
+            input = (gX_Input){0};
+            input.keyboard.keys[gX_KEY_DOWN].state.PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            if (gX_Test_ScrollSel != 1 || !c1->refresh || !gui.refresh
+                || gui.focusRestoreCanvasID != 1
+                || gui.focusRestoreElementID != rowSlot
+                || gui.focusCanvasID != 1 || gui.focusElementID != rowSlot) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: keyboard list nav (%d refresh=%d restore=%d,%d)",
+                    gX_Test_ScrollSel, c1->refresh,
+                    gui.focusRestoreCanvasID, gui.focusRestoreElementID);
+                errors++;
+            }
+            gui.refresh = false;
+            c1->refresh = false;
+            gX_GUI_Focus_Clear();
+            gX_GUI_Canvas_Clear(c1);
+            c1->templateID = gX_GUI_TEMPLATE_NULL;
+            if (gX_Test_BuildScrollList(1) != 0) errors++;
+            gX_GUI_Test_ApplyPendingFocus();
+            if (gui.focusCanvasID != 1 || gui.focusElementID != rowSlot) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: list focus not restored after rebuild");
+                errors++;
+            }
+            gui.focusRestoreCanvasID = -1;
+            gui.focusRestoreElementID = -1;
+            input = (gX_Input){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_DOWN].PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            if (gX_Test_ScrollSel != 2 || !c1->refresh || !gui.refresh
+                || gui.focusRestoreCanvasID != 1
+                || gui.focusRestoreElementID != rowSlot
+                || gui.focusCanvasID != 1 || gui.focusElementID != rowSlot) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: pad list nav (%d restore=%d,%d focus=%d,%d)",
+                    gX_Test_ScrollSel, gui.focusRestoreCanvasID,
+                    gui.focusRestoreElementID, gui.focusCanvasID,
+                    gui.focusElementID);
+                errors++;
+            }
+            gui.refresh = false;
+            c1->refresh = false;
+            gX_GUI_Focus_Clear();
+            gX_GUI_Canvas_Clear(c1);
+            c1->templateID = gX_GUI_TEMPLATE_NULL;
+            if (gX_Test_BuildScrollList(1) != 0) errors++;
+            gX_GUI_Test_ApplyPendingFocus();
+            gui.focusRestoreCanvasID = -1;
+            gui.focusRestoreElementID = -1;
+            input = (gX_Input){0};
+            input.keyboard.keys[gX_KEY_UP].state.PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            gX_I32 afterKeyUp = gX_Test_ScrollSel;
+            gui.focusRestoreCanvasID = -1;
+            gui.focusRestoreElementID = -1;
+            if (gui.focusCanvasID != 1 || gui.focusElementID != rowSlot) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: focus lost before pad up");
+                errors++;
+            }
+            input = (gX_Input){0};
+            input.gamepad[0].available = true;
+            input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_UP].PRESSED = true;
+            gX_GUI_Test_KeyboardFocusUpdate();
+            if (afterKeyUp != 1 || gX_Test_ScrollSel != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "DIRECTIONAL PARITY FAIL: list up key=%d pad=%d",
+                    afterKeyUp, gX_Test_ScrollSel);
+                errors++;
+            }
+        }
+        for (gX_U32 i = 0; i < 2; i++)
+            gX_GUI_Canvas_Unload(&canvases[i]);
+        gX_Heap_DeInit(&gui.canvases);
+        gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+    }
+    gX_Test_ScrollSel = 0;
+    gX_Test_ScrollOff = 0;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.refresh = savedRefresh;
+    gui.focusEnabled = savedFocusEnabled;
+    gui.nativeKeyboardAllowed = savedNativeKeyboard;
+    gui.toolsInputCaptured = savedToolsInput;
+    gui.modalCanvasID = savedModalCanvas;
+    gui.transition = savedTransition;
+    input = savedInput;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI directional parity tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -10892,6 +11307,8 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
+    errors += gX_Tests_GUI_EditorSync();
+    errors += gX_Tests_GUI_DirectionalParity();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();

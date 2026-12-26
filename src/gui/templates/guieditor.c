@@ -59,6 +59,25 @@ static gX_GUI_Canvas *g_editorCanvas = 0;
 //[ai: idea=GX-I310, reason="live-element list pages through target slots"]
 #define gX_GUI_EDITOR_LIST_ROWS 12
 static gX_I32 g_editorPage = 0;
+//[ai: idea=GX-I316, reason="sync timer rebuilds only when baked editor readouts change"]
+typedef struct gX_GUI_Editor_SyncState {
+    gX_I1 valid;
+    gX_I32 page;
+    gX_U32 liveCount;
+    gX_I32 pageCount;
+    gX_I32 canvasIndex;
+    gX_U32 elementIndex;
+    gX_U32 generation;
+    gX_U32 type;
+    gX_U32 textsAmount;
+    gX_I1 clickable;
+    gX_I1 visible;
+    gX_F32 x, y, width, height, scaleX, angle;
+    gX_I8 name[128];
+    gX_I8 label[128];
+    gX_I8 kind[24];
+} gX_GUI_Editor_SyncState;
+static gX_GUI_Editor_SyncState g_editorSync;
 
 static gX_I32 gX_GUI_Editor_TargetIndex(gX_I0) {
     const gX_I8 *tEnv = (const gX_I8 *)getenv("GX_GUI_EDITOR_TARGET");
@@ -206,23 +225,138 @@ static gX_I0 gX_GUI_Editor_Rebuild(gX_I0 *arg) {
     }
 }
 
-//opencode: v0.2.0-pre9 — live-sync timer: the outline + value peek are
-//   build-time copies, so a repeating timer re-flags the editor canvas while
-//   a selection exists. Skipped while a mouse button is held so a slider
-//   drag is never interrupted by a mid-gesture rebuild.
+//[ai: idea=GX-I316, reason="live-sync timer refreshes only changed readouts and restores focused editor controls"]
+static gX_I0 gX_GUI_Editor_SyncCapture(gX_GUI_Canvas *target) {
+    gX_GUI_Element *sel;
+    const gX_I8 *label;
+    const gX_I8 *kind;
+    memset(&g_editorSync, 0, sizeof(g_editorSync));
+    g_editorSync.page = g_editorPage;
+    g_editorSync.liveCount = gX_GUI_Editor_LiveCount(target);
+    g_editorSync.pageCount = gX_GUI_Editor_PageCount(target);
+    sel = gX_GUI_Editor_Selection_Resolve();
+    if (!sel) return;
+    g_editorSync.valid = 1;
+    g_editorSync.canvasIndex = g_editorSelection.canvasIndex;
+    g_editorSync.elementIndex = g_editorSelection.elementIndex;
+    g_editorSync.generation = g_editorSelection.generation;
+    g_editorSync.type = sel->type;
+    g_editorSync.textsAmount = sel->texts.amount;
+    g_editorSync.clickable = sel->state.CLICKABLE_LEFT ? 1 : 0;
+    g_editorSync.visible = sel->visible ? 1 : 0;
+    g_editorSync.x = sel->rect.x;
+    g_editorSync.y = sel->rect.y;
+    g_editorSync.width = sel->rect.width;
+    g_editorSync.height = sel->rect.height;
+    g_editorSync.scaleX = sel->params.scale.x;
+    g_editorSync.angle = sel->params.angle;
+    label = gX_GUI_Editor_ElementLabel(sel);
+    kind = gX_GUI_Editor_ElementKind(sel);
+    snprintf((char*)g_editorSync.name, sizeof(g_editorSync.name), "%s",
+        (const char*)sel->name);
+    snprintf((char*)g_editorSync.label, sizeof(g_editorSync.label), "%s",
+        label ? (const char*)label : "");
+    snprintf((char*)g_editorSync.kind, sizeof(g_editorSync.kind), "%s",
+        kind ? (const char*)kind : "");
+}
+
+static gX_I1 gX_GUI_Editor_SyncChanged(gX_GUI_Canvas *target,
+    gX_GUI_Element *sel) {
+    gX_I32 pageCount = gX_GUI_Editor_PageCount(target);
+    gX_I32 page = g_editorPage;
+    const gX_I8 *label;
+    const gX_I8 *kind;
+    gX_I8 name[sizeof(g_editorSync.name)];
+    gX_I8 labelTxt[sizeof(g_editorSync.label)];
+    gX_I8 kindTxt[sizeof(g_editorSync.kind)];
+    if (page < 0) page = 0;
+    if (page >= pageCount) page = pageCount - 1;
+    if (page != g_editorSync.page
+        || gX_GUI_Editor_LiveCount(target) != g_editorSync.liveCount
+        || pageCount != g_editorSync.pageCount) return true;
+    if (!g_editorSync.valid) return sel != NULL;
+    if (!sel) return true;
+    if (g_editorSync.canvasIndex != g_editorSelection.canvasIndex
+        || g_editorSync.elementIndex != g_editorSelection.elementIndex
+        || g_editorSync.generation != g_editorSelection.generation) return true;
+    if (g_editorSync.type != sel->type
+        || g_editorSync.textsAmount != sel->texts.amount
+        || g_editorSync.clickable != (sel->state.CLICKABLE_LEFT ? 1 : 0)
+        || g_editorSync.visible != (sel->visible ? 1 : 0)
+        || g_editorSync.x != sel->rect.x
+        || g_editorSync.y != sel->rect.y
+        || g_editorSync.width != sel->rect.width
+        || g_editorSync.height != sel->rect.height
+        || g_editorSync.scaleX != sel->params.scale.x
+        || g_editorSync.angle != sel->params.angle) return true;
+    label = gX_GUI_Editor_ElementLabel(sel);
+    kind = gX_GUI_Editor_ElementKind(sel);
+    snprintf((char*)name, sizeof(name), "%s", (const char*)sel->name);
+    snprintf((char*)labelTxt, sizeof(labelTxt), "%s",
+        label ? (const char*)label : "");
+    snprintf((char*)kindTxt, sizeof(kindTxt), "%s",
+        kind ? (const char*)kind : "");
+    if (strncmp((const char*)g_editorSync.name, (const char*)name,
+            sizeof(name)) != 0
+        || strncmp((const char*)g_editorSync.label, (const char*)labelTxt,
+            sizeof(labelTxt)) != 0
+        || strncmp((const char*)g_editorSync.kind, (const char*)kindTxt,
+            sizeof(kindTxt)) != 0) return true;
+    return false;
+}
+
+static gX_I1 gX_GUI_Editor_SyncStructureSame(gX_GUI_Canvas *target) {
+    if (!g_editorSync.valid) return false;
+    if (g_editorSelection.canvasIndex != g_editorSync.canvasIndex
+        || g_editorSelection.elementIndex != g_editorSync.elementIndex
+        || g_editorSelection.generation != g_editorSync.generation) return false;
+    if (gX_GUI_Editor_LiveCount(target) != g_editorSync.liveCount
+        || gX_GUI_Editor_PageCount(target) != g_editorSync.pageCount
+        || g_editorPage != g_editorSync.page) return false;
+    return true;
+}
+
+static gX_I1 gX_GUI_Editor_SyncUpdate(gX_I0) {
+    gX_GUI_Canvas *target;
+    gX_GUI_Element *sel;
+    gX_I32 editorIndex;
+    if (!g_editorCanvas || g_editorSelection.canvasIndex < 0) return false;
+    target = gX_GUI_Editor_Target();
+    sel = gX_GUI_Editor_Selection_Resolve();
+    if (!sel) {
+        if (!gX_GUI_Editor_SyncChanged(target, NULL)) return false;
+        gui.refresh = true;
+        g_editorCanvas->refresh = true;
+        return true;
+    }
+    if (input.mouse.leftButton.DOWN || input.mouse.rightButton.DOWN)
+        return false;
+    if (!gX_GUI_Editor_SyncChanged(target, sel)) return false;
+    editorIndex = (gX_I32)(g_editorCanvas
+        - (gX_GUI_Canvas*)gui.canvases.data);
+    if (editorIndex >= 0 && gui.focusCanvasID == editorIndex
+        && gui.focusElementID >= 0
+        && gX_GUI_Editor_SyncStructureSame(target)) {
+        gui.focusRestoreCanvasID = editorIndex;
+        gui.focusRestoreElementID = gui.focusElementID;
+    }
+    gui.refresh = true;
+    g_editorCanvas->refresh = true;
+    return true;
+}
+
 static gX_I0 gX_GUI_Editor_SyncFire(gX_I0 *arg);
 static gX_I0 gX_GUI_Editor_SyncFire(gX_I0 *arg) {
     (void)arg;
-    if (g_editorSelection.canvasIndex < 0) return;
-    if (!gX_GUI_Editor_Selection_Resolve()) {
-        gui.refresh = true;
-        if (g_editorCanvas) g_editorCanvas->refresh = true;
-        return;
-    }
-    if (input.mouse.leftButton.DOWN || input.mouse.rightButton.DOWN) return;
-    gui.refresh = true;
-    if (g_editorCanvas) g_editorCanvas->refresh = true;
+    (void)gX_GUI_Editor_SyncUpdate();
 }
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I316, reason="headless control for GuiEditor sync snapshot and focus retention"]
+gX_I1 gX_GUI_Test_EditorSyncTick(gX_I0) {
+    return gX_GUI_Editor_SyncUpdate();
+}
+#endif
 
 static gX_I0 gX_GUI_Editor_ToggleVisible(gX_I0 *arg);
 static gX_I0 gX_GUI_Editor_ToggleVisible(gX_I0 *arg) {
@@ -593,4 +727,5 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
     }
 
     gX_GUI_Builder_Free(&b);
+    gX_GUI_Editor_SyncCapture(target);
 }

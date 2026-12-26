@@ -565,6 +565,181 @@ static gX_I0 gX_GUI_TestApplyEnv(gX_I0) {
 }
 #endif
 
+//[ai: idea=GX-I316, reason="trace slider keyboard/pad adjustments for directional parity evidence"]
+static gX_I0 gX_GUI_TraceSliderAdjust(gX_GUI_Element *element,
+    gX_I32 direction, gX_I1 coarse) {
+    gX_F32 value = 0.0f;
+    gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(element, 0);
+    gX_I8 detail[64];
+    if (data && data->dst.ptr && data->dst.datatype == gX_DATATYPE_F32)
+        value = *(gX_F32*)data->dst.ptr;
+    snprintf((char*)detail, sizeof(detail), "dir=%d coarse=%d value=%.4f",
+        (int)direction, coarse ? 1 : 0, (double)value);
+    gX_GUI_Trace_Event("slider-adjust", gui.focusCanvasID,
+        gui.focusElementID, detail);
+}
+
+//[ai: idea=GX-I316, reason="normalize keyboard and D-pad directional editing and preserve focused controls across rebuilds"]
+static gX_I0 gX_GUI_Update_KeyboardFocus(gX_I0) {
+    gX_GUI_Canvas *canvases = gui.canvases.data;
+    gX_I1 tabPressed;
+    gX_I1 shiftDown;
+    gX_I1 confirmPressed;
+    gX_I1 keyUp, keyDown, keyLeft, keyRight;
+    gX_I1 keyPgUp, keyPgDn, keyHome, keyEnd;
+    gX_I1 gpConnected;
+    gX_I1 dpadUp, dpadDown, dpadLeft, dpadRight;
+    gX_I1 gpActivate, gpCancel;
+    gX_I1 listNav;
+    gX_I1 focusedIsTextInput = false;
+    gX_GUI_Element *focusedElement = NULL;
+    if (!gX_GUI_KeyboardFocusInputAllowed() || !canvases) return;
+    tabPressed = input.keyboard.keys[gX_KEY_TAB].state.PRESSED;
+    shiftDown = input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
+        || input.keyboard.keys[gX_KEY_RIGHT_SHIFT].state.DOWN;
+    confirmPressed = gX_Input_Action_Pressed(gX_BIND_CONFIRM);
+    keyUp = input.keyboard.keys[gX_KEY_UP].state.PRESSED;
+    keyDown = input.keyboard.keys[gX_KEY_DOWN].state.PRESSED;
+    keyLeft = input.keyboard.keys[gX_KEY_LEFT].state.PRESSED;
+    keyRight = input.keyboard.keys[gX_KEY_RIGHT].state.PRESSED;
+    keyPgUp = input.keyboard.keys[gX_KEY_PAGE_UP].state.PRESSED;
+    keyPgDn = input.keyboard.keys[gX_KEY_PAGE_DOWN].state.PRESSED;
+    keyHome = input.keyboard.keys[gX_KEY_HOME].state.PRESSED;
+    keyEnd = input.keyboard.keys[gX_KEY_END].state.PRESSED;
+    gpConnected = input.gamepad[0].available;
+    dpadUp = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_UP].PRESSED;
+    dpadDown = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_DOWN].PRESSED;
+    dpadLeft = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_LEFT].PRESSED;
+    dpadRight = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_RIGHT].PRESSED;
+    gpActivate = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_RIGHT_FACE_DOWN].PRESSED;
+    gpCancel = gpConnected
+        && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_RIGHT_FACE_RIGHT].PRESSED;
+    listNav = gX_GUI_ScrollList_HandleNavKeys(keyUp || dpadUp,
+        keyDown || dpadDown, keyPgUp, keyPgDn, keyHome, keyEnd);
+    if (listNav) {
+        keyUp = false;
+        keyDown = false;
+        dpadUp = false;
+        dpadDown = false;
+        keyPgUp = false;
+        keyPgDn = false;
+        keyHome = false;
+        keyEnd = false;
+    }
+    if (gpCancel) {
+        gX_I1 consolePauseMenu = gui.state.SHOW_MENU
+            && (arguments.cartridgeY2K || arguments.cartridgeRay1
+                || arguments.cartridgeParticle);
+        if (gX_GUI_Dialog_IsOpen()) {
+            gX_GUI_Dialog_Close(false);
+        } else if (maindata.exitRequested) {
+            maindata.exitRequested = false;
+            gui.state.toastMessage[0] = '\0';
+        } else if (!gX_GUI_Handle_Back() && gui.state.SHOW_MENU) {
+            gui.state.SHOW_MENU = false;
+            gX_GUI_Focus_Clear();
+            if (consolePauseMenu)
+                gX_TraceLog(gX_LOG_NOTICE, "CONSOLE_INPUT: east menu=0");
+        }
+    }
+    if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0
+        && gui.focusCanvasID < (gX_I32)gui.canvases.amount) {
+        gX_GUI_Canvas *fc = &canvases[gui.focusCanvasID];
+        if (fc && (gX_U32)gui.focusElementID < fc->elements.amount) {
+            focusedElement =
+                &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
+            focusedIsTextInput =
+                (focusedElement->type == gX_GUI_ELEMENT_TYPE_TEXTINPUT);
+        }
+    }
+    if (focusedElement && focusedElement->type == gX_GUI_ELEMENT_TYPE_SLIDER) {
+        if (keyLeft || dpadLeft) {
+            gX_I1 coarse = shiftDown;
+            if (gX_GUI_Focus_AdjustSlider(focusedElement, -1, coarse))
+                gX_GUI_TraceSliderAdjust(focusedElement, -1, coarse);
+            keyLeft = false;
+            dpadLeft = false;
+        }
+        if (keyRight || dpadRight) {
+            gX_I1 coarse = shiftDown;
+            if (gX_GUI_Focus_AdjustSlider(focusedElement, 1, coarse))
+                gX_GUI_TraceSliderAdjust(focusedElement, 1, coarse);
+            keyRight = false;
+            dpadRight = false;
+        }
+        if (keyPgDn) {
+            if (gX_GUI_Focus_AdjustSlider(focusedElement, -1, true))
+                gX_GUI_TraceSliderAdjust(focusedElement, -1, true);
+            keyPgDn = false;
+        }
+        if (keyPgUp) {
+            if (gX_GUI_Focus_AdjustSlider(focusedElement, 1, true))
+                gX_GUI_TraceSliderAdjust(focusedElement, 1, true);
+            keyPgUp = false;
+        }
+    }
+    if (tabPressed || confirmPressed
+        || (!focusedIsTextInput && (keyUp || keyDown || keyLeft || keyRight))
+        || dpadUp || dpadDown || dpadLeft || dpadRight || gpActivate) {
+        gX_U32 totalFocusable = gX_GUI_Focus_Count(NULL);
+        if (totalFocusable == 0) {
+            gX_GUI_Focus_Clear();
+        } else if (confirmPressed || gpActivate) {
+            if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0
+                && (gX_U32)gui.focusCanvasID < gui.canvases.amount
+                && gui.canvases.meta[gui.focusCanvasID].UPDATE
+                && gX_GUI_Focus_Admitted(gui.focusCanvasID, gui.focusElementID)) {
+                gX_GUI_Canvas *fc =
+                    gX_GUI_Canvas_FromIndex(gui.focusCanvasID);
+                gX_GUI_Element *fe =
+                    &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
+                gX_GUI_Focus_Set(gui.focusCanvasID, gui.focusElementID);
+                fe->state.CLICKED_LEFT = true;
+            }
+        } else if (tabPressed || keyUp || keyDown || keyLeft || keyRight
+                || dpadDown || dpadRight || dpadUp || dpadLeft) {
+            gX_I1 cyclePrev =
+                shiftDown || dpadUp || dpadLeft || keyUp || keyLeft;
+            gX_GUI_Focus_Cycle(cyclePrev);
+        }
+    }
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I316, reason="headless control for normalized directional focus input"]
+gX_I0 gX_GUI_Test_KeyboardFocusUpdate(gX_I0) {
+    gX_GUI_Update_KeyboardFocus();
+}
+#endif
+
+//[ai: idea=GX-I316, reason="shared pending-focus restoration after refresh keeps focused controls alive"]
+static gX_I0 gX_GUI_Update_ApplyPendingFocus(gX_I0) {
+    if (gui.focusRestoreCanvasID >= 0 && gui.focusRestoreElementID >= 0) {
+        gX_I32 restoreCanvas = gui.focusRestoreCanvasID;
+        gX_I32 restoreElement = gui.focusRestoreElementID;
+        gui.focusRestoreCanvasID = -1;
+        gui.focusRestoreElementID = -1;
+        if (gX_GUI_Focus_Set(restoreCanvas, restoreElement))
+            gui.focusFirstPending = false;
+    }
+    if (gui.focusFirstPending) {
+        gX_GUI_Focus_First();
+        gui.focusFirstPending = false;
+    }
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I316, reason="headless control for post-refresh pending focus restoration"]
+gX_I0 gX_GUI_Test_ApplyPendingFocus(gX_I0) {
+    gX_GUI_Update_ApplyPendingFocus();
+}
+#endif
+
 //ai: the east face button closes the gX-240 pause overlay through the shared Back path.
 //opencode: an active ImGui tool owns native GUI input to avoid key and click-through.
 gX_I0 gX_GUI_Update(gX_I0) {
@@ -889,18 +1064,7 @@ gX_I0 gX_GUI_Update(gX_I0) {
 #endif
 
     //ai: a label refresh restores its own row before the first-focus fallback.
-    if (gui.focusRestoreCanvasID >= 0 && gui.focusRestoreElementID >= 0) {
-        gX_I32 restoreCanvas = gui.focusRestoreCanvasID;
-        gX_I32 restoreElement = gui.focusRestoreElementID;
-        gui.focusRestoreCanvasID = -1;
-        gui.focusRestoreElementID = -1;
-        if (gX_GUI_Focus_Set(restoreCanvas, restoreElement))
-            gui.focusFirstPending = false;
-    }
-    if (gui.focusFirstPending) {
-        gX_GUI_Focus_First();
-        gui.focusFirstPending = false;
-    }
+    gX_GUI_Update_ApplyPendingFocus();
 
     //[ai: idea=GX-I295, reason="resolve CSS/layout before picking so hit tests match paint"]
     gX_GUI_Update_ResolveLayouts();
@@ -954,121 +1118,8 @@ gX_I0 gX_GUI_Update(gX_I0) {
         }
     }
 
-    //opencode: keyboard focus update — Tab/Shift+Tab cycling, Enter/Space activation
-    //opencode: gamepad D-pad navigation — Up/Down cycle focus, A button activates
     //[ai: idea=GX-I303, reason="outgoing transition blocks keyboard/gamepad focus navigation and activation"]
-    if (gX_GUI_KeyboardFocusInputAllowed()) {
-        gX_I1 tabPressed = input.keyboard.keys[gX_KEY_TAB].state.PRESSED;
-        gX_I1 shiftDown = input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
-                       || input.keyboard.keys[gX_KEY_RIGHT_SHIFT].state.DOWN;
-        //[ai: idea=GX-I308, reason="native focus activation follows the captured Confirm binding"]
-        gX_I1 confirmPressed = gX_Input_Action_Pressed(gX_BIND_CONFIRM);
-        //opencode: keyboard arrow keys for focus navigation
-        gX_I1 keyUp    = input.keyboard.keys[gX_KEY_UP].state.PRESSED;
-        gX_I1 keyDown  = input.keyboard.keys[gX_KEY_DOWN].state.PRESSED;
-        gX_I1 keyLeft  = input.keyboard.keys[gX_KEY_LEFT].state.PRESSED;
-        gX_I1 keyRight = input.keyboard.keys[gX_KEY_RIGHT].state.PRESSED;
-        gX_I1 keyPgUp  = input.keyboard.keys[gX_KEY_PAGE_UP].state.PRESSED;
-        gX_I1 keyPgDn  = input.keyboard.keys[gX_KEY_PAGE_DOWN].state.PRESSED;
-        gX_I1 keyHome  = input.keyboard.keys[gX_KEY_HOME].state.PRESSED;
-        gX_I1 keyEnd   = input.keyboard.keys[gX_KEY_END].state.PRESSED;
-        //opencode: scroll lists consume list nav keys on focused items so
-        //   arrows move the selection instead of leaving the list.
-        gX_I1 listNav = gX_GUI_ScrollList_HandleNavKeys(keyUp, keyDown,
-            keyPgUp, keyPgDn, keyHome, keyEnd);
-        if (listNav) {
-            keyUp = false;
-            keyDown = false;
-            keyPgUp = false;
-            keyPgDn = false;
-            keyHome = false;
-            keyEnd = false;
-        }
-        // Gamepad D-pad and action buttons (read from first connected gamepad)
-        gX_I1 gpConnected = input.gamepad[0].available;
-        gX_I1 dpadUp    = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_UP].PRESSED;
-        gX_I1 dpadDown  = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_DOWN].PRESSED;
-        gX_I1 dpadLeft  = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_LEFT].PRESSED;
-        gX_I1 dpadRight = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_LEFT_FACE_RIGHT].PRESSED;
-        gX_I1 gpActivate = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_RIGHT_FACE_DOWN].PRESSED;
-        gX_I1 gpCancel   = gpConnected && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_RIGHT_FACE_RIGHT].PRESSED;
-
-        //opencode: gamepad B button → cancel/back (Esc equivalent)
-        if (gpCancel) {
-            gX_I1 consolePauseMenu = gui.state.SHOW_MENU
-                && (arguments.cartridgeY2K || arguments.cartridgeRay1
-                    || arguments.cartridgeParticle);
-            if (gX_GUI_Dialog_IsOpen()) {
-                gX_GUI_Dialog_Close(false);
-            } else if (maindata.exitRequested) {
-                maindata.exitRequested = false;
-                gui.state.toastMessage[0] = '\0';
-            } else if (!gX_GUI_Handle_Back() && gui.state.SHOW_MENU) {
-                gui.state.SHOW_MENU = false;
-                gX_GUI_Focus_Clear();
-                if (consolePauseMenu)
-                    gX_TraceLog(gX_LOG_NOTICE, "CONSOLE_INPUT: east menu=0");
-            }
-        }
-
-        //opencode: when a textinput is focused, arrow keys move the caret —
-        //   don't let the focus navigator steal them (Tab still cycles).
-        gX_I1 focusedIsTextInput = false;
-        gX_GUI_Element *focusedElement = NULL;
-        if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0 &&
-            gui.focusCanvasID < (gX_I32)gui.canvases.amount) {
-            gX_GUI_Canvas *fc = &canvases[gui.focusCanvasID];
-            if (fc && (gX_U32)gui.focusElementID < fc->elements.amount) {
-                focusedElement = &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
-                focusedIsTextInput = (focusedElement->type == gX_GUI_ELEMENT_TYPE_TEXTINPUT);
-            }
-        }
-        if (focusedElement && focusedElement->type == gX_GUI_ELEMENT_TYPE_SLIDER) {
-            if (keyLeft) {
-                gX_GUI_Focus_AdjustSlider(focusedElement, -1, shiftDown);
-                keyLeft = false;
-            }
-            if (keyRight) {
-                gX_GUI_Focus_AdjustSlider(focusedElement, 1, shiftDown);
-                keyRight = false;
-            }
-            if (keyPgDn) {
-                gX_GUI_Focus_AdjustSlider(focusedElement, -1, true);
-                keyPgDn = false;
-            }
-            if (keyPgUp) {
-                gX_GUI_Focus_AdjustSlider(focusedElement, 1, true);
-                keyPgUp = false;
-            }
-        }
-
-        if (tabPressed || confirmPressed
-            || (!focusedIsTextInput && (keyUp || keyDown || keyLeft || keyRight))
-            || dpadUp || dpadDown || dpadLeft || dpadRight || gpActivate) {
-            //pass 1: count admitted focusable candidates across active canvases
-            gX_U32 totalFocusable = gX_GUI_Focus_Count(NULL);
-
-            if (totalFocusable == 0) {
-                gX_GUI_Focus_Clear();
-            } else if (confirmPressed || gpActivate) {
-                //activate focused element if exists (also on gamepad A-button)
-                if (gui.focusCanvasID >= 0 && gui.focusElementID >= 0
-                    && (gX_U32)gui.focusCanvasID < gui.canvases.amount
-                    && gui.canvases.meta[gui.focusCanvasID].UPDATE
-                    && gX_GUI_Focus_Admitted(gui.focusCanvasID, gui.focusElementID)) {
-                    gX_GUI_Canvas *fc = gX_GUI_Canvas_FromIndex(gui.focusCanvasID);
-                    gX_GUI_Element *fe = &((gX_GUI_Element*)fc->elements.data)[gui.focusElementID];
-                    gX_GUI_Focus_Set(gui.focusCanvasID, gui.focusElementID);
-                    fe->state.CLICKED_LEFT = true;
-                }
-            } else if (tabPressed || keyUp || keyDown || keyLeft || keyRight
-                    || dpadDown || dpadRight || dpadUp || dpadLeft) {
-                // D-pad/arrow up/left = previous, down/right = next
-                gX_I1 cyclePrev = shiftDown || dpadUp || dpadLeft || keyUp || keyLeft;
-                gX_GUI_Focus_Cycle(cyclePrev);
-            }
-        }
-    }
+    gX_GUI_Update_KeyboardFocus();
 
     //opencode: auto-focus first FOCUSABLE element on scene change
     //   Runs AFTER Make/Refresh so new canvases have their elements

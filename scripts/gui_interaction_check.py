@@ -841,6 +841,161 @@ def row_guieditor_paging(rows):
     return ok, "GuiEditor live list pages to the final named target controls"
 
 
+def find_settings_volume(elements):
+    return next((item for item in elements
+                 if item["canvas"] == 2 and item["visible"]
+                 and item["focusable"] and not item["clickable"]
+                 and not item["text"].strip()
+                 and item["rect"][0] < 200 and item["rect"][1] > 350
+                 and item["rect"][2] > 300 and item["rect"][3] >= 40), None)
+
+
+def parse_detail_number(detail, key):
+    match = re.search(rf"\b{re.escape(key)}=(-?[\d.]+)", detail)
+    return float(match.group(1)) if match else None
+
+
+def focus_stays_on(events, canvas, element, start_index):
+    return all(event["canvas"] == canvas and event["element"] == element
+               for event in events[start_index:]
+               if event["type"] == "focus")
+
+
+#ai: GX-I316 — GuiEditor's live-sync timer rebuilds for changed readouts and
+#  restores the focused slider so repeated keyboard edits keep hitting it.
+def row_guieditor_live_sync(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUIEDITOR"}, 90)
+    if code != 0:
+        return False, f"guieditor discovery exited {code}"
+    row = find_prefix(parse_elements(log), "[00]", canvas=2)
+    if not row:
+        return False, "guieditor first row missing"
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "GUIEDITOR",
+         "GX_AI_INPUT": click_actions((1.0, row))},
+        frames_for(2.2))
+    if code != 0:
+        return False, f"guieditor selection run exited {code}"
+    slider = next((item for item in parse_elements(log)
+                   if item["canvas"] == 2 and item["visible"]
+                   and item["focusable"] and not item["clickable"]
+                   and 250 <= item["rect"][0] <= 300
+                   and 620 <= item["rect"][1] <= 670
+                   and item["rect"][2] > 200
+                   and 30 <= item["rect"][3] <= 45), None)
+    if not slider:
+        return False, "guieditor x slider missing after selection"
+    script = (click_actions((1.0, row), (2.4, slider))
+              + ";4.0 key 262;4.6 key 262;5.2 key 262")
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "GUIEDITOR", "GX_AI_INPUT": script},
+        frames_for(5.4))
+    if code != 0:
+        return False, f"guieditor sync run exited {code}"
+    events = parse_events(log)
+    adjust = [event for event in events
+              if event["type"] == "slider-adjust"
+              and event["canvas"] == 2
+              and event["element"] == slider["element"]]
+    values = [parse_detail_number(event["detail"], "value")
+              for event in adjust]
+    focus_index = next((index for index, event in enumerate(events)
+                        if event["type"] == "focus"
+                        and event["canvas"] == 2
+                        and event["element"] == slider["element"]), -1)
+    builds = sum(1 for build in parse_builds(log) if build["index"] == 2)
+    ok = (len(values) == 3 and all(value is not None for value in values)
+          and values[0] < values[1] < values[2]
+          and abs((values[1] - values[0]) - (values[2] - values[1])) < 1.0
+          and focus_index >= 0
+          and sum(1 for event in events if event["type"] == "focus"
+                  and event["canvas"] == 2
+                  and event["element"] == slider["element"]) >= 2
+          and focus_stays_on(events, 2, slider["element"], focus_index)
+          and builds >= 3)
+    return ok, (
+        "GuiEditor sync rebuilds changed readouts only and keeps slider "
+        f"focus across timer periods (steps "
+        + ",".join(f"{value:.1f}" for value in values if value is not None)
+        + ")")
+
+
+#ai: GX-I316 — D-pad left/right adjusts focused sliders like arrow keys;
+#  D-pad up/down navigates the focused scroll list like arrow keys.
+def row_gui_directional_parity(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    volume = find_settings_volume(parse_elements(log))
+    if not volume:
+        return False, "settings volume slider missing"
+    script = (click_actions((1.0, volume))
+              + ";2.2 key 263;2.6 key 262;3.0 pad 0 dpad-left;"
+              + "3.4 pad 0 dpad-right")
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS", "GX_AI_INPUT": script},
+        frames_for(3.8))
+    events = parse_events(log)
+    adjust = [event for event in events
+              if event["type"] == "slider-adjust"
+              and event["canvas"] == 2
+              and event["element"] == volume["element"]]
+    values = [parse_detail_number(event["detail"], "value")
+              for event in adjust]
+    focus_index = next((index for index, event in enumerate(events)
+                        if event["type"] == "focus"
+                        and event["canvas"] == 2
+                        and event["element"] == volume["element"]), -1)
+    slider_ok = (code == 0 and len(values) == 4
+                 and all(value is not None for value in values)
+                 and values[1] - values[0] > 0.05
+                 and abs(values[2] - values[0]) < 0.001
+                 and abs(values[3] - values[1]) < 0.001
+                 and abs((values[1] - values[0])
+                         - (values[3] - values[2])) < 0.001
+                 and focus_index >= 0
+                 and focus_stays_on(events, 2, volume["element"],
+                                    focus_index))
+
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "THEMLAB"}, 90)
+    if code != 0:
+        return False, f"themlab discovery exited {code}"
+    row = find_element(parse_elements(log), "continue", canvas=2)
+    if not row:
+        return False, "themlab list first row missing"
+    script = (click_actions((1.0, row))
+              + ";2.2 key 264;3.0 pad 0 dpad-down;"
+              + "3.8 key 265;4.6 pad 0 dpad-up")
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "THEMLAB", "GX_AI_INPUT": script},
+        frames_for(5.0))
+    events = parse_events(log)
+    selects = [event for event in events
+               if event["type"] == "list-select"
+               and event["canvas"] == 2
+               and event["element"] == row["element"]]
+    selected = [parse_detail_number(event["detail"], "selected")
+                for event in selects]
+    focus_index = next((index for index, event in enumerate(events)
+                        if event["type"] == "focus"
+                        and event["canvas"] == 2
+                        and event["element"] == row["element"]), -1)
+    builds = sum(1 for build in parse_builds(log) if build["index"] == 2)
+    list_ok = (code == 0 and selected == [1.0, 2.0, 1.0, 0.0]
+               and focus_index >= 0
+               and focus_stays_on(events, 2, row["element"], focus_index)
+               and builds >= 5)
+    return slider_ok and list_ok, (
+        "settings slider keys "
+        + ",".join(f"{value:.3f}" for value in values if value is not None)
+        + " match D-pad; ThemLab list key/pad selected "
+        + ",".join(str(int(value)) for value in selected if value is not None))
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -954,6 +1109,8 @@ ROWS = [
     ("settings-bind-capture", row_settings_bind_capture),
     ("themlab-samples", row_themlab_samples),
     ("guieditor-paging", row_guieditor_paging),
+    ("guieditor-live-sync", row_guieditor_live_sync),
+    ("gui-directional-parity", row_gui_directional_parity),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]
