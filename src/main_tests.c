@@ -191,6 +191,10 @@ extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
 //[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
 extern gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0);
+//[ai: idea=GX-I321] headless GuiTester fixture witnesses for button and text-commit state.
+extern gX_I0 gX_GUI_Template_GuiTester_ResetState(gX_I0);
+extern gX_I32 gX_GUI_Template_GuiTester_ButtonState(gX_I0);
+extern gX_I32 gX_GUI_Template_GuiTester_CommitCount(gX_I0);
 //[ai: idea=GX-I316] headless controls for GuiEditor sync focus retention and directional input parity.
 extern gX_I1 gX_GUI_Test_EditorSyncTick(gX_I0);
 extern gX_I0 gX_GUI_Test_KeyboardFocusUpdate(gX_I0);
@@ -8680,6 +8684,119 @@ static gX_I32 gX_Tests_GUI_RegistryHardening(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I321, reason="headless GuiTester fixture witnesses: button writes nonzero state and text commit increments"]
+static gX_I32 gX_Tests_GUI_GuiTesterWitness(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI GUITESTER FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        gX_GUI_Template_GuiTester_ResetState();
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_GUITESTER) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI GUITESTER FAIL: build");
+            errors++;
+        } else {
+            gX_GUI_Element *btn =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"Btn", false);
+            gX_GUI_Element_Data *data = btn
+                ? gX_GUI_Element_Data_Get(btn, 0) : NULL;
+            if (!btn || !data || !data->useDataOperator || !data->dst.ptr
+                || gX_GUI_Template_GuiTester_ButtonState() != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI GUITESTER FAIL: button binding missing");
+                errors++;
+            } else {
+                btn->state.CLICKED_LEFT = true;
+                gX_GUI_Element_Update_Datas(btn);
+                btn->state.CLICKED_LEFT = false;
+                if (gX_GUI_Template_GuiTester_ButtonState() != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI GUITESTER FAIL: button did not write nonzero state");
+                    errors++;
+                }
+            }
+            gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+            gX_GUI_Element *inputEl = NULL;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                if (elements[i].type == gX_GUI_ELEMENT_TYPE_TEXTINPUT
+                    && strcmp((const char*)elements[i].name, "tiText") == 0)
+                    inputEl = &elements[i];
+            }
+            gX_GUI_Element_TextInput *ti = inputEl
+                ? gX_GUI_Element_TextInput_Get(inputEl, 0) : NULL;
+            if (!inputEl || !ti || !ti->onCommit
+                || strcmp((const char*)ti->text, "Hello") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI GUITESTER FAIL: text input commit hook missing");
+                errors++;
+            } else {
+                ti->onCommit(ti->onCommitUserData);
+                if (gX_GUI_Template_GuiTester_CommitCount() != 1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI GUITESTER FAIL: commit count did not increment");
+                    errors++;
+                }
+                if (gX_Test_RebuildTemplate(canvas,
+                        gX_GUI_TEMPLATE_GUITESTER) != 0) {
+                    errors++;
+                } else {
+                    elements = (gX_GUI_Element*)canvas->elements.data;
+                    inputEl = NULL;
+                    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                        if (!canvas->elements.meta[i].USED) continue;
+                        if (elements[i].type == gX_GUI_ELEMENT_TYPE_TEXTINPUT
+                            && strcmp((const char*)elements[i].name, "tiText") == 0)
+                            inputEl = &elements[i];
+                    }
+                    ti = inputEl ? gX_GUI_Element_TextInput_Get(inputEl, 0) : NULL;
+                    if (!ti || !ti->onCommit) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI GUITESTER FAIL: commit hook lost on rebuild");
+                        errors++;
+                    } else {
+                        ti->onCommit(ti->onCommitUserData);
+                        if (gX_GUI_Template_GuiTester_CommitCount() != 2) {
+                            gX_TraceLog(gX_LOG_INFO,
+                                "GUI GUITESTER FAIL: rebuilt commit hook failed");
+                            errors++;
+                        }
+                    }
+                }
+            }
+        }
+        gX_GUI_Template_GuiTester_ResetState();
+        if (gX_GUI_Template_GuiTester_ButtonState() != 0
+            || gX_GUI_Template_GuiTester_CommitCount() != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI GUITESTER FAIL: reset did not clear witnesses");
+            errors++;
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI GuiTester witness tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I318, reason="headless regressions for lab caption strips/card balance, title footer spacing and telemetry columns"]
 static gX_I32 gX_Tests_GUI_VisualPolish(gX_I0)
 {
@@ -12109,6 +12226,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TypographyTokens();
     errors += gX_Tests_GUI_SpacingRhythm();
     errors += gX_Tests_GUI_RegistryHardening();
+    errors += gX_Tests_GUI_GuiTesterWitness();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();

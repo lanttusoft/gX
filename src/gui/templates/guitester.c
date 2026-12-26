@@ -29,17 +29,16 @@ static gX_I1  g_checkVal = false;
 static gX_F32 g_progressVal = 0.6f;
 static gX_I32 g_buttonState = 0;
 
+//[ai: idea=GX-I321, reason="text commit count is the observable fixture state; unused message buffer removed"]
 //opencode: textinput widget state — buffer persists so the harness can read
 //   the typed text back through the widget's external buffer.
 static gX_I8  g_textInputBuf[128] = "Hello";
-static gX_I8  g_textInputCommitMsg[128] = "not committed";
 static gX_I32 g_textInputCommitCount = 0;
 
 //opencode: commit callback — fires on Enter in the textinput
 static gX_I0 g_textInput_OnCommit(gX_I0 *userData) {
     (void)userData;
     g_textInputCommitCount++;
-    snprintf(g_textInputCommitMsg, sizeof(g_textInputCommitMsg), "committed:%d", g_textInputCommitCount);
 }
 
 //opencode: reset widget state on scene entry — slider positions/checkbox
@@ -53,7 +52,15 @@ gX_I0 gX_GUI_Template_GuiTester_ResetState(gX_I0) {
     strncpy(g_textInputBuf, "Hello", sizeof(g_textInputBuf) - 1);
     g_textInputBuf[sizeof(g_textInputBuf) - 1] = '\0';
     g_textInputCommitCount = 0;
-    g_textInputCommitMsg[0] = '\0';
+}
+
+//[ai: idea=GX-I321, reason="headless tests read button and text-commit witnesses through these template getters"]
+gX_I32 gX_GUI_Template_GuiTester_ButtonState(gX_I0) {
+    return g_buttonState;
+}
+
+gX_I32 gX_GUI_Template_GuiTester_CommitCount(gX_I0) {
+    return g_textInputCommitCount;
 }
 
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex);
@@ -235,7 +242,7 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
     gX_GUI_Builder_Element_End(&b);
 
     // Row 5: widgets — Button, Slider, CheckBox, ProgressBar
-    gX_GUI_Builder_Widget_Button(&b, 0.5f, 4.3f, 1.2f, 0.4f, "Btn", 0, &g_buttonState);
+    gX_GUI_Builder_Widget_Button(&b, 0.5f, 4.3f, 1.2f, 0.4f, "Btn", 1, &g_buttonState);
     gX_GUI_Builder_Widget_Slider(&b, 2.0f, 4.3f, 2.0f, 0.4f, "S", &g_sliderVal, 0.0f, 1.0f);
     gX_GUI_Builder_Widget_CheckBox(&b, 4.5f, 5.0f, 0.5f, 0.4f, "C", &g_checkVal);
     gX_GUI_Builder_Widget_ProgressBar(&b, 5.5f, 5.0f, 2.0f, 0.4f, &g_progressVal, 0.0f, 1.0f,

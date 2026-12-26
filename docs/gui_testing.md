@@ -343,6 +343,9 @@ Headless `GUI registry hardening tests` cover idempotent template and
 element-template initializers, invalid/duplicate registration rejection,
 deterministic first-handler dispatch, unknown IDs and bounded capacity.
 <!-- [ai: idea=GX-I320, reason="document registry hardening tests"] -->
+Headless `GUI GuiTester witness tests` cover the nonzero button state write,
+the `tiText` commit callback count across rebuilds and reset clearing both
+fixture witnesses. <!-- [ai: idea=GX-I321, reason="document GuiTester witness tests"] -->
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and
