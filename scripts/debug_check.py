@@ -374,6 +374,15 @@ def log_leg():
         if not [doc for doc in docs if doc["section"] == "json"
                 and doc["event"] == "document"]:
             raise RuntimeError("extended JSONL missing json.document event")
+        scene_events = [doc for doc in docs if doc["section"] == "scene"
+                        and doc["event"] == "switch"]
+        if len(scene_events) != 1 \
+                or scene_events[0]["level"] != "NOTICE" \
+                or "from=" not in scene_events[0]["fields"] \
+                or "to=" not in scene_events[0]["fields"] \
+                or not scene_events[0]["source"].endswith("scene.c"):
+            raise RuntimeError(
+                "scene.switch runtime event missing or repeated")
         if any(doc["section"] == "json" and doc["event"] == "field"
                for doc in docs) or any(doc["msg"].startswith("JSON:")
                for doc in docs):
@@ -585,6 +594,73 @@ def backtrace_leg():
     return True
 
 
+def runtime_diagnostics_leg():
+    #ai: GX-I336 — runtime diagnostic events carry stable section/event/fields;
+    #   missing settings is INFO, scene switch is transition-only, and audio
+    #   wavetable load levels distinguish success, trailing bytes and failures.
+    with tempfile.TemporaryDirectory(prefix="runtime_diag_",
+                                     dir="/tmp/opencode") as temporary:
+        work = Path(temporary)
+        jsonl_path = work / "run.jsonl"
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "10",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(jsonl_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_SETTINGS_PATH": str(work / "missing-settings.json"),
+            "GX_NO_SETTINGS_SAVE": "1",
+        }, clean=True)
+        audit.run_scene("--gfx", environment, width=None, height=None,
+            fps=None, frames=10, timeout=120, check=True)
+        docs = [json.loads(line) for line in
+                jsonl_path.read_text(encoding="utf-8").splitlines()]
+        fallback = [doc for doc in docs if doc["section"] == "settings"
+                    and doc["event"] == "load_fallback"]
+        if len(fallback) != 1 or fallback[0]["level"] != "INFO" \
+                or "reason=missing" not in fallback[0]["fields"] \
+                or "source=defaults" not in fallback[0]["fields"] \
+                or not fallback[0]["source"].endswith("settings.c"):
+            raise RuntimeError(
+                "settings.load_fallback runtime event missing")
+        scene_events = [doc for doc in docs if doc["section"] == "scene"
+                        and doc["event"] == "switch"]
+        if len(scene_events) != 1 or scene_events[0]["level"] != "NOTICE":
+            raise RuntimeError("scene.switch runtime transition bad")
+    with tempfile.TemporaryDirectory(prefix="runtime_audio_",
+                                     dir="/tmp/opencode") as temporary:
+        jsonl_path = Path(temporary) / "tests.jsonl"
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(jsonl_path),
+            "GX_LOG_CONSOLE": "0",
+        }, clean=True)
+        result = subprocess.run([str(BIN), "--test-only"], cwd=ROOT,
+            env=environment, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=120)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"test-only failed for audio diagnostics: "
+                f"{result.returncode}")
+        docs = [json.loads(line) for line in
+                jsonl_path.read_text(encoding="utf-8").splitlines()]
+        audio = [doc for doc in docs if doc["section"] == "audio"
+                 and doc["event"] == "wavetable_load"]
+        levels = {doc["level"] for doc in audio}
+        if not {"NOTICE", "WARNING", "ERROR"}.issubset(levels):
+            raise RuntimeError(
+                f"audio.wavetable_load levels missing: {sorted(levels)}")
+        if not any("trailing=1" in doc["fields"]
+                   and "reason=trailing-bytes" in doc["fields"]
+                   for doc in audio if doc["level"] == "WARNING"):
+            raise RuntimeError("audio.wavetable_load trailing warning missing")
+        if not any("reason=open" in doc["fields"]
+                   for doc in audio if doc["level"] == "ERROR"):
+            raise RuntimeError("audio.wavetable_load open error missing")
+    return True
+
+
 def main():
     if not BIN.is_file():
         print("DEBUG_CHECK: missing binary", file=sys.stderr)
@@ -597,6 +673,7 @@ def main():
         assert_leg()
         watchdog_leg()
         log_leg()
+        runtime_diagnostics_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
@@ -606,7 +683,7 @@ def main():
           f"{live_bytes} B, leaks {leaks}/{leak_bytes} B) + assert "
           f"macro (message, error slot, fatal abort) + frame watchdog "
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
-          f"module levels, trace sub-levels, JSON)")
+          f"module levels, trace sub-levels, JSON, runtime diagnostics)")
     return 0
 
 

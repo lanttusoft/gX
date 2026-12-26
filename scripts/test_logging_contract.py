@@ -153,6 +153,68 @@ class LoggingContractTests(unittest.TestCase):
                       "gX_Log_GetStats", "gX_Log_ErrorWriteReport"):
             self.assertIn(token, self.api)
 
+    def test_runtime_diagnostic_contract_and_events(self):
+        self.assertIn(
+            "GX_LOG_EVENT(module_, level_, section_, event_, fields_, ...)",
+            self.header)
+        for token in (
+                "gX_Log_ScopeBegin((section_), (event_), (fields_));",
+                "gX_Log_MessageAt((module_), (level_),",
+                "gX_Log_ScopeEnd();"):
+            self.assertIn(token, self.header)
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        for token in (
+                "static gX_I1 gfxHdrFallbackActive = 0;",
+                '"gfx", "target_fallback"', "reason=unavailable",
+                "reason=recovered", "if (!gfxHdrFallbackActive)"):
+            self.assertIn(token, pipeline)
+        self.assertEqual(pipeline.count('"target_fallback"'), 2)
+        texture = (ROOT / "src/gui/element/texture.c").read_text()
+        for token in (
+                "GX_GUI_TEXTURE_MISSING_MAX 16",
+                "s_guiMissingTextureKeys", '"gui",', '"draw_skipped"',
+                '"texture_resolved"'):
+            self.assertIn(token, texture)
+        settings = (ROOT / "src/settings.c").read_text()
+        for token in (
+                "probeError", "reason=%s errno=%d source=defaults",
+                '"settings",', '"load_fallback"', '"save_failed"'):
+            self.assertIn(token, settings)
+        scene = (ROOT / "src/scene/scene.c").read_text()
+        for token in (
+                "previous != maindata.masterIndex", '"scene",', '"switch"',
+                '"unsupported"',
+                "gX_Scene: switched to masterIndex %i [%s]"):
+            self.assertIn(token, scene)
+        synth = (ROOT / "src/audio/synth.c").read_text()
+        for token in (
+                '"audio",', '"wavetable_load"', "reason=short-read",
+                "requested=%u read=%u", "reason=trailing-bytes",
+                "ferror(f)", "malloc((size_t)numSamples"):
+            self.assertIn(token, synth)
+        synth_tests = (ROOT / "src/audio/synth_tests.c").read_text()
+        for token in (
+                "syn_test_wavetable_load_status",
+                "failed load preserves prior table",
+                "trailing-byte table keeps complete samples"):
+            self.assertIn(token, synth_tests)
+        error_docs = (ROOT / "docs/error_handling.md").read_text()
+        for token in ("severity contract", "NOTICE", "WARNING", "ALERT",
+                      "FATAL", "GX_ERROR_SET"):
+            self.assertIn(token, error_docs)
+        for token in (
+                "### Runtime diagnostic severity and frequency contract",
+                "gfx.target_fallback", "gui.draw_skipped",
+                "gui.texture_resolved", "settings.load_fallback",
+                "settings.save_failed", "scene.switch", "scene.unsupported",
+                "audio.wavetable_load", "GX_LOG_EVENT"):
+            self.assertIn(token, self.docs)
+        self.assertIn("GX_LOG_EVENT", self.api)
+        for token in (
+                "runtime_diagnostics_leg", "settings.load_fallback",
+                "audio.wavetable_load", "scene.switch"):
+            self.assertIn(token, self.gate)
+
     def test_gate_covers_new_modes_and_preserves_legacy_keys(self):
         for token in (
                 "GX_LOG_JSONL", "GX_LOG_ERROR_REPORT", "GX_LOG_SUMMARY",

@@ -24,6 +24,7 @@
 **********************************************************************************************/
 
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,8 +40,34 @@
 //opencode: hunt - implicit-decl sweep (float-arg promotion hazard)
 #include "../../common/log.h"
 #include "../../common/macros.h"
+#include "../../common/path.h"
 #include "../../gxmath/gxmath.h"
 #include "../../main.h"
+
+#define GX_GUI_TEXTURE_MISSING_MAX 16
+
+//[ai: idea=GX-I336] bounded one-shot missing-texture diagnostics: warn once
+//   per distinct missing path and notice when that path resolves again.
+static gX_U64 s_guiMissingTextureKeys[GX_GUI_TEXTURE_MISSING_MAX];
+static gX_U32 s_guiMissingTextureCount;
+
+static gX_U64 gX_GUI_Element_Texture_PathKey(const gX_I8 *path)
+{
+    gX_U64 key = 1469598103934665603ull;
+    const gX_I8 *cursor = path ? path : (const gX_I8 *)"";
+    while (*cursor) {
+        key ^= (gX_U64)(gX_U8)*cursor++;
+        key *= 1099511628211ull;
+    }
+    return key ? key : 1ull;
+}
+
+static gX_I32 gX_GUI_Element_Texture_MissingFind(gX_U64 key)
+{
+    for (gX_U32 i = 0; i < s_guiMissingTextureCount; i++)
+        if (s_guiMissingTextureKeys[i] == key) return (gX_I32)i;
+    return -1;
+}
 
 extern gX_I0 gX_GUI_Element_Shader_Load(gX_GUI_Element_Shader *shader);
 
@@ -69,9 +96,37 @@ static gX_I0 gX_GUI_Element_Texture_Draw(gX_GUI_Element_Texture *texture, gX_GUI
     //opencode: resolve the live RM slot; a resource-heap growth may have
     //   moved it since the element was built.
     gX_Texture *liveTexture = gX_GUI_Element_Texture_Resolve(texture);
+    const gX_I8 *texturePath = texture ? texture->texturePath : NULL;
+    gX_U64 textureKey = gX_GUI_Element_Texture_PathKey(texturePath);
     if (!liveTexture) {
-        gX_TraceLog_GUI(gX_LOG_WARNING, "Texture element with no texture assigned — skipping draw");
+        if (gX_GUI_Element_Texture_MissingFind(textureKey) < 0) {
+            if (s_guiMissingTextureCount < GX_GUI_TEXTURE_MISSING_MAX)
+                s_guiMissingTextureCount++;
+            s_guiMissingTextureKeys[s_guiMissingTextureCount - 1] = textureKey;
+            gX_I8 fields[96];
+            snprintf((char *)fields, sizeof(fields), "path=%.64s",
+                (const char *)gX_Path_Basename(texturePath));
+            GX_LOG_EVENT(gX_LOG_MODULE_GUI, gX_LOG_WARNING, "gui",
+                "draw_skipped", fields,
+                "Texture element with no texture assigned — skipping draw");
+        }
         return;
+    }
+    if (s_guiMissingTextureCount > 0) {
+        gX_I32 recovered = gX_GUI_Element_Texture_MissingFind(textureKey);
+        if (recovered >= 0) {
+            gX_U32 last = --s_guiMissingTextureCount;
+            if ((gX_U32)recovered != last)
+                s_guiMissingTextureKeys[recovered] =
+                    s_guiMissingTextureKeys[last];
+            gX_I8 fields[96];
+            snprintf((char *)fields, sizeof(fields), "path=%.64s",
+                (const char *)gX_Path_Basename(texturePath));
+            GX_LOG_EVENT(gX_LOG_MODULE_GUI, gX_LOG_NOTICE, "gui",
+                "texture_resolved", fields,
+                "Texture element resolved: %s",
+                (const char *)gX_Path_Basename(texturePath));
+        }
     }
     
     //opencode: start from element defaults, then apply overrides.

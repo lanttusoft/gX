@@ -165,6 +165,15 @@ gX_I0 gX_Log_MessageAt(gX_I32 module, gX_I32 logType,
 gX_I0 gX_Log_ScopeBegin(const gX_I8 *section, const gX_I8 *event,
     const gX_I8 *fields);
 gX_I0 gX_Log_ScopeEnd(gX_I0);
+//[ai: idea=GX-I336] emit one structured event with call-site source and
+//   bounded section/event/fields context; plain output text is unchanged.
+#define GX_LOG_EVENT(module_, level_, section_, event_, fields_, ...) \
+    do { \
+        gX_Log_ScopeBegin((section_), (event_), (fields_)); \
+        gX_Log_MessageAt((module_), (level_), (const gX_I8 *)__FILE__, \
+            (gX_I32)__LINE__, (const gX_I8 *)__func__, __VA_ARGS__); \
+        gX_Log_ScopeEnd(); \
+    } while (0)
 gX_I0 gX_Log_SetFrame(gX_U64 frame);
 gX_I0 gX_Log_GetStats(gX_LogStats *out);
 gX_I0 gX_Log_PrintSummary(gX_I0);

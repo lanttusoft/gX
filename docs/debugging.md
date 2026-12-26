@@ -122,6 +122,56 @@ on-screen `gX_Msg` feed. Env hooks:
   `GX_ASSERT:`/`GX_WATCHDOG:` plain-text prefixes stay compatible. Watchdog
   overruns dump the log ring before the profiler zone dump so the causal tail
   is not overwritten by the larger dump.
+
+### Runtime diagnostic severity and frequency contract
+
+Use log severity by consequence, not by module noise:
+
+| Level | Meaning | Typical use |
+| --- | --- | --- |
+| TRACE…DEBUG | Routine flow and per-item detail | init/unload steps, per-field JSON; keep off the default `INFO` path |
+| INFO | Normal lifecycle success | loaded/saved/applied events, expected first-run missing optional files |
+| NOTICE | Significant expected transition, no corrective action | scene switch, recovery from a degraded fallback |
+| WARNING | Unexpected degradation with usable continuation/fallback | missing optional asset skipped, HDR target fallback, corrupt settings ignored with defaults, trailing bytes ignored |
+| ERROR | Requested operation failed; its contract was not met | failed save/load with no usable result, async parse rejection; use `GX_ERROR_SET` for boundary failures so the slot and one trace agree |
+| ALERT | Cannot continue; caller owns orderly shutdown | unrecoverable runtime state before explicit teardown |
+| FATAL | Immediate termination unsafe to continue | fatal exit after minimal flush |
+
+- `GX_ERROR_SET` stores the error slot and emits one `ERROR` line: do not add
+  a second `ERROR` for the same failure. Development invariants use
+  `GX_ASSERT`/`error.assert` where continuing would corrupt state; data
+  queries and intentional no-ops stay documented and silent as in
+  [`error_handling.md`](error_handling.md).
+- Emit structured events with
+  `GX_LOG_EVENT(module, level, section, event, fields, fmt, ...)`
+  (`src/common/log.h`), or use `gX_Log_ScopeBegin` / `gX_Log_MessageAt` /
+  `gX_Log_ScopeEnd` directly. Fields are bounded `key=value` text (96-byte
+  scope buffer, nesting depth 8); JSONL adds `seq`, `frame`, `thread` and a
+  basename-only `source`/`func` automatically. Keep the plain message text
+  compatible with existing gates.
+- Control frequency at the transition or resource boundary instead of
+  repeating per frame or per draw. The GX-I336 runtime event set:
+  - `gfx.target_fallback` — `gfx` WARNING once when HDR scene depth is
+    requested but `hdrScene` is unavailable and the frame falls back to
+    `sceneColorLDR`, then `gfx` NOTICE once with `reason=recovered` when the
+    target is usable again.
+  - `gui.draw_skipped` / `gui.texture_resolved` — `gui` WARNING once per
+    missing texture path in a bounded 16-key set, and `gui` NOTICE once when
+    that path resolves; repeated draws stay quiet until state changes.
+  - `settings.load_fallback` — `settings` INFO with `reason=missing` for
+    expected first-run absence, or WARNING with `reason=io`/`reason=parse`
+    when a present or unreadable settings file falls back to defaults;
+    `settings.save_failed` adds structured `result`/`dirty`/`action` context
+    on ERROR and keeps dirty state.
+  - `scene.switch` — `scene` NOTICE only on an actual master-index transition
+    with `from`/`to` fields and the existing
+    `gX_Scene: switched to masterIndex …` text; `scene.unsupported` is WARNING
+    when no scene responds to the index.
+  - `audio.wavetable_load` — `audio` NOTICE on success with
+    `slot`/`samples`/`bytes`, WARNING for trailing partial-sample bytes, and
+    ERROR with `reason=open|seek|size|small|oom|short-read` plus
+    requested/read counts; loads use a temporary buffer so a failed or short
+    read never publishes a partially overwritten table.
 - `GX_LOG_SUMMARY=1` prints one `GX_LOG_SUMMARY: emitted=… filtered=…
   deduped=… truncated=… ring_overwritten=… sink_errors=… rotations=…` line at
   normal exit (valid JSON event line when JSON/JSONL mode is active);

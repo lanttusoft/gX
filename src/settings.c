@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stddef.h> //opencode: reject non-finite persisted tool UI scale values.
+#include <errno.h>
 
 #include "settings.h"
 #include "input.h"
@@ -41,6 +42,7 @@
 #include "gui/style.h"
 #include "wrappers/wrappers.h"
 #include "wrappers/window.h"
+#include "common/log.h"
 #include "common/macros.h"
 
 gX_Settings settings;
@@ -612,15 +614,33 @@ gX_I32 gX_Settings_Load(gX_I0) {
     //ai: a missing settings file is the expected first-run state, not a load
     //   failure. Probe first so the JSON loader does not emit a WARN before
     //   the newcomer reaches the title.
+    errno = 0;
     FILE *probe = fopen((const char *)path, "rb");
     gX_I1 exists = probe != NULL;
+    gX_I32 probeError = probe ? 0 : errno;
     if (probe) fclose(probe);
     if (!exists || gX_JSON_Load((const char *)path) != 0) {
-        if (!exists) {
-            gX_TraceLog(gX_LOG_INFO,
+        gX_I1 missing = !exists
+            && (probeError == ENOENT || probeError == ENOTDIR);
+        const gX_I8 *reason = missing ? (const gX_I8 *)"missing"
+            : (exists ? (const gX_I8 *)"parse" : (const gX_I8 *)"io");
+        gX_I32 level = missing ? gX_LOG_INFO : gX_LOG_WARNING;
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "reason=%s errno=%d source=defaults", reason,
+            exists ? 0 : probeError);
+        if (missing) {
+            GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, level, "settings",
+                "load_fallback", fields,
                 "Settings_Load: no settings file yet — using defaults");
+        } else if (!exists) {
+            GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, level, "settings",
+                "load_fallback", fields,
+                "Settings_Load: cannot read %s (errno %d) — using defaults",
+                path, probeError);
         } else {
-            gX_TraceLog(gX_LOG_NOTICE,
+            GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, level, "settings",
+                "load_fallback", fields,
                 "Settings_Load: could not load %s — using defaults", path);
         }
         settings.toolUiScale = gX_Settings_ToolUIScale_Env(
@@ -726,7 +746,12 @@ gX_I32 gX_Settings_Save(gX_I0) {
     if (result != 0) {
         //ai: GX-I116 K3 — keep dirty and the previous file; the caller/UI can
         //    retry instead of believing the failed save was persisted.
-        gX_TraceLog(gX_LOG_ERROR,
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "result=%d dirty=%d action=save", result,
+            settings.dirtyFlag ? 1 : 0);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "settings",
+            "save_failed", fields,
             "Settings save failed (%d) — dirty state preserved", result);
         return result;
     }

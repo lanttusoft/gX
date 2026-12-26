@@ -85,9 +85,10 @@ this source beta.
   plus new buffers temporarily.
 - `gX_TraceLog(level, fmt, ...)` — logging with module macros
   (gX_TraceLog_GFX/GUI/MAIN/RENDER...)
-- `gX_Log_MessageAt` / `gX_Log_ScopeBegin/End` / `gX_Log_SetFrame` /
-  `gX_Log_GetStats` / `gX_Log_PrintSummary` / `gX_Log_ErrorWriteReport` —
-  structured logging call sites, scoped section/event/fields context, frame
+- `gX_Log_MessageAt` / `GX_LOG_EVENT` / `gX_Log_ScopeBegin/End` /
+  `gX_Log_SetFrame` / `gX_Log_GetStats` / `gX_Log_PrintSummary` /
+  `gX_Log_ErrorWriteReport` — structured logging call sites, a
+  section/event/fields + call-site source event macro, scoped context, frame
   id, bounded counters/summary and opt-in error report (see
   `docs/debugging.md`); legacy wrappers remain source-less and unchanged
 - `gX_Log_LevelParse(text)` — shared named/numeric log threshold parser used

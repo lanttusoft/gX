@@ -76,7 +76,7 @@ tests are excluded from references to avoid self-references.
 | `GX_COLOR_CODE_SHOT` | `documented` | `src/tools/color_code_present.c:138` | `scripts/color_code_present_check.py` | `docs/color_code_format.md` |
 | `GX_COLOR_CODE_SHOT_FRAME` | `documented` | `src/tools/color_code_present.c:140` | `scripts/color_code_present_check.py` | `docs/color_code_format.md` |
 | `GX_CONSOLE_EXEC` | `documented` | `src/console/console.c:60` | `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/input_camera_systems_audit_2026-11.md` (+2) |
-| `GX_CONSOLE_GRAIN` | `documented` | `src/settings.c:673` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+9) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+2) |
+| `GX_CONSOLE_GRAIN` | `documented` | `src/settings.c:693` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+9) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+2) |
 | `GX_CONSOLE_GRAIN_ANIMATE` | `documented` | `src/renderer/renderer.c:832` | - | `docs/console_240p.md`, `docs/rendering_backlog.md` |
 | `GX_CONSOLE_GRAIN_STRENGTH` | `internal-unreferenced` | `src/renderer/renderer.c:839` | - | - |
 | `GX_CONSOLE_IDLE_SECONDS` | `documented` | `src/gui/gui.c:1577` | `scripts/console_osd_check.py`, `scripts/console_shell_check.py` | `docs/console_240p.md` |
@@ -85,9 +85,9 @@ tests are excluded from references to avoid self-references.
 | `GX_CONSOLE_MAX_FULL` | `documented` | `src/renderer/gfx/update.c:367` | `scripts/editor_host_check.py` | `docs/console_240p.md` |
 | `GX_CONSOLE_OSD` | `documented` | `src/gui/gui.c:1708` | `scripts/console_grain_check.py`, `scripts/console_osd_check.py` (+4) | `docs/console_240p.md` |
 | `GX_CONSOLE_PLAYBACK_TRACE` | `diagnostic` | `src/gui/console_playback.c:253` | `scripts/console_playback_check.py` | - |
-| `GX_CONSOLE_PRISM` | `documented` | `src/main_load.c:190`, `src/settings.c:663` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+10) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+2) |
+| `GX_CONSOLE_PRISM` | `documented` | `src/main_load.c:190`, `src/settings.c:683` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+10) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+2) |
 | `GX_CONSOLE_SAVE_DIR` | `documented` | `src/gui/console_state.c:58` | `scripts/console_grain_check.py`, `scripts/console_osd_check.py` (+6) | `docs/console_240p.md`, `docs/dogfooding.md` |
-| `GX_CONSOLE_SSAA` | `documented` | `src/main_load.c:174`, `src/settings.c:653` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+10) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+1) |
+| `GX_CONSOLE_SSAA` | `documented` | `src/main_load.c:174`, `src/settings.c:673` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+10) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` (+1) |
 | `GX_CSM_CONTRACT_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1434` | `scripts/csm_contract_check.py` | `docs/math_pass.md` |
 | `GX_CUBEMAP_FACE_DEBUG` | `diagnostic` | `src/renderer/cubemap.c:273` | `scripts/cubemap_cache_audit_check.py`, `scripts/reflect_suite.py` (+1) | `docs/api_reference.md`, `docs/probe_box_contract.md` (+1) |
 | `GX_CUBEMAP_GEOMETRY_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1432` | `scripts/cubemap_geometry_check.py` | `docs/math_pass.md` |
@@ -270,15 +270,15 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:564` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_DIRECT_CANVAS` | `documented` | `src/gui/gui.c:865` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:312` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
-| `GX_GUI_TEXTURE_FORCE_PLAIN` | `internal-unreferenced` | `src/gui/element/texture.c:84` | - | - |
-| `GX_GUI_TEXTURE_PROBE_RECT` | `internal-unreferenced` | `src/gui/element/texture.c:198` | - | - |
+| `GX_GUI_TEXTURE_FORCE_PLAIN` | `internal-unreferenced` | `src/gui/element/texture.c:139` | - | - |
+| `GX_GUI_TEXTURE_PROBE_RECT` | `internal-unreferenced` | `src/gui/element/texture.c:253` | - | - |
 | `GX_GUI_TEXT_SHADOW` | `documented` | `src/gui/element/text.c:492` | `scripts/gui_benchmark.py`, `scripts/gui_shadow_check.py` | `docs/gui_testing.md` |
 | `GX_GUI_THEME` | `documented` | `src/gui/style.c:576`, `src/main_tests.c:4827,5088` | `scripts/colour_independence_check.py`, `scripts/editor_input_check.py` (+8) | `docs/gui_testing.md`, `docs/scene_sampling.md` |
 | `GX_GUI_TITLE_VIEW` | `gate-only` | `src/gui/templates/titlegx.c:331` | `scripts/console_osd_check.py`, `scripts/console_prism_check.py` (+4) | - |
 | `GX_GUI_TRACE` | `diagnostic` | `src/gui/gui.c:486` | `scripts/console_shell_check.py`, `scripts/editor_input_check.py` (+5) | `docs/api_reference.md`, `docs/editor_framework.md` (+1) |
-| `GX_HDRDUMP_FRAME` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1318,1427` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+21) | `docs/ideas.md` |
-| `GX_HDRDUMP_PATH` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1319,1459` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+21) | `docs/ideas.md` |
-| `GX_HDRDUMP_RT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1326,1432` | `scripts/planar_capture_check.py`, `scripts/planar_ssr_fallback_check.py` (+5) | `docs/gfx_color_systems_audit_2026-11.md` |
+| `GX_HDRDUMP_FRAME` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1336,1445` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+21) | `docs/ideas.md` |
+| `GX_HDRDUMP_PATH` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1337,1477` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+21) | `docs/ideas.md` |
+| `GX_HDRDUMP_RT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1344,1450` | `scripts/planar_capture_check.py`, `scripts/planar_ssr_fallback_check.py` (+5) | `docs/gfx_color_systems_audit_2026-11.md` |
 | `GX_HIZ_DUMP` | `diagnostic` | `src/renderer/gfx/draw.c:5597` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` |
 | `GX_HIZ_ISOLATE_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5778` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | - |
 | `GX_HW_REPORT` | `documented` | `src/main_load.c:565` | `scripts/gfx_performance_audit.py`, `scripts/gx_diagnose.py` (+2) | `docs/hardware.md`, `docs/ideas.md` (+2) |
@@ -335,13 +335,13 @@ tests are excluded from references to avoid self-references.
 | `GX_NO_CLUSTER` | `documented` | `src/renderer/gfx/load.c:389` | `scripts/compute_feature_check.py`, `scripts/gl_level_check.py` (+4) | `docs/architecture.md`, `docs/light_culling_research.md` (+1) |
 | `GX_NO_COMPUTE` | `gate-only` | `src/renderer/gfx/clusters.c:307` | `scripts/cluster_radius_check.py`, `scripts/compute_feature_check.py` (+2) | - |
 | `GX_NO_IMMUTABLE_STORAGE` | `documented` | `src/rhi/rhi_tex.c:315` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/gl_legacy_native_check.py` (+1) | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
-| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+85) | `docs/console_240p.md`, `docs/dogfooding.md` (+13) |
+| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/console_240p.md`, `docs/dogfooding.md` (+13) |
 | `GX_NO_SHADER_CACHE` | `documented` | `src/wrappers/shader.c:125` | `scripts/audit_common.py`, `scripts/gfx_color_decode_check.py` (+4) | `docs/gate_determinism_audit_2026-12.md`, `docs/ideas.md` (+1) |
 | `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` | `docs/texture_compression.md` |
 | `GX_OFFSCREEN_HIDE` | `gate-only` | `src/renderer/gfx/scene.c:1357` | `scripts/offscreen_reflection_check.py`, `scripts/test_offscreen_reflection_check.py` | - |
 | `GX_OPX_MUTE` | `documented` | `src/audio/opx.c:320` | `scripts/gx_diagnose.py`, `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/audio.md` (+1) |
 | `GX_PAD_MUTE` | `documented` | `src/audio/pad.c:321` | `scripts/gx_diagnose.py`, `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/audio.md` (+2) |
-| `GX_PASS_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2875` | `scripts/cluster_schedule_check.py`, `scripts/gfx_grid_check.py` | - |
+| `GX_PASS_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2893` | `scripts/cluster_schedule_check.py`, `scripts/gfx_grid_check.py` | - |
 | `GX_PHYSICS_B` | `documented` | `src/scene/physics.c:2664` | - | `docs/physics.md` |
 | `GX_PHYSICS_BELT` | `documented` | `src/scene/physics.c:960` | - | `docs/api_reference.md`, `docs/architecture.md` (+1) |
 | `GX_PHYSICS_COM` | `documented` | `src/scene/physics.c:2777` | - | `docs/api_reference.md`, `docs/architecture.md` (+1) |
@@ -383,7 +383,7 @@ tests are excluded from references to avoid self-references.
 | `GX_PLANAR_GEOMETRY_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1430` | `scripts/planar_geometry_check.py`, `scripts/reflection_handedness_check.py` | `docs/math_pass.md` |
 | `GX_PLANAR_MAX` | `documented` | `src/renderer/gfx/draw.c:3043` | `scripts/gfx_planar_material_check.py` | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` (+1) |
 | `GX_PLANAR_NO_CLIP` | `documented` | `src/renderer/gfx/draw.c:3970` | - | `docs/reflection_pack.md` |
-| `GX_PLANAR_VIEW` | `documented` | `src/renderer/gfx/gfx_pipeline.c:1964` | `scripts/capture_screen_space_check.py`, `scripts/planar_sky_check.py` (+1) | `docs/capture_camera_audit_2026-11.md`, `docs/debug_colors.md` (+6) |
+| `GX_PLANAR_VIEW` | `documented` | `src/renderer/gfx/gfx_pipeline.c:1982` | `scripts/capture_screen_space_check.py`, `scripts/planar_sky_check.py` (+1) | `docs/capture_camera_audit_2026-11.md`, `docs/debug_colors.md` (+6) |
 | `GX_POINT_SHADOW_DEPTH_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1433` | `scripts/point_shadow_depth_check.py` | `docs/math_pass.md` |
 | `GX_POLISHER` | `documented` | `src/common/polisher.c:137`, `src/main_tests.c:12630` | `scripts/gfx_background_check.py` | `docs/api_reference.md` |
 | `GX_PP_BADTYPE` | `gate-only` | `src/renderer/postprocess.c:335` | `scripts/gfx_pp_check.py` | - |
@@ -392,7 +392,7 @@ tests are excluded from references to avoid self-references.
 | `GX_PP_PRESET` | `gate-only` | `src/renderer/postprocess.c:323` | `scripts/gfx_pp_check.py` | - |
 | `GX_PP_ROUTING_CHECK` | `gate-only` | `src/renderer/postprocess/routing_probe.h:36,63` | `scripts/pp_routing_check.py`, `scripts/test_gfx_pp_transaction_contract.py` | - |
 | `GX_PP_VIEW` | `gate-only` | `src/renderer/renderer.c:606` | `scripts/gfx_pp_check.py`, `scripts/pp_routing_check.py` | - |
-| `GX_PRESENT_FILTER` | `documented` | `src/main_load.c:152`, `src/settings.c:685` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+3) | `docs/console_240p.md` |
+| `GX_PRESENT_FILTER` | `documented` | `src/main_load.c:152`, `src/settings.c:705` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+3) | `docs/console_240p.md` |
 | `GX_PROBE_BLEND` | `documented` | `src/renderer/gfx/model.c:3077` | `scripts/probe_check.py`, `scripts/probe_proxy_gpu_check.py` | `docs/reflection_pack.md`, `docs/rendering_backlog.md` |
 | `GX_PROBE_BOX_CORRECT` | `documented` | `src/renderer/gfx/model.c:2282,3100` | `scripts/offscreen_reflection_check.py`, `scripts/probe_proxy_gpu_check.py` (+4) | `docs/ideas.md`, `docs/probe_box_contract.md` (+1) |
 | `GX_PROBE_COVERAGE` | `documented` | `src/renderer/gfx/draw.c:139,147`, `src/renderer/gfx/model.c:2257` | `scripts/probe_proxy_gpu_check.py`, `scripts/test_reflection_capture_reset_contract.py` | `docs/probe_box_contract.md` |
@@ -427,12 +427,12 @@ tests are excluded from references to avoid self-references.
 | `GX_RAYMARCH_PRESET_CYCLE` | `documented` | `src/renderer/raymarch.c:1182` | `scripts/gfx_raymarch_check.py` | `docs/raymarch.md` |
 | `GX_RAYMARCH_ROUGHNESS` | `gate-only` | `src/renderer/raymarch.c:1446` | `scripts/gfx_raymarch_reflection_check.py`, `scripts/gfx_raymarch_surface_check.py` | - |
 | `GX_RAYMARCH_STEPS` | `documented` | `src/renderer/raymarch.c:1204` | - | `docs/raymarch.md` |
-| `GX_RAYMARCH_SURFACE_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:603` | `scripts/gfx_raymarch_surface_check.py` | - |
-| `GX_RAYMARCH_TEMPORAL` | `documented` | `src/renderer/gfx/gfx_pipeline.c:594`, `src/renderer/gfx/taa.c:324`, (+1 files) | `scripts/gfx_raymarch_temporal_check.py`, `scripts/hybrid_camera_check.py` | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/raymarch.md` |
+| `GX_RAYMARCH_SURFACE_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:621` | `scripts/gfx_raymarch_surface_check.py` | - |
+| `GX_RAYMARCH_TEMPORAL` | `documented` | `src/renderer/gfx/gfx_pipeline.c:612`, `src/renderer/gfx/taa.c:324`, (+1 files) | `scripts/gfx_raymarch_temporal_check.py`, `scripts/hybrid_camera_check.py` | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/raymarch.md` |
 | `GX_RAYMARCH_TEMPORAL_EDIT` | `gate-only` | `src/renderer/raymarch.c:1448` | `scripts/gfx_raymarch_temporal_check.py` | - |
 | `GX_RD_CAPTURE` | `documented` | `src/rhi/renderdoc_hook.c:63,94` | - | `docs/architecture.md` |
 | `GX_RD_FRAME` | `internal-unreferenced` | `src/main_loop.c:292` | - | - |
-| `GX_REDUCE_MOTION` | `documented` | `src/settings.c:874` | `scripts/analog_reduced_check.py`, `scripts/audit_common.py` (+1) | `docs/accessibility.md`, `docs/analog_reduced_motion.md` |
+| `GX_REDUCE_MOTION` | `documented` | `src/settings.c:899` | `scripts/analog_reduced_check.py`, `scripts/audit_common.py` (+1) | `docs/accessibility.md`, `docs/analog_reduced_motion.md` |
 | `GX_REFLECTION_DEBUG` | `diagnostic` | `src/renderer/gfx/shader.c:1593` | `scripts/reflection_f0_identity_check.py`, `scripts/reflection_source_debug_check.py` | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
 | `GX_REPROJECTION_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1429` | `scripts/depth_input_check.py`, `scripts/gtao_contract_check.py` (+2) | `docs/math_pass.md` |
 | `GX_RESIZE_STRESS` | `documented` | `src/main_update.c:178` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` (+2) | `docs/ideas.md` |
@@ -441,12 +441,12 @@ tests are excluded from references to avoid self-references.
 | `GX_RESIZE_TEST` | `documented` | `src/main_update.c:221` | `scripts/contact_freshness_check.py`, `scripts/editor_host_check.py` (+7) | `docs/console_240p.md` |
 | `GX_RESIZE_TEST_FRAME` | `gate-only` | `src/main_update.c:225` | `scripts/contact_freshness_check.py`, `scripts/editor_host_check.py` (+7) | - |
 | `GX_RT_DIET` | `gate-only` | `src/renderer/gfx/texture.c:438` | `scripts/gfx_rt_diet_check.py` | - |
-| `GX_RT_DUMP_COUNT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2299` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+27) | `docs/pass_bundles.md`, `docs/temporal_capture.md` |
-| `GX_RT_DUMP_DIR` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2297` | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+36) | `docs/pass_bundles.md` |
-| `GX_RT_DUMP_EVERY` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2300` | `scripts/temporal_capture.py`, `scripts/test_temporal_capture_contract.py` | `docs/temporal_capture.md` |
-| `GX_RT_DUMP_FRAME` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2298` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+34) | `docs/gate_determinism_audit_2026-12.md`, `docs/pass_bundles.md` (+1) |
+| `GX_RT_DUMP_COUNT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2317` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+27) | `docs/pass_bundles.md`, `docs/temporal_capture.md` |
+| `GX_RT_DUMP_DIR` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2315` | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+36) | `docs/pass_bundles.md` |
+| `GX_RT_DUMP_EVERY` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2318` | `scripts/temporal_capture.py`, `scripts/test_temporal_capture_contract.py` | `docs/temporal_capture.md` |
+| `GX_RT_DUMP_FRAME` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2316` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+34) | `docs/gate_determinism_audit_2026-12.md`, `docs/pass_bundles.md` (+1) |
 | `GX_RT_MEMORY` | `documented` | `src/renderer/gfx/texture.c:579` | `scripts/gfx_performance_audit.py`, `scripts/gfx_rt_diet_check.py` (+3) | `docs/ideas.md`, `docs/rendering_backlog.md` |
-| `GX_RT_VIEW` | `documented` | `src/renderer/gfx/gfx_pipeline.c:246,601,2389`, `src/renderer/gfx/update.c:1467` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+37) | `docs/ideas.md`, `docs/pass_bundles.md` (+2) |
+| `GX_RT_VIEW` | `documented` | `src/renderer/gfx/gfx_pipeline.c:246,619,2407`, `src/renderer/gfx/update.c:1467` | `scripts/aov_bundle_check.py`, `scripts/capture_screen_space_check.py` (+37) | `docs/ideas.md`, `docs/pass_bundles.md` (+2) |
 | `GX_RUN_TESTS` | `documented` | `src/main.c:155` | `scripts/kernel_cpu_check.py` | `docs/debugging.md`, `docs/kernel_systems_audit_2026-11.md` |
 | `GX_SCRATCH` | `documented` | `src/audio/opx_tests.c:440`, `src/audio/pad_tests.c:476`, (+3 files) | `scripts/audit_summary.py`, `scripts/compiler_feature_check.py` (+20) | `docs/README.md`, `docs/agent_coordination.md` (+9) |
 | `GX_SCREENSHOT_DIR` | `documented` | `src/common/utils.c:257`, `src/main_tests.c:120`, (+1 files) | `scripts/audit_cache.py`, `scripts/audit_common.py` (+25) | `docs/gate_determinism_audit_2026-12.md`, `docs/getting_started.md` (+5) |
@@ -454,8 +454,8 @@ tests are excluded from references to avoid self-references.
 | `GX_SCRIPT_MOD_DIR` | `documented` | `src/scripting.cpp:195` | `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_SCAN` | `documented` | `src/scripting.cpp:185` | `scripts/scripting_check.py`, `scripts/ui_audit.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_STATE` | `documented` | `src/scripting/api_state.cpp:143` | `scripts/scripting_check.py` | `docs/scripting.md` |
-| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:1415,13059`, `src/settings.c:591` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+10) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
-| `GX_SETTINGS_SAVE_TEST` | `gate-only` | `src/settings.c:901` | `scripts/gfx_ui_domains_check.py` | - |
+| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:1415,13059`, `src/settings.c:593` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+11) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
+| `GX_SETTINGS_SAVE_TEST` | `gate-only` | `src/settings.c:926` | `scripts/gfx_ui_domains_check.py` | - |
 | `GX_SHADER_CACHE_DIR` | `documented` | `src/wrappers/shader.c:149` | `scripts/audit_common.py`, `scripts/gfx_performance_audit.py` (+5) | `docs/disk_budget.md`, `docs/ideas.md` (+1) |
 | `GX_SHADER_TIME` | `documented` | `src/wrappers/shader.c:135` | `scripts/shader_cache_check.py` | `docs/shader_cache.md` |
 | `GX_SHOT_FORCE` | `documented` | `src/main_update.c:551` | `scripts/audit_common.py`, `scripts/gfx_buffer_audit.py` (+1) | `docs/guest_assets.md` |
@@ -518,7 +518,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SYNTH_LAB_SELFTEST` | `gate-only` | `src/tools/synth/synth_lab.cpp:452` | `scripts/synth_lab_check.py` | - |
 | `GX_SYNTH_LAB_TRACE` | `diagnostic` | `src/tools/synth/synth_lab.cpp:156` | `scripts/synth_lab_check.py` | - |
 | `GX_SYNTH_LAB_TRANSPOSE` | `gate-only` | `src/tools/synth/synth_lab.cpp:442` | `scripts/synth_lab_check.py` | - |
-| `GX_SYNTH_MUTE` | `documented` | `src/audio/synth.c:475`, `src/audio/synth_tests.c:108` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` (+6) | `docs/api_reference.md`, `docs/audio.md` (+1) |
+| `GX_SYNTH_MUTE` | `documented` | `src/audio/synth.c:476`, `src/audio/synth_tests.c:108` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` (+6) | `docs/api_reference.md`, `docs/audio.md` (+1) |
 | `GX_SYNTH_TEST_EDIT` | `gate-only` | `src/tools/synth/synth_lab.cpp:494` | `scripts/editor_input_check.py` | - |
 | `GX_SYNTH_TEST_SAVE` | `gate-only` | `src/tools/synth/synth_lab.cpp:506` | `scripts/editor_input_check.py` | - |
 | `GX_TAA_BLEND_TRACE` | `diagnostic` | `src/renderer/gfx/taa.c:378` | `scripts/gfx_temporal_check.py` | `docs/ideas.md` |
@@ -564,7 +564,7 @@ tests are excluded from references to avoid self-references.
 | `GX_TRACE_SHADER_SRC` | `diagnostic` | `src/wrappers/shader.c:367,994` | - | - |
 | `GX_TRANSITION_FRAME` | `internal-unreferenced` | `src/main_update.c:435` | - | - |
 | `GX_TRANSITION_TEST` | `gate-only` | `src/main_update.c:430` | `scripts/test_gfx_feature_matrix.py` | - |
-| `GX_T_AOV_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:523,3078` | `scripts/aov_bundle_check.py`, `scripts/temporal_capture.py` (+2) | `docs/pass_bundles.md`, `docs/temporal_capture.md` |
+| `GX_T_AOV_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:541,3096` | `scripts/aov_bundle_check.py`, `scripts/temporal_capture.py` (+2) | `docs/pass_bundles.md`, `docs/temporal_capture.md` |
 | `GX_T_AO_LEGACY_JITTER` | `diagnostic` | `src/renderer/gfx/contact.c:164`, `src/renderer/gfx/draw.c:1102,1314` | `scripts/jitter_boundary_check.py`, `scripts/test_jitter_boundary_contract.py` | `docs/capture_camera_audit_2026-11.md`, `docs/reflection_pack.md` |
 | `GX_T_AUTOEXPOSURE_RESET_FROM` | `diagnostic` | `src/renderer/gfx/update.c:192` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` | `docs/ideas.md` |
 | `GX_T_AUXFLIP` | `diagnostic` | `src/renderer/gfx/showcase.c:370` | - | - |
@@ -635,13 +635,13 @@ tests are excluded from references to avoid self-references.
 | `GX_T_DIFFRACTION_TRACE` | `diagnostic` | `src/renderer/gfx/diffraction.c:174` | `scripts/optical_hdr_check.py` | - |
 | `GX_T_DISPLAY_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/bloom.c:480` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | - |
 | `GX_T_DISPLAY_GL_FAIL` | `failure-injection` | `src/renderer/gfx/bloom.c:486` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_display_contract.py` (+3) | `docs/gfx_state_machines.md` |
-| `GX_T_DISPLAY_PASS_TRACE` | `diagnostic` | `src/renderer/gfx/bloom.c:494`, `src/renderer/gfx/gfx_pipeline.c:1070,1076` | `scripts/gfx_draw_acceptance_check.py` | - |
+| `GX_T_DISPLAY_PASS_TRACE` | `diagnostic` | `src/renderer/gfx/bloom.c:494`, `src/renderer/gfx/gfx_pipeline.c:1088,1094` | `scripts/gfx_draw_acceptance_check.py` | - |
 | `GX_T_DISPLAY_ROUTE_TRACE` | `diagnostic` | `src/renderer/gfx/bloom.c:555` | `scripts/gfx_display_raw_check.py`, `scripts/gfx_draw_acceptance_check.py` (+1) | - |
 | `GX_T_DISTFOG` | `diagnostic` | `src/renderer/gfx/showcase.c:402,403` | `scripts/fog_sky_check.py` | - |
-| `GX_T_DITHER_ANIMATE` | `diagnostic` | `src/renderer/gfx/bloom.c:432`, `src/renderer/gfx/gfx_pipeline.c:1685,2156` | `scripts/dither_check.py`, `scripts/palette_check.py` | `docs/rendering_backlog.md` |
-| `GX_T_DITHER_MODE` | `diagnostic` | `src/renderer/gfx/bloom.c:429`, `src/renderer/gfx/gfx_pipeline.c:1682,2153` | `scripts/console_prism_check.py`, `scripts/dither_check.py` (+10) | `docs/rendering_backlog.md` |
-| `GX_T_DITHER_SEED` | `diagnostic` | `src/renderer/gfx/bloom.c:430`, `src/renderer/gfx/gfx_pipeline.c:1683,2154` | `scripts/dither_check.py`, `scripts/gfx_sky_precision_check.py` (+1) | `docs/rendering_backlog.md` |
-| `GX_T_DITHER_STRENGTH` | `diagnostic` | `src/renderer/gfx/bloom.c:431`, `src/renderer/gfx/gfx_pipeline.c:1684,2155` | `scripts/dither_check.py`, `scripts/gfx_sky_precision_check.py` (+1) | `docs/rendering_backlog.md` |
+| `GX_T_DITHER_ANIMATE` | `diagnostic` | `src/renderer/gfx/bloom.c:432`, `src/renderer/gfx/gfx_pipeline.c:1703,2174` | `scripts/dither_check.py`, `scripts/palette_check.py` | `docs/rendering_backlog.md` |
+| `GX_T_DITHER_MODE` | `diagnostic` | `src/renderer/gfx/bloom.c:429`, `src/renderer/gfx/gfx_pipeline.c:1700,2171` | `scripts/console_prism_check.py`, `scripts/dither_check.py` (+10) | `docs/rendering_backlog.md` |
+| `GX_T_DITHER_SEED` | `diagnostic` | `src/renderer/gfx/bloom.c:430`, `src/renderer/gfx/gfx_pipeline.c:1701,2172` | `scripts/dither_check.py`, `scripts/gfx_sky_precision_check.py` (+1) | `docs/rendering_backlog.md` |
+| `GX_T_DITHER_STRENGTH` | `diagnostic` | `src/renderer/gfx/bloom.c:431`, `src/renderer/gfx/gfx_pipeline.c:1702,2173` | `scripts/dither_check.py`, `scripts/gfx_sky_precision_check.py` (+1) | `docs/rendering_backlog.md` |
 | `GX_T_DOF` | `diagnostic` | `src/renderer/gfx/showcase.c:505,505` | `scripts/bloom_audit.py`, `scripts/compute_feature_check.py` (+36) | - |
 | `GX_T_DOFFOCAL` | `diagnostic` | `src/renderer/gfx/showcase.c:524,524` | `scripts/dof_resolution_check.py`, `scripts/gfx_benchmark.py` (+5) | - |
 | `GX_T_DOFRANGE` | `diagnostic` | `src/renderer/gfx/showcase.c:525,525` | `scripts/dof_resolution_check.py`, `scripts/gfx_benchmark.py` (+4) | - |
@@ -686,7 +686,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_FOG_VIEW_EDIT_FRAME` | `diagnostic` | `src/renderer/gfx/update.c:141` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | - |
 | `GX_T_FRUSTUM` | `diagnostic` | `src/renderer/gfx/showcase.c:519,519` | `scripts/fog_sky_check.py`, `scripts/gfx_feature_matrix.py` (+6) | - |
 | `GX_T_FXAA` | `diagnostic` | `src/renderer/gfx/showcase.c:507,507` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+50) | - |
-| `GX_T_FXAA_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1707` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | - |
+| `GX_T_FXAA_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1725` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | - |
 | `GX_T_GEOMETRY` | `diagnostic` | `src/renderer/gfx/showcase.c:503,503` | `scripts/gl_legacy_native_check.py`, `scripts/gl_level_check.py` (+1) | - |
 | `GX_T_GFX_SHADER_INTERFACE_FAIL` | `failure-injection` | `src/renderer/gfx/shader.c:980` | `scripts/gfx_shader_reload_check.py`, `scripts/test_rhi_boundary_contract.py` | - |
 | `GX_T_GFX_SHADER_RELOAD_FAIL` | `failure-injection` | `src/renderer/gfx/shader.c:1041` | `scripts/gfx_shader_reload_check.py`, `scripts/test_rhi_boundary_contract.py` | - |
@@ -706,11 +706,11 @@ tests are excluded from references to avoid self-references.
 | `GX_T_GTAO_BLUR_REJECT_FRAME` | `diagnostic` | `src/renderer/gfx/draw.c:1413` | `scripts/gtao_resize_check.py`, `scripts/test_gtao_resize_contract.py` | - |
 | `GX_T_GTAO_GATHER_REJECT_FRAME` | `diagnostic` | `src/renderer/gfx/draw.c:1368` | `scripts/gtao_resize_check.py`, `scripts/test_gtao_resize_contract.py` | - |
 | `GX_T_GUEST_MESH_TRACE` | `diagnostic` | `src/renderer/gfx/scene.c:2009` | `scripts/obj_alloc_check.py`, `scripts/obj_async_check.py` (+2) | `docs/obj_loading_audit_2026-11.md` |
-| `GX_T_HDRDUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1419` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+22) | `docs/gfx_color_systems_audit_2026-11.md`, `docs/papers/paper_1_oracle.md` |
-| `GX_T_HDR_MIP_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:689` | - | - |
-| `GX_T_HDR_MIP_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:690` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | - |
-| `GX_T_HDR_MIP_RESTORE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:783` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | `docs/ideas.md` |
-| `GX_T_HDR_MIP_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:713,750,792` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | `docs/ideas.md` |
+| `GX_T_HDRDUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1437` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+22) | `docs/gfx_color_systems_audit_2026-11.md`, `docs/papers/paper_1_oracle.md` |
+| `GX_T_HDR_MIP_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:707` | - | - |
+| `GX_T_HDR_MIP_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:708` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | - |
+| `GX_T_HDR_MIP_RESTORE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:801` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | `docs/ideas.md` |
+| `GX_T_HDR_MIP_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:731,768,810` | `scripts/hdr_mip_freshness_check.py`, `scripts/test_hdr_mip_freshness_contract.py` | `docs/ideas.md` |
 | `GX_T_HITFACING` | `diagnostic` | `src/renderer/gfx/showcase.c:348,348` | `scripts/ssr_lab.py` | - |
 | `GX_T_HIZ_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/draw.c:5660` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md` |
 | `GX_T_HIZ_FAIL_LEVEL` | `failure-injection` | `src/renderer/gfx/draw.c:5659` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md` |
@@ -724,13 +724,13 @@ tests are excluded from references to avoid self-references.
 | `GX_T_IBL_SKIP_PREFILTER` | `diagnostic` | `src/renderer/gfx/update.c:1724` | `scripts/ibl_pair_acceptance_check.py`, `scripts/test_ibl_pair_acceptance_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md` |
 | `GX_T_INSTANCED_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:4150` | `scripts/glb_material_maps_check.py`, `scripts/test_detail_maps.py` | `docs/ideas.md` |
 | `GX_T_INSTANCING` | `diagnostic` | `src/renderer/gfx/scene.c:1968`, `src/renderer/gfx/showcase.c:498,498` | `scripts/bloom_audit.py`, `scripts/fog_light_check.py` (+14) | - |
-| `GX_T_INTERLACE_ANIMATE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2228` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
-| `GX_T_INTERLACE_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:2251` | `scripts/gfx_post_coverage_check.py`, `scripts/test_gfx_post_coverage_contract.py` | - |
-| `GX_T_INTERLACE_MODE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2213,2225`, `src/renderer/gfx/load.c:1238,1238`, (+1 files) | `scripts/console_prism_check.py`, `scripts/dof_resolution_check.py` (+4) | `docs/rendering_backlog.md` |
-| `GX_T_INTERLACE_PHASE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2227` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
-| `GX_T_INTERLACE_STRENGTH` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2226` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
+| `GX_T_INTERLACE_ANIMATE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2246` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
+| `GX_T_INTERLACE_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:2269` | `scripts/gfx_post_coverage_check.py`, `scripts/test_gfx_post_coverage_contract.py` | - |
+| `GX_T_INTERLACE_MODE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2231,2243`, `src/renderer/gfx/load.c:1238,1238`, (+1 files) | `scripts/console_prism_check.py`, `scripts/dof_resolution_check.py` (+4) | `docs/rendering_backlog.md` |
+| `GX_T_INTERLACE_PHASE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2245` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
+| `GX_T_INTERLACE_STRENGTH` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2244` | `scripts/interlace_check.py` | `docs/rendering_backlog.md` |
 | `GX_T_JITTER_BOUNDARY_TRACE` | `diagnostic` | `src/renderer/gfx/contact.c:175`, `src/renderer/gfx/draw.c:1106,1320,5183` | `scripts/jitter_boundary_check.py` | - |
-| `GX_T_LDR_TARGET_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:378` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | `docs/ideas.md` |
+| `GX_T_LDR_TARGET_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:382` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | `docs/ideas.md` |
 | `GX_T_LEDBLINK` | `diagnostic` | `src/renderer/gfx/showcase.c:316,316` | - | - |
 | `GX_T_LEDCLUSTER` | `diagnostic` | `src/renderer/gfx/update.c:406` | `scripts/led_cluster_check.py`, `scripts/test_led_cluster_contract.py` | `docs/architecture.md`, `docs/ideas.md` |
 | `GX_T_LEDHUE` | `diagnostic` | `src/renderer/gfx/showcase.c:317,317` | - | - |
@@ -765,14 +765,14 @@ tests are excluded from references to avoid self-references.
 | `GX_T_MOTIONBLUR` | `diagnostic` | `src/renderer/gfx/showcase.c:506,506` | `scripts/bloom_audit.py`, `scripts/compute_feature_check.py` (+41) | `docs/tech_debt_audit_2026-12.md` |
 | `GX_T_MSAA` | `diagnostic` | `src/renderer/gfx/showcase.c:504,504` | `scripts/audit_cache.py`, `scripts/bloom_audit.py` (+17) | `docs/bloom_audit.md`, `docs/gfx_raymarch_terrain_audit_2026-11.md` |
 | `GX_T_MSAA_COLOR_CLEAR_FAIL` | `failure-injection` | `src/renderer/gfx/draw.c:270` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
-| `GX_T_MSAA_COLOR_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:563` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
+| `GX_T_MSAA_COLOR_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:581` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
 | `GX_T_MSAA_COLOR_FAIL` | `failure-injection` | `src/renderer/gfx/draw.c:252` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
 | `GX_T_MSAA_COLOR_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/draw.c:253` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
-| `GX_T_MSAA_DEPTH_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:560` | `scripts/msaa_depth_resolve_check.py`, `scripts/oracle_surface_detail_check.py` (+2) | `docs/ideas.md` |
+| `GX_T_MSAA_DEPTH_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:578` | `scripts/msaa_depth_resolve_check.py`, `scripts/oracle_surface_detail_check.py` (+2) | `docs/ideas.md` |
 | `GX_T_MSAA_DEPTH_FAIL` | `failure-injection` | `src/renderer/gfx/draw.c:308` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/ideas.md` |
 | `GX_T_MSAA_DEPTH_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/draw.c:309` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
 | `GX_T_MSAA_DEPTH_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:346` | `scripts/msaa_depth_resolve_check.py` | - |
-| `GX_T_MSAA_PRESENT_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1996` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
+| `GX_T_MSAA_PRESENT_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2014` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/c_lean_correspondence_audit_2026-12.md`, `docs/gfx_audit_2026-12.md` |
 | `GX_T_NEUTRAL` | `diagnostic` | `src/renderer/gfx/update.c:401` | `scripts/bloom_audit.py` | `docs/gate_determinism_audit_2026-12.md` |
 | `GX_T_NORMAL_PASS_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/draw.c:5279` | `scripts/aov_bundle_check.py`, `scripts/test_velocity_admission_contract.py` | `docs/ideas.md` |
 | `GX_T_NORMAL_PASS_SKIP_FRAME` | `diagnostic` | `src/renderer/gfx/draw.c:5275` | `scripts/aov_bundle_check.py`, `scripts/test_velocity_admission_contract.py` | `docs/ideas.md` |
@@ -799,8 +799,8 @@ tests are excluded from references to avoid self-references.
 | `GX_T_ORACLE_GPU_REFLECTION` | `diagnostic` | `src/renderer/gfx/oracle_gpu.c:125`, `src/renderer/gfx/scene.c:467,468` | `scripts/oracle_gpu_check.py` | `docs/papers/paper_1_oracle.md` |
 | `GX_T_ORACLE_MATTE` | `diagnostic` | `src/renderer/gfx/model.c:2478,2479`, `src/renderer/gfx/scene.c:469,470` | `scripts/oracle_hdr_check.py` | `docs/papers/paper_1_oracle.md` |
 | `GX_T_ORACLE_POINTS` | `diagnostic` | `src/renderer/gfx/scene.c:563,563` | - | - |
-| `GX_T_PALETTE_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:2177` | `scripts/gfx_post_coverage_check.py`, `scripts/test_gfx_post_coverage_contract.py` | - |
-| `GX_T_PALETTE_MODE` | `diagnostic` | `src/renderer/gfx/features.c:206`, `src/renderer/gfx/gfx_pipeline.c:2148`, (+2 files) | `scripts/console_prism_check.py`, `scripts/dof_resolution_check.py` (+7) | `docs/rendering_backlog.md` |
+| `GX_T_PALETTE_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:2195` | `scripts/gfx_post_coverage_check.py`, `scripts/test_gfx_post_coverage_contract.py` | - |
+| `GX_T_PALETTE_MODE` | `diagnostic` | `src/renderer/gfx/features.c:206`, `src/renderer/gfx/gfx_pipeline.c:2166`, (+2 files) | `scripts/console_prism_check.py`, `scripts/dof_resolution_check.py` (+7) | `docs/rendering_backlog.md` |
 | `GX_T_PARALLAX_MODE` | `diagnostic` | `src/renderer/gfx/scene.c:764` | `scripts/material_maps_check.py` | `docs/reflection_pack.md` |
 | `GX_T_PARTICLES` | `diagnostic` | `src/renderer/gfx/showcase.c:509,509` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+44) | - |
 | `GX_T_PARTICLE_ALLOC_FAIL` | `failure-injection` | `src/renderer/gfx/particle.c:122` | `scripts/compute_shader_check.py`, `scripts/gfx_gl_level_ui_check.py` (+1) | `docs/ideas.md` |
@@ -829,7 +829,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_PLANAR_SKY_LEGACY` | `diagnostic` | `src/renderer/gfx/draw.c:3654` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
 | `GX_T_PLANAR_SSR_FALLBACK` | `diagnostic` | `src/renderer/gfx/load.c:819` | `scripts/planar_owner_gate_check.py`, `scripts/planar_ssr_fallback_check.py` (+2) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` (+2) |
 | `GX_T_PLANAR_SSR_FALLBACK_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:6530` | - | `docs/lean_headroom_audit_2026-12-13.md` |
-| `GX_T_PLANAR_VIEW_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1981` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | - |
+| `GX_T_PLANAR_VIEW_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1999` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | - |
 | `GX_T_PLANAR_WEIGHT_DEBUG` | `diagnostic` | `src/renderer/gfx/model.c:2898` | `scripts/planar_owner_gate_check.py`, `scripts/test_planar_owner_gate_contract.py` | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
 | `GX_T_PLANAR_ZERO_VAO` | `diagnostic` | `src/renderer/gfx/draw.c:2175` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` | `docs/ideas.md` |
 | `GX_T_POINT_SHADOWS` | `diagnostic` | `src/renderer/gfx/showcase.c:497,497` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+37) | - |
@@ -837,14 +837,14 @@ tests are excluded from references to avoid self-references.
 | `GX_T_POINT_SHADOW_FOV_LEGACY` | `diagnostic` | `src/renderer/gfx/light.c:415` | `scripts/cube_projection_check.py`, `scripts/test_cube_projection_contract.py` | `docs/capture_camera_audit_2026-11.md`, `docs/ideas.md` (+3) |
 | `GX_T_POINT_SHADOW_FOV_TRACE` | `diagnostic` | `src/renderer/gfx/light.c:434` | `scripts/cube_projection_check.py` | - |
 | `GX_T_POINT_SHADOW_MAX_LAYERS` | `diagnostic` | `src/renderer/gfx/light.c:205` | `scripts/hw_report_check.py`, `scripts/shadow_admission_check.py` (+2) | - |
-| `GX_T_POSTFX_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:3080` | `scripts/gfx_post_reject_check.py`, `scripts/temporal_capture.py` (+2) | `docs/temporal_capture.md` |
-| `GX_T_PRESENT_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1764` | - | - |
-| `GX_T_PRESENT_BLIT_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1766` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+1) | - |
-| `GX_T_PRESENT_CALLER_TARGET` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1581` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | `docs/ideas.md` |
-| `GX_T_PRESENT_CLEAR_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1565` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+2) | `docs/ideas.md` |
-| `GX_T_PRESENT_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1998` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` (+1) | - |
-| `GX_T_PRESENT_SENTINEL_MODE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1780` | `scripts/gfx_draw_acceptance_check.py` | - |
-| `GX_T_PRESENT_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1628,1643,1815` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+1) | - |
+| `GX_T_POSTFX_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:3098` | `scripts/gfx_post_reject_check.py`, `scripts/temporal_capture.py` (+2) | `docs/temporal_capture.md` |
+| `GX_T_PRESENT_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1782` | - | - |
+| `GX_T_PRESENT_BLIT_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1784` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+1) | - |
+| `GX_T_PRESENT_CALLER_TARGET` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1599` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | `docs/ideas.md` |
+| `GX_T_PRESENT_CLEAR_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1583` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+2) | `docs/ideas.md` |
+| `GX_T_PRESENT_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2016` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` (+1) | - |
+| `GX_T_PRESENT_SENTINEL_MODE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1798` | `scripts/gfx_draw_acceptance_check.py` | - |
+| `GX_T_PRESENT_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1646,1661,1833` | `scripts/gfx_draw_acceptance_check.py`, `scripts/taa_resolve_acceptance_check.py` (+1) | - |
 | `GX_T_PROBE_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:4817` | `scripts/reflection_systems_lab_check.py` | - |
 | `GX_T_RAIN` | `diagnostic` | `src/renderer/gfx/showcase.c:511,511` | `scripts/bloom_audit.py`, `scripts/fogsprite_check.py` (+12) | `docs/rendering_backlog.md` |
 | `GX_T_RAYMARCH_CUBE_LEGACY` | `diagnostic` | `src/renderer/raymarch.c:2637` | `scripts/cube_projection_check.py`, `scripts/test_cube_projection_contract.py` | `docs/capture_camera_audit_2026-11.md` |
@@ -864,25 +864,25 @@ tests are excluded from references to avoid self-references.
 | `GX_T_REFLECTION_MATERIAL_BIND` | `diagnostic` | `src/renderer/gfx/draw.c:5953` | `scripts/ssr_reflection_f0_check.py`, `scripts/test_ssr_reflection_f0_contract.py` | - |
 | `GX_T_REFLECTION_MATERIAL_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5420,5459,5971` | `scripts/reflection_source_map_check.py`, `scripts/ssr_reflection_f0_check.py` | `docs/ideas.md`, `docs/lean_headroom_audit_2026-12-13.md` |
 | `GX_T_REFLECTION_PREPASS_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3654` | `scripts/reflection_source_roles_check.py`, `scripts/test_reflection_source_roles_contract.py` | `docs/ideas.md` |
-| `GX_T_REFLECTION_SOURCE_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1210` | `scripts/oracle_reflection_detail_check.py`, `scripts/test_oracle_reflection_contract.py` | - |
+| `GX_T_REFLECTION_SOURCE_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1228` | `scripts/oracle_reflection_detail_check.py`, `scripts/test_oracle_reflection_contract.py` | - |
 | `GX_T_REFLECTION_SOURCE_MAP` | `diagnostic` | `src/renderer/gfx/load.c:872` | `scripts/oracle_reflection_detail_check.py`, `scripts/reflection_source_map_check.py` (+4) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
-| `GX_T_REFLECTION_SOURCE_STATS` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1232` | `scripts/oracle_reflection_detail_check.py`, `scripts/reflection_source_map_check.py` (+3) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
-| `GX_T_REFLECTION_SOURCE_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1228` | `scripts/oracle_reflection_detail_check.py` | - |
+| `GX_T_REFLECTION_SOURCE_STATS` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1250` | `scripts/oracle_reflection_detail_check.py`, `scripts/reflection_source_map_check.py` (+3) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
+| `GX_T_REFLECTION_SOURCE_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1246` | `scripts/oracle_reflection_detail_check.py` | - |
 | `GX_T_REFLECTION_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3170` | `scripts/reflection_f0_identity_check.py`, `scripts/reflection_source_debug_check.py` (+1) | `docs/ideas.md` |
 | `GX_T_REFRACTION_BLIT_FAIL` | `failure-injection` | `src/renderer/gfx/draw.c:6891` | `scripts/glass_refraction_check.py` | - |
 | `GX_T_REFRACTION_BLIT_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/draw.c:6893` | `scripts/glass_refraction_check.py`, `scripts/oracle_glass_detail_check.py` (+1) | - |
 | `GX_T_REFRACTION_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:6919` | `scripts/glass_refraction_check.py`, `scripts/oracle_glass_detail_check.py` | - |
 | `GX_T_ROLE_FILTER_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5300` | `scripts/ssr_normal_check.py` | - |
-| `GX_T_RTVIEW_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2664` | `scripts/probe_check.py` | - |
+| `GX_T_RTVIEW_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:2682` | `scripts/probe_check.py` | - |
 | `GX_T_SAMPLER_AUDIT` | `diagnostic` | `src/renderer/gfx/shader.c:2293`, `src/renderer/water.c:822` | `scripts/hw_report_check.py`, `scripts/program_sampler_check.py` (+2) | `docs/hardware.md`, `docs/ideas.md` |
 | `GX_T_SAMPLER_AUDIT_FRAME` | `diagnostic` | `src/renderer/gfx/shader.c:2294`, `src/renderer/water.c:819` | `scripts/program_sampler_check.py`, `scripts/test_program_sampler_contract.py` | - |
-| `GX_T_SCENE_COPY_DRAW_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:974` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | - |
-| `GX_T_SCENE_COPY_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:918` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | `docs/ideas.md` |
-| `GX_T_SCENE_COPY_SEED` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:917` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | `docs/ideas.md` |
-| `GX_T_SCENE_COPY_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:933,944,999` | `scripts/msaa_depth_resolve_check.py`, `scripts/ssr_scene_seed_check.py` (+1) | `docs/ideas.md` |
-| `GX_T_SCENE_MASK_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1489` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/ideas.md` |
-| `GX_T_SCENE_TARGET_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:406` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | - |
-| `GX_T_SCENE_TARGET_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:479,546`, `src/renderer/gfx/gfx_render.c:66` | `scripts/gfx_draw_acceptance_check.py` | - |
+| `GX_T_SCENE_COPY_DRAW_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:992` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | - |
+| `GX_T_SCENE_COPY_FAIL` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:936` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | `docs/ideas.md` |
+| `GX_T_SCENE_COPY_SEED` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:935` | `scripts/ssr_scene_seed_check.py`, `scripts/test_ssr_scene_seed_contract.py` | `docs/ideas.md` |
+| `GX_T_SCENE_COPY_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:951,962,1017` | `scripts/msaa_depth_resolve_check.py`, `scripts/ssr_scene_seed_check.py` (+1) | `docs/ideas.md` |
+| `GX_T_SCENE_MASK_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1507` | `scripts/msaa_depth_resolve_check.py`, `scripts/test_msaa_depth_resolve_contract.py` | `docs/ideas.md` |
+| `GX_T_SCENE_TARGET_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:410` | `scripts/gfx_draw_acceptance_check.py`, `scripts/test_gfx_draw_acceptance_contract.py` | - |
+| `GX_T_SCENE_TARGET_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:497,564`, `src/renderer/gfx/gfx_render.c:66` | `scripts/gfx_draw_acceptance_check.py` | - |
 | `GX_T_SHADER_FORCE_RELOAD` | `diagnostic` | `src/common/shader_compiler.c:1864` | `scripts/gfx_shader_reload_check.py`, `scripts/raymarch_reload_check.py` (+1) | - |
 | `GX_T_SHADER_INTERFACE_FAIL` | `failure-injection` | `src/renderer/raymarch.c:2566` | `scripts/raymarch_reload_check.py`, `scripts/test_raymarch_shader_dependencies.py` | - |
 | `GX_T_SHADER_INTERFACE_OMIT` | `diagnostic` | `src/renderer/gfx/shader.c:987` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | `docs/ideas.md` |
@@ -897,11 +897,11 @@ tests are excluded from references to avoid self-references.
 | `GX_T_SHADOW_BUILD_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:1734,1777` | `scripts/shadow_admission_check.py` | - |
 | `GX_T_SHADOW_UNIFORM_TRACE` | `diagnostic` | `src/renderer/gfx/shader.c:1359` | `scripts/capture_screen_space_check.py`, `scripts/test_capture_screen_space_contract.py` | - |
 | `GX_T_SKY` | `diagnostic` | `src/renderer/gfx/showcase.c:435,436` | `scripts/fog_sky_check.py`, `scripts/gfx_sky_precision_check.py` (+7) | `docs/sky_render_tests.md` |
-| `GX_T_SKY_DIRECT_HDR` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:452` | `scripts/gfx_sky_precision_check.py` | `docs/gfx_sky_audit_2026-11.md` |
+| `GX_T_SKY_DIRECT_HDR` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:470` | `scripts/gfx_sky_precision_check.py` | `docs/gfx_sky_audit_2026-11.md` |
 | `GX_T_SKY_EDIT_FRAME` | `diagnostic` | `src/renderer/gfx/update.c:128` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | - |
 | `GX_T_SKY_GROUND_OFFSET` | `diagnostic` | `src/renderer/gfx/draw.c:4933,5048` | `scripts/sky_ground_band_check.py` | - |
 | `GX_T_SKY_IDENTITY_TRACE` | `diagnostic` | `src/renderer/gfx/schema.c:1980` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | - |
-| `GX_T_SKY_LUT_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:725` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | - |
+| `GX_T_SKY_LUT_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:743` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` | - |
 | `GX_T_SNOW` | `diagnostic` | `src/renderer/gfx/scene.c:2112`, `src/renderer/gfx/showcase.c:516,516` | `scripts/bloom_audit.py`, `scripts/fogsprite_check.py` (+8) | `docs/rendering_backlog.md` |
 | `GX_T_SNOWFALL` | `diagnostic` | `src/renderer/gfx/showcase.c:510,510` | `scripts/bloom_audit.py`, `scripts/fogsprite_check.py` (+13) | `docs/rendering_backlog.md` |
 | `GX_T_SPECOCCL` | `diagnostic` | `src/renderer/gfx/draw.c:6665`, `src/renderer/gfx/shader.c:1619` | `scripts/gfx_specular_occlusion_check.py` | `docs/ideas.md`, `docs/release_candidate.md` (+1) |
@@ -924,7 +924,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_SSRDEBUG` | `diagnostic` | `src/renderer/gfx/draw.c:6641` | `scripts/oracle_reflection_detail_check.py`, `scripts/planar_owner_gate_check.py` (+13) | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` |
 | `GX_T_SSRENV` | `diagnostic` | `src/renderer/gfx/draw.c:6074` | `scripts/offscreen_reflection_check.py`, `scripts/planar_capture_check.py` (+10) | `docs/gfx_sky_audit_2026-11.md`, `docs/ideas.md` (+1) |
 | `GX_T_SSRGLASS` | `diagnostic` | `src/renderer/gfx/draw.c:6175` | - | - |
-| `GX_T_SSR_COMP_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1095` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | - |
+| `GX_T_SSR_COMP_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1113` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | - |
 | `GX_T_SSR_ENV_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:6088` | `scripts/ssr_hiz_route_check.py` | - |
 | `GX_T_SSR_FLOOR_RECEIVER` | `diagnostic` | `src/renderer/gfx/scene.c:1459` | `scripts/reflect_suite.py` | - |
 | `GX_T_SSR_MAP_DUMP` | `diagnostic` | `src/renderer/gfx/draw.c:5389` | `scripts/planar_ssr_fallback_check.py`, `scripts/test_planar_ssr_fallback_contract.py` | - |
@@ -992,8 +992,8 @@ tests are excluded from references to avoid self-references.
 | `GX_T_WIREFRAME` | `diagnostic` | `src/renderer/gfx/showcase.c:517,517` | `scripts/bloom_audit.py`, `scripts/fog_light_check.py` (+8) | - |
 | `GX_T_WORLDGAP` | `diagnostic` | `src/renderer/gfx/showcase.c:346,346` | `scripts/ssr_lab.py` | - |
 | `GX_UI_DOMAIN_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:177` | - | - |
-| `GX_UI_LEVEL` | `documented` | `src/main_tests.c:9513`, `src/settings.c:160,229` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+9) | `docs/README.md`, `docs/gfx_basic_mode.md` (+4) |
-| `GX_UI_SCALE` | `documented` | `src/settings.c:345` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+10) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+7) |
+| `GX_UI_LEVEL` | `documented` | `src/main_tests.c:9513`, `src/settings.c:162,231` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+9) | `docs/README.md`, `docs/gfx_basic_mode.md` (+4) |
+| `GX_UI_SCALE` | `documented` | `src/settings.c:347` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+10) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+7) |
 | `GX_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:76` | `scripts/editor_host_check.py`, `scripts/gfx_basic_mode_check.py` (+1) | `docs/gfx_feature_editor_map.md`, `docs/ui_maturity.md` |
 | `GX_UNIFORM_TRACE` | `diagnostic` | `src/wrappers/shader.c:862` | `scripts/uniform_trace_check.py` | `docs/ideas.md`, `docs/lean_reassessment.md` (+1) |
 | `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:720`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py` | - |

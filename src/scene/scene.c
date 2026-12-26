@@ -26,6 +26,8 @@
 
 #include "scene.h"
 
+#include <stdio.h>
+
 #include "../common/log.h"
 #include "../common/config.h"
 #include "../common/enum.h"
@@ -84,6 +86,8 @@ static gX_I32 g_Scene_LastResponded = -1;
 static gX_I0 gX_Scene_Respond(gX_I0) {
     scene.masterIndexSwitchResponse = false;
     gX_Scene_Clear_UpdateDraw();
+    gX_I32 previous = g_Scene_LastResponded;
+    gX_I1 recognized = true;
 
     if (g_Scene_LastResponded == gX_SCENE_PHYSICS
         && maindata.masterIndex != gX_SCENE_PHYSICS) {
@@ -152,13 +156,28 @@ static gX_I0 gX_Scene_Respond(gX_I0) {
             scene.masterIndexSwitchResponse = true;
             break;
         }
-        default: break;
+        default: {
+            recognized = false;
+            break;
+        }
     }
 
     //opencode: run header - switches are rare, so they log at NOTICE
     //   (was DEBUG: scene changes were invisible in default logs).
-    gX_TraceLog(gX_LOG_NOTICE, "gX_Scene: switched to masterIndex %i [%s]",
-        maindata.masterIndex, gX_Scenes_String(maindata.masterIndex));
+    gX_I8 fields[96];
+    snprintf((char *)fields, sizeof(fields), "from=%d to=%d",
+        previous, maindata.masterIndex);
+    if (!recognized) {
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_WARNING, "scene",
+            "unsupported", fields,
+            "gX_Scene: unsupported masterIndex %i — no scene response",
+            maindata.masterIndex);
+    } else if (previous != maindata.masterIndex) {
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_NOTICE, "scene",
+            "switch", fields,
+            "gX_Scene: switched to masterIndex %i [%s]",
+            maindata.masterIndex, gX_Scenes_String(maindata.masterIndex));
+    }
 }
 
 gX_I0 gX_Scene_Update(gX_I0) {

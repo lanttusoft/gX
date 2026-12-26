@@ -13,9 +13,15 @@ and the no-silent-failure contract.
    must log and return failure. An intentional no-op is allowlisted in
    `scripts/error_handling_audit.py` with a reason (and normally carries an
    `//opencode:` comment explaining why).
-3. **Every failed operation logs** at `gX_LOG_ERROR` through the module
-   macro (`gX_TraceLog_RENDERER`, `gX_TraceLog_BACKGROUND`, ...). Recoverable
-   failures log NOTICE and the caller keeps running.
+3. **Every failed operation logs** with the consequence-appropriate severity
+   through the module macro (`gX_TraceLog_RENDERER`,
+   `gX_TraceLog_BACKGROUND`, ...). See the severity contract in
+   [`debugging.md`](debugging.md): expected transitions log NOTICE;
+   recoverable degradation or fallback logs WARNING and the caller keeps
+   running with a usable result; a failed requested operation logs ERROR
+   (prefer `GX_ERROR_SET` for boundary failures so the error slot and the one
+   trace agree; do not emit a second ERROR for it). `ALERT` means an orderly
+   shutdown is required and `FATAL` means immediate termination is unsafe.
 4. **Check what can fail**: allocations (`gX_Malloc`/`gX_Calloc`/`malloc`),
    file loads (`*_Load`, `LoadImage`, `LoadDirectoryFilesEx`), shader
    compiles, JSON parses, GL object creation.

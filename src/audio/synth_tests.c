@@ -390,6 +390,60 @@ static gX_I32 syn_test_delay_tail(void) {
     return errors;
 }
 
+//[ai: idea=GX-I336] wavetable load status/correctness: exact sample counts,
+//   trailing-byte warning path, and failed loads preserving prior slot data.
+static gX_I32 syn_test_wavetable_load_status(void) {
+    gX_I32 errors = 0;
+    gX_Synth_Init();
+
+    gX_I8 path[128];
+    snprintf((char *)path, sizeof(path),
+        "/tmp/gx_synth_wt_load_%ld.f32", (long)getpid());
+    gX_F32 samples[2] = {0.25f, -0.5f};
+    FILE *f = fopen((const char *)path, "wb");
+    SYN_TEST_ASSERT(f != NULL, "load fixture opened");
+    if (f) {
+        SYN_TEST_ASSERT(fwrite(samples, sizeof(gX_F32), 2, f) == 2,
+            "load fixture written");
+        fclose(f);
+    }
+    SYN_TEST_ASSERT(gX_Synth_WT_LoadFile(1, path) == 0,
+        "partial table loaded");
+    SYN_TEST_ASSERT(g_synth.wavetables[1].loaded
+        && g_synth.wavetables[1].size == 2,
+        "partial table keeps exact sample count");
+    SYN_TEST_ASSERT(fabsf(g_synth.wavetables[1].data[0] - samples[0]) < 1e-6f
+        && fabsf(g_synth.wavetables[1].data[1] - samples[1]) < 1e-6f,
+        "partial table samples match");
+
+    f = fopen((const char *)path, "wb");
+    SYN_TEST_ASSERT(f != NULL, "trailing fixture opened");
+    if (f) {
+        SYN_TEST_ASSERT(fwrite(samples, sizeof(gX_F32), 1, f) == 1,
+            "trailing fixture wrote float");
+        gX_U8 extra = 0;
+        SYN_TEST_ASSERT(fwrite(&extra, 1, 1, f) == 1,
+            "trailing fixture wrote byte");
+        fclose(f);
+    }
+    SYN_TEST_ASSERT(gX_Synth_WT_LoadFile(2, path) == 0,
+        "trailing-byte table loaded");
+    SYN_TEST_ASSERT(g_synth.wavetables[2].loaded
+        && g_synth.wavetables[2].size == 1,
+        "trailing-byte table keeps complete samples");
+
+    remove((const char *)path);
+    SYN_TEST_ASSERT(gX_Synth_WT_LoadFile(1, path) == 1,
+        "missing table fails");
+    SYN_TEST_ASSERT(g_synth.wavetables[1].loaded
+        && g_synth.wavetables[1].size == 2,
+        "failed load preserves prior table");
+    SYN_TEST_ASSERT(gX_Synth_WT_LoadFile(GX_SYNTH_MAX_WT, path) == 1,
+        "invalid slot rejected");
+    SYN_TEST_ASSERT(gX_Synth_WT_LoadFile(0, NULL) == 1, "null path rejected");
+    return errors;
+}
+
 //ai: the save-guard probe must preserve absent, empty and arbitrary inherited environment values.
 static gX_I32 syn_test_wavetable_save_round_trip(void) {
     gX_I32 errors = 0;
@@ -718,6 +772,7 @@ gX_I32 gX_Tests_Synth(gX_I0) {
     errors += syn_test_master_mute();
     errors += syn_test_bus_gain();
     errors += syn_test_wavetable();
+    errors += syn_test_wavetable_load_status();
     errors += syn_test_wavetable_save_round_trip();
     errors += syn_test_delay_tail();
     gX_TraceLog(gX_LOG_INFO, "SYNTH_TESTS: %d errors", errors);

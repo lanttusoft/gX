@@ -29,6 +29,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 
 #include "synth.h"
 
@@ -1474,41 +1475,115 @@ gX_I0 gX_Synth_WT_Generate(gX_U32 wtIndex, gX_I32 waveform) {
     gX_TraceLog(gX_LOG_NOTICE, "SYNTH: generated wavetable %u (%s, %u samples)", wtIndex, wname, wt->size);
 }
 
-//opencode: load a .bin raw float32 file as a wavetable
-//opencode: 0 when the table loaded, 1 otherwise — demos and probes report the
-//   outcome instead of guessing from the log.
+//[ai: idea=GX-I336] checked transactional wavetable load with structured
+//   short-read/trailing-byte diagnostics and no partial table publication.
 gX_I32 gX_Synth_WT_LoadFile(gX_U32 wtIndex, const gX_I8 *path) {
-    if (wtIndex >= GX_SYNTH_MAX_WT) return 1;
+    if (wtIndex >= GX_SYNTH_MAX_WT || path == NULL || path[0] == '\0') {
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields), "slot=%u reason=invalid",
+            wtIndex);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: invalid wavetable load request (slot %u)", wtIndex);
+        return 1;
+    }
     gX_Synth_Wavetable *wt = &g_synth.wavetables[wtIndex];
 
+    errno = 0;
     FILE *f = fopen(path, "rb");
     if (!f) {
-        gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to open wavetable file %s", path);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "slot=%u reason=open errno=%d", wtIndex, errno);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: failed to open wavetable file %s", path);
         return 1;
     }
-    fseek(f, 0, SEEK_END);
-    long fileSize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (fileSize < (long)sizeof(gX_F32)) {
-        gX_TraceLog(gX_LOG_ERROR, "SYNTH: wavetable file %s too small (%ld bytes)", path, fileSize);
+    if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields), "slot=%u reason=seek",
+            wtIndex);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: cannot seek wavetable file %s", path);
+        return 1;
+    }
+    long fileSize = ftell(f);
+    if (fileSize < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields), "slot=%u reason=size",
+            wtIndex);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: cannot determine wavetable size for %s", path);
+        return 1;
+    }
+    if (fileSize < (long)sizeof(gX_F32)) {
+        fclose(f);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "slot=%u bytes=%ld reason=small", wtIndex, fileSize);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: wavetable file %s too small (%ld bytes)", path, fileSize);
         return 1;
     }
 
-    gX_U32 numSamples = (gX_U32)fileSize / sizeof(gX_F32);
-    if (numSamples > GX_SYNTH_WT_SIZE) numSamples = GX_SYNTH_WT_SIZE;
-
-    for (gX_U32 i = 0; i < numSamples; i++) {
-        gX_F32 sample;
-        if (fread(&sample, sizeof(gX_F32), 1, f) != 1) break;
-        wt->data[i] = sample;
+    gX_U32 numSamples = fileSize
+            < (long)(GX_SYNTH_WT_SIZE * sizeof(gX_F32))
+        ? (gX_U32)fileSize / (gX_U32)sizeof(gX_F32) : GX_SYNTH_WT_SIZE;
+    gX_F32 *samples = (gX_F32*)malloc((size_t)numSamples * sizeof(gX_F32));
+    if (!samples) {
+        fclose(f);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "slot=%u samples=%u reason=oom", wtIndex, numSamples);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: out of memory loading wavetable %s", path);
+        return 1;
     }
+    size_t got = fread(samples, sizeof(gX_F32), (size_t)numSamples, f);
+    gX_I1 readFailed = ferror(f) != 0;
     fclose(f);
+    if (readFailed || got != (size_t)numSamples) {
+        free(samples);
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "slot=%u requested=%u read=%u reason=short-read",
+            wtIndex, numSamples, (gX_U32)got);
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR, "audio",
+            "wavetable_load", fields,
+            "SYNTH: wavetable short read %s (requested %u samples, read %u)",
+            path, numSamples, (gX_U32)got);
+        return 1;
+    }
+    if ((fileSize % (long)sizeof(gX_F32)) != 0) {
+        gX_I8 fields[96];
+        snprintf((char *)fields, sizeof(fields),
+            "slot=%u samples=%u trailing=%ld reason=trailing-bytes",
+            wtIndex, numSamples, fileSize % (long)sizeof(gX_F32));
+        GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_WARNING, "audio",
+            "wavetable_load", fields,
+            "SYNTH: wavetable file %s has %ld trailing byte(s) — loading %u samples",
+            path, fileSize % (long)sizeof(gX_F32), numSamples);
+    }
+    memcpy(wt->data, samples, (size_t)numSamples * sizeof(gX_F32));
+    free(samples);
     wt->size = numSamples;
     wt->loaded = 1;
 
     if (wtIndex >= g_synth.wavetableCount) g_synth.wavetableCount = wtIndex + 1;
-    gX_TraceLog(gX_LOG_NOTICE, "SYNTH: loaded wavetable %u from %s (%u samples)", wtIndex, path, wt->size);
+    gX_I8 fields[96];
+    snprintf((char *)fields, sizeof(fields), "slot=%u samples=%u bytes=%ld",
+        wtIndex, wt->size, fileSize);
+    GX_LOG_EVENT(gX_LOG_MODULE_DEFAULT, gX_LOG_NOTICE, "audio",
+        "wavetable_load", fields,
+        "SYNTH: loaded wavetable %u from %s (%u samples)", wtIndex, path,
+        wt->size);
     return 0;
 }
 

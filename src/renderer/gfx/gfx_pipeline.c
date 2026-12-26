@@ -371,6 +371,10 @@ static gX_I1 Pass_DumpSkyPrecisionPair(gX_RendererGFX *gfx)
     return 1;
 }
 
+//[ai: idea=GX-I336] remember the degraded HDR scene target transition so one
+//   warning is emitted on entry and one notice when the target is usable again.
+static gX_I1 gfxHdrFallbackActive = 0;
+
 static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
     gX_I1 ldrAvailable = gfx->sceneColorLDR.wrapper.loadingState.loaded;
@@ -439,8 +443,22 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
 
     gX_I1 needHdrSceneDepth = gX_RendererGFX_Feature_NeedHdr(gfx);
     if (needHdrSceneDepth && !hdrLoaded) {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "DrawTo: needHdrSceneDepth but hdrScene not loaded — falling back to sceneColorLDR");
         needHdrSceneDepth = false;
+        if (!gfxHdrFallbackActive) {
+            gfxHdrFallbackActive = 1;
+            GX_LOG_EVENT(gX_LOG_MODULE_GFX, gX_LOG_WARNING,
+                "gfx", "target_fallback",
+                "target=hdrScene fallback=sceneColorLDR reason=unavailable",
+                "DrawTo: needHdrSceneDepth but hdrScene not loaded — falling back to sceneColorLDR");
+        }
+    } else if (gfxHdrFallbackActive) {
+        gfxHdrFallbackActive = 0;
+        if (needHdrSceneDepth) {
+            GX_LOG_EVENT(gX_LOG_MODULE_GFX, gX_LOG_NOTICE,
+                "gfx", "target_fallback",
+                "target=hdrScene fallback=none reason=recovered",
+                "DrawTo: hdrScene loaded — HDR scene depth restored");
+        }
     }
     //opencode: Phase 1 — single scene-target selection (was 4 second.rt
     //   writes plus the MSAA handle swap). The seed fills the target with
