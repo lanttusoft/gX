@@ -219,12 +219,11 @@ static gX_I0 gX_GUI_Element_Data_Potentio_WriteModule(gX_GUI_Element_Data *data,
 }
 
 static gX_I0 gX_GUI_Element_Data_Potentio_Get(gX_GUI_Element_Data *data, gX_GUI_Element *element) {
-    //opencode: only copy cursor when the user is actively pressing or dragging.
-    //Without this check, copyCursor runs on every frame (including the init frame),
-    //snapping the potentiometer to the current mouse position even when idle.
     //opencode: only copy cursor when pressing or dragging
     //(without this, the slider tracks the mouse everywhere, even when not clicked)
-    if (data->potentio.copyCursor && (element->state.PRESSED_LEFT || element->state.DRAGGED_LEFT)) {
+    gX_I1 cursorActive = data->potentio.copyCursor
+        && (element->state.PRESSED_LEFT || element->state.DRAGGED_LEFT);
+    if (cursorActive) {
         gX_F32v2 mouseCoord = input.mouse.coord;
         if (data->potentio.enableX) GUI_ELEMENT_DATA_READ_OP(data->potentio.reg.x,mouseCoord.x)
         if (data->potentio.enableY) GUI_ELEMENT_DATA_READ_OP(data->potentio.reg.y,mouseCoord.y)
@@ -245,6 +244,16 @@ static gX_I0 gX_GUI_Element_Data_Potentio_Get(gX_GUI_Element_Data *data, gX_GUI_
                 data->potentio.reg.x = gX_F32_Clamp(data->potentio.reg.x,element->rect.x,element->rect.x+element->rect.width);
                 data->potentio.reg.y = gX_F32_Clamp(data->potentio.reg.y,element->rect.y,element->rect.y+element->rect.height);
             }
+        }
+    } else if (data->potentio.copyCursor && data->dst.read && data->dst.write
+        && data->dst.datatype == gX_DATATYPE_F32 && data->potentio.enableX) {
+        //[ai: idea=GX-I315, reason="idle sliders follow external value changes instead of restoring stale track state"]
+        gX_F32 range = data->potentio.max.y - data->potentio.min.y;
+        gX_F32 span = data->potentio.max.x - data->potentio.min.x;
+        if (range > 0.0f && span > 0.0f) {
+            gX_F32 t = (data->dst.reg.x - data->potentio.min.y) / range;
+            t = gX_F32_Clamp(t, 0.0f, 1.0f);
+            data->potentio.reg.x = data->potentio.min.x + t * span;
         }
     }
     if (data->potentio.readBefore) {

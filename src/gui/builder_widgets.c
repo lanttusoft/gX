@@ -463,7 +463,8 @@ gX_I0 gX_GUI_Builder_Widget_Slider(gX_GUI_Builder *b,
         gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(b->currentElement, 0);
         if (data) {
             data->dst.ptr = value; data->dst.datatype = gX_DATATYPE_F32;
-            data->dst.write = true; data->dst.read = false;
+            //[ai: idea=GX-I315, reason="sliders read the bound value while idle so external changes cannot be overwritten by a stale track"]
+            data->dst.write = true; data->dst.read = true;
             data->execute.pressedLeft = true; data->execute.draggedLeft = true; data->execute.once = false;
             data->usePotentio = true; data->dst.readPotentio = true;
             data->potentio.min.x = b->currentElement->rect.x;

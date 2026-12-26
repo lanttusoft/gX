@@ -204,6 +204,10 @@ typedef struct gX_Input {
     gX_I1   bindCaptureActive;
     gX_U32  bindCaptureIndex;
     gX_U32  bindCaptureSlot;
+    //[ai: idea=GX-I315, reason="restore the originating binding slot after capture commit or cancel"]
+    gX_I1   bindCaptureRestoreFocus;
+    gX_I32  bindCaptureFocusCanvas;
+    gX_I32  bindCaptureFocusElement;
 
     //opencode: let the active GFX editor free camera process movement binds.
     gX_I1   toolCameraInputEnabled;
@@ -220,6 +224,8 @@ gX_I0 gX_Input_Bind_Clear(  gX_U32 index);
 gX_I0 gX_Input_Bind_Set(    gX_U32 index, gX_I32 key, gX_U32 keyindex);
 gX_I0 gX_Input_Bind_SetPersistent(gX_U32 index, gX_I32 key, gX_U32 keyindex);
 gX_I1 gX_Input_Bind_CaptureKey(gX_I32 key);
+//[ai: idea=GX-I315, reason="capture cancel clears pending restore state across settings subviews"]
+gX_I0 gX_Input_Bind_CancelCapture(gX_I0);
 //[ai: idea=GX-I308, reason="native UI actions read the captured persistent bindings and keep Escape as recovery"]
 gX_I1 gX_Input_Action_Pressed(gX_U32 index);
 gX_I1 gX_Input_BackActionPressed(gX_I0);

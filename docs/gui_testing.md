@@ -299,11 +299,15 @@ Resume action, a GuiTester checkbox toggle, a Settings toggle switch, and
 the Settings Key Bindings page's Reset Keys action and Escape-recovery hint,
 ThemLab's preview-only sample status, TOAST demo/toast, and inert miniature
 title menu, GuiEditor's live list paging to named target controls, the GUI
-editor dock's template text alignment on the logical viewport, and
-ViewportGrid's camera labels/unavailable-tile identity. The docked-text row
-samples the title control labels in the captured editor-open viewport and
-checks their ink center/width against the trace rect at the docked scale.
+editor dock's template text alignment on the logical viewport,
+ViewportGrid's camera labels/unavailable-tile identity, and the Settings
+lifecycle rows (`settings-reset-exit`, `settings-bind-capture`: reset refresh
+with unsaved-exit toast, plus Escape capture cancel/focus restore and
+replacement commit). The docked-text row samples the title control labels in
+the captured editor-open viewport and checks their ink center/width against
+the trace rect at the docked scale.
 <!-- [ai: idea=GX-I313, reason="document the docked editor text alignment row"] -->
+<!-- [ai: idea=GX-I315, reason="document settings lifecycle interaction rows"] -->
 
 `GX_GUI_TRACE=1` prints one structured line per event:
 

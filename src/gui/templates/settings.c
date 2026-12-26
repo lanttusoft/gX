@@ -148,7 +148,10 @@ static gX_I0 gX_GUI_Template_Settings_Bindings(gX_GUI_Builder *b) {
         gX_GUI_Builder_Color(b, 0, 0, 0, 0);
         b->currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(b);
-            gX_GUI_Builder_Text_Set(b, "Esc always backs out (recovery key)");
+            //[ai: idea=GX-I315, reason="key capture names Escape as the cancel gesture without changing the idle recovery hint"]
+            gX_GUI_Builder_Text_Set(b, input.bindCaptureActive
+                ? "Press a key; Esc cancels capture"
+                : "Esc always backs out (recovery key)");
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             if (b->curText) {
                 b->curText->fontSize = 11;

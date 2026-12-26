@@ -73,6 +73,8 @@ gX_I0 gX_Widget_OnClick_CaptureBind(gX_I0 *arg);          // arm one keyboard bi
 //[ai: idea=GX-I308, reason="binding-page Reset Keys callback keeps capture and UI refresh in the GUI layer"]
 gX_I0 gX_Widget_OnClick_ResetBindings(gX_I0 *arg);        // restore keyboard bindings only
 gX_I0 gX_GUI_Settings_Refresh(gX_I0);                     // refresh the active settings canvas
+//[ai: idea=GX-I315, reason="settings exit feedback is shared by title and pause hosts and all back inputs"]
+gX_I0 gX_GUI_Settings_NotifyUnsavedExit(gX_I0);           // toast unsaved changes before leaving settings
 gX_I1 gX_GUI_Handle_Back(gX_I0);                           // route Escape/gamepad B to the active UI subview
 gX_I0 gX_Widget_OnClick_SwitchToTitle(gX_I0 *arg);        // switch to title scene + close menu
 gX_I0 gX_Widget_OnClick_DismissToast(gX_I0 *arg);         // hide message toast + clear text

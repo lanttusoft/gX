@@ -107,6 +107,9 @@ gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0) {
 gX_I1 gX_GUI_Template_TitleGX_Back(gX_I0)
 {
     if (titleView == TITLEGX_VIEW_MENU) return false;
+    //[ai: idea=GX-I315, reason="Escape/pad Back leaving title settings reports unsaved changes like the Back button"]
+    if (titleView == TITLEGX_VIEW_SETTINGS)
+        gX_GUI_Settings_NotifyUnsavedExit();
     gX_I32 target = (arguments.consoleShell && titleView == TITLEGX_VIEW_SAVES)
         ? TITLEGX_VIEW_CONSOLE : TITLEGX_VIEW_MENU;
     //ai: returning to the engine menu ends console mode; the console save

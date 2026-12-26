@@ -629,6 +629,138 @@ def row_settings_bind_reset(rows):
     return ok, "binding page Reset Keys resets only bindings and states Escape recovery"
 
 
+#ai: GX-I315 — settings Reset refreshes the active host with default values,
+#  and leaving with dirty state reports unsaved changes on the title route.
+def row_settings_reset_exit(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    elements = parse_elements(log)
+    defaults = find_element(elements, "Defaults", canvas=2)
+    back = find_element(elements, "BACK", canvas=2)
+    volume = next((item for item in elements
+                   if item["canvas"] == 2 and item["visible"]
+                   and item["focusable"] and not item["clickable"]
+                   and not item["text"].strip()
+                   and item["rect"][0] < 200 and item["rect"][1] > 350
+                   and item["rect"][2] > 300 and item["rect"][3] >= 40), None)
+    if not defaults or not back or not volume:
+        return False, "settings reset/exit targets missing"
+    x, y, width, height = volume["rect"]
+    volume_point = (x + width * 0.8, y + height * 0.5)
+    script = (
+        f"1.0 move {int(round(volume_point[0]))} "
+        f"{int(round(volume_point[1]))} 200;"
+        f"1.3 click {int(round(volume_point[0]))} "
+        f"{int(round(volume_point[1]))};"
+        + click_actions((2.2, defaults)) + ";"
+        + click_actions((3.4, back))
+    )
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS", "GX_AI_INPUT": script},
+        frames_for(3.8))
+    events = parse_events(log)
+    elements = parse_elements(log)
+    reset_line = ("Settings reset applied volume=1.000 sens=3.000 "
+                  "fov=90.0 toolUi=1.250")
+    toast = "Unsaved changes — click Save to keep them"
+    ok = (code == 0
+          and any(event["type"] == "focus" and event["canvas"] == 2
+                  and event["element"] == volume["element"]
+                  for event in events)
+          and ordered(events, [
+              {"type": "click", "detail": "Defaults"},
+              {"type": "click", "detail": "BACK"},
+          ])
+          and reset_line in log
+          and "Settings exit: unsaved changes reported" in log
+          and any(element["text"].strip() == toast for element in elements))
+    return ok, ("Reset refreshes settings hosts to defaults; dirty title exit shows unsaved toast")
+
+
+#ai: GX-I315 — capture near the end of the second binding column; Escape cancels
+#  and restores the originating slot, a replacement commits and restores focus.
+def row_settings_bind_capture(rows):
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    bindings = find_element(parse_elements(log), "Key Bindings", canvas=2)
+    if not bindings:
+        return False, "settings Key Bindings target missing"
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS",
+         "GX_AI_INPUT": click_actions((1.0, bindings))},
+        frames_for(1.5))
+    if code != 0:
+        return False, f"bindings discovery exited {code}"
+    slots = [item for item in parse_elements(log)
+             if item["canvas"] == 2 and item["visible"] and item["clickable"]
+             and item["rect"][1] < 600]
+    if not slots:
+        return False, "binding slots missing"
+    target = slots[-1]
+    target_id = target["element"]
+    before = target["text"].strip()
+    if before != "--":
+        return False, f"last binding slot expected empty, got {before!r}"
+
+    def build_script(key_code):
+        return ";".join([
+            click_actions((1.0, bindings)),
+            click_actions((2.0, target)),
+            f"3.0 key {key_code}",
+        ])
+
+    def slot_text(elements):
+        rows_for_slot = [item for item in elements
+                         if item["canvas"] == 2
+                         and item["element"] == target_id]
+        return rows_for_slot[-1]["text"].strip() if rows_for_slot else ""
+
+    def focus_after_click(log):
+        events = parse_events(log)
+        click_index = next((index for index, event in enumerate(events)
+                            if event["type"] == "click"
+                            and event["detail"] == before), -1)
+        if click_index < 0:
+            return False
+        return any(event["type"] == "focus" and event["canvas"] == 2
+                   and event["element"] == target_id
+                   for event in events[click_index + 1:])
+
+    code, cancel_log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS",
+         "GX_AI_INPUT": build_script(256)},
+        frames_for(3.4))
+    cancel_elements = parse_elements(cancel_log)
+    hints = [item["text"].strip() for item in cancel_elements
+             if item["canvas"] == 2 and not item["clickable"]
+             and ("Esc always backs out" in item["text"]
+                  or "Press a key; Esc cancels capture" in item["text"])]
+    cancel_ok = (code == 0
+                 and "Press a key; Esc cancels capture" in hints
+                 and hints and hints[-1] == "Esc always backs out (recovery key)"
+                 and "Settings key capture canceled" in cancel_log
+                 and slot_text(cancel_elements) == before
+                 and focus_after_click(cancel_log))
+
+    code, commit_log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS",
+         "GX_AI_INPUT": build_script(75)},
+        frames_for(3.4))
+    commit_elements = parse_elements(commit_log)
+    commit_ok = (code == 0
+                 and "Settings key captured index=20 slot=1 key=75" in commit_log
+                 and slot_text(commit_elements) == "K"
+                 and focus_after_click(commit_log))
+    ok = cancel_ok and commit_ok
+    return ok, ("capture cancel keeps slot and restores focus; replacement commits to the final column slot")
+
+
 #ai: GX-I309 — ThemLab sample buttons report preview-only results and the
 #  miniature title menu is an inert visual preview; TOAST demonstrates a toast.
 def row_themlab_samples(rows):
@@ -818,6 +950,8 @@ ROWS = [
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),
     ("settings-bind-reset", row_settings_bind_reset),
+    ("settings-reset-exit", row_settings_reset_exit),
+    ("settings-bind-capture", row_settings_bind_capture),
     ("themlab-samples", row_themlab_samples),
     ("guieditor-paging", row_guieditor_paging),
     ("editor-docked-text", row_editor_docked_text),

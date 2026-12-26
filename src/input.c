@@ -109,12 +109,45 @@ gX_I0 gX_Input_Bind_SetPersistent(gX_U32 index, gX_I32 key, gX_U32 keyindex) {
     gX_Input_Bind_ApplyPersistent(index);
 }
 
+//[ai: idea=GX-I315, reason="capture commit and Escape cancel restore the originating settings slot"]
+static gX_I0 gX_Input_Bind_TakeCaptureFocus(gX_I0) {
+    if (input.bindCaptureRestoreFocus
+        && input.bindCaptureFocusCanvas >= 0
+        && input.bindCaptureFocusElement >= 0) {
+        gui.focusRestoreCanvasID = input.bindCaptureFocusCanvas;
+        gui.focusRestoreElementID = input.bindCaptureFocusElement;
+    }
+    input.bindCaptureRestoreFocus = false;
+    input.bindCaptureFocusCanvas = -1;
+    input.bindCaptureFocusElement = -1;
+}
+
+//[ai: idea=GX-I315, reason="leaving the binding page clears capture without restoring a removed slot"]
+gX_I0 gX_Input_Bind_CancelCapture(gX_I0) {
+    input.bindCaptureActive = false;
+    input.bindCaptureRestoreFocus = false;
+    input.bindCaptureFocusCanvas = -1;
+    input.bindCaptureFocusElement = -1;
+}
+
 //opencode: commit one key from the settings capture state.
 gX_I1 gX_Input_Bind_CaptureKey(gX_I32 key) {
     if (!input.bindCaptureActive || input.bindCaptureIndex >= gX_BIND_COMMON_AMOUNT
         || input.bindCaptureSlot >= 2 || key < 0 || key >= gX_INPUT_KEYBOARD_KEYS) return false;
-    gX_Input_Bind_SetPersistent(input.bindCaptureIndex, key, input.bindCaptureSlot);
+    if (key == gX_KEY_ESCAPE) {
+        gX_Input_Bind_TakeCaptureFocus();
+        input.bindCaptureActive = false;
+        gX_TraceLog(gX_LOG_INFO, "Settings key capture canceled");
+        gX_GUI_Settings_Refresh();
+        return true;
+    }
+    gX_U32 index = input.bindCaptureIndex;
+    gX_U32 slot = input.bindCaptureSlot;
+    gX_Input_Bind_SetPersistent(index, key, slot);
+    gX_Input_Bind_TakeCaptureFocus();
     input.bindCaptureActive = false;
+    gX_TraceLog(gX_LOG_INFO,
+        "Settings key captured index=%u slot=%u key=%d", index, slot, key);
     gX_GUI_Settings_Refresh();
     return true;
 }
@@ -741,6 +774,12 @@ static gX_I0 gX_Input_Update_CharQueue(gX_I0) {
 //   is waiting for a replacement bind.
 static gX_I0 gX_Input_CaptureBind(gX_I0) {
     if (!input.bindCaptureActive) return;
+    if (input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED) {
+        gX_Input_Bind_CaptureKey(gX_KEY_ESCAPE);
+        input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED = false;
+        input.keyboard.keys[gX_KEY_ESCAPE].state.DOWN = false;
+        return;
+    }
     for (gX_I32 i = 32; i <= 96; i++) {
         if (input.keyboard.keys[i].state.PRESSED) {
             gX_Input_Bind_CaptureKey(i);

@@ -36,6 +36,8 @@
 #include "audio.h"
 #include "audio/filter.h"
 #include "camera.h"
+#include "gui/gui.h"
+#include "gui/binding.h"
 #include "gui/style.h"
 #include "wrappers/wrappers.h"
 #include "wrappers/window.h"
@@ -817,9 +819,12 @@ gX_I0 gX_Settings_Update(gX_I0) {
     //   follows the same frame (no Apply press needed); deduplicated so an
     //   idle frame costs four float compares.
     gX_Settings_Audio_Apply();
+    //[ai: idea=GX-I315, reason="settings Reset refreshes both host canvases so baked labels and sliders match reset values"]
+    gX_I1 resetApplied = false;
     if (settings.resetFlag) {
         gX_Settings_Reset();
         settings.dirtyFlag = true;
+        resetApplied = true;
     }
     settings.uiThemePreset = gX_Settings_UITheme_Clamp(settings.uiThemePreset);
     if (settings.uiThemePreset != s_appliedUiThemePreset) {
@@ -831,6 +836,13 @@ gX_I0 gX_Settings_Update(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "Settings: UI theme preset %d applied",
                 settings.uiThemePreset);
         }
+    }
+    if (resetApplied) {
+        gX_TraceLog(gX_LOG_INFO,
+            "Settings reset applied volume=%.3f sens=%.3f fov=%.1f toolUi=%.3f",
+            settings.masterVolume, settings.cameraSens,
+            settings.cameraFov, settings.toolUiScale);
+        gX_GUI_Settings_Refresh();
     }
     //ai: test-only deterministic override for capture gates; the persisted
     //   setting remains authoritative when the hook is unset.
@@ -845,7 +857,17 @@ gX_I0 gX_Settings_Update(gX_I0) {
     }
     if (settings.saveFlag) {
         settings.saveFlag = false;
-        gX_Settings_Save();
+        //[ai: idea=GX-I315, reason="report the existing settings save result and keep retry reachable"]
+        gX_I32 saveResult = gX_Settings_Save();
+        if (saveResult == 0) {
+            gX_GUI_ShowToast("Settings saved");
+            gX_TraceLog(gX_LOG_INFO, "Settings save reported: result=0 dirty=0");
+        } else {
+            gX_GUI_ShowToast("Save failed — settings not saved; click Save to retry");
+            gX_TraceLog(gX_LOG_WARNING,
+                "Settings save reported: result=%d dirty=%d retry=save",
+                saveResult, settings.dirtyFlag ? 1 : 0);
+        }
     }
     //ai: headless settings round-trip hook — the gate points
     //   GX_SETTINGS_PATH at an isolated file and removes GX_NO_SETTINGS_SAVE.

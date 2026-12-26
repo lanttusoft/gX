@@ -182,7 +182,7 @@ gX_I0 gX_Widget_OnClick_OpenSettings(gX_I0 *arg) {
     (void)arg;
     gX_GUI_Focus_Clear();
     settings.bindView = false;
-    input.bindCaptureActive = false;
+    gX_Input_Bind_CancelCapture();
 #if gX_ENABLE_SCENE == 1
     //opencode: title settings must use the title canvas; the pause-menu canvas
     //   is hidden whenever SHOW_MENU is false, so the old route was a no-op.
@@ -215,6 +215,13 @@ gX_I0 gX_GUI_Settings_Refresh(gX_I0) {
     gui.focusFirstPending = true;
 }
 
+//[ai: idea=GX-I315, reason="title and pause settings exits share one unsaved-changes toast"]
+gX_I0 gX_GUI_Settings_NotifyUnsavedExit(gX_I0) {
+    if (!settings.dirtyFlag) return;
+    gX_GUI_ShowToast("Unsaved changes — click Save to keep them");
+    gX_TraceLog(gX_LOG_INFO, "Settings exit: unsaved changes reported");
+}
+
 //opencode: route keyboard and gamepad Back through the active menu hierarchy.
 gX_I1 gX_GUI_Handle_Back(gX_I0)
 {
@@ -244,7 +251,7 @@ gX_I1 gX_GUI_Handle_Back(gX_I0)
 gX_I0 gX_Widget_OnClick_OpenKeyBindings(gX_I0 *arg) {
     (void)arg;
     gX_GUI_Focus_Clear();
-    input.bindCaptureActive = false;
+    gX_Input_Bind_CancelCapture();
     settings.bindView = true;
     gX_GUI_Settings_Refresh();
 }
@@ -252,7 +259,7 @@ gX_I0 gX_Widget_OnClick_OpenKeyBindings(gX_I0 *arg) {
 gX_I0 gX_Widget_OnClick_BackToSettings(gX_I0 *arg) {
     (void)arg;
     gX_GUI_Focus_Clear();
-    input.bindCaptureActive = false;
+    gX_Input_Bind_CancelCapture();
     settings.bindView = false;
     gX_GUI_Settings_Refresh();
 }
@@ -263,6 +270,11 @@ gX_I0 gX_Widget_OnClick_CaptureBind(gX_I0 *arg) {
     input.bindCaptureIndex = context->bindIndex;
     input.bindCaptureSlot = context->keySlot;
     input.bindCaptureActive = true;
+    //[ai: idea=GX-I315, reason="restore the originating binding slot after capture commit or cancel"]
+    input.bindCaptureFocusCanvas = gui.focusCanvasID;
+    input.bindCaptureFocusElement = gui.focusElementID;
+    input.bindCaptureRestoreFocus = (gui.focusCanvasID >= 0
+        && gui.focusElementID >= 0) ? 1 : 0;
     gX_GUI_Focus_Clear();
     gX_GUI_Settings_Refresh();
 }
@@ -270,7 +282,7 @@ gX_I0 gX_Widget_OnClick_CaptureBind(gX_I0 *arg) {
 //[ai: idea=GX-I308, reason="binding-page Reset Keys cancels capture and restores only keyboard bindings"]
 gX_I0 gX_Widget_OnClick_ResetBindings(gX_I0 *arg) {
     (void)arg;
-    input.bindCaptureActive = false;
+    gX_Input_Bind_CancelCapture();
     gX_Settings_ResetBindings();
     gX_GUI_Settings_Refresh();
 }
@@ -280,7 +292,8 @@ gX_I0 gX_Widget_OnClick_BackToEscapeMenu(gX_I0 *arg) {
     (void)arg;
     gX_GUI_Focus_Clear();
     settings.bindView = false;
-    input.bindCaptureActive = false;
+    gX_Input_Bind_CancelCapture();
+    gX_GUI_Settings_NotifyUnsavedExit();
 #if gX_ENABLE_SCENE == 1
     //opencode: Settings opened from the title returns to the title canvas,
     //   while the same button from pause still returns to EscapeMenu.
@@ -291,10 +304,6 @@ gX_I0 gX_Widget_OnClick_BackToEscapeMenu(gX_I0 *arg) {
         return;
     }
 #endif
-    if (settings.dirtyFlag) {
-        strncpy(gui.state.toastMessage, "Unsaved changes — click Save to keep them", sizeof(gui.state.toastMessage) - 1);
-        gui.state.SHOW_MSG = true;
-    }
     gX_GUI_AddMake(gX_GUI_TEMPLATE_ESCAPEMENU, gui.menuCanvasIndex);
     if (gui.menuCanvas) gui.menuCanvas->refresh = true;
     gui.focusFirstPending = true;

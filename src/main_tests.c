@@ -1349,6 +1349,417 @@ static gX_I32 gX_Tests_SettingsBindings(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I315, reason="headless regressions for settings exit/save feedback, reset slider sync and capture focus restore"]
+extern gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
+static gX_GUI_Element *gX_Test_FindTextElement(gX_GUI_Canvas *canvas,
+    const gX_I8 *text, gX_I1 prefix);
+static gX_GUI_Element *gX_Test_FindSliderFor(gX_GUI_Canvas *canvas,
+    gX_F32 *target) {
+    if (!canvas || !canvas->elements.data || !canvas->elements.meta
+        || !target) return NULL;
+    gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (!canvas->elements.meta[i].USED) continue;
+        if (elements[i].type != gX_GUI_ELEMENT_TYPE_SLIDER) continue;
+        gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(&elements[i], 0);
+        if (data && data->dst.ptr == target) return &elements[i];
+    }
+    return NULL;
+}
+
+static gX_I32 gX_Tests_GUI_SettingsLifecycle(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Settings savedSettings = settings;
+    gX_Input savedInput = input;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_GUI_Canvas *savedMenuCanvas = gui.menuCanvas;
+    gX_I1 savedShowMsg = gui.state.SHOW_MSG;
+    gX_I1 savedShowMenu = gui.state.SHOW_MENU;
+    gX_I8 savedToast[sizeof(gui.state.toastMessage)];
+    memcpy(savedToast, gui.state.toastMessage, sizeof(savedToast));
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedRefresh = gui.refresh;
+    gX_I1 savedMake = gui.make;
+    gX_U32 savedMakeAmount = gui.makeAmount;
+    gX_I32 savedMakeToken[gX_GUI_MAKE_QUEUE_MAX];
+    gX_I32 savedCanvasToken[gX_GUI_MAKE_QUEUE_MAX];
+    memcpy(savedMakeToken, gui.makeToken, sizeof(gui.makeToken));
+    memcpy(savedCanvasToken, gui.canvasToken, sizeof(gui.canvasToken));
+    gX_I32 savedScene = maindata.masterIndex;
+    gX_I32 savedTitleView = gX_GUI_Template_TitleGX_GetView();
+    const gX_I8 *oldPathEnv = getenv("GX_SETTINGS_PATH");
+    gX_I8 oldPathCopy[1024] = {0};
+    gX_I1 hadOldPath = oldPathEnv && oldPathEnv[0];
+    if (hadOldPath)
+        snprintf((char*)oldPathCopy, sizeof(oldPathCopy), "%s", (const char*)oldPathEnv);
+    const gX_I8 *oldNoSaveEnv = getenv("GX_NO_SETTINGS_SAVE");
+    gX_I8 oldNoSaveCopy[32] = {0};
+    gX_I1 hadOldNoSave = oldNoSaveEnv != NULL;
+    if (hadOldNoSave)
+        snprintf((char*)oldNoSaveCopy, sizeof(oldNoSaveCopy), "%s", (const char*)oldNoSaveEnv);
+
+    // Exit feedback from both hosts and both Back paths.
+    gui.canvases = (gX_Heap){0};
+    gui.menuCanvas = NULL;
+    maindata.masterIndex = gX_SCENE_TITLE;
+    settings.dirtyFlag = true;
+    gX_GUI_Template_TitleGX_SetView(4);
+    gui.state.SHOW_MSG = false;
+    gui.state.toastMessage[0] = '\0';
+    if (!gX_GUI_Template_TitleGX_Back()
+        || gX_GUI_Template_TitleGX_GetView() != 0
+        || !gui.state.SHOW_MSG
+        || strcmp((const char*)gui.state.toastMessage,
+            "Unsaved changes — click Save to keep them") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: title Escape exit lacked dirty toast");
+        errors++;
+    }
+    gX_GUI_Template_TitleGX_SetView(4);
+    gui.state.SHOW_MSG = false;
+    gui.state.toastMessage[0] = '\0';
+    gX_Widget_OnClick_BackToEscapeMenu(NULL);
+#if gX_ENABLE_SCENE == 1
+    if (gX_GUI_Template_TitleGX_GetView() != 0
+        || !gui.state.SHOW_MSG
+        || strcmp((const char*)gui.state.toastMessage,
+            "Unsaved changes — click Save to keep them") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: title Back exit lacked dirty toast");
+        errors++;
+    }
+#else
+    if (!gui.state.SHOW_MSG
+        || strcmp((const char*)gui.state.toastMessage,
+            "Unsaved changes — click Save to keep them") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: title Back exit lacked dirty toast");
+        errors++;
+    }
+#endif
+    settings.dirtyFlag = false;
+    gX_GUI_Template_TitleGX_SetView(4);
+    gui.state.SHOW_MSG = false;
+    gui.state.toastMessage[0] = '\0';
+    gX_GUI_Template_TitleGX_Back();
+    if (gui.state.SHOW_MSG) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: clean title exit showed dirty toast");
+        errors++;
+    }
+    maindata.masterIndex = gX_SCENE_RENDERER_GFX;
+    settings.dirtyFlag = true;
+    gui.state.SHOW_MSG = false;
+    gui.state.toastMessage[0] = '\0';
+    gX_Widget_OnClick_BackToEscapeMenu(NULL);
+    if (!gui.state.SHOW_MSG
+        || strcmp((const char*)gui.state.toastMessage,
+            "Unsaved changes — click Save to keep them") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: pause Back exit lacked dirty toast");
+        errors++;
+    }
+    settings.dirtyFlag = false;
+    gui.state.SHOW_MSG = false;
+    gui.state.toastMessage[0] = '\0';
+    gX_Widget_OnClick_BackToEscapeMenu(NULL);
+    if (gui.state.SHOW_MSG) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: clean pause exit showed dirty toast");
+        errors++;
+    }
+
+    // Save success, failure with preserved dirty state, and a reachable retry.
+    {
+        const gX_I8 *scratch = getenv("GX_SCRATCH");
+        if (!scratch || !scratch[0]) scratch = (const gX_I8*)"/tmp/opencode";
+        gX_I8 okPath[512];
+        gX_I8 badPath[512];
+        snprintf((char*)okPath, sizeof(okPath),
+            "%s/gx_settings_lifecycle_%ld.json", (const char*)scratch,
+            (long)getpid());
+        snprintf((char*)badPath, sizeof(badPath),
+            "%s/gx_settings_lifecycle_missing_%ld/settings.json",
+            (const char*)scratch, (long)getpid());
+        remove((const char*)okPath);
+        setenv("GX_SETTINGS_PATH", (const char*)okPath, 1);
+        unsetenv("GX_NO_SETTINGS_SAVE");
+        settings.resetFlag = false;
+        settings.applyFlag = false;
+        settings.dirtyFlag = true;
+        settings.saveFlag = true;
+        gui.state.SHOW_MSG = false;
+        gui.state.toastMessage[0] = '\0';
+        gX_Settings_Update();
+        if (settings.dirtyFlag || !gui.state.SHOW_MSG
+            || strcmp((const char*)gui.state.toastMessage,
+                "Settings saved") != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SETTINGS LIFECYCLE FAIL: save success feedback wrong");
+            errors++;
+        }
+        setenv("GX_SETTINGS_PATH", (const char*)badPath, 1);
+        settings.dirtyFlag = true;
+        settings.saveFlag = true;
+        gui.state.SHOW_MSG = false;
+        gui.state.toastMessage[0] = '\0';
+        gX_Settings_Update();
+        if (!settings.dirtyFlag || !gui.state.SHOW_MSG
+            || strstr((const char*)gui.state.toastMessage, "Save failed") == NULL
+            || strstr((const char*)gui.state.toastMessage, "retry") == NULL) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SETTINGS LIFECYCLE FAIL: save failure feedback/dirty wrong");
+            errors++;
+        }
+        setenv("GX_SETTINGS_PATH", (const char*)okPath, 1);
+        settings.saveFlag = true;
+        gui.state.SHOW_MSG = false;
+        gui.state.toastMessage[0] = '\0';
+        gX_Settings_Update();
+        if (settings.dirtyFlag || !gui.state.SHOW_MSG
+            || strcmp((const char*)gui.state.toastMessage,
+                "Settings saved") != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SETTINGS LIFECYCLE FAIL: save retry did not report success");
+            errors++;
+        }
+        remove((const char*)okPath);
+    }
+
+    // Reset refresh and idle slider sync.
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 3);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SETTINGS LIFECYCLE FAIL: synthetic canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas *settingsCanvas = &canvases[2];
+        for (gX_U32 i = 0; i < 3; i++)
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[2].UPDATE = true;
+        gui.canvases.meta[2].DRAW = true;
+        settings.bindView = false;
+        settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+        settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
+        settings.masterVolume = 1.0f;
+        settings.resetFlag = false;
+        settings.applyFlag = false;
+        settings.saveFlag = false;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_SETTINGS, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SETTINGS LIFECYCLE FAIL: settings template build");
+            errors++;
+        } else {
+            gX_GUI_Element *volume =
+                gX_Test_FindSliderFor(settingsCanvas, &settings.masterVolume);
+            if (!volume) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: Volume slider missing");
+                errors++;
+            } else {
+                input = (gX_Input){0};
+                input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+                gX_GUI_Element_Update(volume, settingsCanvas);
+                settings.masterVolume = 0.25f;
+                for (gX_I32 frame = 0; frame < 3; frame++)
+                    gX_GUI_Element_Update(volume, settingsCanvas);
+                gX_GUI_Element_Text *vt =
+                    gX_GUI_Element_Text_Get(volume, 0);
+                if (fabsf(settings.masterVolume - 0.25f) > 0.0001f
+                    || !vt || strstr((const char*)vt->text, "0.250") == NULL) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SETTINGS LIFECYCLE FAIL: idle slider reverted external value (%.3f)",
+                        (double)settings.masterVolume);
+                    errors++;
+                }
+            }
+            settings.masterVolume = 0.25f;
+            settings.cameraSens = 7.5f;
+            settings.cameraFov = 110.0f;
+            settings.toolUiScale = 1.5f;
+            settings.resetFlag = true;
+            settings.dirtyFlag = true;
+            settingsCanvas->refresh = false;
+            gui.focusFirstPending = false;
+            gui.refresh = false;
+            gX_Settings_Update();
+            if (fabsf(settings.masterVolume - 1.0f) > 0.0001f
+                || fabsf(settings.cameraSens - 3.0f) > 0.0001f
+                || fabsf(settings.cameraFov - 90.0f) > 0.0001f
+                || fabsf(settings.toolUiScale - 1.25f) > 0.0001f
+                || settings.resetFlag || !settings.dirtyFlag
+                || !settingsCanvas->refresh || !gui.focusFirstPending) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: reset values or host refresh (%d/%d/%d)",
+                    settingsCanvas->refresh, gui.focusFirstPending,
+                    settings.resetFlag ? 1 : 0);
+                errors++;
+            }
+            if (volume) {
+                gX_GUI_Element_Update(volume, settingsCanvas);
+                gX_GUI_Element_Text *vt =
+                    gX_GUI_Element_Text_Get(volume, 0);
+                if (fabsf(settings.masterVolume - 1.0f) > 0.0001f
+                    || !vt || strstr((const char*)vt->text, "1.000") == NULL) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "SETTINGS LIFECYCLE FAIL: slider restored stale post-reset track (%.3f)",
+                        (double)settings.masterVolume);
+                    errors++;
+                }
+            }
+        }
+
+        // Key capture cancel/commit restores the originating focus slot.
+        settings.bindView = true;
+        input = (gX_Input){0};
+        gX_GUI_Canvas_Clear(settingsCanvas);
+        settingsCanvas->templateID = gX_GUI_TEMPLATE_NULL;
+        gui.canvases.meta[2].UPDATE = true;
+        gui.canvases.meta[2].DRAW = true;
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_SETTINGS, 2) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SETTINGS LIFECYCLE FAIL: bindings template build");
+            errors++;
+        } else {
+            gX_GUI_Element *hint = gX_Test_FindTextElement(settingsCanvas,
+                (const gX_I8*)"Esc always backs out (recovery key)", false);
+            if (!hint) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: idle capture hint missing");
+                errors++;
+            }
+            gui.focusCanvasID = 2;
+            gui.focusElementID = 17;
+            gui.focusRestoreCanvasID = -1;
+            gui.focusRestoreElementID = -1;
+            settings.bindKeys[gX_BIND_MOVE_FORWARD][0] = gX_KEY_W;
+            gX_GUI_BindCaptureContext ctx = { gX_BIND_MOVE_FORWARD, 0 };
+            settingsCanvas->refresh = false;
+            gX_Widget_OnClick_CaptureBind((gX_I0*)&ctx);
+            if (!input.bindCaptureActive
+                || !input.bindCaptureRestoreFocus
+                || input.bindCaptureFocusCanvas != 2
+                || input.bindCaptureFocusElement != 17
+                || gui.focusCanvasID != -1 || !settingsCanvas->refresh) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: capture start did not preserve origin");
+                errors++;
+            }
+            if (!gX_Input_Bind_CaptureKey(gX_KEY_ESCAPE)
+                || input.bindCaptureActive
+                || input.bindCaptureRestoreFocus
+                || settings.bindKeys[gX_BIND_MOVE_FORWARD][0] != gX_KEY_W
+                || gui.focusRestoreCanvasID != 2
+                || gui.focusRestoreElementID != 17) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: Escape did not cancel capture/restore focus");
+                errors++;
+            }
+            gui.focusCanvasID = 2;
+            gui.focusElementID = 17;
+            gui.focusRestoreCanvasID = -1;
+            gui.focusRestoreElementID = -1;
+            gX_Widget_OnClick_CaptureBind((gX_I0*)&ctx);
+            if (!gX_Input_Bind_CaptureKey(gX_KEY_K)
+                || input.bindCaptureActive
+                || settings.bindKeys[gX_BIND_MOVE_FORWARD][0] != gX_KEY_K
+                || !settings.dirtyFlag
+                || gui.focusRestoreCanvasID != 2
+                || gui.focusRestoreElementID != 17) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: capture commit/restore wrong");
+                errors++;
+            }
+            input.bindCaptureActive = true;
+            input.bindCaptureRestoreFocus = true;
+            input.bindCaptureFocusCanvas = 2;
+            input.bindCaptureFocusElement = 17;
+            gX_Input_Bind_CancelCapture();
+            if (input.bindCaptureActive || input.bindCaptureRestoreFocus
+                || input.bindCaptureFocusCanvas != -1
+                || input.bindCaptureFocusElement != -1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: clear capture left stale restore fields");
+                errors++;
+            }
+            input.bindCaptureActive = true;
+            gX_GUI_Canvas_Clear(settingsCanvas);
+            settingsCanvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_SETTINGS, 2) != 0
+                || !gX_Test_FindTextElement(settingsCanvas,
+                    (const gX_I8*)"Press a key; Esc cancels capture", false)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: active capture hint missing");
+                errors++;
+            }
+            maindata.masterIndex = gX_SCENE_TITLE;
+            gui.state.SHOW_MENU = true;
+            settings.bindView = true;
+            input.bindCaptureActive = true;
+            input.bindCaptureRestoreFocus = true;
+            input.bindCaptureFocusCanvas = 2;
+            input.bindCaptureFocusElement = 17;
+            gui.focusFirstPending = false;
+            if (!gX_GUI_Handle_Back() || settings.bindView
+                || input.bindCaptureActive
+                || input.bindCaptureRestoreFocus
+                || !gui.focusFirstPending) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "SETTINGS LIFECYCLE FAIL: pad Back did not cancel capture and leave bindings");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(settingsCanvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+
+    if (hadOldPath)
+        setenv("GX_SETTINGS_PATH", (const char*)oldPathCopy, 1);
+    else
+        unsetenv("GX_SETTINGS_PATH");
+    if (hadOldNoSave)
+        setenv("GX_NO_SETTINGS_SAVE", (const char*)oldNoSaveCopy, 1);
+    else
+        unsetenv("GX_NO_SETTINGS_SAVE");
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.menuCanvas = savedMenuCanvas;
+    gui.state.SHOW_MSG = savedShowMsg;
+    gui.state.SHOW_MENU = savedShowMenu;
+    memcpy(gui.state.toastMessage, savedToast, sizeof(savedToast));
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.refresh = savedRefresh;
+    gui.make = savedMake;
+    gui.makeAmount = savedMakeAmount;
+    memcpy(gui.makeToken, savedMakeToken, sizeof(gui.makeToken));
+    memcpy(gui.canvasToken, savedCanvasToken, sizeof(gui.canvasToken));
+    input = savedInput;
+    settings = savedSettings;
+    maindata.masterIndex = savedScene;
+    gX_GUI_Template_TitleGX_SetView(savedTitleView);
+    gui.focusFirstPending = savedFocusFirst;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "SETTINGS lifecycle tests: all passed");
+    return errors;
+}
+
 //ai: GX-I244 — cursor stack rejects full-stack pushes and overlength owners.
 static gX_I32 gX_Tests_CursorOwnership(gX_I0) {
     gX_I32 errors = 0;
@@ -10388,6 +10799,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_Input();
     errors += gX_Tests_Input_Transitions();
     errors += gX_Tests_SettingsBindings();
+    errors += gX_Tests_GUI_SettingsLifecycle();
     errors += gX_Tests_CursorOwnership();
     errors += gX_Tests_JSON();
     errors += gX_Tests_ResourceAdmission();
