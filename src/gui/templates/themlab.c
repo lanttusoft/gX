@@ -143,7 +143,7 @@ gX_I0 gX_GUI_Template_ThemLab_ResetState(gX_I0) {
 static gX_I0 lab_surface_chip(gX_GUI_Builder *b, gX_F32 gx, gX_F32 gy,
     gX_Color bg, gX_Color textColor, const gX_I8 *label) {
     gX_GUI_Builder_Element_Begin(b);
-        gX_GUI_Builder_RectGrid(b, gx, gy, 1.35f, 0.30f);
+        gX_GUI_Builder_RectGrid(b, gx, gy, 1.2f, 0.30f);
         gX_GUI_Builder_ColorV(b, bg);
         gX_GUI_Builder_Text_Begin(b);
             gX_GUI_Builder_Text_Set(b, label);
@@ -213,6 +213,9 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         gX_GUI_Builder_ColorV(&b, gui.style.blueprint.inkColor);
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "THEME LAB - live design preview");
+            //[ai: idea=GX-I319, reason="header bar centers its title with the page insets"]
+            b.currentElement->stateRendering.TEXT_CENTER_X = true;
+            b.currentElement->stateRendering.TEXT_CENTER_Y = true;
             if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.blueprint.accentColor; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
@@ -227,7 +230,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             "Button sample: QUIT (preview only)"
         };
         gX_I32 sampleIndex = (g_btnState >= 1 && g_btnState <= 3) ? g_btnState : 0;
-        gX_GUI_Builder_Widget_Section(&b, 0.1f, 0.6f, 4.6f,
+        gX_GUI_Builder_Widget_Section(&b, 0.15f, 0.6f, 4.4f,
             sampleNames[sampleIndex], 14);
     }
     gX_GUI_Builder_Widget_TextButton(&b, 0.15f, 1.05f, 1.4f, 0.38f, "PLAY",
@@ -241,35 +244,36 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         (gX_I0*)(gX_U64)(uintptr_t)3);
 
     //opencode: declutter — one widget family per row with room to breathe.
-    gX_GUI_Builder_Widget_Section(&b, 0.1f, 1.55f, 4.6f, "Inputs", 14);
+    //[ai: idea=GX-I319, reason="gallery rows share the .15-.4.55 content insets and .10 gaps"]
+    gX_GUI_Builder_Widget_Section(&b, 0.15f, 1.55f, 4.4f, "Inputs", 14);
     gX_GUI_Builder_Widget_Slider(&b, 0.15f, 2.0f, 4.4f, 0.38f, "slider", &g_sliderVal, 0.0f, 1.0f);
     gX_GUI_Builder_Widget_CheckBox(&b, 0.15f, 2.5f, 1.4f, 0.38f, "check", &g_checkVal);
     gX_GUI_Builder_Widget_ToggleSwitch(&b, 1.65f, 2.5f, 1.7f, 0.38f, "toggle", &g_toggleVal);
-    gX_GUI_Builder_Widget_Radio(&b, 0.15f, 3.0f, 0.7f, 0.34f, "A", 1, &g_radioVal);
-    gX_GUI_Builder_Widget_Radio(&b, 0.95f, 3.0f, 0.7f, 0.34f, "B", 2, &g_radioVal);
-    gX_GUI_Builder_Widget_Radio(&b, 1.75f, 3.0f, 0.7f, 0.34f, "C", 3, &g_radioVal);
-    gX_GUI_Builder_Widget_DropDown(&b, 2.6f, 3.0f, 1.95f, 0.34f, "drop", &g_dropVal, 4);
-    //opencode: stepper needs 2 x 0.6 button + value cell — 1.5 overflowed
-    //   the increment button into the progress bar (theme-lab audit).
-    gX_GUI_Builder_Widget_Stepper(&b, 0.15f, 3.5f, 2.0f, 0.34f, "step", &g_stepperVal, gX_DATATYPE_I32, 1, 0, 100);
-    gX_GUI_Builder_Widget_ProgressBar(&b, 2.25f, 3.5f, 1.25f, 0.34f, &g_progressVal, 0.0f, 1.0f,
-        gui.style.shared.hpGreen, true);
-    gX_GUI_Builder_Widget_TextInput(&b, 3.6f, 3.5f, 1.1f, 0.34f,
+    gX_GUI_Builder_Widget_TextInput(&b, 3.45f, 2.5f, 1.1f, 0.38f,
         "tiName", g_inputBuf, (gX_U32)sizeof(g_inputBuf), 32, "name", false, NULL, NULL);
+    gX_GUI_Builder_Widget_Radio(&b, 0.15f, 3.0f, 0.7f, 0.34f, "A", 1, &g_radioVal);
+    gX_GUI_Builder_Widget_Radio(&b, 0.97f, 3.0f, 0.7f, 0.34f, "B", 2, &g_radioVal);
+    gX_GUI_Builder_Widget_Radio(&b, 1.79f, 3.0f, 0.7f, 0.34f, "C", 3, &g_radioVal);
+    gX_GUI_Builder_Widget_DropDown(&b, 2.61f, 3.0f, 1.94f, 0.34f, "drop", &g_dropVal, 4);
+    //opencode: stepper needs 2 x 0.6 button + value cell (2.2 total);
+    //   the progress meter shares this band with equal .10 gap and edge inset.
+    gX_GUI_Builder_Widget_Stepper(&b, 0.15f, 3.5f, 2.2f, 0.34f, "step", &g_stepperVal, gX_DATATYPE_I32, 1, 0, 100);
+    gX_GUI_Builder_Widget_ProgressBar(&b, 2.45f, 3.5f, 2.10f, 0.34f, &g_progressVal, 0.0f, 1.0f,
+        gui.style.shared.hpGreen, true);
 
     //opencode: exact 3-item height (3 x 0.6) — no dead space under the list.
-    gX_GUI_Builder_Widget_Section(&b, 0.1f, 4.0f, 4.6f, "Lists & tabs", 14);
+    gX_GUI_Builder_Widget_Section(&b, 0.15f, 4.0f, 4.4f, "Lists & tabs", 14);
     gX_GUI_Builder_Widget_ScrollableList(&b, 0.15f, 4.45f, 2.0f, 1.8f,
         g_listItems, 8, &g_listSel, &g_listScroll);
     //opencode: 2.4 wide — tab gutters ate the labels at 2.2 (audit).
-    gX_GUI_Builder_Widget_TabPanel(&b, 2.25f, 4.45f, 2.4f, 1.2f, g_tabs, 3, &g_tabActive);
+    gX_GUI_Builder_Widget_TabPanel(&b, 2.25f, 4.45f, 2.3f, 1.2f, g_tabs, 3, &g_tabActive);
 
     //opencode: widget-lab row — the builders ThemLab never showed: spinner,
     //   texture button, raw-funcPtr action button. The DIALOG reset demo
     //   moved here; the flex playground already lives in guitester row 11.
     gX_Texture *labTex = (gX_Texture*)gX_RMHeap_CheckElseLoad(
         b.textureHeap, "texture/background/000.png", NULL);
-    gX_GUI_Builder_Widget_Section(&b, 0.1f, 6.4f, 4.6f, "More samples", 14);
+    gX_GUI_Builder_Widget_Section(&b, 0.15f, 6.45f, 4.4f, "More samples", 14);
     gX_GUI_Builder_Widget_Spinner(&b, 0.15f, 6.85f, 0.5f, 0.5f,
         gui.style.blueprint.accentColor);
     if (labTex) {
@@ -278,7 +282,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
     gX_GUI_Builder_Widget_ActionButton(&b, 1.75f, 6.85f, 1.2f, 0.5f,
         "TOAST", lab_apply_toast);
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 3.05f, 6.85f, 1.35f, 0.5f);
+        gX_GUI_Builder_RectGrid(&b, 3.05f, 6.85f, 1.5f, 0.5f);
         gX_GUI_Builder_ColorV(&b, gui.style.title2.quitBg);
         gX_GUI_Element_MakeClickable(b.currentElement);
         b.currentElement->state.FOCUSABLE = true;
@@ -326,11 +330,11 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         gX_Color heroBg = g_blueprintOn
             ? gui.style.blueprint.accentColor : gui.style.title2.heroBand;
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 5.15f, 0.9f, 2.65f, 0.4f);
+            gX_GUI_Builder_RectGrid(&b, 5.20f, 0.82f, 2.50f, 0.4f);
             gX_GUI_Builder_ColorV(&b, heroBg);
         gX_GUI_Builder_Element_End(&b);
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 5.15f, 1.32f, 2.65f, 0.22f);
+            gX_GUI_Builder_RectGrid(&b, 5.20f, 1.28f, 2.50f, 0.22f);
             gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
             b.currentElement->stateRendering.RECT_NO_DRAW = true;
             gX_GUI_Builder_Text_Begin(&b);
@@ -344,18 +348,19 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Element_End(&b);
     }
-    lab_title_menu(&b, 5.55f, 2.45f, g_blueprintOn);
+    lab_title_menu(&b, 5.70f, 2.45f, g_blueprintOn);
 
     //opencode: widened toggle ("blueprint: ON" clipped at 1.4) + one-line
     //   readouts so nothing truncates.
-    gX_GUI_Builder_Widget_ToggleSwitch(&b, 5.2f, 3.85f, 2.2f, 0.36f, "Blueprint", &g_blueprintOn);
+    //[ai: idea=GX-I319, reason="right preview panel controls share the inner 5.2-7.7 content grid"]
+    gX_GUI_Builder_Widget_ToggleSwitch(&b, 5.2f, 3.80f, 2.5f, 0.36f, "Blueprint", &g_blueprintOn);
     //[ai: idea=GX-I309, reason="put numeric token readouts on a quiet sunken surface with paired text"]
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.15f, 4.23f, 2.7f, 0.99f);
+        gX_GUI_Builder_RectGrid(&b, 5.2f, 4.30f, 2.5f, 0.99f);
         gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.2f, 4.3f, 2.6f, 0.3f);
+        gX_GUI_Builder_RectGrid(&b, 5.3f, 4.36f, 2.3f, 0.3f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         gX_GUI_Builder_Text_Begin(&b);
             static gX_I8 readout[64];
@@ -366,7 +371,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.2f, 4.6f, 2.6f, 0.3f);
+        gX_GUI_Builder_RectGrid(&b, 5.3f, 4.64f, 2.3f, 0.3f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         gX_GUI_Builder_Text_Begin(&b);
             static gX_I8 readout2[64];
@@ -377,7 +382,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 5.2f, 4.9f, 2.6f, 0.3f);
+        gX_GUI_Builder_RectGrid(&b, 5.3f, 4.92f, 2.3f, 0.3f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         gX_GUI_Builder_Text_Begin(&b);
             static gX_I8 readout3[64];
@@ -394,7 +399,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         const gX_I8 *nm[3] = { "ink", "accent", "lattice" };
         for (gX_I32 si = 0; si < 3; si++) {
             gX_GUI_Builder_Element_Begin(&b);
-                gX_GUI_Builder_RectGrid(&b, 5.2f + 0.85f * (gX_F32)si, 5.25f, 0.75f, 0.34f);
+                gX_GUI_Builder_RectGrid(&b, 5.2f + 0.875f * (gX_F32)si, 5.45f, 0.75f, 0.34f);
                 gX_GUI_Builder_ColorV(&b, sw[si]);
                 gX_GUI_Builder_Text_Begin(&b);
                     gX_GUI_Builder_Text_Set(&b, nm[si]);
@@ -410,19 +415,19 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         }
     }
     //opencode: a11y surface stack — chips + On- pair labels
-    gX_GUI_Builder_Widget_Section(&b, 5.2f, 5.7f, 2.5f, "Surfaces", 12);
+    gX_GUI_Builder_Widget_Section(&b, 5.2f, 5.95f, 2.5f, "Surfaces", 12);
     //[ai: idea=GX-I309, reason="each surface chip uses its paired a11y text token"]
-    lab_surface_chip(&b, 5.2f, 6.15f, gui.style.a11y.surfaceCanvas,
+    lab_surface_chip(&b, 5.2f, 6.25f, gui.style.a11y.surfaceCanvas,
         gui.style.a11y.textOnCanvas, "canvas");
-    lab_surface_chip(&b, 6.6f, 6.15f, gui.style.a11y.surfaceRaised,
+    lab_surface_chip(&b, 6.5f, 6.25f, gui.style.a11y.surfaceRaised,
         gui.style.a11y.textOnRaised, "raised");
-    lab_surface_chip(&b, 5.2f, 6.5f, gui.style.a11y.surfaceOverlay,
+    lab_surface_chip(&b, 5.2f, 6.63f, gui.style.a11y.surfaceOverlay,
         gui.style.a11y.textOnOverlay, "overlay");
-    lab_surface_chip(&b, 6.6f, 6.5f, gui.style.a11y.surfaceSunken,
+    lab_surface_chip(&b, 6.5f, 6.63f, gui.style.a11y.surfaceSunken,
         gui.style.a11y.textOnSunken, "sunken");
 
     //opencode: text-card banner fills the reclaimed tail (a missing widget).
-    gX_GUI_Builder_Widget_TextCard(&b, 5.2f, 6.95f, 2.5f, 0.6f, "gX");
+    gX_GUI_Builder_Widget_TextCard(&b, 5.2f, 7.05f, 2.5f, 0.6f, "gX");
 
     //opencode: lab widgets keep the "gui element" default description, which
     //   renders as a stray micro-caption on the focused widget — clear them.

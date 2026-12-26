@@ -1121,6 +1121,73 @@ def row_visual_polish(rows):
         f"telemetry column aligned={telemetry_ok}")
 
 
+#ai: GX-I319 — Settings actions align to the content edges with equal gaps,
+#  the footer row aligns, and ThemLab rows/right panel fill their insets.
+def row_spacing_rhythm(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    names = ("Defaults", "Key Bindings", "Apply", "Save")
+    buttons = [find_element(elements, name, canvas=2) for name in names]
+    back = find_element(elements, "BACK", canvas=2)
+    version = find_element(elements, "v0.46.0 BETA", canvas=2,
+                           clickable=False)
+    if not all(buttons) or not back or not version:
+        return False, "settings action/footer targets missing"
+    left = buttons[0]["rect"][0]
+    right = buttons[-1]["rect"][0] + buttons[-1]["rect"][2]
+    gaps = [buttons[i + 1]["rect"][0]
+            - (buttons[i]["rect"][0] + buttons[i]["rect"][2])
+            for i in range(3)]
+    settings_ok = (
+        abs(left - 102.0) <= 2.0
+        and abs(right - 922.0) <= 2.0
+        and all(17.0 <= gap <= 21.0 for gap in gaps)
+        and back["rect"][1]
+        - (buttons[0]["rect"][1] + buttons[0]["rect"][3]) >= 10.0
+        and abs(version["rect"][1] - back["rect"][1]) <= 1.0
+        and abs(version["rect"][3] - back["rect"][3]) <= 1.0)
+
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "THEMLAB"}, 90)
+    if code != 0:
+        return False, f"themlab discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    minus = find_element(elements, "-", canvas=2)
+    plus = find_element(elements, "+", canvas=2)
+    progress = find_element(elements, "73%", canvas=2, clickable=False)
+    checkbox = find_element(elements, "[ ] check", canvas=2)
+    toggle = find_element(elements, "toggle: ON", canvas=2)
+    dialog = find_element(elements, "DIALOG", canvas=2)
+    chip_left = find_element(elements, "canvas", canvas=2, clickable=False)
+    chip_right = find_element(elements, "raised", canvas=2, clickable=False)
+    input_el = next((
+        item for item in elements
+        if item["canvas"] == 2 and item["visible"] and item["clickable"]
+        and abs(item["rect"][0] - 442.0) <= 2.0
+        and abs(item["rect"][2] - 141.0) <= 2.0), None)
+    themlab_ok = bool(
+        minus and plus and progress and checkbox and toggle and dialog
+        and chip_left and chip_right and input_el) and (
+        abs(minus["rect"][0] - 19.0) <= 2.0
+        and plus["rect"][0] + plus["rect"][2]
+        <= progress["rect"][0] - 10.0
+        and abs(progress["rect"][0] + progress["rect"][2] - 582.0) <= 2.0
+        and abs(toggle["rect"][0]
+                - (checkbox["rect"][0] + checkbox["rect"][2]) - 13.0) <= 2.0
+        and abs(input_el["rect"][0]
+                - (toggle["rect"][0] + toggle["rect"][2]) - 13.0) <= 2.0
+        and abs(input_el["rect"][0] + input_el["rect"][2] - 582.0) <= 2.0
+        and abs(dialog["rect"][0] + dialog["rect"][2] - 582.0) <= 2.0
+        and abs(chip_left["rect"][0] - 666.0) <= 2.0
+        and abs(chip_right["rect"][0] + chip_right["rect"][2] - 986.0) <= 2.0)
+    return settings_ok and themlab_ok, (
+        f"Settings action edges/gaps aligned={settings_ok}, "
+        f"ThemLab row/panel insets aligned={themlab_ok}")
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -1238,6 +1305,7 @@ ROWS = [
     ("gui-directional-parity", row_gui_directional_parity),
     ("overlay-typography", row_overlay_typography),
     ("visual-polish", row_visual_polish),
+    ("spacing-rhythm", row_spacing_rhythm),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]

@@ -8341,6 +8341,191 @@ static gX_I32 gX_Tests_GUI_TypographyTokens(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I319, reason="headless regressions for Settings/Themlab panel insets, equal gaps and action alignment"]
+static gX_I32 gX_Tests_GUI_SpacingRhythm(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Settings savedSettings = settings;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI SPACING FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_F32 left = 0.8f * 128.0f;
+        gX_F32 right = 7.2f * 128.0f;
+        gX_F32 gapH = 0.15f * 128.0f;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+        settings.bindView = false;
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *de = gX_Test_FindTextElement(canvas, (const gX_I8*)"Defaults", false);
+            gX_GUI_Element *kb = gX_Test_FindTextElement(canvas, (const gX_I8*)"Key Bindings", false);
+            gX_GUI_Element *ap = gX_Test_FindTextElement(canvas, (const gX_I8*)"Apply", false);
+            gX_GUI_Element *sv = gX_Test_FindTextElement(canvas, (const gX_I8*)"Save", false);
+            gX_GUI_Element *back = gX_Test_FindTextElement(canvas, (const gX_I8*)"BACK", false);
+            gX_GUI_Element *ver = gX_Test_FindTextElement(canvas, (const gX_I8*)"v0.46.0 BETA", false);
+            gX_GUI_Element *full = gX_Test_FindTextElement(canvas, (const gX_I8*)"Fullscreen", true);
+            gX_GUI_Element *fps = gX_Test_FindTextElement(canvas, (const gX_I8*)"FPS", true);
+            gX_GUI_Element *res = gX_Test_FindTextElement(canvas, (const gX_I8*)"Virtual:", true);
+            gX_GUI_Element *vol = gX_Test_FindSliderFor(canvas, &settings.masterVolume);
+            gX_GUI_Element *color = gX_Test_FindTextElement(canvas, (const gX_I8*)"( ) Color-safe", false);
+            gX_GUI_Element *red = gX_Test_FindTextElement(canvas, (const gX_I8*)"Reduce Motion", true);
+            gX_GUI_Element *nav = gX_Test_FindTextElement(canvas, (const gX_I8*)"Tool Keyboard Nav", true);
+            gX_GUI_Element *ui = gX_Test_FindSliderFor(canvas, &settings.toolUiScale);
+            gX_GUI_Element *sens = gX_Test_FindSliderFor(canvas, &settings.cameraSens);
+            gX_GUI_Element *inv = gX_Test_FindTextElement(canvas, (const gX_I8*)"Invert Y", true);
+            gX_GUI_Element *fov = gX_Test_FindSliderFor(canvas, &settings.cameraFov);
+            if (!de || !kb || !ap || !sv || !back || !ver || !full || !fps
+                || !res || !vol || !color || !red || !nav || !ui || !sens
+                || !inv || !fov) {
+                gX_TraceLog(gX_LOG_INFO, "GUI SPACING FAIL: settings elements missing");
+                errors++;
+            } else {
+                gX_F32 edges[5] = { de->rect.x, kb->rect.x, ap->rect.x,
+                    sv->rect.x, sv->rect.x + sv->rect.width };
+                if (fabsf(edges[0] - left) > 1.0f
+                    || fabsf(edges[4] - right) > 1.0f
+                    || fabsf(edges[1] - edges[0] - de->rect.width - gapH) > 1.0f
+                    || fabsf(edges[2] - edges[1] - kb->rect.width - gapH) > 1.0f
+                    || fabsf(edges[3] - edges[2] - ap->rect.width - gapH) > 1.0f
+                    || fabsf(de->rect.y - sv->rect.y) > 0.6f
+                    || back->rect.y - (de->rect.y + de->rect.height) < 10.0f
+                    || fabsf(ver->rect.x - left) > 1.0f
+                    || fabsf(ver->rect.y - back->rect.y) > 0.6f
+                    || fabsf(ver->rect.height - back->rect.height) > 0.6f
+                    || !ver->stateRendering.TEXT_CENTER_Y) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI SPACING FAIL: settings action/footer alignment wrong");
+                    errors++;
+                }
+                if (fabsf(full->rect.x - left) > 1.0f
+                    || fabsf(full->rect.x + full->rect.width - 3.8f * 128.0f) > 1.0f
+                    || fabsf(red->rect.x - 4.2f * 128.0f) > 1.0f
+                    || fabsf(red->rect.x + red->rect.width - right) > 1.0f
+                    || fps->rect.y - (full->rect.y + full->rect.height) < 10.0f
+                    || res->rect.y - (fps->rect.y + fps->rect.height) < 10.0f
+                    || vol->rect.y - (res->rect.y + res->rect.height) < 30.0f
+                    || de->rect.y - (color->rect.y + color->rect.height) < 12.0f
+                    || nav->rect.y - (red->rect.y + red->rect.height) < 10.0f
+                    || ui->rect.y - (nav->rect.y + nav->rect.height) < 10.0f
+                    || inv->rect.y - (sens->rect.y + sens->rect.height) < 10.0f
+                    || fov->rect.y - (inv->rect.y + inv->rect.height) < 10.0f
+                    || de->rect.y - (fov->rect.y + fov->rect.height) < 35.0f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI SPACING FAIL: settings column insets/gaps wrong");
+                    errors++;
+                }
+            }
+        }
+
+        settings.bindView = true;
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *rk = gX_Test_FindTextElement(canvas, (const gX_I8*)"Reset Keys", false);
+            gX_GUI_Element *sv = gX_Test_FindTextElement(canvas, (const gX_I8*)"Save", false);
+            gX_GUI_Element *bk = gX_Test_FindTextElement(canvas, (const gX_I8*)"Back", false);
+            gX_GUI_Element *hint = gX_Test_FindTextElement(canvas, (const gX_I8*)"Esc always backs out", true);
+            gX_GUI_Element *lab = gX_Test_FindTextElement(canvas, (const gX_I8*)"Move Fwd", false);
+            if (!rk || !sv || !bk || !hint || !lab
+                || fabsf(rk->rect.x - left) > 1.0f
+                || fabsf(bk->rect.x + bk->rect.width - right) > 1.0f
+                || fabsf(sv->rect.x - (rk->rect.x + rk->rect.width) - 25.6f) > 1.0f
+                || fabsf(bk->rect.x - (sv->rect.x + sv->rect.width) - 25.6f) > 1.0f
+                || fabsf(hint->rect.x - left) > 1.0f
+                || fabsf(hint->rect.x + hint->rect.width - right) > 1.0f
+                || rk->rect.y - (hint->rect.y + hint->rect.height) < 14.0f
+                || fabsf(lab->rect.x - left) > 1.0f
+                || rk->rect.y - (lab->rect.y + lab->rect.height) < 200.0f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SPACING FAIL: binding insets/actions wrong");
+                errors++;
+            }
+        }
+        settings.bindView = false;
+
+        gX_GUI_Template_ThemLab_ResetState();
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_THEMLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *header = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"THEME LAB - live design preview", false);
+            gX_GUI_Element *inputs = gX_Test_FindTextElement(canvas, (const gX_I8*)"Inputs", false);
+            gX_GUI_Element *minus = gX_Test_FindTextElement(canvas, (const gX_I8*)"-", false);
+            gX_GUI_Element *plus = gX_Test_FindTextElement(canvas, (const gX_I8*)"+", false);
+            gX_GUI_Element *prog = gX_Test_FindTextElement(canvas, (const gX_I8*)"73%", false);
+            gX_GUI_Element *check = gX_Test_FindTextElement(canvas, (const gX_I8*)"[ ] check", false);
+            gX_GUI_Element *toggle = gX_Test_FindTextElement(canvas, (const gX_I8*)"toggle", true);
+            gX_GUI_Element *dialog = gX_Test_FindTextElement(canvas, (const gX_I8*)"DIALOG", false);
+            gX_GUI_Element *bp = gX_Test_FindTextElement(canvas, (const gX_I8*)"Blueprint", true);
+            gX_GUI_Element *hero = gX_Test_FindTextElement(canvas, (const gX_I8*)"hero band", false);
+            gX_GUI_Element *ink = gX_Test_FindTextElement(canvas, (const gX_I8*)"ink ", true);
+            gX_GUI_Element *canvasChip = gX_Test_FindTextElement(canvas, (const gX_I8*)"canvas", false);
+            gX_GUI_Element *raisedChip = gX_Test_FindTextElement(canvas, (const gX_I8*)"raised", false);
+            gX_GUI_Element *sunkenChip = gX_Test_FindTextElement(canvas, (const gX_I8*)"sunken", false);
+            gX_GUI_Element *inputEl = NULL;
+            gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                if (elements[i].type == gX_GUI_ELEMENT_TYPE_TEXTINPUT)
+                    inputEl = &elements[i];
+            }
+            if (!header || !inputs || !minus || !plus || !prog || !check
+                || !toggle || !dialog || !bp || !hero || !ink || !canvasChip
+                || !raisedChip || !sunkenChip || !inputEl
+                || !header->stateRendering.TEXT_CENTER_X
+                || !header->stateRendering.TEXT_CENTER_Y
+                || fabsf(inputs->rect.x - 0.15f * 128.0f) > 1.0f
+                || fabsf(inputs->rect.x + inputs->rect.width - 4.55f * 128.0f) > 1.0f
+                || fabsf(check->rect.x - 0.15f * 128.0f) > 1.0f
+                || fabsf(toggle->rect.x - (check->rect.x + check->rect.width) - 0.10f * 128.0f) > 1.0f
+                || fabsf(inputEl->rect.x - (toggle->rect.x + toggle->rect.width) - 0.10f * 128.0f) > 1.0f
+                || fabsf(inputEl->rect.x + inputEl->rect.width - 4.55f * 128.0f) > 1.0f
+                || fabsf(minus->rect.x - 0.15f * 128.0f) > 1.0f
+                || fabsf(plus->rect.x - (minus->rect.x + minus->rect.width + 128.0f)) > 1.0f
+                || fabsf(prog->rect.x - (plus->rect.x + plus->rect.width) - 0.10f * 128.0f) > 1.0f
+                || fabsf(prog->rect.x + prog->rect.width - 4.55f * 128.0f) > 1.0f
+                || fabsf(dialog->rect.x + dialog->rect.width - 4.55f * 128.0f) > 1.0f
+                || fabsf(bp->rect.x - 5.2f * 128.0f) > 1.0f
+                || fabsf(bp->rect.x + bp->rect.width - 7.7f * 128.0f) > 1.0f
+                || fabsf(hero->rect.x - 5.2f * 128.0f) > 1.0f
+                || fabsf(hero->rect.x + hero->rect.width - 7.7f * 128.0f) > 1.0f
+                || fabsf(ink->rect.x + ink->rect.width - (7.7f * 128.0f - 12.8f)) > 1.0f
+                || fabsf(canvasChip->rect.x - 5.2f * 128.0f) > 1.0f
+                || fabsf(raisedChip->rect.x - canvasChip->rect.x - 1.2f * 128.0f - 0.10f * 128.0f) > 1.0f
+                || fabsf(raisedChip->rect.x + raisedChip->rect.width - 7.7f * 128.0f) > 1.0f
+                || fabsf(sunkenChip->rect.x + sunkenChip->rect.width - 7.7f * 128.0f) > 1.0f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SPACING FAIL: themlab grid alignment wrong");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    settings = savedSettings;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI spacing rhythm tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I318, reason="headless regressions for lab caption strips/card balance, title footer spacing and telemetry columns"]
 static gX_I32 gX_Tests_GUI_VisualPolish(gX_I0)
 {
@@ -11768,6 +11953,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorSync();
     errors += gX_Tests_GUI_DirectionalParity();
     errors += gX_Tests_GUI_TypographyTokens();
+    errors += gX_Tests_GUI_SpacingRhythm();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();

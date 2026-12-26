@@ -334,7 +334,11 @@ The `visual-polish` row checks centered MaterialsLab/ShaderLab card grids
 and stable caption strips, TitleGX footer separation/alignment, and
 DebugDisplay label/value column alignment; headless `GUI visual polish tests`
 cover the same geometry and token propagation, including the unshadowed
-version caption. <!-- [ai: idea=GX-I318, reason="document visual polish tests and interaction row"] -->
+version caption. The `spacing-rhythm` row checks Settings action-row
+edges/gaps and footer alignment plus ThemLab row/panel insets and stepper
+clearance; headless `GUI spacing rhythm tests` cover column insets, action
+and footer alignment, binding-page grid, ThemLab row spacing and right-panel
+content edges. <!-- [ai: idea=GX-I318, reason="document visual polish tests and interaction row"] --> <!-- [ai: idea=GX-I319, reason="document spacing rhythm tests and interaction row"] -->
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and
