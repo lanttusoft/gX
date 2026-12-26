@@ -61,10 +61,16 @@ static gX_I32 titleView = TITLEGX_VIEW_MENU;
 static gX_I1 s_consoleBootApplied = 0;
 //[ai: idea=GX-I331, reason="remember EXTRAS card slots so gallery close restores focus after title rebuild"]
 static gX_I32 s_titleToolCardSlots[12];
+//[ai: idea=GX-I334, reason="defer EXTRAS focus restore until the rebuilt cards provide their current slot"]
+static gX_I32 s_titlePendingExtrasFocus = -1;
 
 gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which) {
     if (which < 0 || which >= 12) return -1;
     return s_titleToolCardSlots[which];
+}
+
+gX_I0 gX_GUI_Template_TitleGX_RequestExtrasFocus(gX_I32 which) {
+    if (which >= 0 && which < 12) s_titlePendingExtrasFocus = which;
 }
 
 //opencode: v0.2.0-pre8 — menu density variants per frontend_iteration1.png:
@@ -1134,5 +1140,14 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
 
     }
 
+    //[ai: idea=GX-I334, reason="resolve deferred EXTRAS focus against the rebuilt card slots"]
+    if (s_titlePendingExtrasFocus >= 0) {
+        if (titleView == TITLEGX_VIEW_EXTRAS) {
+            gui.focusRestoreCanvasID = 0;
+            gui.focusRestoreElementID =
+                s_titleToolCardSlots[s_titlePendingExtrasFocus];
+        }
+        s_titlePendingExtrasFocus = -1;
+    }
     gX_GUI_Builder_Free(&b);
 }

@@ -153,11 +153,14 @@ static gX_I32 gX_GUI_Update_Make(gX_I0) {
             errors++;
             continue;
         }
-        //[ai: idea=GX-I304, reason="invalidate scroll geometry for the canvas being rebuilt"]
+        //[ai: idea=GX-I334, reason="canvas clear must not reset the menu fade alpha"]
+        gX_Color savedHue = canvas->canvasHue;
         gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
         if (!markupMake) {
             gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
             errors = gX_GUI_Canvas_Clear(canvas);
+            if (canvastoken == gui.menuCanvasIndex)
+                canvas->canvasHue = savedHue;
         }
         
         gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
@@ -203,10 +206,14 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
                 continue;
             }
             //[ai: idea=GX-I304, reason="partial refreshes invalidate only the rebuilt canvas scroll entries"]
+            //[ai: idea=GX-I334, reason="canvas clear must not reset the menu fade alpha"]
+            gX_Color savedHue = canvas->canvasHue;
             gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
             if (!markupReload) {
                 gX_TraceLog_GUI(gX_LOG_TRACE,"Clearing canvas");
                 errors = gX_GUI_Canvas_Clear(canvas);
+                if ((gX_I32)i == gui.menuCanvasIndex)
+                    canvas->canvasHue = savedHue;
             }
             
             gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
@@ -952,43 +959,40 @@ gX_I0 gX_GUI_Update(gX_I0) {
                 gX_GUI_AddMake(gX_GUI_TEMPLATE_ESCAPEMENU, (gX_I32)menuCanvasIndex);
                 gui.focusFirstPending = true;
                 menuAnimTimer = 0.0f;
-                mc->canvasHue.a = 0;
             }
             //opencode: reduced motion — snap the pause overlay to full opacity
             //   instead of fading (a11y motionReduced token)
             if (gui.style.a11y.motionReduced) {
-                mc->canvasHue.a = 255;
+                menuAnimTimer = 255.0f;
             }
             //opencode: fade rate follows motionShort (default 150ms ≈ 1700/s).
             //   Timer clamped to [0,255] so the close path below can't wrap
             //   a gX_U8 alpha cast (menu reopened after long open time).
-            else if (mc->canvasHue.a < 255) {
+            //[ai: idea=GX-I334, reason="reapply fade alpha each frame after canvas rebuilds"]
+            else if (menuAnimTimer < 255.0f) {
                 menuAnimTimer += fadeStep;
                 if (menuAnimTimer > 255.0f) menuAnimTimer = 255.0f;
-                mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
             }
-            else {
-                menuAnimTimer = 255.0f;
-            }
+            mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
         }
         else {
             //[ai: idea=GX-I333, reason="pause-menu fade-out continues across updates until alpha reaches zero before hiding"]
+            //[ai: idea=GX-I334, reason="closing menu releases UPDATE/modal while DRAW finishes at zero alpha"]
             if (fadeStep > 0.0f && menuAnimTimer > 0.0f) {
                 menuAnimTimer -= fadeStep;
                 if (menuAnimTimer < 0.0f) menuAnimTimer = 0.0f;
-                mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
             }
             else {
                 menuAnimTimer = 0.0f;
-                mc->canvasHue.a = 0;
             }
-            if (mc->canvasHue.a == 0) {
-                if (canvasesMeta) {
-                    canvasesMeta[menuCanvasIndex].UPDATE = false;
-                    canvasesMeta[menuCanvasIndex].DRAW = false;
-                }
-                if (gui.modalCanvasID == (gX_I32)menuCanvasIndex) gX_GUI_Modal_Close();
+            mc->canvasHue.a = (gX_U8)((gX_I32)menuAnimTimer);
+            if (canvasesMeta) {
+                canvasesMeta[menuCanvasIndex].UPDATE = false;
+                canvasesMeta[menuCanvasIndex].DRAW =
+                    mc->canvasHue.a > 0 ? true : false;
             }
+            if (gui.modalCanvasID == (gX_I32)menuCanvasIndex)
+                gX_GUI_Modal_Close();
         }
         prevShowMenu = gui.state.SHOW_MENU ? true : false;
     }

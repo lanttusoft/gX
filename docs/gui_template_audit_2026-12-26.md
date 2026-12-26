@@ -47,6 +47,12 @@ and restoring focus to the originating EXTRAS card slot after the title
 rebuild. All current-state audit items R1–R10 are now addressed on stacked
 branches pending publish.
 <!-- [ai: idea=GX-I331, reason="record R6/T12 gallery ownership and EXTRAS focus restore remediation on branch"] -->
+On stacked branch `fix/gui-review-followups` (GX-I334, pending publish), the
+R5 Message panel now shrinks pathological tall multiline text to stay inside
+its capped height, and the R6/T12 gallery path cancels queued opens closed
+before Make drains and resolves the restored EXTRAS card slot from the rebuilt
+title instead of the previous build.
+<!-- [ai: idea=GX-I334, reason="record R5/R6 review follow-ups remediation on branch"] -->
 
 ## 1. Remediation verification
 

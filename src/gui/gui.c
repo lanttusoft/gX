@@ -859,6 +859,22 @@ gX_I32 gX_GUI_Load(gX_I0) {
             }
         }
     }
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I334, reason="development-only direct-canvas probe for glass target-scope witness"]
+    {
+        const gX_I8 *directCanvas = getenv("GX_GUI_TEST_DIRECT_CANVAS");
+        if (directCanvas && directCanvas[0]) {
+            gX_I32 index = atoi((const char *)directCanvas);
+            if (index >= 0 && (gX_U32)index < gui.canvases.amount) {
+                gX_GUI_Canvas *direct = gX_GUI_Canvas_FromIndex(index);
+                if (direct) {
+                    direct->buffer.loadingState.load = false;
+                    direct->buffer.loadingState.loaded = false;
+                }
+            }
+        }
+    }
+#endif
     
     gui.buffer.width = maindata.renderWidth;
     gui.buffer.height = maindata.renderHeight;
@@ -1851,15 +1867,21 @@ static gX_I0 console_idle_draw(gX_I0) {
 }
 
 #if gX_ENABLE_RENDERER == 1
+//[ai: idea=GX-I334, reason="menu blur ping seed follows the same canvas DRAW admission as renderer-direct order"]
+static gX_I1 gX_GUI_MenuDrawActive(gX_I0) {
+    return (gui.canvases.data && gui.canvases.meta
+        && gui.menuCanvasIndex >= 0
+        && (gX_U32)gui.menuCanvasIndex < gui.canvases.amount
+        && gui.canvases.meta[gui.menuCanvasIndex].DRAW) ? true : false;
+}
+
 //[ai: idea=GX-I304, reason="renderer-direct draw includes the active modal above the menu"]
 static gX_U32 gX_GUI_RendererDirectCanvasOrder(gX_U32 *order, gX_U32 maxOrder) {
     gX_U32 count = 0;
     if (!order || maxOrder == 0 || !gui.canvases.data || !gui.canvases.meta)
         return 0;
     //[ai: idea=GX-I333, reason="renderer-direct order draws the menu while its fade-out keeps the canvas DRAW flag set"]
-    if (gui.menuCanvasIndex >= 0
-        && (gX_U32)gui.menuCanvasIndex < gui.canvases.amount
-        && gui.canvases.meta[gui.menuCanvasIndex].DRAW) {
+    if (gX_GUI_MenuDrawActive()) {
         order[count++] = (gX_U32)gui.menuCanvasIndex;
     }
     if (gui.modalCanvasID >= 0
@@ -1950,7 +1972,8 @@ gX_I0 gX_GUI_Draw(gX_I0) {    //opencode: full-frame GL state diff gated behind 
         //   EscapeMenu's blur shader still samples gui.ping. Seed it from this
         //   frame's renderer target before drawing the menu so the overlay
         //   never blurs stale content from an earlier scene.
-        if (gui.state.SHOW_MENU && gui.ping.loadingState.loaded &&
+        //[ai: idea=GX-I334, reason="seed the menu ping pass through fade-out too, not only while SHOW_MENU is set"]
+        if (gX_GUI_MenuDrawActive() && gui.ping.loadingState.loaded &&
             PresentId > 0) {
             gX_Drawing_BeginTexture(gui.ping.rt);
                 gX_Drawing_ClearBG((gX_Color){0,0,0,255});

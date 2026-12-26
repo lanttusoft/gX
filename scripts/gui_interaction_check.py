@@ -477,6 +477,38 @@ def row_renderer_direct_dialog(rows):
                   f"Cancel restores (pixel delta {center_delta:.0f}/{whole_delta:.0f})")
 
 
+#ai: GX-I334 — direct-canvas glass must balance its ping target begin/end.
+def row_direct_glass_scope(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_GUI_TEST_DIRECT_CANVAS": "2",
+        "GX_DRAW_TARGET_TRACE": "1",
+    }
+    code_off, log_off = trace_run(
+        "--title", {**base, "GX_GUI_TEST_MODEL_GLASS": "0"},
+        frames_for(0.8))
+    code_on, log_on = trace_run(
+        "--title", {**base, "GX_GUI_TEST_MODEL_GLASS": "1"},
+        frames_for(0.8))
+    if code_off != 0 or code_on != 0:
+        return False, f"direct glass discovery exited off={code_off} on={code_on}"
+
+    def target_counts(log):
+        begins = sum(1 for line in log.splitlines()
+                     if "DRAW_TARGET: begin" in line)
+        ends = sum(1 for line in log.splitlines()
+                   if "DRAW_TARGET: end" in line)
+        return begins, ends
+
+    off_begins, off_ends = target_counts(log_off)
+    on_begins, on_ends = target_counts(log_on)
+    ok = (off_begins == off_ends and on_begins == on_ends
+          and on_begins > off_begins)
+    return ok, (
+        f"direct glass target stack balanced on={on_begins}/{on_ends} "
+        f"off={off_begins}/{off_ends}")
+
+
 def row_guitester_checkbox(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
     if code != 0:
@@ -1450,6 +1482,7 @@ ROWS = [
     ("menu-continue", row_menu_continue),
     ("escape-resume", row_escape_resume),
     ("renderer-direct-dialog", row_renderer_direct_dialog),
+    ("direct-glass-scope", row_direct_glass_scope),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),

@@ -678,6 +678,8 @@ gX_I0 gX_GUI_Template_DebugDisplay(gX_I32 canvasindex) {
 //=============================================================================
 
 gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex);
+//[ai: idea=GX-I334, reason="size-optimize the toast builder to keep multiline containment within the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "Message", "message overlay", gX_GUI_TEMPLATE_MESSAGE);
@@ -752,6 +754,18 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
             if (estLines < 1) estLines = 1;
             if (estLines > 8) estLines = 8;
             textHeight = (gX_F32)estLines * layout.lineHeight;
+        }
+        //[ai: idea=GX-I334, reason="shrink pathological multiline toast text to stay inside the capped panel"]
+        gX_F32 maxTextHeight = (5.4f - 0.34f) * heightDiv * 0.98f;
+        if (textHeight > maxTextHeight) {
+            gX_GUI_Element_Text *text =
+                gX_GUI_Element_Text_Get(textEl, 0);
+            if (text) {
+                text->fontSize *= maxTextHeight / textHeight;
+                gX_F32 shrunk = gX_GUI_Element_Text_Analyze(
+                    textEl, 0).bounds.height;
+                textHeight = shrunk > 0.0f ? shrunk : maxTextHeight;
+            }
         }
     }
     gX_F32 panelH = 0.60f;

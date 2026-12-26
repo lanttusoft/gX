@@ -67,6 +67,8 @@ inline gX_I0 gX_GUI_Element_Model_Init(gX_GUI_Element_Model *model) {
     gX_TraceLog_GUI(gX_LOG_ALL,"Initializing values done");
 }
 
+//[ai: idea=GX-I334, reason="avoid O3 two-pass loop unrolling and keep the GUI model draw within the lean payload"]
+GX_OPTIMIZE_OS
 static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
     //opencode: resolve the live RM slot; a resource-heap growth may have
     //   moved it since the element was built.
@@ -130,7 +132,8 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
     //opencode: dual-pass glass — back faces rendered to gui.ping, front faces read from it.
     // When doGlass is false, renders a single pass as before.
     gX_U32 passes = model->extraparams.doGlass ? 2 : 1;
-    gX_U32 saveFbo = 0;
+    gX_I1 glassTarget = (model->extraparams.doGlass
+        && gui.ping.loadingState.loaded) ? 1 : 0;
 
     for (gX_U32 i = 0; i < passes; i++) {
         gX_I32 backside = (i == 0 && model->extraparams.doGlass) ? 1 : 0;
@@ -139,12 +142,10 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
             : (1.0f / model->extraparams.refIndex);
 
         // Pass 0 (back faces): redirect to gui.ping for double-pass glass
-        if (i == 0 && model->extraparams.doGlass && gui.ping.loadingState.loaded) {
-            saveFbo = canvas->buffer.rt.id;
+        //[ai: idea=GX-I334, reason="balance every glass target begin through the shared target stack"]
+        if (i == 0 && glassTarget) {
             gX_Drawing_BeginTexture(gui.ping.rt);
-                gX_Drawing_ClearBG((gX_Color){0,0,0,0});
-            gX_Drawing_EndTexture();
-            gX_Drawing_BeginTexture(gui.ping.rt);
+            gX_Drawing_ClearBG((gX_Color){0,0,0,0});
         }
 
         gX_Drawing_Begin3D(canvas->camera.camera3D);
@@ -201,16 +202,9 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
         
         gX_Drawing_End3D();
 
-        // End pass 0 (gui.ping) and restore canvas buffer FBO for pass 1
-        if (i == 0 && model->extraparams.doGlass && saveFbo > 0) {
+        // End pass 0 (gui.ping); the target stack restores the enclosing buffer or screen.
+        if (i == 0 && glassTarget) {
             gX_Drawing_EndTexture();
-            gX_RHI_BindFBO((gX_U32)saveFbo);
-            //opencode: restore the canvas buffer VIEWPORT — EndTexture left
-            //   the screen viewport active and Begin3D doesn't set one, so
-            //   pass 1 previously rendered into the canvas buffer with the
-            //   screen viewport (only correct when window == buffer size).
-            gX_RHI_Viewport(0, 0,
-                (gX_I32)canvas->buffer.width, (gX_I32)canvas->buffer.height);
         }
     }
 

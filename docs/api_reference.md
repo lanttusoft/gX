@@ -753,8 +753,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   Message/DebugDisplay); `gX_GUI_Template_Lab_RequestClose`,
   `gX_GUI_Template_Lab_RequestActiveClose` and `gX_GUI_Template_Lab_FlushPending`
   defer and generation-validate MaterialsLab/ShaderLab closure until after
-  canvas dispatch, and `gX_GUI_Handle_Back` routes Escape/East through the same
-  request <!-- [ai: idea=GX-I307, reason="document deferred lab teardown API"] -->
+  canvas dispatch, cancel queued opens closed before Make drains, and
+  `gX_GUI_Handle_Back` routes Escape/East through the same request;
+  `gX_GUI_Template_TitleGX_RequestExtrasFocus` defers EXTRAS card focus
+  restoration until TitleGX rebuilds and publishes the current card slot
+  <!-- [ai: idea=GX-I307, reason="document deferred lab teardown API"] -->
+  <!-- [ai: idea=GX-I334, reason="document queued close and deferred EXTRAS focus API"] -->
 - `gX_GUI_OnClick` / `gX_Widget_*` — click callbacks
 - `gX_GUI_AddMake(templateID, canvasIndex)` — rebuild a canvas
 - `gX_GUI_Trace_*` — opt-in `GX_GUI_TRACE=1` audit readout (interaction

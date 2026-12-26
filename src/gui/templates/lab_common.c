@@ -55,23 +55,60 @@ static gX_I1 gX_GUI_Template_LabClosePending = false;
 static gX_I32 gX_GUI_Template_LabCloseTemplate = gX_GUI_TEMPLATE_NULL;
 static gX_U32 gX_GUI_Template_LabCloseGeneration = 0;
 
+//[ai: idea=GX-I334, reason="size-optimize lab close helpers so loop unrolling stays out of the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
+static gX_I1 gX_GUI_Template_LabHasQueued(gX_I32 templateID) {
+    for (gX_U32 i = 0; i < gui.makeAmount; i++)
+        if (gui.canvasToken[i] == 2 && gui.makeToken[i] == templateID)
+            return true;
+    return false;
+}
+
+//[ai: idea=GX-I334, reason="size-optimize lab close helpers so loop unrolling stays out of the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
+static gX_I0 gX_GUI_Template_LabCancelQueued(gX_I32 templateID) {
+    for (gX_U32 i = 0; i < gui.makeAmount; ) {
+        if (gui.canvasToken[i] == 2 && gui.makeToken[i] == templateID) {
+            for (gX_U32 j = i; j + 1 < gui.makeAmount; j++) {
+                gui.makeToken[j] = gui.makeToken[j + 1];
+                gui.canvasToken[j] = gui.canvasToken[j + 1];
+            }
+            gui.makeAmount--;
+        }
+        else
+            i++;
+    }
+    if (gui.makeAmount == 0) gui.make = false;
+}
+
+//[ai: idea=GX-I334, reason="size-optimize lab close helpers so loop unrolling stays out of the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
 gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
-    if (!canvas || (gX_U32)(templateID - gX_GUI_TEMPLATE_THEMLAB) > 2u)
-        return false;
-    if (canvas->templateID != templateID
+    if (!canvas || (gX_U32)(templateID - gX_GUI_TEMPLATE_THEMLAB) > 2u
         || gui.auditTemplateID != templateID) return false;
+    //[ai: idea=GX-I334, reason="allow close while the gallery open Make is still queued"]
+    if (canvas->templateID == templateID)
+        gX_GUI_Template_LabCloseGeneration = canvas->buildGeneration;
+    else if (gX_GUI_Template_LabHasQueued(templateID))
+        gX_GUI_Template_LabCloseGeneration = 0;
+    else
+        return false;
     gX_GUI_Template_LabClosePending = true;
     gX_GUI_Template_LabCloseTemplate = templateID;
-    gX_GUI_Template_LabCloseGeneration = canvas->buildGeneration;
     return true;
 }
 
+//[ai: idea=GX-I334, reason="size-optimize lab close helpers so loop unrolling stays out of the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
 gX_I1 gX_GUI_Template_Lab_RequestActiveClose(gX_I0) {
-    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
-    return canvas ? gX_GUI_Template_Lab_RequestClose(canvas->templateID) : false;
+    if ((gX_U32)(gui.auditTemplateID - gX_GUI_TEMPLATE_THEMLAB) <= 2u)
+        return gX_GUI_Template_Lab_RequestClose(gui.auditTemplateID);
+    return false;
 }
 
+//[ai: idea=GX-I334, reason="size-optimize lab close helpers so loop unrolling stays out of the lean payload"]
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
     if (!gX_GUI_Template_LabClosePending) return;
     gX_I32 templateID = gX_GUI_Template_LabCloseTemplate;
@@ -79,12 +116,23 @@ gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
     gX_GUI_Template_LabClosePending = false;
     gX_GUI_Template_LabCloseTemplate = gX_GUI_TEMPLATE_NULL;
     gX_GUI_Template_LabCloseGeneration = 0;
+    //[ai: idea=GX-I334, reason="cancel a queued gallery open that was closed before Make drained"]
+    if (generation == 0) {
+        gX_GUI_Template_LabCancelQueued(templateID);
+        gui.auditTemplateID = -1;
+        if (gui.canvases.meta && gui.canvases.amount > 2) {
+            gui.canvases.meta[2].UPDATE = false;
+            gui.canvases.meta[2].DRAW = false;
+        }
+        return;
+    }
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(2);
     if (!canvas || canvas->templateID != templateID
         || canvas->buildGeneration != generation
         || gui.auditTemplateID != templateID) return;
+    gX_GUI_Template_LabCancelQueued(templateID);
     extern gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
-    extern gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which);
+    extern gX_I0 gX_GUI_Template_TitleGX_RequestExtrasFocus(gX_I32 which);
     gui.auditTemplateID = -1;
     gX_GUI_Canvas_Clear(canvas);
     canvas->templateID = gX_GUI_TEMPLATE_NULL;
@@ -98,12 +146,13 @@ gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0) {
     gX_GUI_AddMake(gX_GUI_TEMPLATE_TITLEGX, 0);
     gX_GUI_Focus_Clear();
     //[ai: idea=GX-I331, reason="closing a gallery returns focus to its originating EXTRAS card after title rebuild"]
+    //[ai: idea=GX-I334, reason="resolve the restored EXTRAS card slot during the title rebuild, not from the previous build"]
     if (gX_GUI_Template_TitleGX_GetView() == TITLEGX_VIEW_EXTRAS) {
         gX_I32 which = templateID == gX_GUI_TEMPLATE_THEMLAB ? 2
             : (templateID == gX_GUI_TEMPLATE_MATERIALSLAB ? 4 : 5);
-        gui.focusRestoreCanvasID = 0;
-        gui.focusRestoreElementID =
-            gX_GUI_Template_TitleGX_ExtrasCardSlot(which);
+        gui.focusRestoreCanvasID = -1;
+        gui.focusRestoreElementID = -1;
+        gX_GUI_Template_TitleGX_RequestExtrasFocus(which);
     }
 }
 

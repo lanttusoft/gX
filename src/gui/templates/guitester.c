@@ -21,6 +21,8 @@
 *
 *
 **********************************************************************************************/
+#include <stdlib.h>
+
 #include "template_header.h"
 #include "../builder.h"
 
@@ -303,6 +305,17 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
                     b.currentElement->color = gX_WHITE;
                     b.curModel->paramScale = (gX_F32v3){0.6f, 0.6f, 0.6f};
                     b.curModel->paramRotate = (gX_F32v3){0.25f, 0.5f, 0.0f};
+#ifndef GX_LEAN_RELEASE
+                    //[ai: idea=GX-I334, reason="development-only glass model probe for direct-canvas target-scope gate"]
+                    {
+                        const gX_I8 *glassModel =
+                            getenv("GX_GUI_TEST_MODEL_GLASS");
+                        if (glassModel && glassModel[0] == '1') {
+                            b.curModel->extraparams.doGlass = true;
+                            b.curModel->extraparams.refIndex = 1.1f;
+                        }
+                    }
+#endif
                 }
             gX_GUI_Builder_Model_End(&b);
         gX_GUI_Builder_Element_End(&b);

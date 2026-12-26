@@ -187,6 +187,7 @@ extern gX_U32 gX_GUI_Test_RendererDirectOrder(gX_U32 *order, gX_U32 maxOrder);
 //[ai: idea=GX-I307] headless controls for template safety (deferred lab close and slider resolver).
 extern gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
 extern gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID);
+extern gX_I1 gX_GUI_Template_Lab_RequestActiveClose(gX_I0);
 extern gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which);
 extern gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
 //[ai: idea=GX-I332] headless SDF unload-order witness hooks.
@@ -10136,10 +10137,10 @@ static gX_I32 gX_Tests_GUI_LabOwnership(gX_I0)
                     || gui.canvases.meta[2].UPDATE
                     || gui.canvases.meta[2].DRAW
                     || !canvases[0].refresh
-                    || gui.focusRestoreCanvasID != 0
-                    || gui.focusRestoreElementID != expectedSlots[i]) {
+                    || gui.focusRestoreCanvasID >= 0
+                    || gui.focusRestoreElementID >= 0) {
                     gX_TraceLog(gX_LOG_INFO,
-                        "LAB OWNERSHIP FAIL: closure/restore %d template=%d live=%u audit=%d upd=%d draw=%d refresh=%d restore=%d,%d",
+                        "LAB OWNERSHIP FAIL: closure/pending %d template=%d live=%u audit=%d upd=%d draw=%d refresh=%d restore=%d,%d",
                         i, lab->templateID,
                         gX_Test_CanvasLiveElements(lab), gui.auditTemplateID,
                         gui.canvases.meta[2].UPDATE,
@@ -10155,6 +10156,14 @@ static gX_I32 gX_Tests_GUI_LabOwnership(gX_I0)
                 if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_TITLEGX, 0) != 0) {
                     errors++;
                     continue;
+                }
+                if (gui.focusRestoreCanvasID != 0
+                    || gui.focusRestoreElementID != expectedSlots[i]) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "LAB OWNERSHIP FAIL: rebuilt slot restore %d restore=%d,%d expected=%d",
+                        i, gui.focusRestoreCanvasID,
+                        gui.focusRestoreElementID, expectedSlots[i]);
+                    errors++;
                 }
                 gX_GUI_Test_ApplyPendingFocus();
                 elements = (gX_GUI_Element*)canvases[0].elements.data;
@@ -10175,6 +10184,60 @@ static gX_I32 gX_Tests_GUI_LabOwnership(gX_I0)
                         focusText ? (const char*)focusText->text : "(none)");
                     errors++;
                 }
+            }
+        }
+        //[ai: idea=GX-I334, reason="queued gallery open closed before Make drains must cancel, not open later"]
+        {
+            gui.makeAmount = 0;
+            gui.make = false;
+            gui.refresh = false;
+            canvases[0].refresh = false;
+            gui.auditTemplateID = -1;
+            gX_GUI_Canvas_Clear(&canvases[2]);
+            canvases[2].templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gX_Tools_OpenMaterials_Runtime();
+            if (gui.auditTemplateID != gX_GUI_TEMPLATE_MATERIALSLAB
+                || !gX_GUI_Template_Lab_RequestActiveClose()) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAB OWNERSHIP FAIL: queued active close request");
+                errors++;
+            }
+            gX_GUI_Template_Lab_FlushPending();
+            if (gui.makeAmount != 0 || gui.make
+                || gui.auditTemplateID != -1
+                || canvases[2].templateID != gX_GUI_TEMPLATE_NULL
+                || gX_Test_CanvasLiveElements(&canvases[2]) != 0
+                || gui.canvases.meta[2].UPDATE
+                || gui.canvases.meta[2].DRAW) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAB OWNERSHIP FAIL: queued active close make=%u flag=%d audit=%d template=%d live=%u upd=%d draw=%d",
+                    gui.makeAmount, gui.make, gui.auditTemplateID,
+                    canvases[2].templateID,
+                    gX_Test_CanvasLiveElements(&canvases[2]),
+                    gui.canvases.meta[2].UPDATE,
+                    gui.canvases.meta[2].DRAW);
+                errors++;
+            }
+            gui.canvases.meta[2].UPDATE = true;
+            gui.canvases.meta[2].DRAW = true;
+            gX_Tools_OpenShaderLab_Runtime();
+            gX_Tools_Close_Runtime();
+            if (gui.makeAmount != 0 || gui.make
+                || gui.auditTemplateID != -1
+                || canvases[2].templateID != gX_GUI_TEMPLATE_NULL
+                || gX_Test_CanvasLiveElements(&canvases[2]) != 0
+                || gui.canvases.meta[2].UPDATE
+                || gui.canvases.meta[2].DRAW) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "LAB OWNERSHIP FAIL: queued tools close make=%u flag=%d audit=%d template=%d live=%u upd=%d draw=%d",
+                    gui.makeAmount, gui.make, gui.auditTemplateID,
+                    canvases[2].templateID,
+                    gX_Test_CanvasLiveElements(&canvases[2]),
+                    gui.canvases.meta[2].UPDATE,
+                    gui.canvases.meta[2].DRAW);
+                errors++;
             }
         }
         for (gX_U32 i = 0; i < 3; i++)
@@ -10294,35 +10357,43 @@ static gX_I32 gX_Tests_GUI_MenuFade(gX_I0)
         gui.style.a11y.motionShort = 150.0f;
         input = (gX_Input){0};
         gX_FrameTime_SetSimulationOverride(0.05);
-        for (gX_I32 i = 0; i < 4; i++)
-            gX_GUI_Update();
+        gX_GUI_Update();
+        gX_U8 firstAlpha = canvas->canvasHue.a;
+        gX_GUI_Update();
+        gX_U8 secondAlpha = canvas->canvasHue.a;
+        gX_GUI_Update();
+        gX_GUI_Update();
         gX_U8 fullAlpha = canvas->canvasHue.a;
         if (!gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
-            || fullAlpha < 250) {
+            || firstAlpha == 0 || firstAlpha >= 255
+            || secondAlpha <= firstAlpha || fullAlpha < 250) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI MENU FADE FAIL: fade-in upd=%d draw=%d alpha=%u",
+                "GUI MENU FADE FAIL: fade-in upd=%d draw=%d first=%u second=%u alpha=%u",
                 gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
-                fullAlpha);
+                firstAlpha, secondAlpha, fullAlpha);
             errors++;
         }
         gui.state.SHOW_MENU = false;
         gX_GUI_Update();
         gX_U8 midAlpha = canvas->canvasHue.a;
-        if (!gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+        if (gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+            || gui.modalCanvasID == 0
             || midAlpha == 0 || midAlpha >= fullAlpha) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI MENU FADE FAIL: close frame 1 upd=%d draw=%d alpha=%u full=%u",
+                "GUI MENU FADE FAIL: close frame 1 upd=%d draw=%d modal=%d alpha=%u full=%u",
                 gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
-                midAlpha, fullAlpha);
+                gui.modalCanvasID, midAlpha, fullAlpha);
             errors++;
         }
         gX_GUI_Update();
         gX_U8 lateAlpha = canvas->canvasHue.a;
-        if (!gui.canvases.meta[0].DRAW || lateAlpha == 0
+        if (gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+            || gui.modalCanvasID == 0 || lateAlpha == 0
             || lateAlpha >= midAlpha) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI MENU FADE FAIL: close frame 2 draw=%d alpha=%u mid=%u",
-                gui.canvases.meta[0].DRAW, lateAlpha, midAlpha);
+                "GUI MENU FADE FAIL: close frame 2 upd=%d draw=%d modal=%d alpha=%u mid=%u",
+                gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
+                gui.modalCanvasID, lateAlpha, midAlpha);
             errors++;
         }
         gX_GUI_Update();
@@ -10337,18 +10408,22 @@ static gX_I32 gX_Tests_GUI_MenuFade(gX_I0)
         gui.state.SHOW_MENU = true;
         gui.style.a11y.motionReduced = true;
         gX_GUI_Update();
-        if (!gui.canvases.meta[0].DRAW || canvas->canvasHue.a != 255) {
+        if (!gui.canvases.meta[0].UPDATE || !gui.canvases.meta[0].DRAW
+            || canvas->canvasHue.a != 255 || gui.modalCanvasID != 0) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI MENU FADE FAIL: reduced open draw=%d alpha=%u",
-                gui.canvases.meta[0].DRAW, canvas->canvasHue.a);
+                "GUI MENU FADE FAIL: reduced open upd=%d draw=%d alpha=%u modal=%d",
+                gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
+                canvas->canvasHue.a, gui.modalCanvasID);
             errors++;
         }
         gui.state.SHOW_MENU = false;
         gX_GUI_Update();
-        if (gui.canvases.meta[0].DRAW || canvas->canvasHue.a != 0) {
+        if (gui.canvases.meta[0].DRAW || gui.canvases.meta[0].UPDATE
+            || canvas->canvasHue.a != 0 || gui.modalCanvasID == 0) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI MENU FADE FAIL: reduced close draw=%d alpha=%u",
-                gui.canvases.meta[0].DRAW, canvas->canvasHue.a);
+                "GUI MENU FADE FAIL: reduced close upd=%d draw=%d alpha=%u modal=%d",
+                gui.canvases.meta[0].UPDATE, gui.canvases.meta[0].DRAW,
+                canvas->canvasHue.a, gui.modalCanvasID);
             errors++;
         }
         gX_GUI_Canvas_Unload(canvas);
@@ -10693,6 +10768,56 @@ static gX_I32 gX_Tests_GUI_OverlayComposition(gX_I0)
                         canvas->canvasBox)) {
                     gX_TraceLog(gX_LOG_INFO,
                         "OVERLAY COMPOSITION FAIL: unbroken Message word");
+                    errors++;
+                }
+            }
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            memset(gui.state.toastMessage, 0, sizeof(gui.state.toastMessage));
+            memcpy(gui.state.toastMessage, "Tall", 4);
+            for (gX_U32 i = 4; i + 5 < sizeof(gui.state.toastMessage); i += 5)
+                memcpy((gX_I8*)gui.state.toastMessage + i, "\ntall", 5);
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MESSAGE, 0) != 0) {
+                errors++;
+            } else {
+                //[ai: idea=GX-I334, reason="very tall multiline toast shrinks to stay inside the capped panel"]
+                gX_GUI_Element *tallEl = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"Tall", true);
+                gX_GUI_Element *tallClose =
+                    gX_Test_FindTextElement(canvas, (const gX_I8 *)"X", false);
+                gX_GUI_Element_Text_Layout tallLayout = tallEl
+                    ? gX_GUI_Element_Text_Analyze(tallEl, 0)
+                    : (gX_GUI_Element_Text_Layout){0};
+                gX_F32 tallPanelH = 0.0f;
+                gX_GUI_Element *tallElements =
+                    (gX_GUI_Element*)canvas->elements.data;
+                for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                    if (!canvas->elements.meta[i].USED) continue;
+                    gX_GUI_Element *el = &tallElements[i];
+                    if (gX_Test_ColorEq(el->color,
+                            gui.style.a11y.surfaceSunken)
+                        && el->rect.width > 200.0f)
+                        tallPanelH = el->rect.height;
+                }
+                if (!tallEl || !tallClose || tallLayout.bounds.height <= 0.0f
+                    || tallLayout.bounds.height > tallEl->rect.height + 0.5f
+                    || !gX_Test_OverlayRectInside(tallLayout.bounds,
+                        tallEl->rect)
+                    || tallPanelH <= 0.0f || tallPanelH > 5.4f * 96.0f + 1.0f
+                    || gX_Test_OverlayRectsOverlap(tallEl->rect,
+                        tallClose->rect)
+                    || !gX_Test_OverlayRectInside(tallEl->rect,
+                        canvas->canvasBox)
+                    || !gX_Test_OverlayRectInside(tallClose->rect,
+                        canvas->canvasBox)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "OVERLAY COMPOSITION FAIL: tall multiline Message bounds=%d panel=%.1f textH=%.1f rectH=%.1f lines=%u",
+                        tallEl ? 1 : 0, (double)tallPanelH,
+                        (double)tallLayout.bounds.height,
+                        tallEl ? (double)tallEl->rect.height : -1.0,
+                        tallLayout.lineCount);
                     errors++;
                 }
             }

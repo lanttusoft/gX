@@ -15,7 +15,7 @@ scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
 ScrollableList construction when element allocation fails. Low LL-15 is fixed
 on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
 tolerance-aware three-row ScrollableList sizing plus headless and live tests.
-Medium LL-05–LL-12 remain open in the GX-I325 queue. LL-07, LL-08 and LL-10
+Medium LL-05/LL-06/LL-09/LL-12 remain open in the GX-I325 queue. LL-07, LL-08 and LL-10
 are fixed on stacked branch `fix/gui-low-level-mediums` (GX-I328, pending
 publish): UTF-8 backward navigation returns the lead-byte index, commit
 callbacks run after external-buffer sync, and slider/list key navigation
@@ -25,12 +25,19 @@ widget program is released after canvas element teardown so element clears
 cannot lazily recreate it during GUI unload. LL-14 is fixed on stacked branch
 `fix/gui-escape-fade` (GX-I333, pending publish): EscapeMenu fade-out continues
 across updates until alpha reaches zero, and renderer-direct ordering draws the
-menu from its canvas DRAW flag during the fade.
+menu from its canvas DRAW flag during the fade. Medium LL-11 is fixed on
+stacked branch `fix/gui-review-followups` (GX-I334, pending publish): model
+glass pass zero uses the shared target stack and balances target begin/end for
+buffered and direct canvases; that slice also applies the fade-in alpha reset,
+closing UPDATE/modal release, renderer-direct ping seed, queued gallery
+open/close, rebuilt EXTRAS focus slot and tall multiline Message containment
+follow-ups. Medium LL-05/LL-06/LL-09/LL-12 remain open in the GX-I325 queue.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
 <!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation on branch"] -->
 <!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation on branch"] -->
+<!-- [ai: idea=GX-I334, reason="record LL-11 and review follow-ups remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -170,7 +177,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Focus each widget, disable or edit-lock it, inject arrows and
   PageDown, and assert values remain unchanged.
 
-### LL-11 — Glass rendering leaks the render-target scope on direct canvases
+### LL-11 — Glass rendering leaks the render-target scope on direct canvases (fixed GX-I334)
 
 - **Evidence:** `src/gui/element/model.c:142–148,179–188,204–214`;
   `src/wrappers/drawing.c:462–497`
@@ -209,7 +216,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 
 ## 3. Low findings
 
-### LL-14 — EscapeMenu fade-out lasts one update (fixed GX-I333)
+### LL-14 — EscapeMenu fade-out lasts one update (fixed GX-I333, follow-ups GX-I334)
 
 - **Evidence:** `src/gui/update.c:963–983`
 - **Mechanism:** The falling edge decrements alpha once, then
@@ -218,6 +225,10 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Minimal fix:** Track a closing state independently until alpha reaches
   zero.
 - **Test idea:** Sample opacity and draw admission across a 150 ms close.
+- **Follow-up (GX-I334):** Reapply fade-in alpha after canvas rebuilds, release
+  UPDATE/modal as soon as closing starts while DRAW fades to zero, and seed the
+  renderer-direct ping pass from the menu's DRAW admission so fade-out blur
+  does not sample stale scene content.
 
 ### LL-15 — ThemLab three-row list computes two rows (fixed GX-I327)
 

@@ -15,9 +15,11 @@ The GUI has four complementary test paths:
 - `make gui-interaction-check` drives the real canvas GUI through
   `GX_AI_INPUT` and asserts the `GX_GUI_TRACE` interaction readout. It also
   covers renderer-direct dialog pixels, background blocking and Cancel
-  restoration, plus clipped flat/SDF checkbox painting and picking through
+  restoration, clipped flat/SDF checkbox painting and picking through
   development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
-  probes (default off, compiled out of `GX_LEAN_RELEASE`).
+  probes, and direct-canvas glass target-scope balance through
+  `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2` (default off,
+  compiled out of `GX_LEAN_RELEASE`).
 - `make gui-layout-check` is the layout pass: every template's text must fit
   its element box (draw-truth bounds from the engine's prepared text path).
 - `make gui-shadow-check` forces the themed text shadow on every label
@@ -94,23 +96,33 @@ Headless `GUI current audit polish tests` cover GuiEditor's opaque paired
 focus-first order, and extras tool-card callback metadata (R10/T18, GX-I329).
 <!-- [ai: idea=GX-I329, reason="document R7/R10 current-state audit tests"] -->
 Headless `GUI overlay composition tests` now cover Message's top-anchored
-compact panel, backdrop dim ordering, actual/newline wrapped-height growth and
-existing close-gutter/wrapping bounds (R5, GX-I330).
+compact panel, backdrop dim ordering, actual/newline wrapped-height growth,
+pathological tall multiline shrink containment and existing
+close-gutter/wrapping bounds (R5, GX-I330/GX-I334).
 <!-- [ai: idea=GX-I330, reason="document R5 Message layout tests"] -->
+<!-- [ai: idea=GX-I334, reason="document tall multiline Message containment test"] -->
 Headless `GUI lab ownership tests` cover validated tools/runtime gallery
 closure for MaterialsLab, ShaderLab and ThemeLab, stale generation handling via
-the owner, EXTRAS card slot metadata and focus restoration after the title
-rebuild (R6/T12, GX-I331).
+the owner, queued open/close cancellation before Make drains, post-rebuild
+EXTRAS card slot resolution and focus restoration after the title rebuild
+(R6/T12, GX-I331/GX-I334).
 <!-- [ai: idea=GX-I331, reason="document R6/T12 gallery ownership/focus tests"] -->
+<!-- [ai: idea=GX-I334, reason="document queued lab close and rebuilt EXTRAS slot tests"] -->
 Headless `GUI SDF unload order tests` force a loaded SDF widget program,
 unload the GUI with a canvas element, and assert element attachment still saw
 the program loaded while unload released it afterward (LL-13, GX-I332).
 <!-- [ai: idea=GX-I332, reason="document LL-13 SDF unload-order test"] -->
 Headless `GUI menu fade tests` drive `gX_GUI_Update` with deterministic frame
-time across fade-in, three closing frames, hidden cleanup and reduced-motion
-snap; `GUI CORE RENDERER DIRECT tests` cover menu draw admission from the DRAW
-flag during fade-out (LL-14, GX-I333).
+time across fade-in alpha preservation after canvas rebuild, three closing
+frames that release UPDATE/modal while DRAW persists, hidden cleanup and
+reduced-motion snap; `GUI CORE RENDERER DIRECT tests` cover menu draw admission
+from the DRAW flag during fade-out (LL-14, GX-I333/GX-I334).
 <!-- [ai: idea=GX-I333, reason="document LL-14 EscapeMenu fade-out tests"] -->
+<!-- [ai: idea=GX-I334, reason="document fade-in alpha/UPDATE-modal follow-up tests"] -->
+The `direct-glass-scope` row compares glass-on/off target trace counts on a
+forced direct GuiTester canvas and fails unless glass adds targets while every
+begin has its matching end (LL-11, GX-I334).
+<!-- [ai: idea=GX-I334, reason="document direct-canvas glass target-scope row"] -->
 
 ## Snapshot and theme round-trips
 
