@@ -540,6 +540,53 @@ static gX_I0 gX_GUI_Element_Draw_Rect(gX_GUI_Element *element, gX_GUI_Canvas *ca
     gX_Rectangle_Draw_Parameters(element->rect, params);
 }
 
+//[ai: idea=GX-I324, reason="shared slider rail/fill/thumb decoration drawn in deferred order above the sunken rect and below the label"]
+static gX_I0 gX_GUI_Element_Draw_SliderDecor(gX_GUI_Element *element) {
+    gX_Rectangle rect = element->rect;
+    gX_F32 sx = element->params.scale.x, sy = element->params.scale.y;
+    if (sx != 0.0f && (sx != 1.0f || sy != 1.0f)) {
+        gX_F32 cx = rect.x + rect.width * 0.5f;
+        gX_F32 cy = rect.y + rect.height * 0.5f;
+        rect.width *= sx;
+        rect.height *= sy;
+        rect.x = cx - rect.width * 0.5f;
+        rect.y = cy - rect.height * 0.5f;
+    }
+    gX_F32 inset = 8.0f;
+    gX_F32 trackW = rect.width - inset * 2.0f;
+    if (trackW <= 8.0f || rect.height < 16.0f) return;
+    gX_F32 trackH = 3.0f;
+    gX_F32 trackY = rect.y + rect.height - 6.5f;
+    gX_F32 thumbH = rect.height * 0.22f;
+    if (thumbH < 8.0f) thumbH = 8.0f;
+    if (thumbH > 10.0f) thumbH = 10.0f;
+    gX_F32 t = 0.5f;
+    gX_GUI_Element_Data *data = gX_GUI_Element_Data_Get(element, 0);
+    if (data && data->usePotentio && data->potentio.enableX
+        && data->potentio.max.x > data->potentio.min.x) {
+        t = (data->potentio.reg.x - data->potentio.min.x)
+            / (data->potentio.max.x - data->potentio.min.x);
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+    }
+    gX_F32 x0 = rect.x + inset;
+    gX_Rectangle_Draw((gX_Rectangle){x0, trackY, trackW, trackH},
+        gui.style.blueprint.latticeColor);
+    gX_F32 fillW = trackW * t;
+    if (fillW >= 0.5f)
+        gX_Rectangle_Draw((gX_Rectangle){x0, trackY, fillW, trackH},
+            gui.style.blueprint.accentColor);
+    gX_F32 thumbW = 6.0f;
+    gX_F32 thumbX = x0 + fillW - thumbW * 0.5f;
+    if (thumbX < x0) thumbX = x0;
+    if (thumbX + thumbW > x0 + trackW) thumbX = x0 + trackW - thumbW;
+    gX_F32 thumbY = trackY + trackH * 0.5f - thumbH * 0.5f;
+    gX_Rectangle_Draw((gX_Rectangle){thumbX - 1.0f, thumbY - 1.0f,
+        thumbW + 2.0f, thumbH + 2.0f}, gui.style.blueprint.inkColor);
+    gX_Rectangle_Draw((gX_Rectangle){thumbX, thumbY, thumbW, thumbH},
+        gui.style.a11y.textOnOverlay);
+}
+
 static gX_GUI_Element *s_tooltipElement = NULL;
 static gX_GUI_Canvas *s_tooltipCanvas = NULL;
 
@@ -575,7 +622,11 @@ gX_I0 gX_GUI_Element_Draw(gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
     
     gX_GUI_Element_Draw_Models(element,canvas);
     
-    gX_GUI_Element_Draw_Shapes(element,canvas);
+    //[ai: idea=GX-I324, reason="sliders draw the shared rail/thumb instead of the hidden legacy circle shape"]
+    if (element->type == gX_GUI_ELEMENT_TYPE_SLIDER)
+        gX_GUI_Element_Draw_SliderDecor(element);
+    else
+        gX_GUI_Element_Draw_Shapes(element,canvas);
     
     gX_GUI_Element_Draw_Texts(element,canvas);
     

@@ -255,7 +255,7 @@ not normalized into production templates.
 | Template(s) | Role | Current canon status |
 |---|---|---|
 | TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row); preserve |
-| Settings | Configuration modal + keyboard bindings | **Refresh required:** cards/header/level selector/slider rails+thumbs/binding card; effective-level indicator (R2); dirty tracking for direct edits (LL-09) |
+| Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; dirty tracking for direct edits (LL-09) still open |
 | EscapeMenu | Pause overlay | Partial: shared overlay hierarchy fixed; hint centering (R9) and slider affordance (R1) open; fade-out state (LL-14) open |
 | Message | Notification overlay | Partial: compact panel/captions fixed; height/anchoring/competition (R5/T10) open |
 | ShaderLab | Effect gallery | Partial: caption strips/top row fixed; lower row alignment (R4) open |
@@ -317,13 +317,16 @@ live `gui_interaction_check` rows) for every invariant they claim.
 
 ## 10. Open gaps and follow-up slices
 
-1. **Shared slider affordance / 2D shape visibility (R1/A6):** investigate the
-   circle culling/winding explanation, fix ordinary 2D circle/spinner drawing,
-   then add the canonical slider rail/fill/thumb in the shared widget path with
-   min/mid/max capture tests.
-2. **Settings full visual refresh:** implement cards, aligned header/level
-   selector with override indication (R2), slider rail/thumb, refined actions
-   and binding card; update headless layout/token tests and live rows.
+1. **Shared slider affordance / 2D shape visibility (R1/A6):** shared slider
+   rail/fill/thumb landed on `feature/gui-settings-refresh` (GX-I324, pending
+   publish); ordinary 2D circle/spinner culling and winding investigation
+   remains open with a min/mid/max capture test across templates.
+2. **Settings full visual refresh:** cards, accent header, right-aligned level
+   selector with override subtitle (R2), shared slider rail/thumb, Basic
+   Advanced-options card, gold Save primary and grouped binding card landed on
+   `feature/gui-settings-refresh` (GX-I324, pending publish); direct-edit dirty
+   tracking (LL-09) remains open for the lifecycle slice.
+<!-- [ai: idea=GX-I324, reason="record Settings refresh and slider affordance progress in canon gaps"] -->
 3. **Template polish:** ShaderLab lower row (R4), ThemLab hero label and
    three-row list (R3/R8), EscapeMenu hint centering (R9), Message anchoring/dim
    and actual-line height estimator (R5), GuiEditor opaque sidebars (R7).

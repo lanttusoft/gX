@@ -1188,6 +1188,81 @@ def row_spacing_rhythm(rows):
         f"ThemLab row/panel insets aligned={themlab_ok}")
 
 
+#ai: GX-I324 — Settings full visual refresh: accent header/level selector with
+#  override indication, card grid, binding card and shared slider rail/thumb.
+def row_settings_refresh(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    title = find_element(elements, "SETTINGS", canvas=2, clickable=False)
+    sub = find_element(elements, "Effective level:", canvas=2,
+                       clickable=False)
+    basic = find_element(elements, "(*) Basic", canvas=2)
+    adv = find_element(elements, "( ) Advanced", canvas=2)
+    expert = find_element(elements, "( ) Expert", canvas=2)
+    display = find_element(elements, "Display", canvas=2, clickable=False)
+    controls = find_element(elements, "Controls", canvas=2, clickable=False)
+    if not all((title, sub, basic, adv, expert, display, controls)):
+        return False, "settings header/cards/level targets missing"
+    layout_ok = (
+        abs(title["rect"][0] - 125.0) <= 2.0
+        and "Advanced (override)" in sub["text"]
+        and abs(basic["rect"][0] - 416.0) <= 2.0
+        and abs(adv["rect"][0] - 576.0) <= 2.0
+        and abs(expert["rect"][0] - 774.0) <= 2.0
+        and abs(expert["rect"][0] + expert["rect"][2] - 922.0) <= 2.0
+        and abs(basic["rect"][1] - adv["rect"][1]) <= 1.0
+        and abs(adv["rect"][1] - expert["rect"][1]) <= 1.0
+        and abs(display["rect"][0] - 142.0) <= 2.0
+        and abs(controls["rect"][0] - 577.0) <= 2.0)
+
+    keys = find_element(elements, "Key Bindings", canvas=2)
+    if not keys:
+        return False, "settings Key Bindings target missing"
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS",
+         "GX_AI_INPUT": click_actions((1.0, keys))},
+        frames_for(1.6))
+    if code != 0:
+        return False, f"settings bindings discovery exited {code}"
+    bind = parse_elements(log)
+    btitle = find_element(bind, "KEYBOARD BINDINGS", canvas=2,
+                          clickable=False)
+    lab = find_element(bind, "Move Fwd", canvas=2, clickable=False)
+    reset = find_element(bind, "Reset Keys", canvas=2)
+    binding_ok = bool(btitle and lab and reset) and (
+        abs(btitle["rect"][0] - 125.0) <= 2.0
+        and abs(lab["rect"][0] - 128.0) <= 2.0
+        and abs(lab["rect"][1] - 165.0) <= 2.0)
+
+    with tempfile.TemporaryDirectory(prefix="gx324_settings_") as tmp:
+        image, _ = trace_run_shot(
+            "--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"},
+            90, 80, Path(tmp) / "settings")
+    x0, y0 = 0.95 * 128.0, 4.10 * 96.0
+    width, height = 2.7 * 128.0, 0.48 * 96.0
+    track_y = y0 + height - 6.5
+    track_w = width - 16.0
+    row = int(round(track_y + 1.5))
+    left = image[row, int(round(x0 + 8.0 + track_w * 0.2))]
+    right = image[row, int(round(x0 + 8.0 + track_w * 0.85))]
+    thumb = image[row, int(round(x0 + 8.0 + track_w * 0.5))]
+    slider_ok = (
+        float(left[2]) > float(left[0]) + 80.0
+        and float(right[2]) > float(right[0]) + 60.0
+        and float(left[2]) > float(right[2]) + 30.0
+        and float(thumb.min()) >= 200.0
+        and float(thumb[2]) >= 240.0)
+    ok = layout_ok and binding_ok and slider_ok
+    return ok, (
+        f"Settings header/cards/override aligned={layout_ok}, "
+        f"binding card aligned={binding_ok}, "
+        f"slider rail/fill/thumb visible={slider_ok}")
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -1306,6 +1381,7 @@ ROWS = [
     ("overlay-typography", row_overlay_typography),
     ("visual-polish", row_visual_polish),
     ("spacing-rhythm", row_spacing_rhythm),
+    ("settings-refresh", row_settings_refresh),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]

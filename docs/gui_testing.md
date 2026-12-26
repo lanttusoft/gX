@@ -73,6 +73,11 @@ Headless `GUI low-level High tests` and `GUI WRAP tests` now cover
 capacity-bounded wrap/ellipsis canaries, literal-percent slider labels,
 scroll-registry invalidation on canvas unload and ScrollableList
 element-capacity failure (GX-I326). <!-- [ai: idea=GX-I326, reason="document High LL-01..LL-04 tests"] -->
+The `settings-refresh` row checks the accent header/cards, right-aligned level
+selector and override subtitle, binding card geometry and pixel-visible slider
+rail/fill/thumb; headless `GUI Settings refresh tests` cover header/level
+alignment, override and Basic-card modes, card token counts and binding card
+state. <!-- [ai: idea=GX-I324, reason="document Settings refresh tests and interaction row"] -->
 
 ## Snapshot and theme round-trips
 

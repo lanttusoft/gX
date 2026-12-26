@@ -8445,6 +8445,11 @@ static gX_I32 gX_Tests_GUI_SpacingRhythm(gX_I0)
         gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
         gX_F32 left = 0.8f * 128.0f;
         gX_F32 right = 7.2f * 128.0f;
+        gX_F32 innerLeft = 0.95f * 128.0f;
+        gX_F32 innerLeftR = 3.65f * 128.0f;
+        gX_F32 innerRight = 4.35f * 128.0f;
+        gX_F32 innerRightR = 7.05f * 128.0f;
+        gX_F32 bindLeft = 1.0f * 128.0f;
         gX_F32 gapH = 0.15f * 128.0f;
         canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
         maindata.screenWidth = 1024;
@@ -8495,19 +8500,19 @@ static gX_I32 gX_Tests_GUI_SpacingRhythm(gX_I0)
                         "GUI SPACING FAIL: settings action/footer alignment wrong");
                     errors++;
                 }
-                if (fabsf(full->rect.x - left) > 1.0f
-                    || fabsf(full->rect.x + full->rect.width - 3.8f * 128.0f) > 1.0f
-                    || fabsf(red->rect.x - 4.2f * 128.0f) > 1.0f
-                    || fabsf(red->rect.x + red->rect.width - right) > 1.0f
-                    || fps->rect.y - (full->rect.y + full->rect.height) < 10.0f
-                    || res->rect.y - (fps->rect.y + fps->rect.height) < 10.0f
+                if (fabsf(full->rect.x - innerLeft) > 1.0f
+                    || fabsf(full->rect.x + full->rect.width - innerLeftR) > 1.0f
+                    || fabsf(red->rect.x - innerRight) > 1.0f
+                    || fabsf(red->rect.x + red->rect.width - innerRightR) > 1.0f
+                    || fps->rect.y - (full->rect.y + full->rect.height) < 8.0f
+                    || res->rect.y - (fps->rect.y + fps->rect.height) < 7.0f
                     || vol->rect.y - (res->rect.y + res->rect.height) < 30.0f
-                    || de->rect.y - (color->rect.y + color->rect.height) < 12.0f
-                    || nav->rect.y - (red->rect.y + red->rect.height) < 10.0f
-                    || ui->rect.y - (nav->rect.y + nav->rect.height) < 10.0f
+                    || de->rect.y - (color->rect.y + color->rect.height) < 18.0f
+                    || nav->rect.y - (red->rect.y + red->rect.height) < 8.0f
+                    || ui->rect.y - (nav->rect.y + nav->rect.height) < 8.0f
                     || inv->rect.y - (sens->rect.y + sens->rect.height) < 10.0f
                     || fov->rect.y - (inv->rect.y + inv->rect.height) < 10.0f
-                    || de->rect.y - (fov->rect.y + fov->rect.height) < 35.0f) {
+                    || de->rect.y - (fov->rect.y + fov->rect.height) < 25.0f) {
                     gX_TraceLog(gX_LOG_INFO,
                         "GUI SPACING FAIL: settings column insets/gaps wrong");
                     errors++;
@@ -8531,8 +8536,8 @@ static gX_I32 gX_Tests_GUI_SpacingRhythm(gX_I0)
                 || fabsf(bk->rect.x - (sv->rect.x + sv->rect.width) - 25.6f) > 1.0f
                 || fabsf(hint->rect.x - left) > 1.0f
                 || fabsf(hint->rect.x + hint->rect.width - right) > 1.0f
-                || rk->rect.y - (hint->rect.y + hint->rect.height) < 14.0f
-                || fabsf(lab->rect.x - left) > 1.0f
+                || rk->rect.y - (hint->rect.y + hint->rect.height) < 12.0f
+                || fabsf(lab->rect.x - bindLeft) > 1.0f
                 || rk->rect.y - (lab->rect.y + lab->rect.height) < 200.0f) {
                 gX_TraceLog(gX_LOG_INFO,
                     "GUI SPACING FAIL: binding insets/actions wrong");
@@ -8950,6 +8955,160 @@ static gX_I32 gX_Tests_GUI_LowLevelHighs(gX_I0)
 
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "GUI low-level High tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I324, reason="headless Settings refresh regressions: header/level alignment, override subtitle, cards and Basic info card, binding card"]
+static gX_I32 gX_Tests_GUI_SettingsRefresh(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_Settings savedSettings = settings;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    const gX_I8 *oldEnv = (const gX_I8*)getenv("GX_UI_LEVEL");
+    gX_I8 savedEnv[64] = {0};
+    gX_I1 hadEnv = false;
+    if (oldEnv && strlen((const char*)oldEnv) < sizeof(savedEnv)) {
+        strcpy((char*)savedEnv, (const char*)oldEnv);
+        hadEnv = true;
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI SETTINGS REFRESH FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_Color tokenOverlay = {12, 34, 56, 255};
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        gui.style.a11y.surfaceOverlay = tokenOverlay;
+
+        unsetenv("GX_UI_LEVEL");
+        settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+        settings.toolKeyboardNav = false;
+        settings.bindView = false;
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *title = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"SETTINGS", false);
+            gX_GUI_Element *rb = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"( ) Basic", false);
+            gX_GUI_Element *ra = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"( ) Advanced", false);
+            gX_GUI_Element *re = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"(*) Expert", false);
+            gX_U32 cards = 0;
+            gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                if (gX_Test_ColorEq(elements[i].color, tokenOverlay)) cards++;
+            }
+            if (!title || title->stateRendering.TEXT_CENTER_X
+                || !title->stateRendering.TEXT_CENTER_Y
+                || fabsf(title->rect.x - 0.98f * 128.0f) > 1.0f
+                || !rb || !ra || !re
+                || fabsf(rb->rect.x - 3.25f * 128.0f) > 1.0f
+                || fabsf(ra->rect.x - 4.50f * 128.0f) > 1.0f
+                || fabsf(re->rect.x - 6.05f * 128.0f) > 1.0f
+                || fabsf(ra->rect.x - (rb->rect.x + rb->rect.width)
+                    - 0.10f * 128.0f) > 1.0f
+                || fabsf(re->rect.x - (ra->rect.x + ra->rect.width)
+                    - 0.10f * 128.0f) > 1.0f
+                || cards != 5) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SETTINGS REFRESH FAIL: header/cards wrong (%u cards)", cards);
+                errors++;
+            }
+        }
+
+        settings.uiLevel = GX_SETTINGS_UI_BASIC;
+        setenv("GX_UI_LEVEL", "advanced", 1);
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *sub = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Effective level:", true);
+            gX_GUI_Element *stored = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"(*) Basic", false);
+            gX_GUI_Element *adv = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Tool Keyboard Nav: OFF", false);
+            if (!sub || !stored || !adv
+                || !strstr((const char*)gX_GUI_Element_Text_Get(sub, 0)->text,
+                    "Advanced (override)")) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SETTINGS REFRESH FAIL: override indication wrong");
+                errors++;
+            }
+        }
+
+        setenv("GX_UI_LEVEL", "basic", 1);
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *info = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Advanced options", false);
+            gX_GUI_Element *line = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Tool Keyboard Nav\n", true);
+            gX_GUI_Element *adv = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Tool Keyboard Nav: OFF", false);
+            gX_U32 cards = 0;
+            gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                if (gX_Test_ColorEq(elements[i].color, tokenOverlay)) cards++;
+            }
+            if (!info || !line || adv || cards != 6) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SETTINGS REFRESH FAIL: Basic info/card count wrong (%u)", cards);
+                errors++;
+            }
+        }
+        unsetenv("GX_UI_LEVEL");
+
+        settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+        settings.bindView = true;
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *title = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"KEYBOARD BINDINGS", false);
+            gX_GUI_Element *lab = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Move Fwd", false);
+            gX_U32 cards = 0;
+            gX_GUI_Element *elements = (gX_GUI_Element*)canvas->elements.data;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                if (gX_Test_ColorEq(elements[i].color, tokenOverlay)) cards++;
+            }
+            if (!title || !lab || cards != 1
+                || !lab->stateRendering.TEXT_CENTER_Y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SETTINGS REFRESH FAIL: binding card wrong (%u)", cards);
+                errors++;
+            }
+        }
+        settings.bindView = false;
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    if (hadEnv) setenv("GX_UI_LEVEL", (const char*)savedEnv, 1);
+    else unsetenv("GX_UI_LEVEL");
+    gui.style = savedStyle;
+    settings = savedSettings;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI Settings refresh tests: all passed");
     return errors;
 }
 
@@ -12384,6 +12543,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_RegistryHardening();
     errors += gX_Tests_GUI_GuiTesterWitness();
     errors += gX_Tests_GUI_LowLevelHighs();
+    errors += gX_Tests_GUI_SettingsRefresh();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();

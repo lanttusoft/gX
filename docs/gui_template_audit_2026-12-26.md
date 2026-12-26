@@ -14,6 +14,14 @@ authorization to change defaults or gates.
 the template sources, shared builders and element rendering paths. No builds,
 gates, runtime interaction or repository edits were performed by the reviewer.
 
+**Remediation:** On stacked branch `feature/gui-settings-refresh` (GX-I324,
+pending publish), the shared slider rail/fill/thumb resolves R1/A6 slider
+affordance, R2 effective-level override indication is shown in the Settings
+header subtitle while the stored radio stays selected, and the full Settings
+cards/header/binding refresh lands. The legacy ordinary 2D circle/spinner
+culling investigation in R1 remains open, as do R3–R10.
+<!-- [ai: idea=GX-I324, reason="record R1 slider affordance, R2 override and Settings refresh remediation on branch"] -->
+
 ## 1. Remediation verification
 
 ### Resolved or substantially improved
