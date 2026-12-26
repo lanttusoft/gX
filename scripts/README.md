@@ -22,6 +22,8 @@ ever reorganized:
 
 - `audit_common.py` — shared gate/capture helpers; imported by many gates.
 - `gate_scratch.py` — run one gate with isolated scratch and cleanup.
+- `scene_image_sampler.py` — deterministic `/samples` scene/template image
+  capture for aesthetic review, with manifest, index and contact sheet.
 - `gates.py` — gate manifest/plan/run CLI.
 - `env_preview.py` — build-free local capability/gate-prerequisite preview
   (`make env-preview`; report-only, no installs).

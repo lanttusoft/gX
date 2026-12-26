@@ -271,6 +271,9 @@ Start here:
 - [gX GUI Audit - 2026-09-12 (v0.6.32)](gui_audit_2026-09.md)
 - [gX GUI Audit v2 — 2026-08-30 (v0.4.0)](gui_audit_v2.md)
 - [GUI testing](gui_testing.md)
+- [Scene image samples](scene_sampling.md) — deterministic `/samples`
+  capture set for aesthetic review (including GPT-6.3 Astra inspection)
+  with manifest, index and contact sheet (GX-I314).
 - [GUI visual backlog](gui_visual_backlog.md)
 - [gX — Guest Assets](guest_assets.md)
 - [Materials/textures/models - open threads (2026-09-10)](materials_next.md)
