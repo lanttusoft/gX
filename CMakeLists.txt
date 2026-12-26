@@ -952,7 +952,23 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #opencode: dynamic module host — a few pointer checks + registration
         #   lookups per frame, off the frame-critical path; -Oz keeps the
         #   default profile's module capability cheap.
-        src/module/module.c PROPERTIES
+        src/module/module.c
+        #ai: GX-I337 — cold GUI serialization schema, markup builder and
+        #   template/lab registry paths; not part of per-frame draw loops.
+        src/gui/schema.c src/gui/markup.c
+        src/gui/templates/templates.c src/gui/templates/themlab.c
+        src/gui/templates/element_template_registry.c
+        #ai: GX-I337 — Editor host commands and shared tools runtime are
+        #   tool-UI/event paths; remaining non-input editor helpers join
+        #   editor.cpp in the Release size tier.
+        src/tools/editor_host.cpp src/tools/tools.c
+        src/tools/editor/editor_commands.c src/tools/editor/editor_documents.c
+        src/tools/editor/editor_modal.c src/tools/editor/editor_notify.c
+        src/tools/editor/editor_panels.c src/tools/editor/editor_closeguard.c
+        #ai: GX-I337 — battle demo helper paths match the size-favored
+        #   battle.c/battle_runtime.c tier.
+        src/scene/battle_ai.c src/scene/battle_actions.c src/scene/battle_logic.c
+        PROPERTIES
         COMPILE_OPTIONS "${GX_RELEASE_OS_OPTION}")
     endif()
 
