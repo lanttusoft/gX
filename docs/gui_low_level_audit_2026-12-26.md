@@ -20,10 +20,14 @@ LL-07, LL-08 and LL-10, which are fixed on stacked branch
 `fix/gui-low-level-mediums` (GX-I328, pending publish): UTF-8 backward
 navigation returns the lead-byte index, commit callbacks run after
 external-buffer sync, and slider/list key navigation revalidates canvas
-activity plus focus admission.
+activity plus focus admission. LL-13 is fixed on stacked branch
+`fix/gui-sdf-unload-order` (GX-I332, pending publish): the shared SDF widget
+program is released after canvas element teardown so element clears cannot
+lazily recreate it during GUI unload.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
+<!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -188,7 +192,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Reload hidden → block → declaration removed and check
   visibility, picking, layer and width.
 
-### LL-13 — SDF shader can be recreated during GUI shutdown
+### LL-13 — SDF shader can be recreated during GUI shutdown (fixed GX-I332)
 
 - **Evidence:** `src/gui/gui.c:929,936–945`;
   `src/gui/element/element.c:89–96,151–155,183`; `src/gui/widgetsdf.c:233–256`

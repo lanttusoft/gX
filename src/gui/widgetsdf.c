@@ -257,8 +257,38 @@ gX_I1 gX_GUI_WidgetSDF_Ready(gX_I0)
     return s_loaded;
 }
 
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_testAttachTrack = 0;
+static gX_U32 s_testAttachCalls = 0;
+static gX_I1 s_testAttachSawLoaded = 0;
+
+gX_I1 gX_GUI_Test_WidgetSDFLoaded(gX_I0) { return s_loaded; }
+
+gX_I0 gX_GUI_Test_WidgetSDFForceLoaded(gX_I1 loaded) {
+    s_loaded = loaded ? true : false;
+    if (!loaded) s_widgetShader.id = 0;
+}
+
+gX_I0 gX_GUI_Test_WidgetSDFTrackAttach(gX_I1 enabled) {
+    s_testAttachTrack = enabled ? 1 : 0;
+    s_testAttachCalls = 0;
+    s_testAttachSawLoaded = 0;
+}
+
+gX_U32 gX_GUI_Test_WidgetSDFAttachCalls(gX_I0) { return s_testAttachCalls; }
+gX_I1 gX_GUI_Test_WidgetSDFAttachSawLoaded(gX_I0) {
+    return s_testAttachSawLoaded;
+}
+#endif
+
 gX_I0 gX_GUI_WidgetSDF_Attach(gX_GUI_Element *element)
 {
+#ifndef GX_LEAN_RELEASE
+    if (s_testAttachTrack) {
+        s_testAttachCalls++;
+        s_testAttachSawLoaded = s_loaded;
+    }
+#endif
     int rdy = gX_GUI_WidgetSDF_Ready();
     if (!element) return;
     if (rdy) element->stateRendering.RECT_SDF_SURFACE = 1;

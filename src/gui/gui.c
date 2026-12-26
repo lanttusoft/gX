@@ -927,7 +927,6 @@ gX_I32 gX_GUI_Unload(gX_I0) {
     if (gui.composite.background.loadingState.loaded) gX_RenderTexture_Unload(gui.composite.background.rt);
     if (gui.composite.blurShader.id > 0)              gX_Shader_Unload(gui.composite.blurShader);
     //opencode: v0.2.0 — shared SDF widget program + UI font
-    gX_GUI_WidgetSDF_Unload();
     if (gui.style.uiFontLoaded) { gX_Font_Unload(gui.style.uiFont); gui.style.uiFontLoaded = false; }
     if (gui.style.uiFontSDFLoaded) { gX_Font_Unload(gui.style.uiFontSDF); gui.style.uiFontSDFLoaded = false; }
     if (gui.style.titleFontLoaded) { gX_Font_Unload(gui.style.titleFont); gui.style.titleFontLoaded = false; }
@@ -942,6 +941,8 @@ gX_I32 gX_GUI_Unload(gX_I0) {
     }
     //[ai: idea=GX-I326, reason="GUI unload resets the scroll geometry registry after all canvases are gone"]
     gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+    //[ai: idea=GX-I332, reason="release the SDF widget program after canvas element teardown so element clears cannot lazily recreate it during unload"]
+    gX_GUI_WidgetSDF_Unload();
     gX_TraceLog_GUI(gX_LOG_DEBUG,"Unloading done");
     
     gX_TraceLog_GUI(gX_LOG_DEBUG,"Deinitíalizing canvas heap");

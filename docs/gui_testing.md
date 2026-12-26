@@ -102,6 +102,10 @@ closure for MaterialsLab, ShaderLab and ThemeLab, stale generation handling via
 the owner, EXTRAS card slot metadata and focus restoration after the title
 rebuild (R6/T12, GX-I331).
 <!-- [ai: idea=GX-I331, reason="document R6/T12 gallery ownership/focus tests"] -->
+Headless `GUI SDF unload order tests` force a loaded SDF widget program,
+unload the GUI with a canvas element, and assert element attachment still saw
+the program loaded while unload released it afterward (LL-13, GX-I332).
+<!-- [ai: idea=GX-I332, reason="document LL-13 SDF unload-order test"] -->
 
 ## Snapshot and theme round-trips
 

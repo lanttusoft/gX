@@ -189,6 +189,12 @@ extern gX_I0 gX_GUI_Template_Lab_Back(gX_I0 *arg);
 extern gX_I1 gX_GUI_Template_Lab_RequestClose(gX_I32 templateID);
 extern gX_I32 gX_GUI_Template_TitleGX_ExtrasCardSlot(gX_I32 which);
 extern gX_I0 gX_GUI_Template_Lab_FlushPending(gX_I0);
+//[ai: idea=GX-I332] headless SDF unload-order witness hooks.
+extern gX_I1 gX_GUI_Test_WidgetSDFLoaded(gX_I0);
+extern gX_I0 gX_GUI_Test_WidgetSDFForceLoaded(gX_I1 loaded);
+extern gX_I0 gX_GUI_Test_WidgetSDFTrackAttach(gX_I1 enabled);
+extern gX_U32 gX_GUI_Test_WidgetSDFAttachCalls(gX_I0);
+extern gX_I1 gX_GUI_Test_WidgetSDFAttachSawLoaded(gX_I0);
 extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
 //[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
@@ -10185,6 +10191,56 @@ static gX_I32 gX_Tests_GUI_LabOwnership(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I332, reason="headless witness that SDF program teardown runs after canvas element clears during GUI unload"]
+static gX_I32 gX_Tests_GUI_SdfUnloadOrder(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I1 savedLoaded = gui.loaded;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_I1 savedBackend = maindata.backendLoaded;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI SDF UNLOAD FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        if (gX_GUI_Canvas_Add_Element(canvas) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI SDF UNLOAD FAIL: element setup");
+            errors++;
+        } else {
+            maindata.backendLoaded = false;
+            gui.style.widgetSDF = true;
+            gX_GUI_Test_WidgetSDFForceLoaded(true);
+            gX_GUI_Test_WidgetSDFTrackAttach(true);
+            if (gX_GUI_Unload() != 0
+                || gX_GUI_Test_WidgetSDFLoaded()
+                || gX_GUI_Test_WidgetSDFAttachCalls() == 0
+                || !gX_GUI_Test_WidgetSDFAttachSawLoaded()) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI SDF UNLOAD FAIL: loaded=%d attachCalls=%u sawLoaded=%d",
+                    (gX_I32)gX_GUI_Test_WidgetSDFLoaded(),
+                    gX_GUI_Test_WidgetSDFAttachCalls(),
+                    (gX_I32)gX_GUI_Test_WidgetSDFAttachSawLoaded());
+                errors++;
+            }
+            gX_GUI_Test_WidgetSDFTrackAttach(false);
+            gX_GUI_Test_WidgetSDFForceLoaded(false);
+            gX_Heap_Zero(&gui.canvases);
+        }
+    }
+    gui.canvases = savedCanvases;
+    gui.loaded = savedLoaded;
+    gui.style = savedStyle;
+    maindata.backendLoaded = savedBackend;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI SDF unload order tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -13544,6 +13600,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorIdentity();
     errors += gX_Tests_GUI_TemplateSafety();
     errors += gX_Tests_GUI_LabOwnership();
+    errors += gX_Tests_GUI_SdfUnloadOrder();
     errors += gX_Tests_GUI_ThemLabSamples();
     errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_GUI_EditorSync();
