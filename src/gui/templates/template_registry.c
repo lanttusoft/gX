@@ -27,6 +27,7 @@
 #include "template_registry.h"
 
 #include "../../common/log.h"
+#include "../../common/macros.h"
 
 #include "../enum.h"
 
@@ -53,7 +54,21 @@ extern gX_I0 gX_GUI_Template_DebugDisplay(gX_I32 canvasIndex);
 gX_GUI_TemplateEntry gX_guiTemplateRegistry[GX_GUI_TEMPLATE_REGISTRY_MAX];
 gX_U32 gX_guiTemplateCount = 0;
 
-gX_I0 gX_GUI_Template_Register(gX_I32 id, const gX_I8 *name, gX_GUI_TemplateFunc func) {
+GX_NOINLINE gX_I0 gX_GUI_Template_Register(gX_I32 id, const gX_I8 *name, gX_GUI_TemplateFunc func) {
+    //[ai: idea=GX-I320, reason="reject invalid or duplicate template entries and keep first registration deterministic"]
+    if (id <= 0 || !func || !name || !name[0]) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GUI_Template_Register: invalid entry id=%i name=%s",
+            id, name ? name : (const gX_I8 *)"(null)");
+        return;
+    }
+    for (gX_U32 i = 0; i < gX_guiTemplateCount; i++) {
+        if (gX_guiTemplateRegistry[i].id != id) continue;
+        if (gX_guiTemplateRegistry[i].func != func)
+            gX_TraceLog(gX_LOG_WARNING,
+                "GUI_Template_Register: duplicate id %i (%s)", id, name);
+        return;
+    }
     if (gX_guiTemplateCount >= GX_GUI_TEMPLATE_REGISTRY_MAX) {
         gX_TraceLog(gX_LOG_WARNING, "GUI_Template_Register: registry full (%s)", name);
         return;
@@ -70,6 +85,11 @@ gX_I32 gX_GUI_Template_Dispatch(gX_I32 id, gX_I32 canvasIndex) {
     if (id <= 0) return 0;
     for (gX_U32 i = 0; i < gX_guiTemplateCount; i++) {
         if (gX_guiTemplateRegistry[i].id == id) {
+            if (!gX_guiTemplateRegistry[i].func) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "GUI_Template_Dispatch: template id %i has no function", id);
+                return 1;
+            }
             gX_guiTemplateRegistry[i].func(canvasIndex);
             return 0;
         }
@@ -93,6 +113,14 @@ extern gX_I0 gX_GUI_Template_SynthVis_Keyboard(gX_I32 canvasIndex);
 #endif
 
 gX_I0 gX_GUI_Template_InitRegistry(gX_I0) {
+    static gX_I1 builtinsRegistered = false;
+    if (builtinsRegistered) {
+        gX_TraceLog(gX_LOG_DEBUG,
+            "GUI_Template_InitRegistry: already initialized (%i templates)",
+            gX_guiTemplateCount);
+        return;
+    }
+    builtinsRegistered = true;
     gX_TraceLog(gX_LOG_DEBUG, "GUI_Template_InitRegistry: registering templates");
 
     gX_GUI_Template_Register(gX_GUI_TEMPLATE_EXAMPLE,       "Example",       gX_GUI_Template_Example);

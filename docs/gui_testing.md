@@ -339,6 +339,10 @@ edges/gaps and footer alignment plus ThemLab row/panel insets and stepper
 clearance; headless `GUI spacing rhythm tests` cover column insets, action
 and footer alignment, binding-page grid, ThemLab row spacing and right-panel
 content edges. <!-- [ai: idea=GX-I318, reason="document visual polish tests and interaction row"] --> <!-- [ai: idea=GX-I319, reason="document spacing rhythm tests and interaction row"] -->
+Headless `GUI registry hardening tests` cover idempotent template and
+element-template initializers, invalid/duplicate registration rejection,
+deterministic first-handler dispatch, unknown IDs and bounded capacity.
+<!-- [ai: idea=GX-I320, reason="document registry hardening tests"] -->
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and

@@ -77,6 +77,7 @@
 #include "gui/layout.h"
 #include "gui/enum.h"
 #include "gui/templates/template_registry.h"
+#include "gui/templates/element_template_registry.h"
 #include "gxmath/constants.h"
 #include "input.h"
 #include "camera.h"
@@ -8526,6 +8527,159 @@ static gX_I32 gX_Tests_GUI_SpacingRhythm(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I320, reason="headless registry hardening: idempotent init, invalid/duplicate rejection, bounded fill and dispatch"]
+static gX_I32 gX_Test_RegistryCalls = 0;
+static gX_I32 gX_Test_RegistryCanvas = -1;
+
+static gX_I0 gX_Test_RegistryTemplateA(gX_I32 canvasIndex) {
+    gX_Test_RegistryCalls++;
+    gX_Test_RegistryCanvas = canvasIndex;
+}
+
+static gX_I0 gX_Test_RegistryTemplateB(gX_I32 canvasIndex) {
+    (void)canvasIndex;
+    gX_Test_RegistryCalls += 100;
+}
+
+static gX_I0 gX_Test_RegistryElementA(gX_GUI_Element *element) {
+    (void)element;
+    gX_Test_RegistryCalls++;
+}
+
+static gX_I0 gX_Test_RegistryElementB(gX_GUI_Element *element) {
+    (void)element;
+    gX_Test_RegistryCalls += 100;
+}
+
+static gX_I32 gX_Tests_GUI_RegistryHardening(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_TemplateEntry savedTemplates[GX_GUI_TEMPLATE_REGISTRY_MAX];
+    gX_GUI_ElementTemplateEntry savedElements[GX_GUI_ELEMENT_TEMPLATE_REGISTRY_MAX];
+    gX_GUI_Template_InitRegistry();
+    gX_GUI_ElementTemplate_InitRegistry();
+    gX_U32 templateCount = gX_guiTemplateCount;
+    gX_U32 elementCount = gX_elementTemplateCount;
+    memcpy(savedTemplates, gX_guiTemplateRegistry, sizeof(savedTemplates));
+    memcpy(savedElements, gX_elementTemplateRegistry, sizeof(savedElements));
+
+    gX_GUI_Template_InitRegistry();
+    gX_GUI_ElementTemplate_InitRegistry();
+    if (templateCount == 0 || elementCount == 0
+        || gX_guiTemplateCount != templateCount
+        || gX_elementTemplateCount != elementCount) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: repeated init changed counts");
+        errors++;
+    }
+
+    gX_GUI_Template_Register(9001, "BadNullFunc", NULL);
+    gX_GUI_Template_Register(9002, NULL, gX_Test_RegistryTemplateA);
+    gX_GUI_Template_Register(0, "BadZero", gX_Test_RegistryTemplateA);
+    if (gX_guiTemplateCount != templateCount) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: invalid template accepted");
+        errors++;
+    }
+    gX_GUI_Template_Register(9001, "RegA", gX_Test_RegistryTemplateA);
+    if (gX_guiTemplateCount != templateCount + 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: valid template not registered");
+        errors++;
+    }
+    gX_Test_RegistryCalls = 0;
+    gX_Test_RegistryCanvas = -1;
+    if (gX_GUI_Template_Dispatch(9001, 7) != 0
+        || gX_Test_RegistryCalls != 1 || gX_Test_RegistryCanvas != 7) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: template dispatch mismatch");
+        errors++;
+    }
+    gX_GUI_Template_Register(9001, "RegB", gX_Test_RegistryTemplateB);
+    gX_GUI_Template_Register(9001, "RegA", gX_Test_RegistryTemplateA);
+    gX_Test_RegistryCalls = 0;
+    if (gX_guiTemplateCount != templateCount + 1
+        || gX_GUI_Template_Dispatch(9001, 3) != 0
+        || gX_Test_RegistryCalls != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: duplicate template replaced first entry");
+        errors++;
+    }
+    if (gX_GUI_Template_Dispatch(987654, 0) != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: unknown template accepted");
+        errors++;
+    }
+    while (gX_guiTemplateCount < GX_GUI_TEMPLATE_REGISTRY_MAX) {
+        gX_GUI_Template_Register(10000 + (gX_I32)gX_guiTemplateCount,
+            "Fill", gX_Test_RegistryTemplateB);
+    }
+    if (gX_guiTemplateCount != GX_GUI_TEMPLATE_REGISTRY_MAX) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: template registry did not fill");
+        errors++;
+    }
+    gX_GUI_Template_Register(999999, "Overflow", gX_Test_RegistryTemplateB);
+    if (gX_guiTemplateCount != GX_GUI_TEMPLATE_REGISTRY_MAX
+        || gX_GUI_Template_Dispatch(999999, 0) != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: template overflow not bounded");
+        errors++;
+    }
+    memcpy(gX_guiTemplateRegistry, savedTemplates, sizeof(savedTemplates));
+    gX_guiTemplateCount = templateCount;
+
+    gX_GUI_ElementTemplate_Register(901, "BadNullFunc", NULL);
+    gX_GUI_ElementTemplate_Register(902, NULL, gX_Test_RegistryElementA);
+    gX_GUI_ElementTemplate_Register(0, "BadZero", gX_Test_RegistryElementA);
+    if (gX_elementTemplateCount != elementCount) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: invalid element template accepted");
+        errors++;
+    }
+    gX_GUI_ElementTemplate_Register(901, "RegElemA", gX_Test_RegistryElementA);
+    gX_Test_RegistryCalls = 0;
+    if (gX_elementTemplateCount != elementCount + 1
+        || gX_GUI_ElementTemplate_Dispatch(901, NULL) != 0
+        || gX_Test_RegistryCalls != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: element template dispatch mismatch");
+        errors++;
+    }
+    gX_GUI_ElementTemplate_Register(901, "RegElemB", gX_Test_RegistryElementB);
+    gX_Test_RegistryCalls = 0;
+    if (gX_elementTemplateCount != elementCount + 1
+        || gX_GUI_ElementTemplate_Dispatch(901, NULL) != 0
+        || gX_Test_RegistryCalls != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: duplicate element template replaced first entry");
+        errors++;
+    }
+    if (gX_GUI_ElementTemplate_Dispatch(987, NULL) != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: unknown element template accepted");
+        errors++;
+    }
+    while (gX_elementTemplateCount < GX_GUI_ELEMENT_TEMPLATE_REGISTRY_MAX) {
+        gX_GUI_ElementTemplate_Register(
+            20000 + (gX_I32)gX_elementTemplateCount, "Fill",
+            gX_Test_RegistryElementB);
+    }
+    gX_GUI_ElementTemplate_Register(999999, "Overflow",
+        gX_Test_RegistryElementB);
+    if (gX_elementTemplateCount != GX_GUI_ELEMENT_TEMPLATE_REGISTRY_MAX
+        || gX_GUI_ElementTemplate_Dispatch(999999, NULL) != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI REGISTRY FAIL: element overflow not bounded");
+        errors++;
+    }
+    memcpy(gX_elementTemplateRegistry, savedElements, sizeof(savedElements));
+    gX_elementTemplateCount = elementCount;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI registry hardening tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I318, reason="headless regressions for lab caption strips/card balance, title footer spacing and telemetry columns"]
 static gX_I32 gX_Tests_GUI_VisualPolish(gX_I0)
 {
@@ -11954,6 +12108,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_DirectionalParity();
     errors += gX_Tests_GUI_TypographyTokens();
     errors += gX_Tests_GUI_SpacingRhythm();
+    errors += gX_Tests_GUI_RegistryHardening();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();

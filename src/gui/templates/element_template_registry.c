@@ -27,6 +27,7 @@
 #include "element_template_registry.h"
 
 #include "../../common/log.h"
+#include "../../common/macros.h"
 #include "../enum.h"
 
 //opencode: element template registry — replaces switch in element/make.c
@@ -41,7 +42,21 @@ extern gX_I0 gX_GUI_Element_Template_Button_Standard(gX_GUI_Element *element);
 gX_GUI_ElementTemplateEntry gX_elementTemplateRegistry[GX_GUI_ELEMENT_TEMPLATE_REGISTRY_MAX];
 gX_U32 gX_elementTemplateCount = 0;
 
-gX_I0 gX_GUI_ElementTemplate_Register(gX_I32 id, const gX_I8 *name, gX_GUI_ElementTemplateFunc func) {
+GX_NOINLINE gX_I0 gX_GUI_ElementTemplate_Register(gX_I32 id, const gX_I8 *name, gX_GUI_ElementTemplateFunc func) {
+    //[ai: idea=GX-I320, reason="reject invalid or duplicate element-template entries and keep first registration deterministic"]
+    if (id <= 0 || !func || !name || !name[0]) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "ElementTemplate_Register: invalid entry id=%i name=%s",
+            id, name ? name : (const gX_I8 *)"(null)");
+        return;
+    }
+    for (gX_U32 i = 0; i < gX_elementTemplateCount; i++) {
+        if (gX_elementTemplateRegistry[i].id != id) continue;
+        if (gX_elementTemplateRegistry[i].func != func)
+            gX_TraceLog(gX_LOG_WARNING,
+                "ElementTemplate_Register: duplicate id %i (%s)", id, name);
+        return;
+    }
     if (gX_elementTemplateCount >= GX_GUI_ELEMENT_TEMPLATE_REGISTRY_MAX) {
         gX_TraceLog(gX_LOG_WARNING, "ElementTemplate_Register: registry full (%s)", name);
         return;
@@ -55,6 +70,11 @@ gX_I0 gX_GUI_ElementTemplate_Register(gX_I32 id, const gX_I8 *name, gX_GUI_Eleme
 gX_I32 gX_GUI_ElementTemplate_Dispatch(gX_I32 id, gX_GUI_Element *element) {
     for (gX_U32 i = 0; i < gX_elementTemplateCount; i++) {
         if (gX_elementTemplateRegistry[i].id == id) {
+            if (!gX_elementTemplateRegistry[i].func) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "ElementTemplate_Dispatch: template id %i has no function", id);
+                return 1;
+            }
             gX_elementTemplateRegistry[i].func(element);
             return 0;
         }
@@ -64,6 +84,14 @@ gX_I32 gX_GUI_ElementTemplate_Dispatch(gX_I32 id, gX_GUI_Element *element) {
 }
 
 gX_I0 gX_GUI_ElementTemplate_InitRegistry(gX_I0) {
+    static gX_I1 builtinsRegistered = false;
+    if (builtinsRegistered) {
+        gX_TraceLog(gX_LOG_DEBUG,
+            "ElementTemplate_InitRegistry: already initialized (%i templates)",
+            gX_elementTemplateCount);
+        return;
+    }
+    builtinsRegistered = true;
     gX_GUI_ElementTemplate_Register(gX_GUI_ELEMENT_TEMPLATE_BUTTON,         "Button",         gX_GUI_Element_Template_Button);
     gX_GUI_ElementTemplate_Register(gX_GUI_ELEMENT_TEMPLATE_SLIDER,         "Slider",         gX_GUI_Element_Template_Slider);
     gX_GUI_ElementTemplate_Register(gX_GUI_ELEMENT_TEMPLATE_CHECKBOX,       "CheckBox",       gX_GUI_Element_Template_CheckBox);
