@@ -996,6 +996,68 @@ def row_gui_directional_parity(rows):
         + ",".join(str(int(value)) for value in selected if value is not None))
 
 
+def latest_canvas_elements(log, canvas_index=2):
+    marker = f"GUITRACE: canvas-build index={canvas_index} "
+    pos = log.rfind(marker)
+    return parse_elements(log[pos:] if pos >= 0 else log)
+
+
+def rects_overlap(a, b):
+    ax, ay, aw, ah = a["rect"]
+    bx, by, bw, bh = b["rect"]
+    return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
+
+
+#ai: GX-I317 — EscapeMenu actions/hints fit with padding; Settings binding
+#  labels stay clear of their key buttons and use readable tokenized labels.
+def row_overlay_typography(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "ESCAPEMENU"}, 90)
+    if code != 0:
+        return False, f"escapemenu discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    back = find_element(elements, "Back to Title", canvas=2)
+    hint = find_element(elements, "ESC to close", canvas=2, clickable=False)
+    pause = find_element(elements, "Pause", canvas=2, clickable=False)
+    if not back or not hint or not pause:
+        return False, "escapemenu typography targets missing"
+    escape_ok = (back["textfit"][0] <= back["rect"][2] - 48.0
+                 and hint["textfit"][0] <= hint["rect"][2] - 24.0
+                 and pause["textfit"][0] <= pause["rect"][2] - 24.0)
+
+    code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
+    if code != 0:
+        return False, f"settings discovery exited {code}"
+    bindings = find_element(latest_canvas_elements(log), "Key Bindings", canvas=2)
+    if not bindings:
+        return False, "settings Key Bindings target missing"
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "SETTINGS",
+         "GX_AI_INPUT": click_actions((1.0, bindings))},
+        frames_for(1.5))
+    if code != 0:
+        return False, f"bindings page run exited {code}"
+    elements = latest_canvas_elements(log)
+    labels = [item for item in elements
+              if item["canvas"] == 2 and item["visible"]
+              and not item["clickable"] and item["text"].strip()
+              and 130 <= item["rect"][1] <= 600]
+    buttons = [item for item in elements
+               if item["canvas"] == 2 and item["visible"]
+               and item["clickable"] and 130 <= item["rect"][1] <= 600]
+    hint_text = find_element(elements,
+                             "Esc always backs out (recovery key)",
+                             canvas=2, clickable=False)
+    overlaps = [(label["text"], button["text"])
+                for label in labels for button in buttons
+                if rects_overlap(label, button)]
+    binding_ok = bool(labels and buttons and hint_text) and not overlaps
+    return escape_ok and binding_ok, (
+        f"EscapeMenu action/hint padding and {len(labels)} binding labels "
+        f"clear of {len(buttons)} key buttons")
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -1111,6 +1173,7 @@ ROWS = [
     ("guieditor-paging", row_guieditor_paging),
     ("guieditor-live-sync", row_guieditor_live_sync),
     ("gui-directional-parity", row_gui_directional_parity),
+    ("overlay-typography", row_overlay_typography),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]

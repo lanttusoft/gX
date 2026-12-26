@@ -836,7 +836,7 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                 { "ESC  opens the pause menu; Back to Title returns here" },
                 { "SAVE SLOTS  slot 1 is the demo; empty slots are reserved" },
                 { "SETTINGS  display, accessibility, audio, themes and keys" },
-                { "DEMOS  Battle, GFX, background, raymarch and gX-240" },
+                { "DEMOS  Battle, Physics, GFX, background, raymarch and gX-240" },
                 { "EXTRAS  GUI, theme, GFX and content editors" },
                 { "CARTRIDGE  F5 saves slot 1, F8 loads slot 1" },
                 { "DOCS  docs/getting_started.md     FLAGS  --help" },

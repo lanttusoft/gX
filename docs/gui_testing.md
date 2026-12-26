@@ -325,7 +325,11 @@ GUITRACE: modal-close canvas=-1 element=0 detail=""
 
 Slider keyboard/pad adjustments also emit `slider-adjust` (`dir=`, `coarse=`,
 `value=`) and scroll-list selection moves emit `list-select` (`selected=`,
-`scroll=`) events for the parity gate.
+`scroll=`) events for the parity gate. The `overlay-typography` row checks
+EscapeMenu action/hint padding and verifies Settings binding labels do not
+overlap their key buttons; headless `GUI typography/token tests` cover the
+shared slider scale/surface tokens, overlay heading/close/hint hierarchy,
+binding labels, dialog/message/ThemLab token colors and the help demo copy.
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and

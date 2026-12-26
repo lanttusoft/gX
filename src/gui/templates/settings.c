@@ -65,8 +65,6 @@ static const gX_I8 *gX_Settings_BindLabels[gX_BIND_COMMON_AMOUNT] = {
     "Confirm", "Cancel", "Menu"
 };
 
-static gX_GUI_BindCaptureContext gX_Settings_BindContexts[gX_BIND_COMMON_AMOUNT][2];
-
 static const gX_I8 *gX_Settings_KeyLabel(gX_I32 key) {
     if (key < 0) return "--";
     return gX_Keys_String(key);
@@ -75,14 +73,16 @@ static const gX_I8 *gX_Settings_KeyLabel(gX_I32 key) {
 static gX_I0 gX_GUI_Template_Settings_BindLabel(gX_GUI_Builder *b,
     gX_F32 gx, gX_F32 gy, const gX_I8 *text) {
     gX_GUI_Builder_Element_Begin(b);
-        gX_GUI_Builder_RectGrid(b, gx, gy, 1.6f, 0.34f);
+        //[ai: idea=GX-I317, reason="binding labels stop before the key column and use the paired panel text token"]
+        gX_GUI_Builder_RectGrid(b, gx, gy, 1.25f, 0.34f);
         gX_GUI_Builder_Color(b, 0, 0, 0, 0);
         b->currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(b);
             gX_GUI_Builder_Text_Set(b, text);
             if (b->curText) {
                 b->curText->fontSize = 11;
-                b->curText->color = (gX_Color){190, 190, 215, 255};
+                b->curText->autoShrink = true;
+                b->curText->color = gui.style.title2.saveSlotText;
             }
         gX_GUI_Builder_Text_End(b);
     gX_GUI_Builder_Element_End(b);
@@ -102,7 +102,8 @@ static gX_I0 gX_GUI_Template_Settings_BindButton(gX_GUI_Builder *b,
             b->currentElement->stateRendering.TEXT_CENTER_Y = true;
             if (b->curText) {
                 b->curText->fontSize = 11;
-                b->curText->color = gX_WHITE;
+                b->curText->autoShrink = true;
+                b->curText->color = gui.style.buttonText;
             }
         gX_GUI_Builder_Text_End(b);
         gX_GUI_Builder_Widget_AddHoverColor(b, gX_WHITE, 0.35f);
@@ -114,6 +115,8 @@ static gX_I0 gX_GUI_Template_Settings_BindButton(gX_GUI_Builder *b,
 }
 
 static gX_I0 gX_GUI_Template_Settings_Bindings(gX_GUI_Builder *b) {
+    //[ai: idea=GX-I317, reason="short-lived binding contexts only need to outlive the copying builder call"]
+    gX_GUI_BindCaptureContext bindContexts[gX_BIND_COMMON_AMOUNT][2];
     for (gX_I32 i = 0; i < gX_BIND_COMMON_AMOUNT; i++) {
         gX_I32 column = i / 11;
         gX_I32 row = i % 11;
@@ -126,10 +129,10 @@ static gX_I0 gX_GUI_Template_Settings_Bindings(gX_GUI_Builder *b) {
             if (input.bindCaptureActive && input.bindCaptureIndex == (gX_U32)i
                 && input.bindCaptureSlot == (gX_U32)slot) key = "PRESS KEY";
             snprintf(keyLabel, sizeof(keyLabel), "%s", key);
-            gX_Settings_BindContexts[i][slot].bindIndex = (gX_U32)i;
-            gX_Settings_BindContexts[i][slot].keySlot = (gX_U32)slot;
+            bindContexts[i][slot].bindIndex = (gX_U32)i;
+            bindContexts[i][slot].keySlot = (gX_U32)slot;
             gX_GUI_Template_Settings_BindButton(b, x + 1.35f + (gX_F32)slot * 0.8f,
-                y, 0.75f, keyLabel, &gX_Settings_BindContexts[i][slot]);
+                y, 0.75f, keyLabel, &bindContexts[i][slot]);
         }
     }
 
@@ -155,7 +158,8 @@ static gX_I0 gX_GUI_Template_Settings_Bindings(gX_GUI_Builder *b) {
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             if (b->curText) {
                 b->curText->fontSize = 11;
-                b->curText->color = (gX_Color){190, 190, 215, 255};
+                b->curText->autoShrink = true;
+                b->curText->color = gui.style.title2.saveSlotText;
             }
         gX_GUI_Builder_Text_End(b);
     gX_GUI_Builder_Element_End(b);
@@ -170,7 +174,8 @@ gX_I0 gX_GUI_Template_Settings(gX_I32 canvasindex) {
     //ai: hide the title footer/hints behind the settings modal.
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_Rect(&b, 0.0f, 0.0f, (gX_F32)b.width, (gX_F32)b.height);
-        gX_GUI_Builder_Color(&b, 8, 6, 16, 232);
+        //[ai: idea=GX-I317, reason="settings modal dimmer uses the shared escape dim token"]
+        gX_GUI_Builder_ColorV(&b, gui.style.escape.dimOverlay);
         b.currentElement->state.IGNORE_OCCLUSION = true;
     gX_GUI_Builder_Element_End(&b);
 
@@ -223,7 +228,11 @@ gX_I0 gX_GUI_Template_Settings(gX_I32 canvasindex) {
             b.currentElement->stateRendering.RECT_NO_DRAW = true;
             gX_GUI_Builder_Text_Begin(&b);
                 gX_GUI_Builder_Text_Set(&b, resLabel);
-                if (b.curText) { b.curText->fontSize = 14; b.curText->color = (gX_Color){150, 150, 180, 255}; }
+                if (b.curText) {
+                    b.curText->fontSize = 14;
+                    b.curText->autoShrink = true;
+                    b.curText->color = gui.style.title2.saveSlotText;
+                }
             gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Element_End(&b);
     }
@@ -235,7 +244,7 @@ gX_I0 gX_GUI_Template_Settings(gX_I32 canvasindex) {
         "Reduce Motion", &settings.reduceMotion);
     if (gX_Settings_UILevelAllows(GX_SETTINGS_UI_ADVANCED)) {
         gX_GUI_Builder_Widget_ToggleSwitch(&b, 4.1f, 2.8f, 3.0f, 0.45f,
-            "Tool Nav", &settings.toolKeyboardNav);
+            "Tool Keyboard Nav", &settings.toolKeyboardNav);
         //ai: "Tool UI" names the scope without truncating the shared slider box
         //   the way "Tool scale: 1.000" did.
         gX_GUI_Builder_Widget_Slider(&b, 4.1f, 3.35f, 3.0f, 0.45f,
@@ -259,9 +268,7 @@ gX_I0 gX_GUI_Template_Settings(gX_I32 canvasindex) {
 
     gX_GUI_Builder_Widget_Section(&b, 4.1f, 4.65f, 3.0f, "Controls", 16);
     gX_GUI_Builder_Widget_Slider(&b, 4.1f, 5.05f, 3.0f, 0.5f,
-        //opencode: compact-column label — the full "Sensitivity: 3.000"
-        //   string exceeded the slider text box at narrow panel width.
-        "Sens", &settings.cameraSens, 0.5f, 10.0f);
+        "Sensitivity", &settings.cameraSens, 0.5f, 10.0f);
     gX_GUI_Builder_Widget_ToggleSwitch(&b, 4.1f, 5.55f, 3.0f, 0.45f,
         "Invert Y", &settings.invertY);
     if (gX_Settings_UILevelAllows(GX_SETTINGS_UI_ADVANCED)) {
@@ -296,8 +303,6 @@ gX_I0 gX_GUI_Template_Settings(gX_I32 canvasindex) {
             if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.title2.backText; }
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_BackToEscapeMenu, 0);
-    gX_GUI_Builder_Element_End(&b);
-
     gX_GUI_Builder_Element_End(&b);
 
     //ai: version lives inside the settings panel now; the title footer leaked over subviews.

@@ -8030,6 +8030,317 @@ static gX_I32 gX_Tests_GUI_DirectionalParity(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I317, reason="headless regressions for control typography, overlay hierarchy and tokenized template colors"]
+static gX_I1 gX_Test_ColorEq(gX_Color a, gX_Color b)
+{
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+static gX_I32 gX_Test_RebuildTemplate(gX_GUI_Canvas *canvas, gX_I32 templateID)
+{
+    gX_I32 index = (gX_I32)(canvas - (gX_GUI_Canvas*)gui.canvases.data);
+    gX_GUI_Canvas_Clear(canvas);
+    canvas->templateID = gX_GUI_TEMPLATE_NULL;
+    gui.canvases.meta[index].UPDATE = true;
+    gui.canvases.meta[index].DRAW = true;
+    return gX_GUI_Template_Dispatch(templateID, index);
+}
+
+static gX_I32 gX_Tests_GUI_TypographyTokens(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_Settings savedSettings = settings;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedView = gX_GUI_Template_TitleGX_GetView();
+    gX_I1 savedY2K = arguments.cartridgeY2K;
+    gX_I1 savedRay1 = arguments.cartridgeRay1;
+    gX_I1 savedParticle = arguments.cartridgeParticle;
+    gX_I1 savedConsoleShell = arguments.consoleShell;
+    gX_I1 savedCancel = gui.dialogHasCancel;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_I8 savedDialogTitle[sizeof(gui.dialogTitle)];
+    gX_I8 savedDialogMessage[sizeof(gui.dialogMessage)];
+    gX_I8 savedDialogOk[sizeof(gui.dialogOkLabel)];
+    gX_I8 savedDialogCancel[sizeof(gui.dialogCancelLabel)];
+    memcpy(savedDialogTitle, gui.dialogTitle, sizeof(savedDialogTitle));
+    memcpy(savedDialogMessage, gui.dialogMessage, sizeof(savedDialogMessage));
+    memcpy(savedDialogOk, gui.dialogOkLabel, sizeof(savedDialogOk));
+    memcpy(savedDialogCancel, gui.dialogCancelLabel, sizeof(savedDialogCancel));
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI TYPOGRAPHY FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_Color tokenSunken = {11, 22, 33, 255};
+        gX_Color tokenOnSunken = {44, 55, 66, 255};
+        gX_Color tokenSlot = {77, 88, 99, 255};
+        gX_Color tokenDim = {123, 45, 67, 200};
+        gX_Color tokenPanelDark = {12, 34, 56, 200};
+        gX_Color tokenQuitBg = {90, 80, 70, 255};
+        gX_Color tokenQuitText = {200, 210, 220, 255};
+        gX_Color tokenButtonText = {33, 44, 55, 255};
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        settings.uiLevel = GX_SETTINGS_UI_EXPERT;
+        settings.toolKeyboardNav = false;
+        arguments.cartridgeY2K = false;
+        arguments.cartridgeRay1 = false;
+        arguments.cartridgeParticle = false;
+        arguments.consoleShell = false;
+        gui.style.a11y.surfaceSunken = tokenSunken;
+        gui.style.a11y.textOnSunken = tokenOnSunken;
+        gui.style.title2.saveSlotText = tokenSlot;
+        gui.style.escape.dimOverlay = tokenDim;
+        gui.style.shared.panelDark = tokenPanelDark;
+        gui.style.title2.quitBg = tokenQuitBg;
+        gui.style.title2.quitText = tokenQuitText;
+        gui.style.buttonText = tokenButtonText;
+        gui.style.bodySize = 20.0f;
+        gui.style.smallSize = 13.0f;
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_ESCAPEMENU) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *heading =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"Pause", false);
+            gX_GUI_Element *back =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"Back to Title", false);
+            gX_GUI_Element *close =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"X", false);
+            gX_GUI_Element *hint =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"ESC to close", false);
+            gX_GUI_Element_Text *ht = heading ? gX_GUI_Element_Text_Get(heading, 0) : NULL;
+            gX_GUI_Element_Text *bt = back ? gX_GUI_Element_Text_Get(back, 0) : NULL;
+            gX_GUI_Element_Text *ct = close ? gX_GUI_Element_Text_Get(close, 0) : NULL;
+            gX_GUI_Element_Text *it = hint ? gX_GUI_Element_Text_Get(hint, 0) : NULL;
+            if (!heading || !ht || !ht->fontSize
+                || fabsf(ht->fontSize - gui.style.bodySize * 1.5f) > 0.01f
+                || !heading->stateRendering.TEXT_CENTER_X
+                || !heading->stateRendering.TEXT_CENTER_Y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: pause heading scale/center wrong");
+                errors++;
+            }
+            if (!back || !bt || !bt->autoShrink || bt->fontSize > 36.01f
+                || bt->fontSize <= gui.style.bodySize) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: pause action font wrong (%f)",
+                    bt ? (double)bt->fontSize : 0.0);
+                errors++;
+            }
+            if (!close || !ct || fabsf(ct->fontSize - gui.style.bodySize) > 0.01f
+                || !close->stateRendering.TEXT_CENTER_Y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: pause close glyph scale/center wrong");
+                errors++;
+            }
+            if (!hint || !it || fabsf(it->fontSize - gui.style.smallSize) > 0.01f
+                || !gX_Test_ColorEq(it->color, tokenOnSunken)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: pause hint scale/token wrong");
+                errors++;
+            }
+        }
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *backdrop = &((gX_GUI_Element*)canvas->elements.data)[0];
+            gX_GUI_Element *volume =
+                gX_Test_FindSliderFor(canvas, &settings.masterVolume);
+            gX_GUI_Element_Text *vt = volume
+                ? gX_GUI_Element_Text_Get(volume, 0) : NULL;
+            gX_GUI_Element *res = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Virtual: ", true);
+            gX_GUI_Element *sensitivity =
+                gX_Test_FindSliderFor(canvas, &settings.cameraSens);
+            gX_GUI_Element_Data *sd = sensitivity
+                ? gX_GUI_Element_Data_Get(sensitivity, 0) : NULL;
+            if (!gX_Test_ColorEq(backdrop->color, tokenDim)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: settings backdrop not tokenized");
+                errors++;
+            }
+            if (!volume || !vt
+                || fabsf(vt->fontSize - gui.style.smallSize) > 0.01f
+                || !vt->autoShrink || !gX_Test_ColorEq(vt->color, tokenOnSunken)
+                || !gX_Test_ColorEq(volume->color, tokenSunken)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: slider text token/scale wrong");
+                errors++;
+            }
+            if (!res || !gX_Test_ColorEq(
+                    gX_GUI_Element_Text_Get(res, 0)->color, tokenSlot)
+                || !gX_Test_FindTextElement(canvas,
+                    (const gX_I8*)"Tool Keyboard Nav: OFF", false)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: settings labels/token wrong");
+                errors++;
+            }
+            if (!sensitivity || !sd
+                || strncmp((const char*)sd->format, "Sensitivity: ", 13) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: sensitivity label wrong");
+                errors++;
+            }
+        }
+
+        settings.bindView = true;
+        settings.bindKeys[gX_BIND_MOVE_FORWARD][0] = gX_KEY_RIGHT_CONTROL;
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SETTINGS) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *label =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"Move Fwd", false);
+            gX_GUI_Element *hint = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Esc always backs out (recovery key)", false);
+            const gX_I8 *longKey = gX_Keys_String(gX_KEY_RIGHT_CONTROL);
+            gX_GUI_Element *keyButton =
+                longKey ? gX_Test_FindTextElement(canvas, longKey, false) : NULL;
+            gX_GUI_Element_Text *lt = label
+                ? gX_GUI_Element_Text_Get(label, 0) : NULL;
+            gX_GUI_Element_Text *ht = hint
+                ? gX_GUI_Element_Text_Get(hint, 0) : NULL;
+            gX_GUI_Element_Text *kt = keyButton
+                ? gX_GUI_Element_Text_Get(keyButton, 0) : NULL;
+            gX_F32 minButtonX = 1e9f;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                gX_GUI_Element *el = &((gX_GUI_Element*)canvas->elements.data)[i];
+                if (!el->state.CLICKABLE_LEFT) continue;
+                if (label && fabsf(el->rect.y - label->rect.y) > 2.0f) continue;
+                if (label && el->rect.x <= label->rect.x) continue;
+                if (el->rect.x < minButtonX) minButtonX = el->rect.x;
+            }
+            if (!label || !lt || !lt->autoShrink
+                || !gX_Test_ColorEq(lt->color, tokenSlot)
+                || label->rect.x + label->rect.width > minButtonX + 0.01f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: binding label overlap/token wrong");
+                errors++;
+            }
+            if (!hint || !ht || !ht->autoShrink
+                || !gX_Test_ColorEq(ht->color, tokenSlot)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: bindings hint token/scale wrong");
+                errors++;
+            }
+            if (!keyButton || !kt || !kt->autoShrink
+                || !gX_Test_ColorEq(kt->color, tokenButtonText)
+                || fabsf(kt->fontSize - 11.0f) > 0.01f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: long key label fit/token wrong");
+                errors++;
+            }
+        }
+        settings.bindView = false;
+        settings.bindKeys[gX_BIND_MOVE_FORWARD][0] =
+            savedSettings.bindKeys[gX_BIND_MOVE_FORWARD][0];
+
+        gui.dialogHasCancel = true;
+        gui.dialogTitle[0] = '\0';
+        gui.dialogMessage[0] = '\0';
+        gui.dialogOkLabel[0] = '\0';
+        gui.dialogCancelLabel[0] = '\0';
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_DIALOG) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *backdrop = &((gX_GUI_Element*)canvas->elements.data)[0];
+            gX_GUI_Element *title =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"Confirm", false);
+            gX_GUI_Element *ok =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"OK", false);
+            gX_GUI_Element_Text *tt = title
+                ? gX_GUI_Element_Text_Get(title, 0) : NULL;
+            gX_GUI_Element_Text *ot = ok
+                ? gX_GUI_Element_Text_Get(ok, 0) : NULL;
+            if (!gX_Test_ColorEq(backdrop->color, tokenPanelDark)
+                || !title || !tt || !gX_Test_ColorEq(tt->color, tokenOnSunken)
+                || !ok || !ot || !gX_Test_ColorEq(ok->color, tokenQuitBg)
+                || !gX_Test_ColorEq(ot->color, tokenQuitText)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: dialog tokens wrong");
+                errors++;
+            }
+        }
+        gui.dialogHasCancel = savedCancel;
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_MESSAGE) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *close =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"X", false);
+            gX_GUI_Element_Text *ct = close
+                ? gX_GUI_Element_Text_Get(close, 0) : NULL;
+            if (!close || !ct
+                || fabsf(ct->fontSize - gui.style.bodySize) > 0.01f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: message close scale wrong");
+                errors++;
+            }
+        }
+
+        gX_GUI_Template_ThemLab_ResetState();
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_THEMLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *header = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"THEME LAB", true);
+            gX_GUI_Element *toggle = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Blueprint: ON", false);
+            gX_GUI_Element *dialog =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"DIALOG", false);
+            gX_GUI_Element_Text *dt = dialog
+                ? gX_GUI_Element_Text_Get(dialog, 0) : NULL;
+            if (!header || !toggle || !dialog || !dt
+                || !gX_Test_ColorEq(dialog->color, tokenQuitBg)
+                || !gX_Test_ColorEq(dt->color, tokenQuitText)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI TYPOGRAPHY FAIL: ThemLab copy/token wrong");
+                errors++;
+            }
+        }
+
+        gX_GUI_Template_TitleGX_SetView(7);
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_TITLEGX) != 0
+            || !gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"DEMOS  Battle, Physics, GFX", true)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI TYPOGRAPHY FAIL: help demo summary missing Physics");
+            errors++;
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gui.style = savedStyle;
+    settings = savedSettings;
+    gX_GUI_Template_TitleGX_SetView(savedView);
+    arguments.cartridgeY2K = savedY2K;
+    arguments.cartridgeRay1 = savedRay1;
+    arguments.cartridgeParticle = savedParticle;
+    arguments.consoleShell = savedConsoleShell;
+    gui.dialogHasCancel = savedCancel;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    memcpy(gui.dialogTitle, savedDialogTitle, sizeof(savedDialogTitle));
+    memcpy(gui.dialogMessage, savedDialogMessage, sizeof(savedDialogMessage));
+    memcpy(gui.dialogOkLabel, savedDialogOk, sizeof(savedDialogOk));
+    memcpy(gui.dialogCancelLabel, savedDialogCancel, sizeof(savedDialogCancel));
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI typography/token tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -11309,6 +11620,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorList();
     errors += gX_Tests_GUI_EditorSync();
     errors += gX_Tests_GUI_DirectionalParity();
+    errors += gX_Tests_GUI_TypographyTokens();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();

@@ -461,9 +461,8 @@ gX_I0 gX_GUI_Builder_Widget_Slider(gX_GUI_Builder *b,
     if (!b->currentElement) return;
     b->currentElement->type = gX_GUI_ELEMENT_TYPE_SLIDER;
         gX_GUI_Builder_RectGrid(b, gridX, gridY, gridW, gridH);
-        //opencode: blueprint control accent — sliders previously used a
-        //   neutral gray that broke the shared Settings accent hierarchy.
-        gX_GUI_Builder_ColorV(b, gui.style.blueprint.latticeColor);
+        //[ai: idea=GX-I317, reason="slider uses paired sunken surface/text tokens at shared control-label scale"]
+        gX_GUI_Builder_ColorV(b, gui.style.a11y.surfaceSunken);
         gX_GUI_Element_Template_Slider(b->currentElement);
         gX_GUI_Element_Add_Attribute(b->currentElement);
         gX_GUI_Element_Attribute *attr = gX_GUI_Element_Attribute_Get(b->currentElement, 0);
@@ -508,6 +507,11 @@ gX_I0 gX_GUI_Builder_Widget_Slider(gX_GUI_Builder *b,
         gX_GUI_Builder_Text_Begin(b);
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             b->currentElement->stateRendering.TEXT_CENTER_Y = true;
+            if (b->curText) {
+                b->curText->fontSize = gui.style.smallSize;
+                b->curText->autoShrink = true;
+                b->curText->color = gui.style.a11y.textOnSunken;
+            }
         gX_GUI_Builder_Text_End(b);
     gX_GUI_Builder_Element_End(b);
 }

@@ -403,11 +403,16 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
             gX_GUI_Builder_Text_Set(&b,
                 ConsoleMenu ? "gX-240" : "Pause");
             gX_GUI_Builder_Text_Color(&b, gui.style.escape.titleText);
+            //[ai: idea=GX-I317, reason="center the pause heading optically at a distinct heading scale"]
+            gX_GUI_Builder_Text_CenterX(&b);
+            gX_GUI_Builder_Text_CenterY(&b);
             if (ConsoleMenu)
             {
                 gX_GUI_Builder_Text_FontSize(&b, 22.0f * ConsoleTextScale);
-                gX_GUI_Builder_Text_CenterX(&b);
-                gX_GUI_Builder_Text_CenterY(&b);
+            }
+            else
+            {
+                gX_GUI_Builder_Text_FontSize(&b, gui.style.bodySize * 1.5f);
             }
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Class(&b, "pause-title");
@@ -441,7 +446,8 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
             gX_GUI_Builder_Text_Begin(&b); \
                 gX_GUI_Builder_Text_Set(&b, label); \
                 gX_GUI_Builder_Text_CenterX(&b); \
-                gX_GUI_Builder_Text_FontSize(&b, 42.0f * grid_text_scale(&b)); \
+                gX_GUI_Builder_Text_CenterY(&b); \
+                gX_GUI_Builder_Text_FontSize(&b, 36.0f * grid_text_scale(&b)); \
                 gX_GUI_Builder_Text_Spacing(&b, 5); \
                 if (b.curText) b.curText->autoShrink = true; \
             gX_GUI_Builder_Text_End(&b); \
@@ -529,13 +535,12 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "X");
             gX_GUI_Builder_Text_CenterX(&b);
-            //opencode: close glyph uses widget scale — the 32px default was
-            //   taller than the 0.4-grid button (layout pass).
-            if (b.curText) { b.curText->fontSize = gui.style.smallSize; b.curText->autoShrink = true; }
-            if (ConsoleMenu)
-            {
-                gX_GUI_Builder_Text_FontSize(&b, 18.0f * ConsoleTextScale);
-                gX_GUI_Builder_Text_CenterY(&b);
+            gX_GUI_Builder_Text_CenterY(&b);
+            //[ai: idea=GX-I317, reason="pause close glyph shares overlay close scale and optical centering"]
+            if (b.curText) {
+                b.curText->fontSize = ConsoleMenu
+                    ? 18.0f * ConsoleTextScale : gui.style.bodySize;
+                b.curText->autoShrink = true;
             }
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_CloseEscapeMenu, 0);
@@ -547,7 +552,7 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 2.65f, 6.30f, 2.7f, 0.55f);
         if (ConsoleMenu) console_pause_rect(&b, 24, 486, 512, 56);
-        gX_GUI_Builder_Color(&b, 8, 10, 18, 250);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
         b.currentElement->cornerRadius = gui.style.cornerRadius;
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
@@ -561,11 +566,12 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b,
                 ConsoleMenu ? "F6 STEP   F7 FF\nSTART / ESC RESUME   SOUTH SELECT   EAST BACK" : "ESC to close");
-            gX_GUI_Builder_Text_Color(&b, gui.style.escape.hintText);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
             gX_GUI_Builder_Text_CenterX(&b);
             if (b.curText) b.curText->autoShrink = true;
+            //[ai: idea=GX-I317, reason="keyboard hint uses caption scale distinct from action buttons"]
             if (b.curText && !ConsoleMenu)
-                b.curText->fontSize = 32.0f * grid_text_scale(&b);
+                b.curText->fontSize = gui.style.smallSize;
             if (ConsoleMenu)
             {
                 //ai: two hint lines must clear the playback row and the
@@ -727,7 +733,8 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "X");
             gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnRaised);
-            gX_GUI_Builder_Text_FontSize(&b, gui.style.smallSize);
+            //[ai: idea=GX-I317, reason="message close glyph matches the overlay close scale"]
+            gX_GUI_Builder_Text_FontSize(&b, gui.style.bodySize);
             b.currentElement->stateRendering.TEXT_CENTER_X = true;
             b.currentElement->stateRendering.TEXT_CENTER_Y = true;
             if (b.curText) b.curText->autoShrink = true;
@@ -818,7 +825,8 @@ gX_I0 gX_GUI_Template_Dialog(gX_I32 canvasindex) {
 
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.0f, 8.0f, 8.0f);
-        gX_GUI_Builder_Color(&b, 0, 0, 0, 140);
+        //[ai: idea=GX-I317, reason="dialog dimmer and action surfaces use theme tokens"]
+        gX_GUI_Builder_ColorV(&b, gui.style.shared.panelDark);
     gX_GUI_Builder_Element_End(&b);
 
     gX_GUI_Builder_Element_Begin(&b);
@@ -838,7 +846,7 @@ gX_I0 gX_GUI_Template_Dialog(gX_I32 canvasindex) {
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, title);
-            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnCanvas);
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
             gX_GUI_Builder_Text_FontSize(&b, titleSize);
             gX_GUI_Builder_Text_Wrap(&b, true);
         gX_GUI_Builder_Text_End(&b);
@@ -877,12 +885,12 @@ gX_I0 gX_GUI_Template_Dialog(gX_I32 canvasindex) {
         gX_GUI_Builder_Element_Begin(&b);
             gX_GUI_Builder_RectGrid(&b, panelX + panelW - 0.25f - 1.95f,
                 buttonY, 1.95f, buttonH);
-            gX_GUI_Builder_Color(&b, 140, 50, 60, 255);
+            gX_GUI_Builder_ColorV(&b, gui.style.title2.quitBg);
             gX_GUI_Element_MakeClickable(b.currentElement);
             b.currentElement->state.FOCUSABLE = true;
             gX_GUI_Builder_Text_Begin(&b);
                 gX_GUI_Builder_Text_Set(&b, okLabel);
-                gX_GUI_Builder_Text_Color(&b, (gX_Color){255, 255, 255, 255});
+                gX_GUI_Builder_Text_Color(&b, gui.style.title2.quitText);
                 gX_GUI_Builder_Text_FontSize(&b, bodySize);
                 b.currentElement->stateRendering.TEXT_CENTER_X = true;
                 b.currentElement->stateRendering.TEXT_CENTER_Y = true;

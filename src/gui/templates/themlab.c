@@ -212,7 +212,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.0f, 8.0f, 0.5f);
         gX_GUI_Builder_ColorV(&b, gui.style.blueprint.inkColor);
         gX_GUI_Builder_Text_Begin(&b);
-            gX_GUI_Builder_Text_Set(&b, "THEM LAB - live design preview");
+            gX_GUI_Builder_Text_Set(&b, "THEME LAB - live design preview");
             if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.blueprint.accentColor; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
@@ -279,14 +279,17 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
         "TOAST", lab_apply_toast);
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 3.05f, 6.85f, 1.35f, 0.5f);
-        gX_GUI_Builder_Color(&b, 140, 50, 60, 255);
+        gX_GUI_Builder_ColorV(&b, gui.style.title2.quitBg);
         gX_GUI_Element_MakeClickable(b.currentElement);
         b.currentElement->state.FOCUSABLE = true;
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "DIALOG");
             b.currentElement->stateRendering.TEXT_CENTER_X = true;
             b.currentElement->stateRendering.TEXT_CENTER_Y = true;
-            if (b.curText) { b.curText->fontSize = 12; b.curText->color = (gX_Color){255, 255, 255, 255}; }
+            if (b.curText) {
+                b.curText->fontSize = 12;
+                b.curText->color = gui.style.title2.quitText;
+            }
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_OnClick(b.currentElement, lab_open_reset_dialog, 0);
     gX_GUI_Builder_Element_End(&b);
@@ -345,7 +348,7 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
 
     //opencode: widened toggle ("blueprint: ON" clipped at 1.4) + one-line
     //   readouts so nothing truncates.
-    gX_GUI_Builder_Widget_ToggleSwitch(&b, 5.2f, 3.85f, 2.2f, 0.36f, "blue", &g_blueprintOn);
+    gX_GUI_Builder_Widget_ToggleSwitch(&b, 5.2f, 3.85f, 2.2f, 0.36f, "Blueprint", &g_blueprintOn);
     //[ai: idea=GX-I309, reason="put numeric token readouts on a quiet sunken surface with paired text"]
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 5.15f, 4.23f, 2.7f, 0.99f);
