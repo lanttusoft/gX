@@ -177,6 +177,14 @@ gX_I0 gX_Widget_OnClick_CloseEscapeMenu(gX_I0 *arg) {
         gX_TraceLog(gX_LOG_NOTICE, "CONSOLE_MENU: resume");
 }
 
+//[ai: idea=GX-I329, reason="shared title view navigation clears focus, switches view and refreshes the title canvas"]
+static gX_I0 gX_Widget_Title_ShowView(gX_I32 view) {
+    gX_GUI_Focus_Clear();
+    gX_GUI_Template_TitleGX_SetView(view);
+    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
+    if (canvas) canvas->refresh = true;
+}
+
 //opencode: open settings — rebuild menu canvas with settings template
 gX_I0 gX_Widget_OnClick_OpenSettings(gX_I0 *arg) {
     (void)arg;
@@ -187,9 +195,7 @@ gX_I0 gX_Widget_OnClick_OpenSettings(gX_I0 *arg) {
     //opencode: title settings must use the title canvas; the pause-menu canvas
     //   is hidden whenever SHOW_MENU is false, so the old route was a no-op.
     if (maindata.masterIndex == gX_SCENE_TITLE) {
-        gX_GUI_Template_TitleGX_SetView(4);
-        gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-        if (canvas) canvas->refresh = true;
+        gX_Widget_Title_ShowView(TITLEGX_VIEW_SETTINGS);
         return;
     }
 #endif
@@ -298,9 +304,7 @@ gX_I0 gX_Widget_OnClick_BackToEscapeMenu(gX_I0 *arg) {
     //opencode: Settings opened from the title returns to the title canvas,
     //   while the same button from pause still returns to EscapeMenu.
     if (maindata.masterIndex == gX_SCENE_TITLE) {
-        gX_GUI_Template_TitleGX_SetView(0);
-        gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-        if (canvas) canvas->refresh = true;
+        gX_Widget_Title_ShowView(TITLEGX_VIEW_MENU);
         return;
     }
 #endif
@@ -314,10 +318,7 @@ gX_I0 gX_Widget_OnClick_BackToEscapeMenu(gX_I0 *arg) {
 //   The canvas index matches the respond table (SCENE_TITLE builds on 0).
 gX_I0 gX_Widget_OnClick_TitleSaves(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(1);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_SAVES);
 }
 
 gX_I0 gX_Widget_OnClick_TitleBack(gX_I0 *arg) {
@@ -330,65 +331,48 @@ gX_I0 gX_Widget_OnClick_TitleBack(gX_I0 *arg) {
     arguments.cartridgeRay1 = 0;
     arguments.cartridgeParticle = 0;
     gX_ConsolePlayback_Reset();
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(0);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_MENU);
 }
 
 //opencode: v0.6.5 — EXTRAS/CREDITS navigation (same view+refresh pattern
 //   as TitleSaves/TitleBack; canvas 0 = title per the respond table).
 gX_I0 gX_Widget_OnClick_TitleExtras(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(2);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_EXTRAS);
 }
 
 gX_I0 gX_Widget_OnClick_TitleCredits(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(3);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_CREDITS);
 }
 
 //ai: newcomer quick-start panel reached from the footer HELP link.
 gX_I0 gX_Widget_OnClick_TitleHelp(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(7);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_HELP);
 }
 
 //ai: open the title's demo hub using the same refresh path as other subviews.
 gX_I0 gX_Widget_OnClick_TitleDemos(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(5);
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_DEMOS);
 }
 
 //ai: gX-240 console shell — a boot view over the title canvas. The shell
 //   launches cartridges cold so the selected profile rebuilds the demo scene.
-static gX_I0 console_refresh_view(gX_I0) {
-    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
-    if (canvas) canvas->refresh = true;
-}
-
 gX_I0 gX_Widget_OnClick_TitleConsole(gX_I0 *arg) {
     (void)arg;
     //ai: the Demos-hub route enters the same console mode as --console-shell;
     //   the save browser, idle blanking and OSD key off this flag.
     arguments.consoleShell = 1;
     gX_ConsolePlayback_Reset();
-    gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(6);
+    gX_Widget_Title_ShowView(TITLEGX_VIEW_CONSOLE);
     gX_TraceLog(gX_LOG_NOTICE, "CONSOLE: view=shell");
-    console_refresh_view();
+}
+
+static gX_I0 console_refresh_view(gX_I0) {
+    gX_GUI_Canvas *canvas = gX_Heap_SeekPtr_Index(&gui.canvases, 0);
+    if (canvas) canvas->refresh = true;
 }
 
 gX_I0 gX_Widget_OnClick_ConsoleVideo(gX_I0 *arg) {
@@ -626,7 +610,7 @@ gX_I0 gX_Widget_OnClick_ConsoleExitShell(gX_I0 *arg) {
     gui.state.SHOW_MSG = false;
     gui.state.toastMessage[0] = '\0';
     gX_GUI_Focus_Clear();
-    gX_GUI_Template_TitleGX_SetView(6);
+    gX_GUI_Template_TitleGX_SetView(TITLEGX_VIEW_CONSOLE);
     gX_TraceLog(gX_LOG_NOTICE, "CONSOLE: exit=shell");
     gX_MainData_Switch(gX_SCENE_TITLE);
 }

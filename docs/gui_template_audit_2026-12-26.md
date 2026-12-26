@@ -25,9 +25,15 @@ by centering the ThemLab hero label inside its band, R4 by aligning the
 ShaderLab lower row to the centered 0.80/3.00/5.20 columns, R8/LL-15 by
 tolerance-aware three-row list sizing, R9 by vertically centering both
 EscapeMenu hints, and R1's ordinary 2D circle/spinner culling by reversing the
-`gX_Circle_Draw` triangle-fan winding so the ThemLab spinner renders. R5, R6,
-R7 and R10 remain open.
+`gX_Circle_Draw` triangle-fan winding so the ThemLab spinner renders.
 <!-- [ai: idea=GX-I327, reason="record R3/R4/R8/R9 and R1 circle winding remediation on branch"] -->
+On stacked branch `fix/gui-current-audit-polish` (GX-I329, pending publish), R7
+is fixed by moving both GuiEditor sidebars to the opaque paired
+`surfaceSunken` token so title controls no longer bleed through, and R10/T18 by
+sharing `TITLEGX_VIEW_*` ids in `binding.h`, routing title navigation through
+one focus/view/refresh helper, and storing extras tool callbacks beside their
+card metadata. R5 and R6/T12 remain open.
+<!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata remediation on branch"] -->
 
 ## 1. Remediation verification
 
@@ -63,10 +69,10 @@ R7 and R10 remain open.
   use character count rather than actual wrapped lines (`templates.c:696–705`),
   so explicit newlines and narrow layouts are not fully covered.
 - **T12/T18:** Escape/East request deferred lab closure, but `tools.c:166–186`
-  retains an independent immediate teardown path; both clear focus without
-  explicitly restoring the originating EXTRAS card. Numeric title view IDs and
-  callback dispatch remain duplicated (`binding.c:301–389`,
-  `titlegx.c:680–745`).
+  retains an independent immediate teardown path and both clear focus without
+  explicitly restoring the originating EXTRAS card; numeric title view IDs and
+  callback dispatch were shared on `fix/gui-current-audit-polish` (GX-I329,
+  pending publish).
 
 ## 2. Prioritized findings
 

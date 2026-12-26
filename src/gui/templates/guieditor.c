@@ -506,9 +506,10 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
 
     //opencode: selector stack — one button per live target element on the current page
     //[ai: idea=GX-I310, reason="list only live slots, page rows, and inset/center row text with kind"]
+    //[ai: idea=GX-I329, reason="opaque paired sidebar surfaces stop underlying title controls bleeding through the editor panels"]
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 0.0f, 0.5f, 2.0f, 7.5f);
-        gX_GUI_Builder_Color(&b, 22, 17, 40, 225);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
     gX_GUI_Builder_Element_End(&b);
 
     if (liveCount == 0) {
@@ -611,7 +612,7 @@ gX_I0 gX_GUI_Template_GuiEditor(gX_I32 canvasindex) {
     //opencode: transform panel — value peek for the selection
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 6.0f, 0.5f, 2.0f, 7.5f);
-        gX_GUI_Builder_Color(&b, 22, 17, 40, 225);
+        gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
 
         if (sel) {
             struct { const gX_I8 *key; gX_F32 val; } peek[6] = {

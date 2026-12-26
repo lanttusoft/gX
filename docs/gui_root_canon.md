@@ -261,7 +261,7 @@ not normalized into production templates.
 | Message | Notification overlay | Partial: compact panel/captions fixed; height/anchoring/competition (R5/T10) open |
 | ShaderLab | Effect gallery | Caption strips/top row (GX-I318) and centered lower-row columns (GX-I327) fixed; preserve |
 | ThemLab | Live theme preview | Contrast, sliders, hero label, three-row list and visible spinner fixed (GX-I309/GX-I324/GX-I327); preserve |
-| GuiEditor | Native canvas inspector | Partial: rows/paging/sync fixed; opaque sidebar surfaces (R7) open |
+| GuiEditor | Native canvas inspector | Rows/paging/sync and opaque paired sidebar surfaces fixed (GX-I310/GX-I316/GX-I329); preserve |
 | GuiTester, Example, Demo, Demo2, SDFT, Scene, ViewportGrid, SynthVisKeyboard | Fixtures | Diagnostic contracts preserved; fix only shared runtime defects that affect them |
 
 <!-- [ai: idea=GX-I327, reason="record R1 spinner winding and R3/R4/R8/R9 template conformance status in canon table"] -->
@@ -335,10 +335,14 @@ live `gui_interaction_check` rows) for every invariant they claim.
 3. **Template polish:** ShaderLab lower row (R4), ThemLab hero label and
    three-row list (R3/R8/LL-15), EscapeMenu hint centering (R9) and the 2D
    circle/spinner visibility fix (R1) landed on `fix/gui-audit-polish` (GX-I327,
-   pending publish); Message anchoring/dim and actual-line height estimator
-   (R5) and GuiEditor opaque sidebars (R7) remain open.
-4. **Ownership/navigation:** unify gallery close/return-focus paths (R6/T12)
-   and title view/callback metadata (R10/T18).
+   pending publish); GuiEditor opaque paired sidebar surfaces (R7) landed on
+   `fix/gui-current-audit-polish` (GX-I329, pending publish); Message
+   anchoring/dim and actual-line height estimator (R5) remain open.
+4. **Ownership/navigation:** title view IDs, navigation helper and extras tool
+   callback metadata were shared on `fix/gui-current-audit-polish` (GX-I329,
+   pending publish); unify gallery close/return-focus paths (R6/T12) remain
+   open.
+<!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata progress in canon gaps"] -->
 5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
    branch `fix/gui-low-level-highs` (GX-I326, pending publish), Low LL-15 is
    fixed on `fix/gui-audit-polish` (GX-I327, pending publish), and Medium

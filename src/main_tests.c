@@ -9714,6 +9714,306 @@ static gX_I32 gX_Tests_GUI_AuditPolish(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I329, reason="headless regressions for opaque GuiEditor sidebars and shared title view/callback metadata"]
+static gX_I32 gX_Tests_GUI_CurrentAuditPolish(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_Settings savedSettings = settings;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedRefresh = gui.refresh;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_I1 savedNativeKeyboard = gui.nativeKeyboardAllowed;
+    gX_I1 savedToolsInput = gui.toolsInputCaptured;
+    gX_I32 savedModalCanvas = gui.modalCanvasID;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_Input savedInput = input;
+    gX_I32 savedView = gX_GUI_Template_TitleGX_GetView();
+    gX_I1 savedY2K = arguments.cartridgeY2K;
+    gX_I1 savedRay1 = arguments.cartridgeRay1;
+    gX_I1 savedParticle = arguments.cartridgeParticle;
+    gX_I1 savedConsoleShell = arguments.consoleShell;
+    gX_I32 savedScene = maindata.masterIndex;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_I8 savedTarget[32] = {0};
+    const gX_I8 *savedTargetEnv = getenv("GX_GUI_EDITOR_TARGET");
+    if (savedTargetEnv)
+        strncpy((char*)savedTarget, (const char*)savedTargetEnv,
+            sizeof(savedTarget) - 1);
+    if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 2);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+        || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI CURRENT AUDIT POLISH FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_GUI_Canvas *target = &canvases[0];
+        gX_GUI_Canvas *editor = &canvases[1];
+        gX_Color sidebarToken = {11, 22, 33, 255};
+        for (gX_I32 i = 0; i < 2; i++)
+            canvases[i].canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        target->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        gui.canvases.meta[1].UPDATE = true;
+        gui.canvases.meta[1].DRAW = true;
+        if (gX_GUI_Canvas_Add_Element(target) != 0) errors++;
+        gui.style.a11y.surfaceSunken = sidebarToken;
+        setenv("GX_GUI_EDITOR_TARGET", "0", 1);
+        gX_GUI_Editor_Selection_Set(-1);
+        if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_GUIEDITOR, 1) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CURRENT AUDIT POLISH FAIL: GuiEditor build");
+            errors++;
+        } else {
+            gX_U32 panels = 0;
+            gX_U32 opaque = 0;
+            gX_GUI_Element *elements = (gX_GUI_Element*)editor->elements.data;
+            for (gX_U32 i = 0; i < editor->elements.amount; i++) {
+                if (!editor->elements.meta[i].USED) continue;
+                gX_GUI_Element *el = &elements[i];
+                gX_I1 left = fabsf(el->rect.x) < 1.0f
+                    && fabsf(el->rect.width - 256.0f) < 1.0f
+                    && fabsf(el->rect.height - 720.0f) < 1.0f;
+                gX_I1 right = fabsf(el->rect.x - 768.0f) < 1.0f
+                    && fabsf(el->rect.width - 256.0f) < 1.0f
+                    && fabsf(el->rect.height - 720.0f) < 1.0f;
+                if (!left && !right) continue;
+                panels++;
+                if (gX_Test_ColorEq(el->color, sidebarToken)
+                    && el->color.a == 255) opaque++;
+            }
+            if (panels != 2 || opaque != 2) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CURRENT AUDIT POLISH FAIL: sidebar opacity (%u/%u)",
+                    opaque, panels);
+                errors++;
+            }
+        }
+        gX_GUI_Editor_Selection_Set(-1);
+        gX_GUI_Canvas_Unload(&canvases[0]);
+        gX_GUI_Canvas_Unload(&canvases[1]);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI CURRENT AUDIT POLISH FAIL: title canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        static const struct {
+            gX_I0 (*callback)(gX_I0 *arg);
+            gX_I32 view;
+        } nav[6] = {
+            { gX_Widget_OnClick_TitleSaves, TITLEGX_VIEW_SAVES },
+            { gX_Widget_OnClick_TitleExtras, TITLEGX_VIEW_EXTRAS },
+            { gX_Widget_OnClick_TitleCredits, TITLEGX_VIEW_CREDITS },
+            { gX_Widget_OnClick_TitleDemos, TITLEGX_VIEW_DEMOS },
+            { gX_Widget_OnClick_TitleHelp, TITLEGX_VIEW_HELP },
+            { gX_Widget_OnClick_TitleConsole, TITLEGX_VIEW_CONSOLE },
+        };
+        static const struct {
+            const gX_I8 *label;
+            gX_I32 which;
+            gX_I0 (*callback)(gX_I0 *arg);
+        } toolRows[12] = {
+            { "GUI EDITOR", 0, gX_Widget_OnClick_OpenEditor },
+            { "THEME EDITOR", 1, gX_Widget_OnClick_OpenTheme },
+            { "THEME LAB", 2, gX_Widget_OnClick_OpenThemLab },
+            { "GFX EDITOR", 3, gX_Widget_OnClick_OpenGfx },
+            { "MATERIAL LAB", 4, gX_Widget_OnClick_OpenMaterials },
+            { "SHADER LAB", 5, gX_Widget_OnClick_OpenShaderLab },
+            { "WAVETABLE EDITOR", 6, gX_Widget_OnClick_OpenWavetable },
+            { "TEXTWRITER EDITOR", 7, gX_Widget_OnClick_OpenTextwriter },
+            { "PHYSICS EDITOR", 8, gX_Widget_OnClick_OpenPhysics },
+            { "RAIL EDITOR", 9, gX_Widget_OnClick_OpenRail },
+            { "BACKGROUND EDITOR", 10, gX_Widget_OnClick_OpenBackground },
+            { "SKY EDITOR", 11, gX_Widget_OnClick_OpenSky },
+        };
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        arguments.cartridgeY2K = false;
+        arguments.cartridgeRay1 = false;
+        arguments.cartridgeParticle = false;
+        arguments.consoleShell = false;
+        gui.focusEnabled = true;
+        gui.nativeKeyboardAllowed = true;
+        gui.toolsInputCaptured = false;
+        gui.modalCanvasID = -1;
+        gui.transition = (gX_GUI_Canvas_Transition){0};
+        gui.focusRestoreCanvasID = -1;
+        gui.focusRestoreElementID = -1;
+        input = (gX_Input){0};
+
+        for (gX_I32 i = 0; i < 6; i++) {
+            arguments.consoleShell = false;
+            arguments.cartridgeY2K = false;
+            arguments.cartridgeRay1 = false;
+            arguments.cartridgeParticle = false;
+            gX_GUI_Template_TitleGX_SetView(TITLEGX_VIEW_MENU);
+            canvas->refresh = false;
+            gui.focusFirstPending = false;
+            gui.focusCanvasID = 0;
+            gui.focusElementID = 0;
+            nav[i].callback(0);
+            if (gX_GUI_Template_TitleGX_GetView() != nav[i].view
+                || !gui.focusFirstPending || !canvas->refresh
+                || gui.focusCanvasID != -1 || gui.focusElementID != -1
+                || (nav[i].view == TITLEGX_VIEW_CONSOLE
+                    && !arguments.consoleShell)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CURRENT AUDIT POLISH FAIL: title nav %d view=%d pending=%d refresh=%d focus=%d,%d",
+                    i, gX_GUI_Template_TitleGX_GetView(),
+                    gui.focusFirstPending, canvas->refresh,
+                    gui.focusCanvasID, gui.focusElementID);
+                errors++;
+            }
+        }
+        arguments.consoleShell = true;
+        arguments.cartridgeY2K = true;
+        arguments.cartridgeRay1 = true;
+        arguments.cartridgeParticle = true;
+        gX_GUI_Template_TitleGX_SetView(TITLEGX_VIEW_SAVES);
+        canvas->refresh = false;
+        gui.focusFirstPending = false;
+        gui.focusCanvasID = 0;
+        gui.focusElementID = 0;
+        gX_Widget_OnClick_TitleBack(0);
+        if (gX_GUI_Template_TitleGX_GetView() != TITLEGX_VIEW_MENU
+            || arguments.consoleShell || arguments.cartridgeY2K
+            || arguments.cartridgeRay1 || arguments.cartridgeParticle
+            || !gui.focusFirstPending || !canvas->refresh
+            || gui.focusCanvasID != -1 || gui.focusElementID != -1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CURRENT AUDIT POLISH FAIL: title back flags/view");
+            errors++;
+        }
+#if gX_ENABLE_SCENE == 1
+        maindata.masterIndex = gX_SCENE_TITLE;
+        settings.bindView = true;
+        gX_GUI_Template_TitleGX_SetView(TITLEGX_VIEW_MENU);
+        canvas->refresh = false;
+        gui.focusFirstPending = false;
+        gui.focusCanvasID = 0;
+        gui.focusElementID = 0;
+        gX_Widget_OnClick_OpenSettings(0);
+        if (gX_GUI_Template_TitleGX_GetView() != TITLEGX_VIEW_SETTINGS
+            || settings.bindView || !gui.focusFirstPending
+            || !canvas->refresh || gui.focusCanvasID != -1
+            || gui.focusElementID != -1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CURRENT AUDIT POLISH FAIL: title settings route");
+            errors++;
+        }
+#endif
+
+        const gX_I32 views[8] = {
+            TITLEGX_VIEW_MENU, TITLEGX_VIEW_SAVES, TITLEGX_VIEW_EXTRAS,
+            TITLEGX_VIEW_CREDITS, TITLEGX_VIEW_SETTINGS,
+            TITLEGX_VIEW_DEMOS, TITLEGX_VIEW_CONSOLE, TITLEGX_VIEW_HELP
+        };
+        for (gX_I32 vi = 0; vi < 8; vi++) {
+            arguments.consoleShell =
+                (views[vi] == TITLEGX_VIEW_CONSOLE) ? true : false;
+            arguments.cartridgeY2K = false;
+            arguments.cartridgeRay1 = false;
+            arguments.cartridgeParticle = false;
+            gX_GUI_Template_TitleGX_SetView(views[vi]);
+            if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_TITLEGX) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CURRENT AUDIT POLISH FAIL: title view %d build",
+                    views[vi]);
+                errors++;
+                continue;
+            }
+            gX_I32 expected = -1;
+            for (gX_U32 ei = 0; ei < canvas->elements.amount; ei++) {
+                if (gX_GUI_Focus_Admitted(0, (gX_I32)ei)) {
+                    expected = (gX_I32)ei;
+                    break;
+                }
+            }
+            gX_GUI_Focus_Clear();
+            gui.focusFirstPending = false;
+            if (expected < 0 || !gX_GUI_Focus_First()
+                || gui.focusCanvasID != 0 || gui.focusElementID != expected) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CURRENT AUDIT POLISH FAIL: title view %d focus order expected=%d got=%d,%d",
+                    views[vi], expected, gui.focusCanvasID,
+                    gui.focusElementID);
+                errors++;
+            }
+            if (views[vi] == TITLEGX_VIEW_EXTRAS) {
+                for (gX_I32 k = 0; k < 12; k++) {
+                    if (!gX_Tools_ToolAvailable(toolRows[k].which)) continue;
+                    gX_GUI_Element *tool = gX_Test_FindTextElement(canvas,
+                        toolRows[k].label, false);
+                    gX_GUI_Element_Data *data = tool
+                        ? gX_GUI_Element_Data_Get(tool, 0) : NULL;
+                    if (!tool || !data || !data->isFunctionPtr
+                        || data->funcPtr != toolRows[k].callback) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI CURRENT AUDIT POLISH FAIL: extras callback '%s'",
+                            toolRows[k].label);
+                        errors++;
+                    }
+                }
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    if (savedTargetEnv) setenv("GX_GUI_EDITOR_TARGET", (const char*)savedTarget, 1);
+    else unsetenv("GX_GUI_EDITOR_TARGET");
+    gX_GUI_Template_TitleGX_SetView(savedView);
+    gui.style = savedStyle;
+    settings = savedSettings;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.refresh = savedRefresh;
+    gui.focusEnabled = savedFocusEnabled;
+    gui.nativeKeyboardAllowed = savedNativeKeyboard;
+    gui.toolsInputCaptured = savedToolsInput;
+    gui.modalCanvasID = savedModalCanvas;
+    gui.transition = savedTransition;
+    input = savedInput;
+    arguments.cartridgeY2K = savedY2K;
+    arguments.cartridgeRay1 = savedRay1;
+    arguments.cartridgeParticle = savedParticle;
+    arguments.consoleShell = savedConsoleShell;
+    maindata.masterIndex = savedScene;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI current audit polish tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -13002,6 +13302,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_SettingsRefresh();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_AuditPolish();
+    errors += gX_Tests_GUI_CurrentAuditPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();

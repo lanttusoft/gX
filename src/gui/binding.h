@@ -34,6 +34,16 @@ extern "C" {
 #include "../common/types.h"
 #include "element/struct.h"
 
+//[ai: idea=GX-I329, reason="one shared title view id vocabulary for titlegx and its navigation callbacks"]
+#define TITLEGX_VIEW_MENU 0
+#define TITLEGX_VIEW_SAVES 1
+#define TITLEGX_VIEW_EXTRAS 2
+#define TITLEGX_VIEW_CREDITS 3
+#define TITLEGX_VIEW_SETTINGS 4
+#define TITLEGX_VIEW_DEMOS 5
+#define TITLEGX_VIEW_CONSOLE 6
+#define TITLEGX_VIEW_HELP 7
+
 //opencode: simplified click binding — the ONLY reliable way to handle clicks.
 //Multiple data modules on one element are broken (data[1+] never fires).
 //Use gX_GUI_OnClick for all click interactions. It creates a single data

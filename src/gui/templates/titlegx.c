@@ -55,18 +55,7 @@
 //opencode: F3 — MENU_X retired: the column is anchor-centered now
 //   (was x = (8 - 3.4) / 2 = 2.3; RectAnchored CENTER derives it).
 #define TITLEGX_MENU_W  3.4f
-#define TITLEGX_VIEW_MENU  0
-#define TITLEGX_VIEW_SAVES 1
-//opencode: v0.6.5 — EXTRAS (in-app tools) + CREDITS sub-views.
-#define TITLEGX_VIEW_EXTRAS 2
-#define TITLEGX_VIEW_CREDITS 3
-#define TITLEGX_VIEW_SETTINGS 4
-//ai: title demos hub view for the Battle and renderer showcase routes.
-#define TITLEGX_VIEW_DEMOS 5
-//ai: gX-240 console shell boot view.
-#define TITLEGX_VIEW_CONSOLE 6
-//ai: newcomer quick-start view reached from the footer HELP link.
-#define TITLEGX_VIEW_HELP 7
+//[ai: idea=GX-I329, reason="title view ids moved to binding.h so navigation callbacks and the template share one vocabulary"]
 
 static gX_I32 titleView = TITLEGX_VIEW_MENU;
 static gX_I1 s_consoleBootApplied = 0;
@@ -678,19 +667,26 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
             //opencode: two-column tool grid (up to ten cards) — wavetable,
             //   textwriter and physics editors join; the old single column
             //   ran out of panel height at eight.
-            struct { const gX_I8 *label; gX_I32 col; gX_I32 row; gX_I32 which; } tools[12] = {
-                { "GUI EDITOR", 0, 0, 0 },
-                { "THEME EDITOR", 1, 0, 1 },
-                { "THEME LAB", 0, 1, 2 },
-                { "GFX EDITOR", 1, 1, 3 },
-                { "MATERIAL LAB", 0, 2, 4 },
-                { "SHADER LAB", 1, 2, 5 },
-                { "WAVETABLE EDITOR", 0, 3, 6 },
-                { "TEXTWRITER EDITOR", 1, 3, 7 },
-                { "PHYSICS EDITOR", 0, 4, 8 },
-                { "RAIL EDITOR", 1, 4, 9 },
-                { "BACKGROUND EDITOR", 0, 5, 10 },
-                { "SKY EDITOR", 1, 5, 11 },  //opencode: 12th slot — grid full
+            //[ai: idea=GX-I329, reason="tool cards carry their callbacks beside label and grid metadata"]
+            struct {
+                const gX_I8 *label;
+                gX_I32 col;
+                gX_I32 row;
+                gX_I32 which;
+                gX_GUI_ClickCallback onClick;
+            } tools[12] = {
+                { "GUI EDITOR", 0, 0, 0, gX_Widget_OnClick_OpenEditor },
+                { "THEME EDITOR", 1, 0, 1, gX_Widget_OnClick_OpenTheme },
+                { "THEME LAB", 0, 1, 2, gX_Widget_OnClick_OpenThemLab },
+                { "GFX EDITOR", 1, 1, 3, gX_Widget_OnClick_OpenGfx },
+                { "MATERIAL LAB", 0, 2, 4, gX_Widget_OnClick_OpenMaterials },
+                { "SHADER LAB", 1, 2, 5, gX_Widget_OnClick_OpenShaderLab },
+                { "WAVETABLE EDITOR", 0, 3, 6, gX_Widget_OnClick_OpenWavetable },
+                { "TEXTWRITER EDITOR", 1, 3, 7, gX_Widget_OnClick_OpenTextwriter },
+                { "PHYSICS EDITOR", 0, 4, 8, gX_Widget_OnClick_OpenPhysics },
+                { "RAIL EDITOR", 1, 4, 9, gX_Widget_OnClick_OpenRail },
+                { "BACKGROUND EDITOR", 0, 5, 10, gX_Widget_OnClick_OpenBackground },
+                { "SKY EDITOR", 1, 5, 11, gX_Widget_OnClick_OpenSky },
             };
             for (gX_I32 ti = 0; ti < 12; ti++) {
                 gX_F32 tx = (tools[ti].col == 0) ? 1.25f : 4.15f;
@@ -709,18 +705,7 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                         if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.title2.saveSlotText; }
                     gX_GUI_Builder_Text_End(&b);
                     if (gX_Tools_ToolAvailable(tools[ti].which)) {
-                        if (tools[ti].which == 0) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenEditor, 0);
-                        else if (tools[ti].which == 1) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTheme, 0);
-                        else if (tools[ti].which == 2) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenThemLab, 0);
-                        else if (tools[ti].which == 3) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenGfx, 0);
-                        else if (tools[ti].which == 4) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenMaterials, 0);
-                        else if (tools[ti].which == 5) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenShaderLab, 0);
-                        else if (tools[ti].which == 6) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenWavetable, 0);
-                        else if (tools[ti].which == 7) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTextwriter, 0);
-                        else if (tools[ti].which == 8) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenPhysics, 0);
-                        else if (tools[ti].which == 9) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenRail, 0);
-                        else if (tools[ti].which == 10) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenBackground, 0);
-                        else gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenSky, 0);
+                        gX_GUI_OnClick(b.currentElement, tools[ti].onClick, 0);
                     } else {
                         b.currentElement->state.DISABLED = 1;
                     }

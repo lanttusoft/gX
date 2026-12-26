@@ -89,6 +89,10 @@ fresh external buffer after same-frame input and Enter, and slider/list
 keyboard navigation staying inert for edit-locked, inactive, disabled or
 unadmitted focus (GX-I328).
 <!-- [ai: idea=GX-I328, reason="document LL-07/LL-08/LL-10 tests"] -->
+Headless `GUI current audit polish tests` cover GuiEditor's opaque paired
+`surfaceSunken` sidebars (R7), every title view callback destination and
+focus-first order, and extras tool-card callback metadata (R10/T18, GX-I329).
+<!-- [ai: idea=GX-I329, reason="document R7/R10 current-state audit tests"] -->
 
 ## Snapshot and theme round-trips
 
