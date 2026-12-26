@@ -2078,6 +2078,8 @@ static gX_I32 gX_Tests_GUI_TextLayout(gX_I0)
 //   module-internal but exposed (not static) for unit tests.
 extern gX_I0 gX_GUI_Element_TextInput_InsertChar(gX_GUI_Element_TextInput *ti, gX_I8 c);
 extern gX_I0 gX_GUI_Element_TextInput_SyncExternalBuffer(gX_GUI_Element_TextInput *ti);
+extern gX_I0 gX_GUI_Element_Update_TextInputs(gX_GUI_Element *element,
+    gX_GUI_Canvas *canvas);
 
 static gX_I0 gX_Test_TI_Init(gX_GUI_Element_TextInput *ti) {
     memset(ti, 0, sizeof(*ti));
@@ -8958,6 +8960,316 @@ static gX_I32 gX_Tests_GUI_LowLevelHighs(gX_I0)
     return errors;
 }
 
+static gX_I8 s_lowMediumCommitSeen[64];
+static gX_I32 s_lowMediumCommitCalls = 0;
+
+static gX_I0 gX_Test_LowMediumCommit(gX_I0 *userData) {
+    const gX_I8 *external = (const gX_I8*)userData;
+    s_lowMediumCommitCalls++;
+    snprintf((char*)s_lowMediumCommitSeen, sizeof(s_lowMediumCommitSeen),
+        "%s", external ? (const char*)external : "");
+}
+
+//[ai: idea=GX-I328, reason="headless regressions for UTF-8 previous-codepoint edits, commit external-buffer sync and inactive/unadmitted focus navigation"]
+static gX_I32 gX_Tests_GUI_LowLevelMediums(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_I1 savedNativeTextAllowed = gui.nativeTextAllowed;
+    gX_I1 savedNativeTextConsumed = gui.nativeTextConsumed;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedRestoreCanvas = gui.focusRestoreCanvasID;
+    gX_I32 savedRestoreElement = gui.focusRestoreElementID;
+    gX_I1 savedFocusFirst = gui.focusFirstPending;
+    gX_I1 savedRefresh = gui.refresh;
+    gX_I1 savedFocusEnabled = gui.focusEnabled;
+    gX_I1 savedNativeKeyboard = gui.nativeKeyboardAllowed;
+    gX_I1 savedToolsInput = gui.toolsInputCaptured;
+    gX_I32 savedModalCanvas = gui.modalCanvasID;
+
+    {
+        gX_GUI_Canvas canvas = {0};
+        canvas.state.doNotLoadBuffer = 1;
+        if (gX_GUI_Canvas_Load(&canvas) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI LOW LEVEL MEDIUM FAIL: text input canvas setup");
+            errors++;
+        } else {
+            canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gX_I8 field[64] = "old";
+            gX_GUI_Builder builder = gX_GUI_Builder_New(&canvas,
+                "LowMediumTI", "low-level medium text input", 0);
+            gX_GUI_Builder_Widget_TextInput(&builder, 0.5f, 0.5f,
+                3.0f, 0.5f, "ti", field, (gX_U32)sizeof(field), 32,
+                "ph", false, gX_Test_LowMediumCommit, field);
+            gX_GUI_Builder_Free(&builder);
+            if (canvas.elements.amount < 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI LOW LEVEL MEDIUM FAIL: text input element missing");
+                errors++;
+            } else {
+                gX_GUI_Element *el =
+                    &((gX_GUI_Element*)canvas.elements.data)[0];
+                gX_GUI_Element_TextInput *ti =
+                    gX_GUI_Element_TextInput_Get(el, 0);
+                if (!ti) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI LOW LEVEL MEDIUM FAIL: text input module missing");
+                    errors++;
+                } else {
+                    el->state.FOCUSED = true;
+                    gui.nativeTextAllowed = true;
+                    gui.transition = (gX_GUI_Canvas_Transition){0};
+                    input = (gX_Input){0};
+                    s_lowMediumCommitCalls = 0;
+                    s_lowMediumCommitSeen[0] = '\0';
+                    input.keyboard.charQueue[0] = '!';
+                    input.keyboard.charQueueTail = 1;
+                    input.keyboard.charQueueCount = 1;
+                    input.keyboard.keys[gX_KEY_ENTER].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (s_lowMediumCommitCalls != 1
+                        || strcmp((const char*)s_lowMediumCommitSeen,
+                            "old!") != 0
+                        || strcmp((const char*)ti->text, "old!") != 0
+                        || strcmp((const char*)field, "old!") != 0
+                        || !ti->committed) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: commit sync seen='%s' field='%s' text='%s' calls=%d",
+                            s_lowMediumCommitSeen, field, ti->text,
+                            (gX_I32)s_lowMediumCommitCalls);
+                        errors++;
+                    }
+                    gX_GUI_Element_TextInput_SetText(ti,
+                        "a\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80" "b");
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (ti->cursorPos != 10) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: Left across ASCII cursor=%u",
+                            ti->cursorPos);
+                        errors++;
+                    }
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (ti->cursorPos != 6) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: Left across 4-byte cursor=%u",
+                            ti->cursorPos);
+                        errors++;
+                    }
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_BACKSPACE].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (strcmp((const char*)ti->text,
+                            "a\xc3\xa9\xf0\x9f\x98\x80" "b") != 0
+                        || ti->length != 8 || ti->cursorPos != 3) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: Backspace 3-byte text='%s' len=%u cursor=%u",
+                            ti->text, ti->length, ti->cursorPos);
+                        errors++;
+                    }
+                    gX_GUI_Element_TextInput_Undo(ti);
+                    if (strcmp((const char*)ti->text,
+                            "a\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80" "b") != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: UTF-8 undo text='%s'",
+                            ti->text);
+                        errors++;
+                    }
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (ti->cursorPos != 3) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: Left across 3-byte cursor=%u",
+                            ti->cursorPos);
+                        errors++;
+                    }
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+                    gX_GUI_Element_Update_TextInputs(el, &canvas);
+                    if (ti->cursorPos != 1) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: Left across 2-byte cursor=%u",
+                            ti->cursorPos);
+                        errors++;
+                    }
+                }
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+        }
+    }
+
+    {
+        gX_F32 sliderValue = 5.0f;
+        gX_Heap_Zero(&gui.canvases);
+        gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+        gX_Heap_SetMax(&gui.canvases, 2);
+        gX_Heap_SetAmount(&gui.canvases, 0);
+        if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0
+            || gX_GUI_Add_Canvas() != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI LOW LEVEL MEDIUM FAIL: focus canvas setup");
+            errors++;
+        } else {
+            gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+            gX_GUI_Canvas *c0 = &canvases[0];
+            gX_GUI_Canvas *c1 = &canvases[1];
+            gX_GUI_Builder builder;
+            gX_GUI_Element *slider;
+            c0->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            builder = gX_GUI_Builder_New(c0, "TestSlider",
+                "test slider", 0);
+            gX_GUI_Builder_Widget_Slider(&builder, 0.5f, 0.5f, 2.0f, 0.4f,
+                "val", &sliderValue, 0.0f, 10.0f);
+            gX_GUI_Builder_Free(&builder);
+            slider = c0->elements.amount > 0
+                ? &((gX_GUI_Element*)c0->elements.data)[0] : NULL;
+            gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+            gX_Test_ScrollSel = 0;
+            gX_Test_ScrollOff = 0;
+            if (!slider || gX_Test_BuildScrollList(1) != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI LOW LEVEL MEDIUM FAIL: focus widgets missing");
+                errors++;
+            } else {
+                gX_GUI_Element *row = gX_Test_FindTextElement(c1,
+                    (const gX_I8*)"alpha", false);
+                gX_I32 rowSlot = row
+                    ? (gX_I32)(row - (gX_GUI_Element*)c1->elements.data) : -1;
+                slider->visible = 1;
+                input = (gX_Input){0};
+                input.mouse.coord = (gX_F32v2){-100.0f, -100.0f};
+                gui.focusEnabled = true;
+                gui.nativeKeyboardAllowed = true;
+                gui.toolsInputCaptured = false;
+                gui.modalCanvasID = -1;
+                gui.transition = (gX_GUI_Canvas_Transition){0};
+                gui.focusRestoreCanvasID = -1;
+                gui.focusRestoreElementID = -1;
+                gui.focusFirstPending = false;
+                gui.focusCanvasID = -1;
+                gui.focusElementID = -1;
+                if (rowSlot < 0 || !gX_GUI_Focus_Set(0, 0)
+                    || !gX_GUI_Focus_Set(1, rowSlot)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI LOW LEVEL MEDIUM FAIL: focus setup (%d)", rowSlot);
+                    errors++;
+                } else {
+                    if (!gX_GUI_Focus_Set(0, 0)) errors++;
+                    c0->editLock = true;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_LEFT].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (fabsf(sliderValue - 5.0f) > 0.001f) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: edit-locked slider adjusted to %f",
+                            (double)sliderValue);
+                        errors++;
+                    }
+                    c0->editLock = false;
+                    if (!gX_GUI_Focus_Set(0, 0)) errors++;
+                    gui.canvases.meta[0].UPDATE = false;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_PAGE_UP].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (fabsf(sliderValue - 5.0f) > 0.001f) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: inactive-canvas slider adjusted to %f",
+                            (double)sliderValue);
+                        errors++;
+                    }
+                    gui.canvases.meta[0].UPDATE = true;
+                    if (!gX_GUI_Focus_Set(0, 0)) errors++;
+                    slider->state.DISABLED = true;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_RIGHT].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (fabsf(sliderValue - 5.0f) > 0.001f) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: disabled slider adjusted to %f",
+                            (double)sliderValue);
+                        errors++;
+                    }
+                    slider->state.DISABLED = false;
+                    if (!gX_GUI_Focus_Set(1, rowSlot)) errors++;
+                    c1->editLock = true;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_DOWN].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (gX_Test_ScrollSel != 0 || gX_Test_ScrollOff != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: edit-locked list moved sel=%d off=%d",
+                            gX_Test_ScrollSel, gX_Test_ScrollOff);
+                        errors++;
+                    }
+                    c1->editLock = false;
+                    if (!gX_GUI_Focus_Set(1, rowSlot)) errors++;
+                    gui.canvases.meta[1].UPDATE = false;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_PAGE_DOWN].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (gX_Test_ScrollSel != 0 || gX_Test_ScrollOff != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: inactive-canvas list moved sel=%d off=%d",
+                            gX_Test_ScrollSel, gX_Test_ScrollOff);
+                        errors++;
+                    }
+                    gui.canvases.meta[1].UPDATE = true;
+                    if (!gX_GUI_Focus_Set(1, rowSlot)) errors++;
+                    row = gX_Test_FindTextElement(c1,
+                        (const gX_I8*)"alpha", false);
+                    if (row) row->state.DISABLED = true;
+                    input = (gX_Input){0};
+                    input.keyboard.keys[gX_KEY_DOWN].state.PRESSED = true;
+                    gX_GUI_Test_KeyboardFocusUpdate();
+                    if (gX_Test_ScrollSel != 0 || gX_Test_ScrollOff != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "GUI LOW LEVEL MEDIUM FAIL: disabled row list moved sel=%d off=%d",
+                            gX_Test_ScrollSel, gX_Test_ScrollOff);
+                        errors++;
+                    }
+                    if (row) row->state.DISABLED = false;
+                }
+            }
+            gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+            for (gX_I32 i = 0; i < 2; i++)
+                gX_GUI_Canvas_Unload(&canvases[i]);
+            gX_Heap_DeInit(&gui.canvases);
+        }
+    }
+
+    gX_Test_ScrollSel = 0;
+    gX_Test_ScrollOff = 0;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.focusRestoreCanvasID = savedRestoreCanvas;
+    gui.focusRestoreElementID = savedRestoreElement;
+    gui.focusFirstPending = savedFocusFirst;
+    gui.refresh = savedRefresh;
+    gui.focusEnabled = savedFocusEnabled;
+    gui.nativeKeyboardAllowed = savedNativeKeyboard;
+    gui.toolsInputCaptured = savedToolsInput;
+    gui.modalCanvasID = savedModalCanvas;
+    gui.transition = savedTransition;
+    gui.nativeTextAllowed = savedNativeTextAllowed;
+    gui.nativeTextConsumed = savedNativeTextConsumed;
+    input = savedInput;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI low-level Medium tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I324, reason="headless Settings refresh regressions: header/level alignment, override subtitle, cards and Basic info card, binding card"]
 static gX_I32 gX_Tests_GUI_SettingsRefresh(gX_I0)
 {
@@ -12686,6 +12998,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_RegistryHardening();
     errors += gX_Tests_GUI_GuiTesterWitness();
     errors += gX_Tests_GUI_LowLevelHighs();
+    errors += gX_Tests_GUI_LowLevelMediums();
     errors += gX_Tests_GUI_SettingsRefresh();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_AuditPolish();

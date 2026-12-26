@@ -180,13 +180,12 @@ static gX_U32 gX_TI_SeqLenAt(const gX_I8 *s, gX_U32 i, gX_U32 len) {
 
 //opencode: byte index of the start of the UTF-8 sequence whose last byte is at
 //   pos-1 (the character just before the cursor).
+//[ai: idea=GX-I328, reason="skip continuation bytes to the lead index so Left and Backspace never split a codepoint"]
 static gX_U32 gX_TI_PrevSeqStart(const gX_I8 *s, gX_U32 pos) {
     if (pos == 0) return 0;
     gX_U32 i = pos;
-    gX_U32 back = 0;
-    while (back < 3 && i > 0 && ((gX_U8)s[i - 1] & 0xC0) == 0x80) { i--; back++; }
-    if (i == pos) return pos - 1; // single byte (ASCII or stray lead)
-    return i; // lead byte index
+    while (i > 0 && ((gX_U8)s[i - 1] & 0xC0) == 0x80) i--;
+    return i > 0 ? i - 1 : 0;
 }
 
 //=============================================================================
@@ -525,14 +524,14 @@ static gX_I0 gX_GUI_Element_TextInput_Update(gX_GUI_Element_TextInput *ti,
         if (ctrl) gX_GUI_Element_TextInput_DeleteWordRight(ti);
         else gX_TI_Delete(ti);
     }
+    //[ai: idea=GX-I328, reason="sync the external buffer before Enter so the commit callback sees same-frame edits"]
+    //opencode: sync to external buffer every frame (cheap, keeps caller fresh)
+    gX_GUI_Element_TextInput_SyncExternalBuffer(ti);
     if (input.keyboard.keys[gX_KEY_ENTER].state.PRESSED ||
         input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED) {
         ti->committed = true;
         if (ti->onCommit) ti->onCommit(ti->onCommitUserData);
     }
-
-    //opencode: sync to external buffer every frame (cheap, keeps caller fresh)
-    gX_GUI_Element_TextInput_SyncExternalBuffer(ti);
 }
 
 //opencode: sync module text into the caller's external buffer, bounded by the

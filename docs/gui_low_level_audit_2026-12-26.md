@@ -15,9 +15,15 @@ scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
 ScrollableList construction when element allocation fails. Low LL-15 is fixed
 on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
 tolerance-aware three-row ScrollableList sizing plus headless and live tests.
-Medium LL-05–LL-13 and Low LL-14 remain open in the GX-I325 queue.
+Medium LL-05–LL-13 and Low LL-14 remain open in the GX-I325 queue except
+LL-07, LL-08 and LL-10, which are fixed on stacked branch
+`fix/gui-low-level-mediums` (GX-I328, pending publish): UTF-8 backward
+navigation returns the lead-byte index, commit callbacks run after
+external-buffer sync, and slider/list key navigation revalidates canvas
+activity plus focus admission.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
+<!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -108,7 +114,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Map a 25% track point through `ToScreenPoint`, press it and
   assert 25% under rotation and nonuniform scaling.
 
-### LL-07 — UTF-8 backward navigation can split codepoints
+### LL-07 — UTF-8 backward navigation can split codepoints (fixed GX-I328)
 
 - **Evidence:** `src/gui/element/textinput.c:183–189,374–387,489–493`
 - **Mechanism:** `PrevSeqStart` skips continuation bytes but returns the
@@ -118,7 +124,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Left, Backspace and undo over two-, three- and four-byte
   characters embedded between ASCII characters.
 
-### LL-08 — Commit callback observes stale external text
+### LL-08 — Commit callback observes stale external text (fixed GX-I328)
 
 - **Evidence:** `src/gui/element/textinput.c:510–535`;
   `src/main_tests.c:8739–8748`
@@ -145,7 +151,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Save, change one slider through mouse and keyboard separately,
   press Back and verify the warning; unchanged widgets must remain clean.
 
-### LL-10 — Focused slider/list navigation bypasses admission
+### LL-10 — Focused slider/list navigation bypasses admission (fixed GX-I328)
 
 - **Evidence:** `src/gui/update.c:622–623,650–684,693–696`;
   `src/gui/builder_widgets.c:1289–1297`

@@ -657,7 +657,10 @@ static gX_I0 gX_GUI_Update_KeyboardFocus(gX_I0) {
                 (focusedElement->type == gX_GUI_ELEMENT_TYPE_TEXTINPUT);
         }
     }
-    if (focusedElement && focusedElement->type == gX_GUI_ELEMENT_TYPE_SLIDER) {
+    //[ai: idea=GX-I328, reason="keyboard and pad slider adjustment requires an active, admitted focus"]
+    if (focusedElement && focusedElement->type == gX_GUI_ELEMENT_TYPE_SLIDER
+        && gX_GUI_Focus_Admitted(gui.focusCanvasID, gui.focusElementID)
+        && gui.canvases.meta[gui.focusCanvasID].UPDATE) {
         if (keyLeft || dpadLeft) {
             gX_I1 coarse = shiftDown;
             if (gX_GUI_Focus_AdjustSlider(focusedElement, -1, coarse))

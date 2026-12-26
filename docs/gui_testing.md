@@ -83,6 +83,12 @@ pixel-visible 2D spinner, ShaderLab's aligned lower-row columns and
 EscapeMenu's centered hint; headless `GUI audit polish tests` cover the same
 geometry and centering flags (GX-I327).
 <!-- [ai: idea=GX-I327, reason="document template audit polish tests and interaction row"] -->
+Headless `GUI low-level Medium tests` cover UTF-8 backward navigation and
+backspace/undo across 2/3/4-byte characters, commit callbacks observing a
+fresh external buffer after same-frame input and Enter, and slider/list
+keyboard navigation staying inert for edit-locked, inactive, disabled or
+unadmitted focus (GX-I328).
+<!-- [ai: idea=GX-I328, reason="document LL-07/LL-08/LL-10 tests"] -->
 
 ## Snapshot and theme round-trips
 

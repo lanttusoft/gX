@@ -340,11 +340,14 @@ live `gui_interaction_check` rows) for every invariant they claim.
 4. **Ownership/navigation:** unify gallery close/return-focus paths (R6/T12)
    and title view/callback metadata (R10/T18).
 5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
-   branch `fix/gui-low-level-highs` (GX-I326, pending publish) and Low LL-15 is
-   fixed on `fix/gui-audit-polish` (GX-I327, pending publish); Medium LL-05–LL-13
-   and Low LL-14 remain open and each needs its focused test.
+   branch `fix/gui-low-level-highs` (GX-I326, pending publish), Low LL-15 is
+   fixed on `fix/gui-audit-polish` (GX-I327, pending publish), and Medium
+   LL-07/LL-08/LL-10 are fixed on `fix/gui-low-level-mediums` (GX-I328, pending
+   publish); Medium LL-05/LL-06/LL-09/LL-11/LL-12/LL-13 and Low LL-14 remain
+   open and each needs its focused test.
 <!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I327, reason="record R1/R3/R4/R8/R9 and LL-15 remediation in canon gaps"] -->
+<!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

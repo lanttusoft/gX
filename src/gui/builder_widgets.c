@@ -1310,6 +1310,9 @@ gX_I1 gX_GUI_ScrollList_HandleNavKeys(gX_I1 up, gX_I1 down, gX_I1 pgup,
     if (!up && !down && !pgup && !pgdn && !home && !end) return false;
     if (gui.focusCanvasID < 0 || gui.focusElementID < 0) return false;
     if ((gX_U32)gui.focusCanvasID >= gui.canvases.amount) return false;
+    //[ai: idea=GX-I328, reason="list navigation only mutates an active, admitted focused row"]
+    if (!gX_GUI_Focus_Admitted(gui.focusCanvasID, gui.focusElementID)
+        || !gui.canvases.meta[gui.focusCanvasID].UPDATE) return false;
     canvas = &((gX_GUI_Canvas*)gui.canvases.data)[gui.focusCanvasID];
     if (!canvas || (gX_U32)gui.focusElementID >= canvas->elements.amount) return false;
     fe = &((gX_GUI_Element*)canvas->elements.data)[gui.focusElementID];
