@@ -330,6 +330,11 @@ EscapeMenu action/hint padding and verifies Settings binding labels do not
 overlap their key buttons; headless `GUI typography/token tests` cover the
 shared slider scale/surface tokens, overlay heading/close/hint hierarchy,
 binding labels, dialog/message/ThemLab token colors and the help demo copy.
+The `visual-polish` row checks centered MaterialsLab/ShaderLab card grids
+and stable caption strips, TitleGX footer separation/alignment, and
+DebugDisplay label/value column alignment; headless `GUI visual polish tests`
+cover the same geometry and token propagation, including the unshadowed
+version caption. <!-- [ai: idea=GX-I318, reason="document visual polish tests and interaction row"] -->
 
 Canvas builds also emit the element map (`GUITRACE: canvas-build ...` plus
 one `GUITRACE: element ...` line per live element with name, text, rect, and

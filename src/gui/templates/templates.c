@@ -614,11 +614,12 @@ gX_I0 gX_GUI_Template_DebugDisplay(gX_I32 canvasindex) {
 
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_Rect(&b, 8, 8, 280, 132);
-        gX_GUI_Builder_Color(&b, 20, 20, 20, 180);
+        //[ai: idea=GX-I318, reason="telemetry panel uses the shared overlay surface token"]
+        gX_GUI_Builder_ColorV(&b, gui.style.shared.panelDark);
     gX_GUI_Builder_Element_End(&b);
 
-    gX_I8 row[4][128];
-    const gX_I8 *rows[5];
+    gX_I8 value[4][128];
+    const gX_I8 *labels[5];
     gX_I32 fps = gX_GUI_DebugDisplay_FPS();
 
     gX_GUI_Builder_Element_Begin(&b);
@@ -627,31 +628,41 @@ gX_I0 gX_GUI_Template_DebugDisplay(gX_I32 canvasindex) {
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "debug display");
-            gX_GUI_Builder_Text_Color(&b, (gX_Color){255, 255, 255, 255});
+            gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnOverlay);
             //opencode: rows are 18-20px tall — the 32px default clipped every
             //   label into the next row (layout pass); widget scale fits.
             if (b.curText) { b.curText->fontSize = gui.style.smallSize * grid_text_scale(&b); b.curText->autoShrink = true; }
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
 
-    snprintf(row[0], sizeof(row[0]), "fps %d", fps);
-    snprintf(row[1], sizeof(row[1]), "scene %s", gX_Scenes_String(maindata.masterIndex));
-    snprintf(row[2], sizeof(row[2]), "screen %ux%u", maindata.screenWidth, maindata.screenHeight);
-    snprintf(row[3], sizeof(row[3]), "canvases %u", gui.canvases.amount);
-    rows[0] = row[0];
-    rows[1] = row[1];
-    rows[2] = row[2];
-    rows[3] = row[3];
-    rows[4] = NULL;
+    snprintf(value[0], sizeof(value[0]), "%d", fps);
+    snprintf(value[1], sizeof(value[1]), "%s", gX_Scenes_String(maindata.masterIndex));
+    snprintf(value[2], sizeof(value[2]), "%ux%u", maindata.screenWidth, maindata.screenHeight);
+    snprintf(value[3], sizeof(value[3]), "%u", gui.canvases.amount);
+    labels[0] = (const gX_I8 *)"fps";
+    labels[1] = (const gX_I8 *)"scene";
+    labels[2] = (const gX_I8 *)"screen";
+    labels[3] = (const gX_I8 *)"canvases";
+    labels[4] = NULL;
 
-    for (gX_I32 i = 0; rows[i]; i++) {
+    for (gX_I32 i = 0; labels[i]; i++) {
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_Rect(&b, 16, 40 + (gX_F32)i * 22.0f, 260, 18);
+            gX_GUI_Builder_Rect(&b, 16, 40 + (gX_F32)i * 22.0f, 84, 18);
             gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
             b.currentElement->stateRendering.RECT_NO_DRAW = true;
             gX_GUI_Builder_Text_Begin(&b);
-                gX_GUI_Builder_Text_Set(&b, rows[i]);
-                gX_GUI_Builder_Text_Color(&b, (gX_Color){200, 200, 220, 220});
+                gX_GUI_Builder_Text_Set(&b, labels[i]);
+                gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
+                if (b.curText) { b.curText->fontSize = gui.style.smallSize * grid_text_scale(&b); b.curText->autoShrink = true; }
+            gX_GUI_Builder_Text_End(&b);
+        gX_GUI_Builder_Element_End(&b);
+        gX_GUI_Builder_Element_Begin(&b);
+            gX_GUI_Builder_Rect(&b, 108, 40 + (gX_F32)i * 22.0f, 164, 18);
+            gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
+            b.currentElement->stateRendering.RECT_NO_DRAW = true;
+            gX_GUI_Builder_Text_Begin(&b);
+                gX_GUI_Builder_Text_Set(&b, value[i]);
+                gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnOverlay);
                 if (b.curText) { b.curText->fontSize = gui.style.smallSize * grid_text_scale(&b); b.curText->autoShrink = true; }
             gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Element_End(&b);

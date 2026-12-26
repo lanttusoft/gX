@@ -30,8 +30,7 @@
 #include "../binding.h"
 #include "../style.h"
 
-//opencode: material card — one shader-driven surface plus a readable material
-//   name and response cue, keeping the lab useful as a pixel-test fixture.
+//[ai: idea=GX-I318, reason="cards move their captions onto a stable dark strip so text stays legible over bright samples"]
 static gX_I0 gX_GUI_Template_MaterialsLab_Card(gX_GUI_Builder *b,
     gX_F32 gridX, gX_F32 gridY, const gX_I8 *name, const gX_I8 *cue,
     gX_Color color, gX_F32 mode, gX_F32 roughness) {
@@ -49,14 +48,18 @@ static gX_I0 gX_GUI_Template_MaterialsLab_Card(gX_GUI_Builder *b,
                 gui.style.blueprint.accentColor.b / 255.0f, 1.0f});
             gX_GUI_Builder_Shader_Uniform(b, 2, (gX_F32v4){roughness, 0.0f, 0.0f, 0.0f});
         gX_GUI_Builder_Shader_End(b);
+    gX_GUI_Builder_Element_End(b);
+    gX_GUI_Builder_Element_Begin(b);
+        gX_GUI_Builder_RectGrid(b, gridX, gridY + 1.55f, 2.0f, 0.60f);
+        gX_GUI_Builder_ColorV(b, gui.style.a11y.surfaceSunken);
         gX_GUI_Builder_Text_Begin(b);
             gX_GUI_Builder_Text_Set(b, name);
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             b->currentElement->stateRendering.TEXT_CENTER_Y = true;
             if (b->curText) {
-                b->curText->fontSize = 17;
-                b->curText->color = gui.style.a11y.textOnCanvas;
-                b->curText->offset.y = -28.0f;
+                b->curText->fontSize = 14;
+                b->curText->color = gui.style.a11y.textOnSunken;
+                b->curText->offset.y = -7.0f;
             }
         gX_GUI_Builder_Text_End(b);
         gX_GUI_Builder_Text_Begin(b);
@@ -64,9 +67,9 @@ static gX_I0 gX_GUI_Template_MaterialsLab_Card(gX_GUI_Builder *b,
             b->currentElement->stateRendering.TEXT_CENTER_X = true;
             b->currentElement->stateRendering.TEXT_CENTER_Y = true;
             if (b->curText) {
-                b->curText->fontSize = 11;
-                b->curText->color = gui.style.a11y.textOnCanvas;
-                b->curText->offset.y = 37.0f;
+                b->curText->fontSize = 10;
+                b->curText->color = gui.style.a11y.textOnSunken;
+                b->curText->offset.y = 8.0f;
             }
         gX_GUI_Builder_Text_End(b);
     gX_GUI_Builder_Element_End(b);
@@ -111,7 +114,7 @@ gX_I0 gX_GUI_Template_MaterialsLab(gX_I32 canvasindex) {
     gX_GUI_Builder_Element_End(&b);
 
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 0.45f, 0.84f, 7.1f, 0.38f);
+        gX_GUI_Builder_RectGrid(&b, 0.80f, 0.84f, 6.4f, 0.38f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "Five surface responses: diffuse, grain, sheen, refraction, metal.");
@@ -127,14 +130,14 @@ gX_I0 gX_GUI_Template_MaterialsLab(gX_I32 canvasindex) {
         gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
     gX_GUI_Builder_Element_End(&b);
 
-    gX_GUI_Template_Lab_Shadow(&b, 0.35f, 1.45f);
-    gX_GUI_Template_MaterialsLab_Card(&b, 0.35f, 1.45f, "FLAT", "diffuse / no specular",
+    gX_GUI_Template_Lab_Shadow(&b, 0.80f, 1.45f);
+    gX_GUI_Template_MaterialsLab_Card(&b, 0.80f, 1.45f, "FLAT", "diffuse / no specular",
         (gX_Color){44, 83, 126, 255}, 0.0f, 1.0f);
-    gX_GUI_Template_Lab_Shadow(&b, 2.55f, 1.45f);
-    gX_GUI_Template_MaterialsLab_Card(&b, 2.55f, 1.45f, "CHALK", "grain / soft edge",
+    gX_GUI_Template_Lab_Shadow(&b, 3.00f, 1.45f);
+    gX_GUI_Template_MaterialsLab_Card(&b, 3.00f, 1.45f, "CHALK", "grain / soft edge",
         (gX_Color){119, 93, 132, 255}, 1.0f, 0.92f);
-    gX_GUI_Template_Lab_Shadow(&b, 4.75f, 1.45f);
-    gX_GUI_Template_MaterialsLab_Card(&b, 4.75f, 1.45f, "PLASTIC", "clean / broad sheen",
+    gX_GUI_Template_Lab_Shadow(&b, 5.20f, 1.45f);
+    gX_GUI_Template_MaterialsLab_Card(&b, 5.20f, 1.45f, "PLASTIC", "clean / broad sheen",
         (gX_Color){34, 111, 174, 255}, 2.0f, 0.34f);
     gX_GUI_Template_Lab_Shadow(&b, 1.45f, 4.05f);
     gX_GUI_Template_MaterialsLab_Card(&b, 1.45f, 4.05f, "GLASS", "clear / sharp sheen",
@@ -144,7 +147,7 @@ gX_I0 gX_GUI_Template_MaterialsLab(gX_I32 canvasindex) {
         (gX_Color){126, 135, 143, 255}, 4.0f, 0.27f);
 
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, 0.7f, 6.72f, 6.6f, 0.35f);
+        gX_GUI_Builder_RectGrid(&b, 0.80f, 6.72f, 6.4f, 0.35f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         gX_GUI_Builder_Text_Begin(&b);
             gX_GUI_Builder_Text_Set(&b, "Material = lighting response, not a new widget type");

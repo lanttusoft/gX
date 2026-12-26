@@ -8341,6 +8341,153 @@ static gX_I32 gX_Tests_GUI_TypographyTokens(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I318, reason="headless regressions for lab caption strips/card balance, title footer spacing and telemetry columns"]
+static gX_I32 gX_Tests_GUI_VisualPolish(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedView = gX_GUI_Template_TitleGX_GetView();
+    gX_I32 savedScene = maindata.masterIndex;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI VISUAL POLISH FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        gX_Color tokenSunken = {21, 32, 43, 255};
+        gX_Color tokenOnSunken = {54, 65, 76, 255};
+        gX_Color tokenPanelDark = {22, 44, 66, 200};
+        gX_Color tokenOnOverlay = {110, 120, 130, 255};
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        maindata.masterIndex = gX_SCENE_TITLE;
+        gui.style.a11y.surfaceSunken = tokenSunken;
+        gui.style.a11y.textOnSunken = tokenOnSunken;
+        gui.style.shared.panelDark = tokenPanelDark;
+        gui.style.a11y.textOnOverlay = tokenOnOverlay;
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_MATERIALSLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *flat =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"FLAT", false);
+            gX_GUI_Element *plastic =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"PLASTIC", false);
+            gX_GUI_Element *glass =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"GLASS", false);
+            gX_GUI_Element *metal =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"METAL", false);
+            gX_GUI_Element *desc = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"Five surface responses", true);
+            gX_GUI_Element_Text *ft = flat
+                ? gX_GUI_Element_Text_Get(flat, 0) : NULL;
+            if (!flat || !plastic || !glass || !metal || !desc || !ft
+                || fabsf(flat->rect.x - 102.4f) > 0.5f
+                || fabsf(plastic->rect.x + plastic->rect.width
+                    - (1024.0f - 102.4f)) > 0.5f
+                || fabsf(glass->rect.x - 185.6f) > 0.5f
+                || fabsf(metal->rect.x + metal->rect.width
+                    - (1024.0f - 185.6f)) > 0.5f
+                || flat->rect.height < 50.0f
+                || !gX_Test_ColorEq(flat->color, tokenSunken)
+                || !gX_Test_ColorEq(ft->color, tokenOnSunken)
+                || fabsf(desc->rect.x - 102.4f) > 0.5f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI VISUAL POLISH FAIL: MaterialsLab balance/caption wrong");
+                errors++;
+            }
+        }
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SHADERLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *frost =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"FROST", false);
+            gX_GUI_Element *lens =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"LENS", false);
+            gX_GUI_Element_Text *ft = frost
+                ? gX_GUI_Element_Text_Get(frost, 0) : NULL;
+            if (!frost || !lens || !ft
+                || fabsf(frost->rect.x - 102.4f) > 0.5f
+                || fabsf(lens->rect.x + lens->rect.width
+                    - (1024.0f - 102.4f)) > 0.5f
+                || !gX_Test_ColorEq(frost->color, tokenSunken)
+                || !gX_Test_ColorEq(ft->color, tokenOnSunken)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI VISUAL POLISH FAIL: ShaderLab balance/caption wrong");
+                errors++;
+            }
+        }
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_DEBUGDISPLAY) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *panel = &((gX_GUI_Element*)canvas->elements.data)[0];
+            gX_GUI_Element *label =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"screen", false);
+            gX_GUI_Element *value =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"1024x768", false);
+            gX_GUI_Element *header =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"debug display", false);
+            if (!label || !value || !header
+                || fabsf(label->rect.x - 16.0f) > 0.5f
+                || fabsf(value->rect.x - 108.0f) > 0.5f
+                || fabsf(label->rect.y - value->rect.y) > 0.5f
+                || !gX_Test_ColorEq(panel->color, tokenPanelDark)
+                || !gX_Test_ColorEq(
+                    gX_GUI_Element_Text_Get(label, 0)->color, tokenOnSunken)
+                || !gX_Test_ColorEq(
+                    gX_GUI_Element_Text_Get(value, 0)->color, tokenOnOverlay)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI VISUAL POLISH FAIL: DebugDisplay alignment/tokens wrong");
+                errors++;
+            }
+        }
+
+        gX_GUI_Template_TitleGX_SetView(0);
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_TITLEGX) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *hint = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"ARROWS SELECT", true);
+            gX_GUI_Element *help =
+                gX_Test_FindTextElement(canvas, (const gX_I8*)"HELP", false);
+            gX_GUI_Element *version = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"gX ENGINE  /  v0.46.0", true);
+            if (!hint || !help || !version
+                || hint->rect.x + hint->rect.width > help->rect.x - 24.0f
+                || fabsf(hint->rect.y - help->rect.y) > 0.5f
+                || fabsf(hint->rect.height - help->rect.height) > 0.5f
+                || !hint->stateRendering.TEXT_CENTER_Y
+                || version->stateRendering.TEXT_SHADOW) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI VISUAL POLISH FAIL: title footer/version wrong");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gui.style = savedStyle;
+    gX_GUI_Template_TitleGX_SetView(savedView);
+    maindata.masterIndex = savedScene;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI visual polish tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -11621,6 +11768,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorSync();
     errors += gX_Tests_GUI_DirectionalParity();
     errors += gX_Tests_GUI_TypographyTokens();
+    errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();

@@ -908,7 +908,6 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                 gX_GUI_Builder_Text_Set(&b, "gX ENGINE  /  v0.46.0 BETA");
                 b.currentElement->stateRendering.TEXT_CENTER_X = true;
                 if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.title2.subtitleText; b.curText->autoShrink = true; }
-                gX_GUI_Builder_Text_Shadow(&b, true);
             gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Element_End(&b);
 
@@ -1094,7 +1093,8 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
             //   footer slot carries the input hint (ESC routes Back through
             //   gX_GUI_Handle_Back, arrows/Enter drive the focus system).
             gX_GUI_Builder_Element_Begin(&b);
-                gX_GUI_Builder_RectGrid(&b, 1.4f, 7.38f, 4.2f, 0.3f);
+                //[ai: idea=GX-I318, reason="footer hint aligns vertically and leaves a clear gap before utility links"]
+                gX_GUI_Builder_RectGrid(&b, 0.75f, 7.34f, 4.45f, 0.28f);
                 gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
                 b.currentElement->stateRendering.RECT_NO_DRAW = true;
                 gX_GUI_Builder_Text_Begin(&b);
@@ -1104,8 +1104,10 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                         "ARROWS SELECT  ENTER CONFIRM  ESC MENU");
                     titlegx_MenuUseTitleFont(&b);
                     b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                    b.currentElement->stateRendering.TEXT_CENTER_Y = true;
                     if (b.curText) {
                         b.curText->fontSize = 10;
+                        b.curText->spacing = 1;
                         b.curText->color = gui.style.title2.footerText;
                     }
                 gX_GUI_Builder_Text_End(&b);

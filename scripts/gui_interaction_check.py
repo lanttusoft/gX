@@ -1058,6 +1058,69 @@ def row_overlay_typography(rows):
         f"clear of {len(buttons)} key buttons")
 
 
+#ai: GX-I318 — lab cards center symmetrically under stable caption strips,
+#  title footer groups separate/align, and telemetry labels/values align.
+def row_visual_polish(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "MATERIALSLAB"}, 90)
+    if code != 0:
+        return False, f"materialslab discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    flat = find_element(elements, "FLAT", canvas=2, clickable=False)
+    plastic = find_element(elements, "PLASTIC", canvas=2, clickable=False)
+    glass = find_element(elements, "GLASS", canvas=2, clickable=False)
+    metal = find_element(elements, "METAL", canvas=2, clickable=False)
+    if not all((flat, plastic, glass, metal)):
+        return False, "materials lab card captions missing"
+    materials_ok = (
+        abs(flat["rect"][0]
+            - (1024.0 - (plastic["rect"][0] + plastic["rect"][2]))) <= 2.0
+        and abs(glass["rect"][0]
+                - (1024.0 - (metal["rect"][0] + metal["rect"][2]))) <= 2.0)
+
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "SHADERLAB"}, 90)
+    if code != 0:
+        return False, f"shaderlab discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    frost = find_element(elements, "FROST", canvas=2, clickable=False)
+    lens = find_element(elements, "LENS", canvas=2, clickable=False)
+    shader_ok = bool(frost and lens) and (
+        abs(frost["rect"][0]
+            - (1024.0 - (lens["rect"][0] + lens["rect"][2]))) <= 2.0)
+
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "TITLEGX"}, 90)
+    if code != 0:
+        return False, f"title discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    hint = find_element(elements, "ARROWS SELECT", canvas=2, clickable=False)
+    help_button = find_element(elements, "HELP", canvas=2)
+    if not hint or not help_button:
+        return False, "title footer hint/links missing"
+    footer_ok = (
+        hint["rect"][0] + hint["rect"][2] <= help_button["rect"][0] - 24.0
+        and abs(hint["rect"][1] - help_button["rect"][1]) <= 1.0
+        and abs(hint["rect"][3] - help_button["rect"][3]) <= 1.0)
+
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "DEBUGDISPLAY"}, 90)
+    if code != 0:
+        return False, f"debugdisplay discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    label = find_element(elements, "screen", canvas=2, clickable=False)
+    value = find_element(elements, "1024x768", canvas=2, clickable=False)
+    telemetry_ok = bool(label and value) and (
+        abs(label["rect"][0] - 16.0) <= 1.0
+        and abs(value["rect"][0] - 108.0) <= 1.0
+        and abs(label["rect"][1] - value["rect"][1]) <= 1.0)
+    ok = materials_ok and shader_ok and footer_ok and telemetry_ok
+    return ok, (
+        f"lab card grids symmetric/captioned={materials_ok and shader_ok}, "
+        f"title footer separated/aligned={footer_ok}, "
+        f"telemetry column aligned={telemetry_ok}")
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -1174,6 +1237,7 @@ ROWS = [
     ("guieditor-live-sync", row_guieditor_live_sync),
     ("gui-directional-parity", row_gui_directional_parity),
     ("overlay-typography", row_overlay_typography),
+    ("visual-polish", row_visual_polish),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]
