@@ -274,6 +274,9 @@ Start here:
 - [Scene image samples](scene_sampling.md) — deterministic `/samples`
   capture set for aesthetic review (including GPT-6.3 Astra inspection)
   with manifest, index and contact sheet (GX-I314).
+- [Scene sample review — 2026-12-26](scene_samples_review_2026-12-26.md) —
+  read-only GPT-6.3 Astra aesthetic review of the generated `/samples`
+  set; advisory visual findings only (GX-I314).
 - [GUI visual backlog](gui_visual_backlog.md)
 - [gX — Guest Assets](guest_assets.md)
 - [Materials/textures/models - open threads (2026-09-10)](materials_next.md)
