@@ -1,0 +1,337 @@
+<!-- [ai: idea=GX-I323, reason="normative GUI/theme root contract and front-end consistency plan"] -->
+# gX GUI Root Canon
+
+Status: **normative in-repo front-end and theme contract; partially
+implemented.** This document defines who owns GUI visual and interaction
+decisions, which token and component recipes every native template shares, and
+what evidence admits a front-end change. It is not a formal proof, a release
+receipt or a certification claim. An implementation gap does not relax the
+rule; record the gap instead of silently redefining the contract around a
+fallback or historical layout.
+
+**Revision:** `537da442`, 2026-12-26, stacked on the remediation through
+GX-I321. Dated evidence:
+[December template audit](gui_template_audit_2026-12.md),
+[visual audit](gui_template_visual_audit_2026-12.md),
+[current-state audit](gui_template_audit_2026-12-26.md) and
+[low-level runtime audit](gui_low_level_audit_2026-12-26.md).
+
+## 1. Scope and precedence
+
+This is the root contract for the native canvas GUI and its shared front-end
+theme. It owns cross-template invariants: token roles, hierarchy, composition
+rhythm, component appearance and admission requirements. Specialist documents
+own their details:
+
+| Document | Authority |
+|---|---|
+| [Front-end design specification](frontend_design.md) | Historical art direction and opt-in surface/effect rationale; its dated motifs remain historical notes |
+| [Visual backlog](gui_visual_backlog.md) | Shipped gradient, text-shadow, outline, SDF depth, glass and cursor-light tokens and their gate constraints |
+| [Accessibility](accessibility.md) and [visual accessibility audit](accessibility_visual.md) | Contrast floors, reduced motion, scaling constraints, focus visibility and known limits |
+| [GUI testing](gui_testing.md) | Capture, trace, interaction and theme gate contracts |
+| [Theme editor tutorial](theme_editor_tutorial.md) | Runtime token editing, baseline and dirty-guard behavior |
+| [Template audit](gui_template_audit_2026-12.md) and [visual audit](gui_template_visual_audit_2026-12.md) | Dated 2026-12-25 findings; superseded status is tracked in [ideas](ideas.md) |
+| [Current-state audit](gui_template_audit_2026-12-26.md) and [low-level audit](gui_low_level_audit_2026-12-26.md) | Dated 2026-12-26 findings R1–R10 and LL-01–LL-15 |
+
+For a conflict about front-end ownership or consistency, this document takes
+precedence. For a detailed rendering effect, transition or contrast
+measurement, use the specialist contract. Dated audits are evidence, not a
+live defect list; check [ideas](ideas.md) and current source before carrying a
+finding forward.
+
+**Evidence notation:** *implemented* means the named path contains the
+mechanism; *partial* identifies a narrower implementation or outstanding
+boundary; neither means every theme, scale, driver or failure was tested unless
+qualified. Source anchors are relative to `src/gui/` unless stated otherwise.
+
+## 2. Canonical owners
+
+| Decision | Authoritative owner | Consumers may not substitute |
+|---|---|---|
+| Token names, defaults and semantics | `resources/style/theme.json`, companion `theme_high_contrast.json`/`theme_color_vision.json`/`theme_blueprint.json`/`theme_aero.json` under `resources/style/`, C fallbacks and schema terms in `style.c`, and the `gX_GUI_Style_*` APIs | A template-local color, font size or theme copy |
+| Widget appearance and behavior | `builder_widgets.c` builders and the element-template registry | A per-template button, slider, toggle or list reimplementation when the shared builder can express it |
+| Element rendering and draw order | `element/element.c`, `element/*` modules and `canvas.c` draw/composite order | Template-local z-order assumptions, immediate draws interleaved with deferred batches, or raw rounded-rect workarounds |
+| Layout rhythm and composition recipes | This canon plus template-local grid placement | Ad-hoc margins copied from another template without preserving the role recipe |
+| Interaction, focus, modal and binding semantics | `update.c`, `binding.c`, `respond.c`, `element/data.c` and input routing | Template-local focus flags or backend mutation of persisted fields without dirty/lifecycle handling |
+| Navigation and return identity | The owning template plus `binding.c` route tables | Duplicate numeric view IDs or independent teardown sequences |
+| Fixture and diagnostic exceptions | `scripts/style_lint.py` allowlist plus documented fixture contract | Normalizing a diagnostic specimen into production styling |
+| Front-end admission evidence | The gates and focused tests in §9 | A screenshot that looks right alone, or an undocumented raw literal |
+
+## 3. Token authority and theme plan
+
+### 3.1 Token groups and roles
+
+The default palette ships in `resources/style/theme.json`; opt-in variants are
+`theme_high_contrast.json`, `theme_color_vision.json`, `theme_blueprint.json`
+and `theme_aero.json`. `style.c` resets C defaults before applying JSON so a
+sparse theme inherits every missing group. Existing groups own these roles:
+
+| Role | Authoritative tokens | Rules |
+|---|---|---|
+| Canvas and base ink | `a11y.surfaceCanvas`/`textOnCanvas`, core text tokens | Whole-canvas backdrops and default readable ink; templates never paint a raw background literal |
+| Panel and card surfaces | `title2.savePanelBg` (modal shell), `escape.panelBg`, `a11y.surfaceOverlay`/`surfaceRaised`/`surfaceSunken` | Use a paired `textOn*` token. Cards and inset controls choose one surface role per region; do not alternate surfaces arbitrarily within a group |
+| Structural accent | `blueprint.accentColor`, `latticeColor`, `inkColor`, `latticeAlpha`, `latticeCell` | Accents identify headers, focus/selection, slider fill and blueprint lattice. Ink is used for contrast against accent fills, not body copy on dark panels |
+| Semantic actions | `title2.*` menu/action pairs, `escape.buttonBg`/`closeBg`, `backBg`/`backText`, `buttonText` | Primary action receives the strongest accent treatment; secondary actions stay quieter; Back keeps its dedicated pair |
+| Overlays and hints | `escape.dimOverlay`, `escape.panelBg`, `escape.titleText`, `escape.hintText`, `a11y.surfaceSunken` + `textOnSunken` | Hints sit on a stable dark backing; modal dims use the shared overlay token |
+| Status and telemetry | `shared.hpGreen`, `alertRed`, `accentGold`, `accentCyan`, `panelDark`, `textDim` | Status color always carries a text/shape cue; telemetry pairs label/value tokens rather than using one uniform string |
+| Typography and effects | `core.*Size`, `a11y.typeLineHeight`, `textShadow`, `textOutline`, `surfaceDepth`, `glass`, `cursorLight` | Effects are opt-in theme tokens; default theme keeps flat surfaces, no glow and no cursor light. Motion follows `a11y.motion*` and reduced-motion snap |
+
+### 3.2 Theme principles
+
+1. **Tokens before literals.** Production templates, shared builders and shared
+   overlay/helper code use theme tokens, paired accessibility tokens or named
+   color macros. Raw RGBA literals are permitted only in documented diagnostic
+   fixtures, authored lab specimens and CSS-cascade demonstrations covered by
+   `scripts/style_lint.py`.
+2. **Pair by surface, not by trend.** A foreground token must be chosen for the
+   surface the text actually sits on. When imagery or a shader varies behind
+   text, place the text on a stable dark plate/caption strip or resolve
+   contrast by luminance; never select ink against a different surface than the
+   one painted.
+3. **Hierarchy is semantic.** Selected/accent, primary, secondary, destructive,
+   disabled and focused states keep distinct treatments across templates. Color
+   never carries state alone: add the explicit marker (`*`/`(` etc.), label,
+   position or outline.
+4. **Defaults stay intentional.** The default theme is flat blueprint-indigo
+   with restrained button gradients. Glass, metallic depth, cursor light, text
+   shadow/outline softness and alternative palettes are opt-in theme choices,
+   changed only with explicit owner approval.
+5. **Token additions are contracts.** Adding or renaming a token requires:
+   C default in `style.c`, schema term, `theme.json` default, relevant opt-in
+   theme values, paired contrast use where text-bearing, no silent default
+   visual change and focused gate evidence. Tokens with no real consumer are
+   not kept as hypothetical palette entries.
+6. **Theme variants preserve roles.** High-contrast maximizes separation and may
+   opt into text outline; color-vision keeps luminance/cue distinctions; the
+   blueprint palette swaps title/gallery identity while keeping structural
+   roles; Aero demonstrates opt-in glass/depth/cursor light. Every variant must
+   pass the same layout, contrast and interaction contracts.
+
+### 3.3 Refreshing Settings and future surfaces
+
+The Settings visual refresh and follow-up template work apply this canon using
+existing tokens first: cards on quiet paired surfaces, accent header markers,
+compact segmented level selector, shared slider rail/thumb from the widget
+builder, aligned action/footer groups and a single binding card. New tokens are
+not required merely to restyle a layout.
+
+## 4. Typography and information hierarchy
+
+| Role | Scale / treatment | Rules |
+|---|---|---|
+| Page or modal heading | `title2`/`escape` heading tokens, roughly 20–24px or `bodySize * 1.5` in overlays | One per surface; centered or left-aligned consistently within the surface. No unrelated competing display line |
+| Wordmark / identity | Title font (`titlegx_MenuUseTitleFont`) | Reserved for TitleGX identity/help headers and ThemLab mockup; never for dense controls or values |
+| Card/section heading | Small uppercase pixel label around 13–14px with accent marker/rule | One rhythm inside cards; no full-width bright rule competing with the panel frame |
+| Primary/action label | `buttonText`/paired action token, shared `smallSize`, auto-shrink where fixed | Must fit with usable side padding; longest label sets the family scale |
+| Control label and value | Shared `gui.style.smallSize` on paired control surface | Values must not overpower labels; label/value share a baseline or aligned column |
+| Technical value / telemetry | Small scale, distinct value column/token | Meaningful precision; avoid three-digit noise when a unit/compact form is clearer and compatible with preserved contracts |
+| Caption / cue / hint | 10–12px, paired `textOnSunken`/overlay token | Hints and captions stay subordinate and sit on a quiet backing; no bare faint text over variable imagery |
+| Close glyph | One shared box/scale (`bodySize` on overlays) centered optically | Overlays share close placement and clearance from copy |
+
+Fixed boxes must declare `autoShrink` where text may vary by theme/copy; no
+component may depend on the historical 32px default text size. Line-height
+follows `a11y.typeLineHeight`. Text wrapping/truncation must reserve terminator
+space and measure actual wrapped lines; the low-level findings LL-01 and the
+Message height estimate in R5/T10 remain open until fixed and tested.
+
+## 5. Grid, spacing and geometry
+
+- **Authored grid:** Native templates compose on the 8×8 grid in a logical
+  1024×768 reference space; `canvasBox` and builder dimensions own aspect fit.
+  Buffered/direct canvases and logical RHI projection must agree for text,
+  shapes and picking.
+- **Panel frame:** Settings/modal shell uses the centered `.5,.5,7.0,7.2` panel
+  with content inset `.8–7.2` (symmetric `.3` inset from the shell). The same
+  inset applies to headers, cards and action rows.
+- **Column grid:** Two 3.0-unit columns at `.8` and `.4.2` with a `.4` gutter
+  (content width 6.4). Controls inside cards use a `.15` card inset, giving
+  inner width 2.7; all rows in a card share that inset.
+- **Vertical rhythm:** Use about `.10–.12` between related controls, `.14–.18`
+  between cards/sections and `.14–.18` before the action/footer group. Do not
+  leave adjacent outlined controls with near-zero gaps or large dead regions
+  inside a single group.
+- **Footer:** Main actions share the `.8–7.2` edges with equal inter-button
+  gaps; Back and the version line share a footer row with centered vertical
+  alignment. Binding-page actions and hint follow the same edges.
+- **Geometry rules:** Controls keep full-row hit targets even when visual
+  decoration (slider rail/thumb) occupies only part of the rect. Rounded corner
+  radius follows theme `cornerRadius` (small, uniform); avoid pill shapes.
+  Insets/travel account for thumb width at endpoints. Rightmost controls must
+  not cross panel/card edges.
+
+## 6. Component recipes
+
+### 6.1 Panel and card
+
+A modal shell uses `title2.savePanelBg` and the shared dim overlay. Inside it,
+group related settings in cards on a quiet paired surface (`surfaceOverlay` or
+`surfaceSunken`) with a compact accent marker and card heading. Cards replace
+full-width white section rules where they already separate groups. Card content
+uses the common inset and does not rely on outlines alone to show grouping.
+
+### 6.2 Header and level selector
+
+Page headers use a left accent bar plus heading, with a compact right-aligned
+segmented level selector where presentation level applies. Selected segments
+use the accent fill plus explicit marker; focused selection remains visually
+distinct from chosen state. When an environment/editor override changes the
+effective level, show the override/effective state without rewriting the
+stored preference (R2).
+
+### 6.3 Actions
+
+Preserve the action families and their feedback contracts: Defaults/Reset Keys,
+Key Bindings, Apply, Save, Back, overlay primary/cancel/destructive buttons.
+Save receives the strongest accent, Apply/Key Bindings secondary, Defaults
+neutral, Back its own token. Every fixed label uses auto-shrink and sufficient
+inner padding. Save/reset/exit feedback and retry behavior remain observable;
+destructive actions retain clear wording and keyboard/pad focus semantics.
+
+### 6.4 Sliders and range controls
+
+Sliders are interactive controls, not read-only numeric strips. Every slider
+uses the shared builder recipe:
+
+- paired sunken surface/text tokens and shared control-label scale;
+- a persistent muted rail along the lower band (about 2–3px), accent-filled
+  fraction and small bright rectangular thumb (about 8–10px) with a dark
+  outline, or an equivalent visible treatment that survives every theme;
+- endpoint travel inset by half the thumb width; identical pointer mapping for
+  drag/click and keyboard/pad adjustment;
+- full-row hit target, visible focus ring, meaningful value text and clear
+  min/mid/max identification in grayscale.
+
+Step/range controls share the same label/value alignment and rail/track
+vocabulary where adjusted. The current missing rail/thumb and invisible
+ordinary 2D circle batches (R1/LL findings; culling/winding investigation
+required) are an open gap until fixed and captured.
+
+### 6.5 Toggles, radios, steppers, dropdowns and lists
+
+Shared builders own these appearances: paired surface/text tokens, explicit
+`ON`/`OFF` or parenthesized markers, auto-shrink labels, and consistent focus
+handling. Lists/tabs use paired surfaces, centered inset row text, three-row
+visibility where specified (tolerance-aware row count, R8/LL-15), and preserved
+drag/scroll capture across rebuilds (LL-05). Composite construction must bail
+safely on allocation failure (LL-04), and registry entries must not outlive
+their canvas (LL-03).
+
+### 6.6 Overlays
+
+- **EscapeMenu:** dim/glass panel per theme; centered heading at heading scale;
+  action labels fit with side padding; close glyph uses shared overlay scale;
+  keyboard hint is caption-scale on a quiet backing and vertically centered in
+  its chip (R9).
+- **Dialog:** dimmed backdrop, opaque framed panel, wrapped title/body with
+  deliberate spacing, bounded auto-shrunk actions; heading is the first content
+  read after opening.
+- **Message/toast:** compact content-sized panel with reserved close column,
+  bounded wrapping/height measured from actual lines, opaque readable surface
+  and a subtle background-dim or anchor choice that avoids competing with
+  underlying title/menu controls (R5). Toast replacement refreshes visible text.
+- All overlays share one close-glyph box/optical center and clear
+  Escape/East/Close routing and return focus.
+
+### 6.7 Binding rows
+
+Two eleven-row columns retain both key slots. Labels and key buttons share the
+common card inset; labels are vertically centered and stop before the key
+column; key labels auto-shrink; capture state is emphasized; Escape recovery
+copy remains present; Reset Keys, Save, Back and the hint chip align to the
+content edges.
+
+### 6.8 Telemetry and diagnostics
+
+Telemetry uses aligned label/value columns on a dark token panel with modest
+foreground distinction (A14). Diagnostic fixtures intentionally differ:
+GuiTester’s oversized type, gradients, overlaps and clipping specimens;
+Example/Demo/Demo2/SDFT primitive surfaces; Scene’s transparent fixture;
+ViewportGrid’s explicit unavailable tile identities; SynthVisKeyboard’s
+performance overlay; and ThemLab’s specimen checker are preserved as fixtures,
+not normalized into production templates.
+
+## 7. Template conformance plan
+
+| Template(s) | Role | Current canon status |
+|---|---|---|
+| TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row); preserve |
+| Settings | Configuration modal + keyboard bindings | **Refresh required:** cards/header/level selector/slider rails+thumbs/binding card; effective-level indicator (R2); dirty tracking for direct edits (LL-09) |
+| EscapeMenu | Pause overlay | Partial: shared overlay hierarchy fixed; hint centering (R9) and slider affordance (R1) open; fade-out state (LL-14) open |
+| Message | Notification overlay | Partial: compact panel/captions fixed; height/anchoring/competition (R5/T10) open |
+| ShaderLab | Effect gallery | Partial: caption strips/top row fixed; lower row alignment (R4) open |
+| ThemLab | Live theme preview | Partial: contrast fixed; hero label surface (R3), three-row list (R8/LL-15), global slider affordance (R1), crowding polish open |
+| GuiEditor | Native canvas inspector | Partial: rows/paging/sync fixed; opaque sidebar surfaces (R7) open |
+| GuiTester, Example, Demo, Demo2, SDFT, Scene, ViewportGrid, SynthVisKeyboard | Fixtures | Diagnostic contracts preserved; fix only shared runtime defects that affect them |
+
+## 8. Front-end consistency rules
+
+1. Shared components are implemented once in `builder_widgets.c`/element
+   modules; templates supply content, layout and semantic tokens, not new
+   widget glyph recipes.
+2. New surfaces state their surface role, paired text token and spacing recipe
+   before code. Copy states the user-visible outcome; avoid unexplained
+   abbreviations and duplicate numeric labels.
+3. Every interactive control is operable by mouse, keyboard and D-pad through
+   shared admission/routing; focused disabled/hidden/locked controls receive no
+   input (LL-10). Touch/hover/press/focus/disabled states remain legible in all
+   shipped themes.
+4. Layout changes preserve bounded boxes, text-fit evidence and dynamic
+   visibility levels. No visual fix may silently alter persisted settings,
+   default values, quality policy, presets, gates, plans, receipts or Lean
+   budgets without explicit owner approval.
+5. Rendering work respects buffer/direct/RHI projection, scissor/clip and
+   deferred/immediate draw ordering. Slider rail/thumb and 2D shapes must be
+   visible in captured canvases, not only in a direct backend path.
+6. Fixture exceptions stay documented and allowlisted; production files do not
+   inherit fixture literals.
+
+## 9. Admission and verification
+
+A front-end change is not complete until its affected gates pass:
+
+- **Visual/layout:** `gui-layout-check` (text fit across templates),
+  `gui-check` (template captures/identity), `gui-theme-check` (shipped themes
+  contrast + pixels), plus effect gates when touching those tokens:
+  `gui-shadow-check`, `gui-depth-check`, `gui-glass-check`,
+  `gui-cursor-light-check`, `gui-pause-blur-check`,
+  `gui-effect-contrast-check`, `gui-state-contrast-check`.
+- **Interaction:** `gui-interaction-check` rows for affected template flows;
+  `editor-input-check`, `gui-editor-check`, `editor-system-check` and
+  `editor-host-check` when editor/host paths are involved.
+- **Runtime correctness:** headless `--test-only` coverage for lifecycle,
+  ownership, bounds, focus, text wrap/input and registry invariants;
+  `sanitize-check`, `check-kernel-cpu`, `lean` and `static` suites for code
+  slices.
+- **Static evidence:** `scripts/comment_audit_check.py`,
+  `scripts/code_lookup.py --write/--check`, API/symbol/sense/script-license,
+  gates/version/plan/tools, `secret-scan`, `sbom-check`, plus
+  `frontend-static-check` / `color_inventory.py` / `style_lint.py` /
+  `font_inventory.py` when auditing palette or typography drift.
+- **Evidence discipline:** preserve captures/logs privately in the dated
+  workstream artifact directory; record exact commands/results in `ideas.md`;
+  never claim a gate not run, and never describe a beta as certified.
+
+Style-lint and inventory scripts remain advisory unless the owner approves a
+strict gate change. New front-end slices should add focused tests (headless or
+live `gui_interaction_check` rows) for every invariant they claim.
+
+## 10. Open gaps and follow-up slices
+
+1. **Shared slider affordance / 2D shape visibility (R1/A6):** investigate the
+   circle culling/winding explanation, fix ordinary 2D circle/spinner drawing,
+   then add the canonical slider rail/fill/thumb in the shared widget path with
+   min/mid/max capture tests.
+2. **Settings full visual refresh:** implement cards, aligned header/level
+   selector with override indication (R2), slider rail/thumb, refined actions
+   and binding card; update headless layout/token tests and live rows.
+3. **Template polish:** ShaderLab lower row (R4), ThemLab hero label and
+   three-row list (R3/R8), EscapeMenu hint centering (R9), Message anchoring/dim
+   and actual-line height estimator (R5), GuiEditor opaque sidebars (R7).
+4. **Ownership/navigation:** unify gallery close/return-focus paths (R6/T12)
+   and title view/callback metadata (R10/T18).
+5. **Low-level audit remediation:** triage and fix LL-01–LL-04 (High) first,
+   then LL-05–LL-13 (Medium) and LL-14–LL-15 (Low), each with its focused test.
+
+The [ideas ledger](ideas.md) tracks slice authorization, verification and
+remaining decisions. This canon does not authorize publishing, default/theme
+changes or gate-matrix changes.

@@ -117,9 +117,10 @@ Start here:
 ## Engine and platform
 
 - [Active-ragdoll lab — body-first contract](active_ragdoll_lab.md)
-<!-- //ai: root ownership/admission contracts for GFX and RHI. -->
+<!-- //ai: root ownership/admission contracts for GFX, RHI and the native GUI front-end. -->
 - [GFX Root Canon](gfx_root_canon.md) — normative renderer ownership, production and admission contract.
 - [RHI Root Contract](rhi_root_contract.md) — normative RHI boundary, resource/state postconditions and validation contract.
+- [GUI Root Canon](gui_root_canon.md) — normative native GUI token authority, component recipes, template consistency and front-end admission contract (GX-I323).
 - [GFX state machines](gfx_state_machines.md) — finite-state tables for frame freshness, shader reload admission and display publish.
 - [gX — Architecture](architecture.md)
 - [Platform support](platforms.md) — Linux supported; Windows beta; macOS source-only
@@ -191,6 +192,9 @@ Start here:
 - [Native GUI template audit — 2026-12-25](gui_template_audit_2026-12.md) — read-only GPT-6.3 Astra review of all native GUI templates, shared builders/callbacks and coverage (GX-I305); 19 source-evidence findings (5 High, 10 Medium, 4 Low), no implementation or gate/default changes.
 <!-- [ai: idea=GX-I306] native GUI template visual audit index link. -->
 - [Native GUI template visual audit — 2026-12-25](gui_template_visual_audit_2026-12.md) — read-only GPT-6.3 Astra aesthetic review of 18/18 template captures (GX-I306); 14 visual findings (3 High, 7 Medium, 4 Low), no implementation/theme/default/gate changes.
+<!-- [ai: idea=GX-I322] GPT-6.3 Astra current-state and low-level GUI audit index links. -->
+- [Native GUI current-state audit — 2026-12-26](gui_template_audit_2026-12-26.md) — read-only GPT-6.3 Astra follow-up after GX-I307..GX-I321; R1–R10 verification, Settings refresh direction and diagnostic exclusions, no implementation/default/gate changes.
+- [Low-level GUI audit — 2026-12-26](gui_low_level_audit_2026-12-26.md) — read-only GPT-6.3 Astra runtime/source audit; 4 High, 9 Medium and 2 Low findings (LL-01–LL-15) with fixes and tests, no implementation/default/gate changes.
 - [gxmath systems audit — 2026-11-20](gxmath_systems_audit_2026-11.md) — matrix/quaternion conventions, FFT, easing, SDF, SIMD and edge domains; no P0, FFT fallback and easing defects.
 - [Kernel systems audit — 2026-11-20](kernel_systems_audit_2026-11.md) — cluster-off build/link, lifecycle, settings/RM/audio teardown and gate coverage; no P0, kernel-only build restored.
 - [Input, cursor and camera systems audit — 2026-11-21](input_camera_systems_audit_2026-11.md) — channel ownership, focus/capture, bindings, camera modes and picking; no P0, input ownership not exclusive.
@@ -267,6 +271,7 @@ Start here:
 - [GFX preset envelope and external presets](presets.md) — v1/v2 dual-read,
   header/comments, asset roots and the external-path guard.
 - [gX v0.2 Front-End Design Specification](frontend_design.md)
+- [GUI Root Canon](gui_root_canon.md) — consistent theme plan, token/component recipes, template conformance and front-end admission rules (GX-I323).
 - [GUI Template Audit (v0.1.40)](gui_audit.md)
 - [gX GUI Audit - 2026-09-12 (v0.6.32)](gui_audit_2026-09.md)
 - [gX GUI Audit v2 — 2026-08-30 (v0.4.0)](gui_audit_v2.md)

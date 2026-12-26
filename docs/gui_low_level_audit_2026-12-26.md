@@ -1,0 +1,232 @@
+# gX low-level GUI audit — 2026-12-26
+
+<!-- [ai: idea=GX-I322, model=openai/gpt-6.3-astra, date=2026-12-26] Read-only low-level GUI runtime audit after GX-I303..GX-I321; source findings only, no implementation/default/gate/plan/receipt/Lean changes. -->
+
+**Status:** Read-only GPT-6.3 Astra source audit at `8633a19f` on branch
+`fix/gui-guitester-witness`. No source file, build, gate or runtime session was
+changed by the reviewer. All triggers below are source-derived and await
+runtime reproduction. Severity ordering: **4 High, 9 Medium, 2 Low; no Critical
+finding established.**
+
+**Scope:** `src/gui/` core and element modules, shared builders and widgets,
+rendering/order/matrix boundaries, ownership and heap lifetime across partial
+rebuilds, Settings/bind/save/reset integration, gallery and title routes,
+markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
+
+## 1. High findings
+
+### LL-01 — Wrapped and ellipsized text can lose its terminator or overflow
+
+- **Evidence:** `src/gui/element/text.c:107–115,176–178,208,340–357`
+- **Mechanism:** Newline insertion overwrites the existing terminator before
+  checking remaining capacity. A full preceding line and another emission can
+  leave no terminator. Wrapped-line truncation also appends three dots without
+  checking remaining space in the parent buffer, so a short final line near
+  capacity can overflow.
+- **Minimal fix:** Reserve space for the terminator before every append; bound
+  ellipsis emission by remaining destination capacity.
+- **Test idea:** ASan/canary-backed wrap tests with capacities 1–8, explicit
+  newlines, CJK and 255-byte multi-line inputs.
+
+### LL-02 — Slider labels are interpolated as variadic format strings
+
+- **Evidence:** `src/gui/builder_widgets.c:485–492`;
+  `src/gui/element/data.c:343–346`;
+  `src/common/utils/pointercast.c:149–153`;
+  `src/backend/raylib/raylib_wrappers.c:218`
+- **Mechanism:** The builder embeds the literal label into `data->format`,
+  which is later interpreted by `vsnprintf` with one numeric argument. A label
+  containing `%` conversions or a stray percent can cause argument mismatch and
+  undefined behavior. Current Settings labels are safe; the public builder API
+  remains affected.
+- **Minimal fix:** Format the numeric value separately, then concatenate the
+  literal label with bounded operations.
+- **Test idea:** Slider labels containing `%s`/`%d`-looking text, percent signs
+  and maximum-length labels; verify rendered text and no format warnings.
+
+### LL-03 — Scroll-list registry outlives canvas destruction
+
+- **Evidence:** `src/gui/gui.c:1020–1026,936–945`; `src/gui/canvas.c:128–166`;
+  `src/gui/builder_widgets.c:59–64,1175–1203`
+- **Mechanism:** Clear/remove-element invalidates entries, but direct canvas
+  unload does not unregister lists. Reusing the canvas address can make an
+  obsolete registry entry pass liveness checks and dereference an expired
+  caller-owned `scrollPtr`.
+- **Minimal fix:** Invalidate entries on canvas unload and reset the registry
+  on GUI unload; associate entries with canvas generation.
+- **Test idea:** Register a list, unload its canvas, reuse the slot for
+  unrelated content, inject wheel input and assert no old entry survives.
+
+### LL-04 — Composite ScrollableList construction dereferences NULL on allocation failure
+
+- **Evidence:** `src/gui/builder.c:154–158`;
+  `src/gui/builder_widgets.c:1014–1016,1058–1063,1068–1070,1092–1096,1101–1103`
+- **Mechanism:** `Element_Begin` returns with `currentElement=NULL` when
+  allocation fails, and ScrollableList immediately dereferences it at multiple
+  construction stages. A nearly full canvas can crash midway through widget
+  creation.
+- **Minimal fix:** Check every allocation and abort construction safely;
+  preferably preflight the composite's required slots.
+- **Test idea:** Build the list with zero through five remaining slots and
+  injected allocation failures.
+
+## 2. Medium findings
+
+### LL-05 — Scrollbar drag capture is lost on rebuild
+
+- **Evidence:** `src/gui/builder_widgets.c:930–941,1157–1160,1241–1262`;
+  `src/gui/update.c:205–213,1076–1081`
+- **Mechanism:** Drag changes offset and requests refresh; next-frame refresh
+  deletes the dragging entry and reconstruction initializes `dragging=false`,
+  while the held mouse no longer supplies `PRESSED`. ThemLab’s list loses
+  capture after the first scroll change.
+- **Minimal fix:** Preserve active drag identity across same-list rebuilds
+  while replacing geometry; cancel on genuine teardown.
+- **Test idea:** Hold through three movement/refresh cycles, then release.
+
+### LL-06 — Slider value calculation ignores canvas transforms
+
+- **Evidence:** `src/gui/update.c:357–368`;
+  `src/gui/element/data.c:221–246`; `src/gui/builder_widgets.c:478–484`
+- **Mechanism:** Picking inverse-transforms the cursor, but slider processing
+  compares game-space coordinates against buffer-space bounds. Offset, zoom or
+  rotation produces wrong values even when the slider hit is correct; track
+  bounds are also baked at construction.
+- **Minimal fix:** Supply the module with resolved canvas-local coordinates and
+  current track bounds.
+- **Test idea:** Map a 25% track point through `ToScreenPoint`, press it and
+  assert 25% under rotation and nonuniform scaling.
+
+### LL-07 — UTF-8 backward navigation can split codepoints
+
+- **Evidence:** `src/gui/element/textinput.c:183–189,374–387,489–493`
+- **Mechanism:** `PrevSeqStart` skips continuation bytes but returns the
+  position after the lead byte. Backspacing `é` leaves its lead byte behind;
+  Left can place the cursor inside a character.
+- **Minimal fix:** Return the validated lead-byte index.
+- **Test idea:** Left, Backspace and undo over two-, three- and four-byte
+  characters embedded between ASCII characters.
+
+### LL-08 — Commit callback observes stale external text
+
+- **Evidence:** `src/gui/element/textinput.c:510–535`;
+  `src/main_tests.c:8739–8748`
+- **Mechanism:** Last printable batch updates internal text before Enter, but
+  the callback runs before external-buffer synchronization. Consumers reading
+  their bound buffer miss same-frame edits. GX-I321’s direct-callback witness
+  cannot detect this.
+- **Minimal fix:** Synchronize the external buffer before invoking the commit
+  callback.
+- **Test idea:** Queue a character and Enter together, recording the external
+  string inside the callback.
+
+### LL-09 — Native Settings edits bypass dirty tracking
+
+- **Evidence:** `src/gui/templates/settings.c:245–257,271–277`;
+  `src/gui/element/data.c:408–417`; `src/gui/update.c:455–462`;
+  `src/gui/binding.c:218–223`; `src/settings.c:817–857`
+- **Mechanism:** Volume, sensitivity and similar controls write directly into
+  Settings. Unlike Apply, Reset and theme changes, those edits do not set
+  `dirtyFlag`; after a successful save, changing only a slider and pressing
+  Back bypasses the unsaved-changes warning.
+- **Minimal fix:** Track actual persisted-field changes against the saved
+  baseline.
+- **Test idea:** Save, change one slider through mouse and keyboard separately,
+  press Back and verify the warning; unchanged widgets must remain clean.
+
+### LL-10 — Focused slider/list navigation bypasses admission
+
+- **Evidence:** `src/gui/update.c:622–623,650–684,693–696`;
+  `src/gui/builder_widgets.c:1289–1297`
+- **Mechanism:** Directional slider adjustment and list navigation dereference
+  focused slots without the eligibility check used by Confirm. Disabling,
+  hiding or edit-locking a focused widget can still mutate its bound state.
+- **Minimal fix:** Revalidate canvas activity and `Focus_Admitted` before
+  specialized navigation.
+- **Test idea:** Focus each widget, disable or edit-lock it, inject arrows and
+  PageDown, and assert values remain unchanged.
+
+### LL-11 — Glass rendering leaks the render-target scope on direct canvases
+
+- **Evidence:** `src/gui/element/model.c:142–148,179–188,204–214`;
+  `src/wrappers/drawing.c:462–497`
+- **Mechanism:** With glass enabled and ping loaded, pass zero begins a ping
+  target. Its matching end depends on `canvas->buffer.rt.id > 0`. A fresh
+  direct canvas has zero there, leaving ping bound while pass one samples it
+  and subsequent draws continue.
+- **Minimal fix:** Balance every successful target begin independently of
+  canvas FBO identity; use the existing target stack.
+- **Test idea:** Direct glass fixture followed by a sentinel primitive; assert
+  target depth, framebuffer, viewport and sentinel pixels.
+
+### LL-12 — CSS reload leaves removed declarations active
+
+- **Evidence:** `src/gui/css.c:239–248,722–732,891–943`
+- **Mechanism:** The cascade mutates live element fields without restoring
+  authored base values. Removing `display:none` or changing it to `block`
+  leaves `visible=0`; removed layer and geometry declarations can persist
+  similarly.
+- **Minimal fix:** Restore authored values before resolving changed sheets, or
+  transactionally rebuild affected canvases.
+- **Test idea:** Reload hidden → block → declaration removed and check
+  visibility, picking, layer and width.
+
+### LL-13 — SDF shader can be recreated during GUI shutdown
+
+- **Evidence:** `src/gui/gui.c:929,936–945`;
+  `src/gui/element/element.c:89–96,151–155,183`; `src/gui/widgetsdf.c:233–256`
+- **Mechanism:** GUI unload releases the SDF shader before unloading elements.
+  Element clear reapplies defaults, calls SDF attach and lazily recompiles when
+  the backend and theme remain enabled; the recreated shader survives unload.
+- **Minimal fix:** Release SDF after element teardown or suppress resource
+  attachment during clear.
+- **Test idea:** Repeated SDF-enabled load/unload with shader allocation and
+  deletion counters.
+
+## 3. Low findings
+
+### LL-14 — EscapeMenu fade-out lasts one update
+
+- **Evidence:** `src/gui/update.c:963–983`
+- **Mechanism:** The falling edge decrements alpha once, then
+  `prevShowMenu=false` forces hiding on the next update. Renderer-direct
+  ordering also drops the menu once `SHOW_MENU` clears (`src/gui/gui.c:1855–1859`).
+- **Minimal fix:** Track a closing state independently until alpha reaches
+  zero.
+- **Test idea:** Sample opacity and draw admission across a 150 ms close.
+
+### LL-15 — ThemLab three-row list computes two rows
+
+- **Evidence:** `src/gui/templates/themlab.c:264–267`;
+  `src/gui/config.h:163`; `src/gui/builder_widgets.c:991–993`
+- **Mechanism:** Binary32 `1.8f / 0.6f` rounds just below three; truncation
+  yields two. Scroll range and thumb geometry inherit the error. (Same finding
+  as R8 in the current-state audit.)
+- **Minimal fix:** Use tolerance-aware floor or explicit row count.
+- **Test idea:** Assert three visible rows and maximum offset five for the
+  eight-item fixture.
+
+## 4. Verified strengths
+
+- Stable layer ordering and reverse picking, buffered bounds and ordinary clip
+  admission are present (`canvas.c:335–355`; `update.c:364–392`).
+- Shader/scissor boundaries flush both drawing queues; immediate SDF surfaces
+  inherit scissor (`wrappers/drawing.c:583–590,642–669`;
+  `widgetsdf.c:344–351`).
+- Callback payload size rejection and dispatch-time ownership resolution are
+  implemented (`binding.c:125–144`; `element/data.c:449–458`).
+- Modal return-focus generation checks, GuiEditor target generation checks,
+  deferred dialog/lab teardown and staged markup replacement are present. No
+  reason was found to reopen those specific earlier findings.
+- Element clear resets the `KEEP_HEAP` bits before unload; an apparent
+  partial-refresh module-heap leak was not established.
+
+## 5. Coverage gaps
+
+Existing wrap tests exercise single-line capacity; scroll tests cover
+invalidation and modal cancellation; GuiTester checks callback counters
+directly. Highest-value additions are **multi-frame rebuild interaction tests,
+real text dispatch, sanitizer-backed boundary tests and live framebuffer/state
+witnesses**. Docked direct SDF coordinates, model/shape ordering, transition
+interruption, registry exhaustion and editor capture across scene reloads still
+need runtime verification.

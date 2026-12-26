@@ -61,6 +61,15 @@ The GUI has four complementary test paths:
   advisory GUI template run-cost artifact (median of repeated wall-clock
   samples; portable shape check, no host-specific budgets).
 
+<!-- [ai: idea=GX-I323, reason="link visual/theme consistency contracts and proposed audit test ideas"] -->
+Visual and theme consistency contracts live in the [GUI Root Canon](gui_root_canon.md).
+The 2026-12-26 [current-state audit](gui_template_audit_2026-12-26.md) and
+[low-level audit](gui_low_level_audit_2026-12-26.md) record proposed
+verification ideas (slider min/mid/max captures, wrap boundary fuzzing, slider
+format-string checks, rebuild-stable scroll drag, canvas-local slider mapping,
+UTF-8 navigation, stale external-buffer commit, direct-edit dirty tracking and
+focus admission); they are triage inputs until the corresponding tests land.
+
 ## Snapshot and theme round-trips
 
 <!-- [ai: idea=GX-I304, reason="document shared clip policy, focus/scroll/modal and renderer-direct evidence"] -->
