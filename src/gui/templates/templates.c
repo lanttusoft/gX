@@ -682,6 +682,7 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "Message", "message overlay", gX_GUI_TEMPLATE_MESSAGE);
     //[ai: idea=GX-I312, reason="compact content-sized toast reserves a close column and bounds wrapped text"]
+    //[ai: idea=GX-I330, reason="top-anchor compact toast over a subtle dim with height from actual wrapped lines"]
     const gX_I8 *message = gui.state.toastMessage[0]
         ? gui.state.toastMessage : (const gX_I8 *)"message";
     gX_F32 bodySize = gui.style.bodySize > 0.0f ? gui.style.bodySize : 18.0f;
@@ -694,24 +695,20 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
     if (panelW > 5.6f) panelW = 5.6f;
     gX_F32 textW = panelW - 0.20f - 0.62f - 0.10f;
     if (textW < 0.5f) textW = 0.5f;
-    gX_I32 charsPerLine = (gX_I32)(textW / charUnits);
-    if (charsPerLine < 8) charsPerLine = 8;
-    gX_I32 lineCount = (gX_I32)((msgLen + (gX_U32)charsPerLine - 1u)
-        / (gX_U32)charsPerLine);
-    if (lineCount < 1) lineCount = 1;
-    if (lineCount > 8) lineCount = 8;
-    gX_F32 lineHU = (bodySize * 1.5f) / heightDiv;
-    gX_F32 panelH = (gX_F32)lineCount * lineHU + 0.75f;
-    if (panelH < 1.25f) panelH = 1.25f;
-    if (panelH > 5.4f) panelH = 5.4f;
     gX_F32 panelX = (8.0f - panelW) * 0.5f;
-    gX_F32 panelY = (8.0f - panelH) * 0.5f;
+    gX_F32 panelY = 0.35f;
     gX_F32 closeSize = 0.38f;
-    gX_F32 closeX = panelX + panelW - 0.14f - closeSize;
-    gX_F32 closeY = panelY + 0.14f;
+    gX_I32 panelSlot = -1;
+    gX_I32 leftSlot = -1;
+    gX_I32 textSlot = -1;
 
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, panelX, panelY, panelW, panelH);
+        gX_GUI_Builder_RectGrid(&b, 0.0f, 0.0f, 8.0f, 8.0f);
+        gX_GUI_Builder_Color(&b, 0, 0, 0, 80);
+    gX_GUI_Builder_Element_End(&b);
+    gX_GUI_Builder_Element_Begin(&b);
+        panelSlot = b.elementIndex;
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, panelW, 0.60f);
         gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
@@ -719,13 +716,15 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
         gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, panelX, panelY, 0.04f, panelH);
+        leftSlot = b.elementIndex;
+        gX_GUI_Builder_RectGrid(&b, panelX, panelY, 0.04f, 0.60f);
         gX_GUI_Builder_ColorV(&b, gui.style.blueprint.accentColor);
     gX_GUI_Builder_Element_End(&b);
 
     gX_GUI_Builder_Element_Begin(&b);
-        gX_GUI_Builder_RectGrid(&b, panelX + 0.20f, panelY + 0.20f,
-            textW, panelH - 0.34f);
+        textSlot = b.elementIndex;
+        gX_GUI_Builder_RectGrid(&b, panelX + 0.20f, panelY + 0.17f,
+            textW, 0.26f);
         gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
         b.currentElement->stateRendering.RECT_NO_DRAW = true;
         b.currentElement->stateRendering.TEXT_CENTER_Y = true;
@@ -736,6 +735,40 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
             gX_GUI_Builder_Text_Wrap(&b, true);
         gX_GUI_Builder_Text_End(&b);
     gX_GUI_Builder_Element_End(&b);
+
+    gX_GUI_Element *textEl = (gX_GUI_Element*)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)textSlot);
+    gX_F32 textHeight = 0.0f;
+    if (textEl) {
+        gX_GUI_Element_Text_Layout layout =
+            gX_GUI_Element_Text_Analyze(textEl, 0);
+        if (layout.bounds.height > 0.0f) {
+            textHeight = layout.bounds.height;
+        } else if (layout.lineHeight > 0.0f) {
+            gX_I32 charsPerLine = (gX_I32)(textW / charUnits);
+            if (charsPerLine < 8) charsPerLine = 8;
+            gX_I32 estLines = (gX_I32)((msgLen + (gX_U32)charsPerLine - 1u)
+                / (gX_U32)charsPerLine);
+            if (estLines < 1) estLines = 1;
+            if (estLines > 8) estLines = 8;
+            textHeight = (gX_F32)estLines * layout.lineHeight;
+        }
+    }
+    gX_F32 panelH = 0.60f;
+    if (textHeight > 0.0f) {
+        panelH = textHeight / heightDiv + 0.36f;
+        if (panelH < 0.60f) panelH = 0.60f;
+        if (panelH > 5.4f) panelH = 5.4f;
+    }
+    gX_GUI_Element *panelEl = (gX_GUI_Element*)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)panelSlot);
+    if (panelEl) panelEl->rect.height = panelH * heightDiv;
+    gX_GUI_Element *leftEl = (gX_GUI_Element*)gX_Heap_SeekPtr_Index(
+        &canvas->elements, (gX_U32)leftSlot);
+    if (leftEl) leftEl->rect.height = panelH * heightDiv;
+    if (textEl) textEl->rect.height = (panelH - 0.34f) * heightDiv;
+    gX_F32 closeX = panelX + panelW - 0.14f - closeSize;
+    gX_F32 closeY = panelY + (panelH - closeSize) * 0.5f;
 
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, closeX, closeY, closeSize, closeSize);

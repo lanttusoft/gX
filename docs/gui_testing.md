@@ -93,6 +93,10 @@ Headless `GUI current audit polish tests` cover GuiEditor's opaque paired
 `surfaceSunken` sidebars (R7), every title view callback destination and
 focus-first order, and extras tool-card callback metadata (R10/T18, GX-I329).
 <!-- [ai: idea=GX-I329, reason="document R7/R10 current-state audit tests"] -->
+Headless `GUI overlay composition tests` now cover Message's top-anchored
+compact panel, backdrop dim ordering, actual/newline wrapped-height growth and
+existing close-gutter/wrapping bounds (R5, GX-I330).
+<!-- [ai: idea=GX-I330, reason="document R5 Message layout tests"] -->
 
 ## Snapshot and theme round-trips
 

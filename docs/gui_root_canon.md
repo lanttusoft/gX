@@ -131,8 +131,8 @@ not required merely to restyle a layout.
 Fixed boxes must declare `autoShrink` where text may vary by theme/copy; no
 component may depend on the historical 32px default text size. Line-height
 follows `a11y.typeLineHeight`. Text wrapping/truncation must reserve terminator
-space and measure actual wrapped lines; LL-01 is fixed (GX-I326) while the
-Message height estimate in R5/T10 remains open until fixed and tested.
+space and measure actual wrapped lines; LL-01 is fixed (GX-I326) and Message
+height/wrapping is measured from actual lines (GX-I330).
 
 ## 5. Grid, spacing and geometry
 
@@ -226,10 +226,11 @@ their canvas (LL-03).
 - **Dialog:** dimmed backdrop, opaque framed panel, wrapped title/body with
   deliberate spacing, bounded auto-shrunk actions; heading is the first content
   read after opening.
-- **Message/toast:** compact content-sized panel with reserved close column,
-  bounded wrapping/height measured from actual lines, opaque readable surface
-  and a subtle background-dim or anchor choice that avoids competing with
-  underlying title/menu controls (R5). Toast replacement refreshes visible text.
+- **Message/toast:** compact content-sized panel top-anchored over a subtle
+  backdrop dim with reserved close column, bounded wrapping/height measured
+  from actual lines, opaque readable surface and an anchored layout that keeps
+  competing title/menu controls quiet (R5, GX-I330). Toast replacement
+  refreshes visible text.
 - All overlays share one close-glyph box/optical center and clear
   Escape/East/Close routing and return focus.
 
@@ -258,7 +259,7 @@ not normalized into production templates.
 | TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row); preserve |
 | Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; dirty tracking for direct edits (LL-09) still open |
 | EscapeMenu | Pause overlay | Partial: shared overlay hierarchy, sliders and hint centering fixed (GX-I317/GX-I324/GX-I327); fade-out state (LL-14) open |
-| Message | Notification overlay | Partial: compact panel/captions fixed; height/anchoring/competition (R5/T10) open |
+| Message | Notification overlay | Top-anchored compact panel, backdrop dim and actual-line height fixed (GX-I312/GX-I330); preserve |
 | ShaderLab | Effect gallery | Caption strips/top row (GX-I318) and centered lower-row columns (GX-I327) fixed; preserve |
 | ThemLab | Live theme preview | Contrast, sliders, hero label, three-row list and visible spinner fixed (GX-I309/GX-I324/GX-I327); preserve |
 | GuiEditor | Native canvas inspector | Rows/paging/sync and opaque paired sidebar surfaces fixed (GX-I310/GX-I316/GX-I329); preserve |
@@ -337,12 +338,14 @@ live `gui_interaction_check` rows) for every invariant they claim.
    circle/spinner visibility fix (R1) landed on `fix/gui-audit-polish` (GX-I327,
    pending publish); GuiEditor opaque paired sidebar surfaces (R7) landed on
    `fix/gui-current-audit-polish` (GX-I329, pending publish); Message
-   anchoring/dim and actual-line height estimator (R5) remain open.
+   top-anchoring, backdrop dim and actual-line height estimator (R5) landed on
+   `fix/gui-message-layout` (GX-I330, pending publish).
 4. **Ownership/navigation:** title view IDs, navigation helper and extras tool
    callback metadata were shared on `fix/gui-current-audit-polish` (GX-I329,
    pending publish); unify gallery close/return-focus paths (R6/T12) remain
    open.
 <!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata progress in canon gaps"] -->
+<!-- [ai: idea=GX-I330, reason="record R5 Message anchoring/dim and actual-line height in canon gaps"] -->
 5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
    branch `fix/gui-low-level-highs` (GX-I326, pending publish), Low LL-15 is
    fixed on `fix/gui-audit-polish` (GX-I327, pending publish), and Medium

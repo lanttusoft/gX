@@ -10209,6 +10209,82 @@ static gX_I32 gX_Tests_GUI_OverlayComposition(gX_I0)
                 errors++;
             }
             gX_F32 shortTextH = textEl ? textEl->rect.height : 0.0f;
+            gX_F32 shortPanelH = 0.0f;
+            gX_U32 dimIndex = (gX_U32)-1;
+            gX_U32 panelIndex = (gX_U32)-1;
+            gX_GUI_Element *overlayElements =
+                (gX_GUI_Element*)canvas->elements.data;
+            for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                if (!canvas->elements.meta[i].USED) continue;
+                gX_GUI_Element *el = &overlayElements[i];
+                if (fabsf(el->rect.x) < 0.5f
+                    && fabsf(el->rect.y) < 0.5f
+                    && fabsf(el->rect.width - 1024.0f) < 0.5f
+                    && fabsf(el->rect.height - 768.0f) < 0.5f
+                    && el->color.a > 0 && el->color.a < 255) {
+                    dimIndex = i;
+                }
+                if (gX_Test_ColorEq(el->color,
+                        gui.style.a11y.surfaceSunken)
+                    && el->rect.width > 200.0f
+                    && el->rect.height < 90.0f) {
+                    panelIndex = i;
+                }
+            }
+            if (dimIndex == (gX_U32)-1 || panelIndex == (gX_U32)-1
+                || dimIndex >= panelIndex
+                || overlayElements[panelIndex].rect.y > 60.0f
+                || (textEl && textEl->rect.y > 100.0f)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "OVERLAY COMPOSITION FAIL: Message top anchor/backdrop dim");
+                errors++;
+            }
+            if (panelIndex != (gX_U32)-1)
+                shortPanelH = overlayElements[panelIndex].rect.height;
+            gX_GUI_Canvas_Clear(canvas);
+            canvas->templateID = gX_GUI_TEMPLATE_NULL;
+            gui.canvases.meta[0].UPDATE = true;
+            gui.canvases.meta[0].DRAW = true;
+            strcpy((char*)gui.state.toastMessage,
+                "first line\nsecond line");
+            if (gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_MESSAGE, 0) != 0) {
+                errors++;
+            } else {
+                gX_GUI_Element *lineEl = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"first line", true);
+                gX_GUI_Element *lineClose = gX_Test_FindTextElement(canvas,
+                    (const gX_I8 *)"X", false);
+                gX_GUI_Element_Text_Layout lineLayout =
+                    lineEl ? gX_GUI_Element_Text_Analyze(lineEl, 0)
+                           : (gX_GUI_Element_Text_Layout){0};
+                gX_F32 newlinePanelH = 0.0f;
+                gX_GUI_Element *lineElements =
+                    (gX_GUI_Element*)canvas->elements.data;
+                for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+                    if (!canvas->elements.meta[i].USED) continue;
+                    gX_GUI_Element *el = &lineElements[i];
+                    if (gX_Test_ColorEq(el->color,
+                            gui.style.a11y.surfaceSunken)
+                        && el->rect.width > 200.0f)
+                        newlinePanelH = el->rect.height;
+                }
+                if (!lineEl || !lineClose || lineLayout.lineCount < 2
+                    || lineEl->rect.height <= shortTextH
+                    || lineEl->rect.height < lineLayout.bounds.height
+                    || newlinePanelH <= shortPanelH
+                    || gX_Test_OverlayRectsOverlap(lineEl->rect,
+                        lineClose->rect)) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "OVERLAY COMPOSITION FAIL: newline Message height lines=%u textH=%.1f shortH=%.1f boundsH=%.1f panelH=%.1f shortPanelH=%.1f close=%d overlap=%d",
+                        lineLayout.lineCount,
+                        lineEl ? (double)lineEl->rect.height : -1.0,
+                        (double)shortTextH, (double)lineLayout.bounds.height,
+                        (double)newlinePanelH, (double)shortPanelH,
+                        lineClose ? 1 : 0,
+                        (lineEl && lineClose) ? (gX_I32)gX_Test_OverlayRectsOverlap(lineEl->rect, lineClose->rect) : -1);
+                    errors++;
+                }
+            }
             gX_GUI_Canvas_Clear(canvas);
             canvas->templateID = gX_GUI_TEMPLATE_NULL;
             gui.canvases.meta[0].UPDATE = true;
@@ -10236,7 +10312,14 @@ static gX_I32 gX_Tests_GUI_OverlayComposition(gX_I0)
                         canvas->canvasBox)
                     || longTextEl->rect.height <= shortTextH) {
                     gX_TraceLog(gX_LOG_INFO,
-                        "OVERLAY COMPOSITION FAIL: multiline Message bounds");
+                        "OVERLAY COMPOSITION FAIL: multiline Message bounds textEl=%d close=%d textH=%.1f shortH=%.1f overlap=%d insideT=%d insideC=%d longClose=%d",
+                        longTextEl ? 1 : 0, longCloseEl ? 1 : 0,
+                        longTextEl ? (double)longTextEl->rect.height : -1.0,
+                        (double)shortTextH,
+                        (longTextEl && longCloseEl) ? (gX_I32)gX_Test_OverlayRectsOverlap(longTextEl->rect, longCloseEl->rect) : -1,
+                        longTextEl ? (gX_I32)gX_Test_OverlayRectInside(longTextEl->rect, canvas->canvasBox) : -1,
+                        longCloseEl ? (gX_I32)gX_Test_OverlayRectInside(longCloseEl->rect, canvas->canvasBox) : -1,
+                        longCloseEl ? 1 : 0);
                     errors++;
                 }
             }

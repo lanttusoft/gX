@@ -34,6 +34,12 @@ sharing `TITLEGX_VIEW_*` ids in `binding.h`, routing title navigation through
 one focus/view/refresh helper, and storing extras tool callbacks beside their
 card metadata. R5 and R6/T12 remain open.
 <!-- [ai: idea=GX-I329, reason="record R7 sidebar opacity and R10/T18 title metadata remediation on branch"] -->
+On stacked branch `fix/gui-message-layout` (GX-I330, pending publish), R5 is
+fixed by top-anchoring a compact toast over a subtle backdrop dim, sizing its
+height from actual wrapped-line analysis (with an estimate fallback when font
+metrics are unavailable) so explicit newlines and narrow layouts stay covered
+while keeping the close column and text bounded. R6/T12 remains open.
+<!-- [ai: idea=GX-I330, reason="record R5 Message anchoring/dim and actual-line height remediation on branch"] -->
 
 ## 1. Remediation verification
 
@@ -65,9 +71,9 @@ card metadata. R5 and R6/T12 remain open.
   Restoring the oversized circles unchanged would obscure centered labels and
   protrude beyond slider endpoints.
 - **T9/T10:** Binding rectangles and overlay close gutters are improved, but
-  pairing and overlay composition remain incomplete. Message height estimates
-  use character count rather than actual wrapped lines (`templates.c:696–705`),
-  so explicit newlines and narrow layouts are not fully covered.
+  pairing and overlay composition remain incomplete. Message now anchors a
+  compact top toast over a backdrop dim with height from actual wrapped-line
+  analysis (GX-I330), covering explicit newlines and narrow layouts.
 - **T12/T18:** Escape/East request deferred lab closure, but `tools.c:166–186`
   retains an independent immediate teardown path and both clear focus without
   explicitly restoring the originating EXTRAS card; numeric title view IDs and
