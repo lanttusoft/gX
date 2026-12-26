@@ -30,6 +30,7 @@
 #include "element.h"
 #include "modules.h"
 #include "../enum.h"
+#include "../gui.h"
 #include "../utils.h"
 
 #include "../../wrappers/wrappers.h"
@@ -218,13 +219,42 @@ static gX_I0 gX_GUI_Element_Data_Potentio_WriteModule(gX_GUI_Element_Data *data,
     }
 }
 
+//[ai: idea=GX-I335, reason="sliders map cursor coordinates into the owning canvas buffer and read current track bounds"]
+GX_NOINLINE_OPTIMIZE_OS
+static gX_GUI_Canvas *gX_GUI_Element_Data_CanvasOf(gX_GUI_Element *element) {
+    gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
+    if (!base || !element) return NULL;
+    for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
+        gX_GUI_Element *elements = (gX_GUI_Element*)base[i].elements.data;
+        if (elements && element >= elements
+            && element < elements + base[i].elements.amount)
+            return &base[i];
+    }
+    return NULL;
+}
+
+GX_NOINLINE_OPTIMIZE_OS
 static gX_I0 gX_GUI_Element_Data_Potentio_Get(gX_GUI_Element_Data *data, gX_GUI_Element *element) {
     //opencode: only copy cursor when pressing or dragging
     //(without this, the slider tracks the mouse everywhere, even when not clicked)
+    if (!data->potentio.radial && element->rect.width > 0.0f) {
+        data->potentio.min.x = element->rect.x;
+        data->potentio.max.x = element->rect.x + element->rect.width;
+    }
     gX_I1 cursorActive = data->potentio.copyCursor
         && (element->state.PRESSED_LEFT || element->state.DRAGGED_LEFT);
+    gX_F32v2 mouseCoord = input.mouse.coord;
     if (cursorActive) {
-        gX_F32v2 mouseCoord = input.mouse.coord;
+        gX_GUI_Canvas *canvas = gX_GUI_Element_Data_CanvasOf(element);
+        if (canvas && canvas->buffer.loadingState.loaded) {
+            gX_F32v2 local = mouseCoord;
+            if (gX_GUI_Canvas_ToBufferPoint(canvas, mouseCoord, &local))
+                mouseCoord = local;
+            else
+                cursorActive = false;
+        }
+    }
+    if (cursorActive) {
         if (data->potentio.enableX) GUI_ELEMENT_DATA_READ_OP(data->potentio.reg.x,mouseCoord.x)
         if (data->potentio.enableY) GUI_ELEMENT_DATA_READ_OP(data->potentio.reg.y,mouseCoord.y)
         if (data->potentio.radial) {

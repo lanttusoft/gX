@@ -15,7 +15,7 @@ scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
 ScrollableList construction when element allocation fails. Low LL-15 is fixed
 on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
 tolerance-aware three-row ScrollableList sizing plus headless and live tests.
-Medium LL-05/LL-06/LL-09/LL-12 remain open in the GX-I325 queue. LL-07, LL-08 and LL-10
+Medium LL-12 remains open in the GX-I325 queue. LL-07, LL-08 and LL-10
 are fixed on stacked branch `fix/gui-low-level-mediums` (GX-I328, pending
 publish): UTF-8 backward navigation returns the lead-byte index, commit
 callbacks run after external-buffer sync, and slider/list key navigation
@@ -31,13 +31,19 @@ glass pass zero uses the shared target stack and balances target begin/end for
 buffered and direct canvases; that slice also applies the fade-in alpha reset,
 closing UPDATE/modal release, renderer-direct ping seed, queued gallery
 open/close, rebuilt EXTRAS focus slot and tall multiline Message containment
-follow-ups. Medium LL-05/LL-06/LL-09/LL-12 remain open in the GX-I325 queue.
+follow-ups. Medium LL-05/LL-06/LL-09 are fixed on stacked branch
+`fix/gui-low-level-interaction` (GX-I335, pending publish): sliders map
+pointer coordinates into the owning buffered canvas and read current track
+bounds, Settings compares persisted fields with the saved baseline so direct
+edits mark dirty, and scrollbar drag identity survives geometry rebuilds while
+release/unload cancel it. Medium LL-12 remains open in the GX-I325 queue.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
 <!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation on branch"] -->
 <!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation on branch"] -->
 <!-- [ai: idea=GX-I334, reason="record LL-11 and review follow-ups remediation on branch"] -->
+<!-- [ai: idea=GX-I335, reason="record LL-05/LL-06/LL-09 remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -103,7 +109,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 
 ## 2. Medium findings
 
-### LL-05 — Scrollbar drag capture is lost on rebuild
+### LL-05 — Scrollbar drag capture is lost on rebuild (fixed GX-I335)
 
 - **Evidence:** `src/gui/builder_widgets.c:930–941,1157–1160,1241–1262`;
   `src/gui/update.c:205–213,1076–1081`
@@ -115,7 +121,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
   while replacing geometry; cancel on genuine teardown.
 - **Test idea:** Hold through three movement/refresh cycles, then release.
 
-### LL-06 — Slider value calculation ignores canvas transforms
+### LL-06 — Slider value calculation ignores canvas transforms (fixed GX-I335)
 
 - **Evidence:** `src/gui/update.c:357–368`;
   `src/gui/element/data.c:221–246`; `src/gui/builder_widgets.c:478–484`
@@ -151,7 +157,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Queue a character and Enter together, recording the external
   string inside the callback.
 
-### LL-09 — Native Settings edits bypass dirty tracking
+### LL-09 — Native Settings edits bypass dirty tracking (fixed GX-I335)
 
 - **Evidence:** `src/gui/templates/settings.c:245–257,271–277`;
   `src/gui/element/data.c:408–417`; `src/gui/update.c:455–462`;

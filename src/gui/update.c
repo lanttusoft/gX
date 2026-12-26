@@ -455,6 +455,11 @@ static gX_I1 gX_GUI_Focus_AdjustSlider(gX_GUI_Element *element,
     data = gX_GUI_Element_Data_Get(element, 0);
     if (!data || !data->usePotentio || data->dst.datatype != gX_DATATYPE_F32)
         return true;
+    //[ai: idea=GX-I335, reason="keyboard slider adjustment reads the current element track bounds"]
+    if (element->rect.width > 0.0f) {
+        data->potentio.min.x = element->rect.x;
+        data->potentio.max.x = element->rect.x + element->rect.width;
+    }
     //[ai: idea=GX-I307, reason="keyboard slider adjustment must resolve the bound destination before touching it"]
     if (data->resolveDstPtr)
         data->dst.ptr = data->resolveDstPtr(data, element);

@@ -154,6 +154,8 @@ typedef struct gX_Settings {
 
     //opencode: two persisted keyboard slots per standard input action.
     gX_I32  bindKeys[gX_BIND_COMMON_AMOUNT][2];
+    //[ai: idea=GX-I335, reason="remember the saved persisted-field hash so direct native edits mark Settings dirty"]
+    gX_U32  cleanHash;
     //opencode: settings-only sub-view state; not persisted.
     gX_I1   bindView;
     

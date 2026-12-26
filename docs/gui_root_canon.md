@@ -262,7 +262,7 @@ not normalized into production templates.
 | Template(s) | Role | Current canon status |
 |---|---|---|
 | TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row; GX-I334 rebuilt EXTRAS slot focus restore); preserve |
-| Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; dirty tracking for direct edits (LL-09) still open |
+| Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; direct-edit dirty baseline tracked (GX-I335, pending publish) |
 | EscapeMenu | Pause overlay | Shared overlay hierarchy, sliders, hint centering and multi-frame close fade fixed (GX-I317/GX-I324/GX-I327/GX-I333/GX-I334); preserve |
 | Message | Notification overlay | Top-anchored compact panel, backdrop dim, actual-line height and tall multiline containment fixed (GX-I312/GX-I330/GX-I334); preserve |
 | ShaderLab | Effect gallery | Caption strips/top row (GX-I318) and centered lower-row columns (GX-I327) fixed; preserve |
@@ -336,8 +336,10 @@ live `gui_interaction_check` rows) for every invariant they claim.
    selector with override subtitle (R2), shared slider rail/thumb, Basic
    Advanced-options card, gold Save primary and grouped binding card landed on
    `feature/gui-settings-refresh` (GX-I324, pending publish); direct-edit dirty
-   tracking (LL-09) remains open for the lifecycle slice.
+   tracking (LL-09) is fixed on `fix/gui-low-level-interaction` (GX-I335,
+   pending publish).
 <!-- [ai: idea=GX-I324, reason="record Settings refresh and slider affordance progress in canon gaps"] -->
+<!-- [ai: idea=GX-I335, reason="record Settings dirty tracking and slider/scroll interaction fixes in canon gaps"] -->
 3. **Template polish:** ShaderLab lower row (R4), ThemLab hero label and
    three-row list (R3/R8/LL-15), EscapeMenu hint centering (R9) and the 2D
    circle/spinner visibility fix (R1) landed on `fix/gui-audit-polish` (GX-I327,
@@ -362,14 +364,16 @@ live `gui_interaction_check` rows) for every invariant they claim.
    pending publish), Low LL-14 is fixed on `fix/gui-escape-fade` (GX-I333,
    pending publish), and Medium LL-11 plus LL-14/GX-I330/GX-I331 review
    follow-ups are fixed on `fix/gui-review-followups` (GX-I334, pending
-   publish); Medium LL-05/LL-06/LL-09/LL-12 remain open and each needs its
-   focused test.
+   publish); Medium LL-05/LL-06/LL-09 are fixed on
+   `fix/gui-low-level-interaction` (GX-I335, pending publish); Medium LL-12
+   remains open and needs its focused test.
 <!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I327, reason="record R1/R3/R4/R8/R9 and LL-15 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I332, reason="record LL-13 SDF unload-order remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I334, reason="record LL-11 glass scope and review follow-ups in canon gaps"] -->
+<!-- [ai: idea=GX-I335, reason="record LL-05/LL-06/LL-09 remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

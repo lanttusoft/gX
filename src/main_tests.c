@@ -6499,17 +6499,54 @@ static gX_I32 gX_Tests_GUI_ScrollRegistry(gX_I0)
                 "GUI CORE SCROLL FAIL: cleared canvas kept drag state");
             errors++;
         }
+        //[ai: idea=GX-I335, reason="rebuild preserves active scrollbar capture while teardown and release cancel it"]
+        input.mouse.leftButton.PRESSED = 0;
+        input.mouse.leftButton.DOWN = 0;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: release kept drag state");
+            errors++;
+        }
         gX_GUI_Test_ScrollListSeed(&canvases[0], &scroll0, 10, 2,
             (gX_Rectangle){0, 0, 100, 100}, (gX_Rectangle){90, 0, 10, 20});
-        if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 1) {
+        scroll0 = 0;
+        input.mouse.coord = (gX_F32v2){95, 10};
+        input.mouse.leftButton.PRESSED = 1;
+        input.mouse.leftButton.DOWN = 1;
+        gX_GUI_ScrollList_UpdateDrag();
+        input.mouse.leftButton.PRESSED = 0;
+        input.mouse.coord = (gX_F32v2){95, 90};
+        gX_GUI_ScrollList_UpdateDrag();
+        gX_GUI_Canvas_Clear(&canvases[0]);
+        gX_GUI_Test_ScrollListSeed(&canvases[0], &scroll0, 10, 2,
+            (gX_Rectangle){0, 0, 100, 100}, (gX_Rectangle){90, 0, 10, 20});
+        if (!gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 1) {
             gX_TraceLog(gX_LOG_INFO,
-                "GUI CORE SCROLL FAIL: reseed failed");
+                "GUI CORE SCROLL FAIL: rebuild lost drag capture");
+            errors++;
+        }
+        scroll0 = 0;
+        input.mouse.coord = (gX_F32v2){95, 95};
+        gX_GUI_ScrollList_UpdateDrag();
+        if (scroll0 <= 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: dragged list did not move after rebuild (%d)",
+                scroll0);
             errors++;
         }
         gX_GUI_Canvas_Unload(&canvases[0]);
         if (gX_GUI_Test_ScrollListCountForCanvas(&canvases[0]) != 0) {
             gX_TraceLog(gX_LOG_INFO,
                 "GUI CORE SCROLL FAIL: canvas unload kept registry entry");
+            errors++;
+        }
+        gX_GUI_Test_ScrollListSeed(&canvases[0], &scroll0, 10, 2,
+            (gX_Rectangle){0, 0, 100, 100}, (gX_Rectangle){90, 0, 10, 20});
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: unload did not cancel active drag");
             errors++;
         }
         gX_GUI_Canvas_Unload(&canvases[1]);
@@ -7197,6 +7234,7 @@ static gX_I32 gX_Tests_GUI_TemplateSafety(gX_I0)
                 gX_GUI_Element *slider =
                     &((gX_GUI_Element*)canvas.elements.data)[0];
                 slider->type = gX_GUI_ELEMENT_TYPE_SLIDER;
+                slider->rect = (gX_Rectangle){0, 0, 100, 10};
                 slider->state.FOCUSABLE = true;
                 gX_GUI_Element_Add_Data(slider);
                 gX_GUI_Element_Data *data =
@@ -9287,6 +9325,179 @@ static gX_I32 gX_Tests_GUI_LowLevelMediums(gX_I0)
     gui.canvases = savedCanvases;
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "GUI low-level Medium tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I335, reason="headless transformed-canvas slider click maps cursor into buffer space and current rect bounds"]
+static gX_I32 gX_Tests_GUI_SliderTransform(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_GUI_OcclusionCheck savedOcclusion = gui.occlusion;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I1 savedCaptureActive = gui.pointerCaptureActive;
+    gX_I32 savedCaptureCanvas = gui.pointerCaptureCanvasID;
+    gX_I32 savedCaptureElement = gui.pointerCaptureElementID;
+    gX_F32 sliderValue = 5.0f;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI SLIDER TRANSFORM FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        canvas->buffer.width = 800;
+        canvas->buffer.height = 600;
+        canvas->buffer.loadingState.loaded = true;
+        gui.canvases.meta[0].UPDATE = true;
+        gui.canvases.meta[0].DRAW = true;
+        gX_GUI_Builder builder = gX_GUI_Builder_New(canvas,
+            "SliderTransform", "slider transform", 0);
+        gX_GUI_Builder_Widget_Slider(&builder, 1.0f, 1.0f, 4.0f, 0.5f,
+            "vol", &sliderValue, 0.0f, 10.0f);
+        gX_GUI_Builder_Free(&builder);
+        gX_GUI_Element *slider = canvas->elements.amount > 0
+            ? &((gX_GUI_Element*)canvas->elements.data)[0] : NULL;
+        if (!slider) {
+            gX_TraceLog(gX_LOG_INFO, "GUI SLIDER TRANSFORM FAIL: slider missing");
+            errors++;
+        } else {
+            canvas->canvasOffset = (gX_F32v2){37.0f, -19.0f};
+            canvas->canvasScale = (gX_F32v2){1.3f, 0.7f};
+            canvas->canvasAngle = 23.0f;
+            gui.modalCanvasID = -1;
+            gui.pointerCaptureActive = false;
+            for (gX_I32 pass = 0; pass < 2; pass++) {
+                if (pass == 1) {
+                    slider->rect.x += 48.0f;
+                    slider->rect.y += 12.0f;
+                    sliderValue = 1.0f;
+                }
+                gX_F32 frac = pass == 0 ? 0.25f : 0.75f;
+                gX_F32v2 bufferPoint = {
+                    slider->rect.x + slider->rect.width * frac,
+                    slider->rect.y + slider->rect.height * 0.5f};
+                gX_F32v2 gamePoint = {0, 0};
+                if (!gX_GUI_Canvas_ToScreenPoint(canvas, bufferPoint,
+                        &gamePoint)) {
+                    errors++;
+                    continue;
+                }
+                input = (gX_Input){0};
+                input.mouse.coord = gamePoint;
+                input.mouse.leftButton.DOWN = true;
+                gui.occlusion.canvasPtr = canvas;
+                gui.occlusion.elementPtr = slider;
+                gui.occlusion.canvasID = 0;
+                gui.occlusion.elementID = 0;
+                slider->state.PRESSED_LEFT = false;
+                slider->state.DRAGGED_LEFT = false;
+                gX_GUI_Element_Update(slider, canvas);
+                gX_F32 expect = pass == 0 ? 2.5f : 7.5f;
+                if (fabsf(sliderValue - expect) > 0.08f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI SLIDER TRANSFORM FAIL: pass=%d value=%.3f expected=%.3f",
+                        pass, (double)sliderValue, (double)expect);
+                    errors++;
+                }
+            }
+        }
+        canvas->buffer.loadingState.load = false;
+        canvas->buffer.loadingState.loaded = false;
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.occlusion = savedOcclusion;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    gui.modalCanvasID = savedModal;
+    gui.pointerCaptureActive = savedCaptureActive;
+    gui.pointerCaptureCanvasID = savedCaptureCanvas;
+    gui.pointerCaptureElementID = savedCaptureElement;
+    input = savedInput;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI slider transform tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I335, reason="headless Settings dirty tracking compares persisted fields with the saved baseline"]
+static gX_I32 gX_Tests_GUI_SettingsDirtyTracking(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Settings savedSettings = settings;
+    const gX_I8 *oldNoSave = getenv("GX_NO_SETTINGS_SAVE");
+    gX_I8 savedNoSave[32] = {0};
+    gX_I1 hadNoSave = oldNoSave && strlen((const char*)oldNoSave)
+        < sizeof(savedNoSave);
+    if (hadNoSave) strcpy((char*)savedNoSave, (const char*)oldNoSave);
+    setenv("GX_NO_SETTINGS_SAVE", "1", 1);
+    settings.resetFlag = false;
+    settings.applyFlag = false;
+    settings.saveFlag = false;
+    settings.dirtyFlag = false;
+    gX_Settings_Update();
+    if (gX_Settings_Save() != 0) errors++;
+    settings.dirtyFlag = false;
+    gX_Settings_Update();
+    if (settings.dirtyFlag) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI SETTINGS DIRTY FAIL: unchanged update marked dirty");
+        errors++;
+    }
+    settings.masterVolume = 1.37f;
+    gX_Settings_Update();
+    if (!settings.dirtyFlag) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI SETTINGS DIRTY FAIL: direct slider field edit stayed clean");
+        errors++;
+    }
+    settings.dirtyFlag = false;
+    if (gX_Settings_Save() != 0) errors++;
+    {
+        gX_GUI_Canvas canvas = {0};
+        canvas.state.doNotLoadBuffer = 1;
+        if (gX_GUI_Canvas_Load(&canvas) != 0) {
+            errors++;
+        } else {
+            canvas.canvasBox = (gX_Rectangle){0, 0, 800, 600};
+            gX_GUI_Builder builder = gX_GUI_Builder_New(&canvas,
+                "SettingsDirty", "settings dirty slider", 0);
+            gX_GUI_Builder_Widget_Slider(&builder, 0.5f, 0.5f, 2.0f, 0.4f,
+                "sens", &settings.cameraSens, 0.5f, 10.0f);
+            gX_GUI_Builder_Free(&builder);
+            gX_GUI_Element *slider = canvas.elements.amount > 0
+                ? &((gX_GUI_Element*)canvas.elements.data)[0] : NULL;
+            gX_F32 before = settings.cameraSens;
+            if (!slider || !gX_GUI_Test_FocusAdjustSlider(slider, 1, false)) {
+                errors++;
+            } else {
+                gX_Settings_Update();
+                if (!settings.dirtyFlag
+                    || fabsf(settings.cameraSens - before) < 0.001f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI SETTINGS DIRTY FAIL: keyboard slider edit stayed clean (%.3f)",
+                        (double)settings.cameraSens);
+                    errors++;
+                }
+            }
+            gX_GUI_Canvas_Unload(&canvas);
+        }
+    }
+    if (hadNoSave)
+        setenv("GX_NO_SETTINGS_SAVE", (const char*)savedNoSave, 1);
+    else
+        unsetenv("GX_NO_SETTINGS_SAVE");
+    settings = savedSettings;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI Settings dirty tracking tests: all passed");
     return errors;
 }
 
@@ -13859,6 +14070,8 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_GuiTesterWitness();
     errors += gX_Tests_GUI_LowLevelHighs();
     errors += gX_Tests_GUI_LowLevelMediums();
+    errors += gX_Tests_GUI_SliderTransform();
+    errors += gX_Tests_GUI_SettingsDirtyTracking();
     errors += gX_Tests_GUI_SettingsRefresh();
     errors += gX_Tests_GUI_VisualPolish();
     errors += gX_Tests_GUI_AuditPolish();

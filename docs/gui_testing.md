@@ -123,6 +123,13 @@ The `direct-glass-scope` row compares glass-on/off target trace counts on a
 forced direct GuiTester canvas and fails unless glass adds targets while every
 begin has its matching end (LL-11, GX-I334).
 <!-- [ai: idea=GX-I334, reason="document direct-canvas glass target-scope row"] -->
+Headless `GUI slider transform tests` drive a pressed slider through canvas
+offset, non-uniform scale and rotation on both initial and shifted rects;
+`GUI Settings dirty tracking tests` pin clean unchanged updates plus direct
+field and keyboard-slider edits marking `dirtyFlag`; `GUI CORE SCROLL tests`
+verify scrollbar drag capture survives clear/reseed rebuild and is cancelled by
+release and unload (LL-05/LL-06/LL-09, GX-I335).
+<!-- [ai: idea=GX-I335, reason="document LL-05/LL-06/LL-09 interaction tests"] -->
 
 ## Snapshot and theme round-trips
 
@@ -195,7 +202,8 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
 `SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,
 `GUI editor list tests`, `GUI canvas fixture tests`,
-`GUI overlay composition tests`, `EDITOR HISTORY ISOLATION tests`,
+`GUI overlay composition tests`, `GUI slider transform tests`,
+`GUI Settings dirty tracking tests`, `EDITOR HISTORY ISOLATION tests`,
 `EDITOR SAVE ISOLATION tests`,
 `EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and

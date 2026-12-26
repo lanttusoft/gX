@@ -729,8 +729,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   logical top-left clip shared by picking and flat/direct/SDF paint;
   `gX_GUI_Focus_Admitted` shares focus admission, modal close validates the
   saved element generation, `gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas`
-  drops one canvas's scroll geometry and drag state on rebuild, and
-  renderer-direct drawing includes the active modal above the menu <!-- [ai: idea=GX-I304, reason="document shared clip and focus/scroll/modal contracts"] -->
+  drops one canvas's scroll geometry on rebuild while `gX_GUI_Builder_Widget_ScrollList_CancelCanvas`
+  cancels active drag capture on teardown, and renderer-direct drawing includes
+  the active modal above the menu <!-- [ai: idea=GX-I304, reason="document shared clip and focus/scroll/modal contracts"] -->
+  <!-- [ai: idea=GX-I335, reason="document scroll drag teardown cancellation, slider transforms and Settings dirty baseline"] -->
 - `gX_GUI_Style/CSS/Markup` — theme.json + css + markup templates;
   `gX_GUI_Markup_Load/Validate/Preflight` reject totals over 128, nesting
   beyond 8 containers, or more than 32 children per node before a reload
@@ -1170,7 +1172,8 @@ the not-in-slice list live in `docs/scripting.md`.
 - `gX_Settings_*` — window/audio/accessibility persistence
   (the locally generated `settings.json` under `resources/`), including tool UI scale, keyboard navigation,
   and live-previewable Default, High Contrast, and Color Vision Friendly themes;
-  dirty-flag + save-on-exit; CLI overrides window size/FOV;
+  dirty-flag + save-on-exit (persisted manifest fields are hashed against the
+  saved baseline so direct widget edits mark dirty); CLI overrides window size/FOV;
   `gX_Settings_ResetBindings` restores keyboard bindings only;
   `GX_SETTINGS_PATH` points tests and audits at a private settings file
 - `gX_MainData_*` — global state, scene switching, exit

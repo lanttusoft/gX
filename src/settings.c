@@ -41,6 +41,7 @@
 #include "gui/style.h"
 #include "wrappers/wrappers.h"
 #include "wrappers/window.h"
+#include "common/macros.h"
 
 gX_Settings settings;
 
@@ -108,6 +109,24 @@ const gX_Settings_FieldInfo *gX_Settings_FieldAt(gX_U32 index)
 {
     if (index >= gX_Settings_FieldCount()) return NULL;
     return &gX_Settings_Fields[index];
+}
+
+//[ai: idea=GX-I335, reason="hash persisted manifest fields so direct widget edits mark Settings dirty against the saved baseline"]
+GX_NOINLINE_OPTIMIZE_OS
+static gX_U32 gX_Settings_Hash(gX_I0)
+{
+    gX_U32 hash = 2166136261u;
+    const gX_U8 *base = (const gX_U8*)&settings;
+    for (gX_U32 i = 0; i < gX_Settings_FieldCount(); i++) {
+        const gX_Settings_FieldInfo *field = gX_Settings_FieldAt(i);
+        gX_U32 size = field->type == GX_SETTINGS_FIELD_BOOL ? 1u : 4u;
+        const gX_U8 *value = base + field->offset;
+        for (gX_U32 j = 0; j < size; j++) {
+            hash ^= value[j];
+            hash *= 16777619u;
+        }
+    }
+    return hash;
 }
 
 const gX_I8 *gX_Settings_UILevelName(gX_I32 level)
@@ -503,6 +522,7 @@ gX_I32 gX_Settings_Init(gX_I0) {
     //ai: seed the mixer with the default volumes (a settings file, when
     //   present, re-pushes the loaded values in gX_Settings_Load).
     gX_Settings_AudioSync(1);
+    settings.cleanHash = gX_Settings_Hash();
 
     return 0;
 }
@@ -562,6 +582,7 @@ gX_I32 gX_Settings_Reset(gX_I0) {
     settings.saveFlag     = false;
     settings.dirtyFlag    = false;
     gX_Settings_AudioSync(1);
+    settings.cleanHash = gX_Settings_Hash();
     gX_TraceLog(gX_LOG_INFO, "Settings reset to defaults");
     return 0;
 }
@@ -607,6 +628,7 @@ gX_I32 gX_Settings_Load(gX_I0) {
         settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
         gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
         gX_Settings_AudioSync(1);
+        settings.cleanHash = gX_Settings_Hash();
         gX_Settings_TraceEffective((const gX_I8 *)"defaults");
         return 1;
     }
@@ -685,6 +707,7 @@ gX_I32 gX_Settings_Load(gX_I0) {
         settings.masterVolume = argVolume;
     }
     gX_Settings_AudioSync(1);
+    settings.cleanHash = gX_Settings_Hash();
     gX_Settings_TraceEffective(path);
     gX_TraceLog(gX_LOG_INFO, "Settings loaded");
     return 0;
@@ -695,6 +718,7 @@ gX_I32 gX_Settings_Save(gX_I0) {
     //   into the user's settings file.
     if (getenv("GX_NO_SETTINGS_SAVE")) {
         settings.dirtyFlag = false;
+        settings.cleanHash = gX_Settings_Hash();
         return 0;
     }
     json.schema = &settings.schema;
@@ -707,6 +731,7 @@ gX_I32 gX_Settings_Save(gX_I0) {
         return result;
     }
     settings.dirtyFlag = false;
+    settings.cleanHash = gX_Settings_Hash();
     gX_TraceLog(gX_LOG_INFO, "Settings saved");
     return 0;
 }
@@ -847,8 +872,10 @@ gX_I0 gX_Settings_Update(gX_I0) {
     //ai: test-only deterministic override for capture gates; the persisted
     //   setting remains authoritative when the hook is unset.
     const gX_I8 *reduceMotionHook = getenv("GX_REDUCE_MOTION");
-    if (reduceMotionHook && reduceMotionHook[0])
+    if (reduceMotionHook && reduceMotionHook[0]) {
         settings.reduceMotion = (reduceMotionHook[0] == '1');
+        settings.cleanHash = gX_Settings_Hash();
+    }
     settings.reduceMotion = settings.reduceMotion != 0;
     gX_GUI_Style_SetReducedMotion(settings.reduceMotion);
     if (settings.applyFlag) {
@@ -879,4 +906,7 @@ gX_I0 gX_Settings_Update(gX_I0) {
             settings.saveFlag = true;
         }
     }
+    //[ai: idea=GX-I335, reason="detect direct native Settings field edits against the saved baseline"]
+    if (gX_Settings_Hash() != settings.cleanHash)
+        settings.dirtyFlag = true;
 }

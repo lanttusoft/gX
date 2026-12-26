@@ -134,8 +134,8 @@ gX_I32 gX_GUI_Canvas_Unload(gX_GUI_Canvas *canvas) {
         return errors;
     }
     canvas->buildGeneration++;
-    //[ai: idea=GX-I326, reason="direct canvas unload drops scroll geometry entries so reused addresses keep no stale scroll pointers"]
-    gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
+    //[ai: idea=GX-I335, reason="unloading a canvas cancels any active scrollbar capture"]
+    gX_GUI_Builder_Widget_ScrollList_CancelCanvas(canvas);
     
     if (canvas->buffer.loadingState.loaded) {
         gX_RenderTexture_Unload(canvas->buffer.rt);

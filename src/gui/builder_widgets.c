@@ -886,6 +886,10 @@ static struct {
     gX_I1 dragging;
 } g_scrollLists[SCROLL_LIST_MAX];
 static gX_U32 g_scrollListCount = 0;
+//[ai: idea=GX-I335, reason="remember the single active scrollbar drag so geometry rebuilds preserve capture until release or teardown"]
+static gX_GUI_Canvas *s_scrollDragCanvas = NULL;
+static gX_I32 *s_scrollDragPtr = NULL;
+static gX_I1 s_scrollDragActive = false;
 
 //opencode: pure scroll math — headless-testable, no input or heap access.
 gX_I32 gX_GUI_Scroll_Clamp(gX_I32 offset, gX_I32 totalItems, gX_I32 visibleItems) {
@@ -938,6 +942,9 @@ gX_I0 gX_GUI_Scroll_MoveSelection(gX_I32 *selected, gX_I32 *scroll,
 //   being rebuilt. Callback contexts need no reset (they are element-owned).
 gX_I0 gX_GUI_Builder_Widget_ScrollList_ResetRegistry(gX_I0) {
     g_scrollListCount = 0;
+    s_scrollDragCanvas = NULL;
+    s_scrollDragPtr = NULL;
+    s_scrollDragActive = false;
 }
 
 //[ai: idea=GX-I304, reason="partial canvas rebuild invalidates only that canvas scroll geometry and cancels its drag"]
@@ -955,6 +962,16 @@ gX_I0 gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(gX_GUI_Canvas *canvas) {
     g_scrollListCount = kept;
 }
 
+//[ai: idea=GX-I335, reason="canvas teardown cancels active scroll drag before geometry invalidation"]
+gX_I0 gX_GUI_Builder_Widget_ScrollList_CancelCanvas(gX_GUI_Canvas *canvas) {
+    if (canvas && s_scrollDragActive && s_scrollDragCanvas == canvas) {
+        s_scrollDragCanvas = NULL;
+        s_scrollDragPtr = NULL;
+        s_scrollDragActive = false;
+    }
+    gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
+}
+
 #ifndef GX_LEAN_RELEASE
 //[ai: idea=GX-I304, reason="headless scroll registry seed and inspection controls"]
 gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas, gX_I32 *scrollPtr,
@@ -969,6 +986,9 @@ gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas, gX_I32 *scrollPtr,
     g_scrollLists[li].listRect = listRect;
     g_scrollLists[li].thumbRect = thumbRect;
     g_scrollLists[li].canvas = canvas;
+    g_scrollLists[li].dragging = (s_scrollDragActive
+        && s_scrollDragCanvas == canvas
+        && s_scrollDragPtr == scrollPtr) ? true : false;
 }
 
 gX_U32 gX_GUI_Test_ScrollListCountForCanvas(const gX_GUI_Canvas *canvas) {
@@ -1175,6 +1195,9 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
                     break;
                 }
             }
+            gX_I1 dragHere = (s_scrollDragActive
+                && s_scrollDragCanvas == b->canvas
+                && s_scrollDragPtr == scrollOffset) ? true : false;
             if (!found && g_scrollListCount < SCROLL_LIST_MAX) {
                 li = g_scrollListCount++;
                 g_scrollLists[li].dragging = false;
@@ -1187,6 +1210,7 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
                 g_scrollLists[li].listRect = listRect;
                 g_scrollLists[li].thumbRect = thumbRect;
                 g_scrollLists[li].canvas = b->canvas;
+                g_scrollLists[li].dragging = dragHere;
             }
         }
     }
@@ -1227,11 +1251,30 @@ gX_I1 gX_GUI_ScrollList_UpdateWheel(gX_I0) {
     return false;
 }
 
+//[ai: idea=GX-I335, reason="clear one scrollbar drag entry and its active capture identity"]
+GX_NOINLINE_OPTIMIZE_OS
+static gX_I0 gX_GUI_ScrollList_StopDrag(gX_U32 li) {
+    if (li < g_scrollListCount) {
+        if (s_scrollDragActive && s_scrollDragCanvas == g_scrollLists[li].canvas
+            && s_scrollDragPtr == g_scrollLists[li].scrollPtr) {
+            s_scrollDragCanvas = NULL;
+            s_scrollDragPtr = NULL;
+            s_scrollDragActive = false;
+        }
+        g_scrollLists[li].dragging = false;
+    }
+}
+
 //opencode: thumb drag — press inside the thumb starts it, release ends it,
 //   motion maps the buffer-space Y onto the scroll range (clamped).
 gX_I1 gX_GUI_ScrollList_UpdateDrag(gX_I0) {
     gX_I1 any = false;
     gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
+    if (s_scrollDragActive && !input.mouse.leftButton.DOWN) {
+        s_scrollDragCanvas = NULL;
+        s_scrollDragPtr = NULL;
+        s_scrollDragActive = false;
+    }
     for (gX_U32 li = 0; li < g_scrollListCount; li++) {
         gX_GUI_Canvas *canvas = g_scrollLists[li].canvas;
         gX_F32v2 buf = input.mouse.coord;
@@ -1239,33 +1282,36 @@ gX_I1 gX_GUI_ScrollList_UpdateDrag(gX_I0) {
         gX_I32 maxScroll = 0;
         if (!g_scrollLists[li].scrollPtr) continue;
         if (!gX_GUI_Widget_CanvasLive(canvas) || !base) {
-            g_scrollLists[li].dragging = false;
+            gX_GUI_ScrollList_StopDrag(li);
             continue;
         }
         //[ai: idea=GX-I304, reason="modal/input ownership change cancels an underlying scroll drag"]
         gX_I32 canvasIndex = (gX_I32)(canvas - base);
         if (!gX_GUI_Canvas_InputAllowed(canvasIndex)) {
-            g_scrollLists[li].dragging = false;
+            gX_GUI_ScrollList_StopDrag(li);
             continue;
         }
         maxScroll = g_scrollLists[li].totalItems - g_scrollLists[li].visibleItems;
         if (maxScroll <= 0) {
-            g_scrollLists[li].dragging = false;
+            gX_GUI_ScrollList_StopDrag(li);
             continue;
         }
         if (canvas->buffer.loadingState.loaded) {
             if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf)) {
-                if (!input.mouse.leftButton.DOWN) g_scrollLists[li].dragging = false;
+                if (!input.mouse.leftButton.DOWN) gX_GUI_ScrollList_StopDrag(li);
                 continue;
             }
         }
         if (input.mouse.leftButton.PRESSED
             && gX_Rectangle_Point_CheckCollision(g_scrollLists[li].thumbRect, buf)) {
             g_scrollLists[li].dragging = true;
+            s_scrollDragCanvas = canvas;
+            s_scrollDragPtr = g_scrollLists[li].scrollPtr;
+            s_scrollDragActive = true;
         }
         if (!input.mouse.leftButton.DOWN) {
             if (g_scrollLists[li].dragging) any = true;
-            g_scrollLists[li].dragging = false;
+            gX_GUI_ScrollList_StopDrag(li);
             continue;
         }
         if (!g_scrollLists[li].dragging) continue;
