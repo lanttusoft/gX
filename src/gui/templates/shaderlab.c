@@ -149,14 +149,15 @@ gX_I0 gX_GUI_Template_ShaderLab(gX_I32 canvasindex)
     gX_GUI_Template_Lab_Shadow(&b, 5.20f, 1.45f);
     gX_GUI_Template_ShaderLab_Card(&b, 5.20f, 1.45f, "LENS", "fisheye magnify",
         (gX_Color){119, 93, 132, 255}, 2.0f, 0.75f, (gX_F32v4){0.0f, 0.0f, 0.0f, 0.0f});
-    gX_GUI_Template_Lab_Shadow(&b, 0.35f, 4.05f);
-    gX_GUI_Template_ShaderLab_Card(&b, 0.35f, 4.05f, "CHROMA", "rgb split lens",
+    //[ai: idea=GX-I327, reason="lower ShaderLab row reuses the centered 0.80/3.00/5.20 card columns"]
+    gX_GUI_Template_Lab_Shadow(&b, 0.80f, 4.05f);
+    gX_GUI_Template_ShaderLab_Card(&b, 0.80f, 4.05f, "CHROMA", "rgb split lens",
         (gX_Color){34, 111, 174, 255}, 3.0f, 0.70f, (gX_F32v4){9.0f, 0.0f, 0.0f, 0.0f});
-    gX_GUI_Template_Lab_Shadow(&b, 2.55f, 4.05f);
-    gX_GUI_Template_ShaderLab_Card(&b, 2.55f, 4.05f, "GRADE", "bcg + saturation",
+    gX_GUI_Template_Lab_Shadow(&b, 3.00f, 4.05f);
+    gX_GUI_Template_ShaderLab_Card(&b, 3.00f, 4.05f, "GRADE", "bcg + saturation",
         (gX_Color){126, 135, 143, 255}, 4.0f, 0.60f, (gX_F32v4){0.06f, 1.18f, 1.35f, 0.0f});
-    gX_GUI_Template_Lab_Shadow(&b, 4.75f, 4.05f);
-    gX_GUI_Template_ShaderLab_Card(&b, 4.75f, 4.05f, "POSTER", "posterize / vignette",
+    gX_GUI_Template_Lab_Shadow(&b, 5.20f, 4.05f);
+    gX_GUI_Template_ShaderLab_Card(&b, 5.20f, 4.05f, "POSTER", "posterize / vignette",
         (gX_Color){34, 111, 90, 255}, 5.0f, 0.55f, (gX_F32v4){4.0f, 0.0f, 0.0f, 0.0f});
 
     gX_GUI_Builder_Element_Begin(&b);

@@ -9259,6 +9259,149 @@ static gX_I32 gX_Tests_GUI_VisualPolish(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I327, reason="headless regressions for ShaderLab lower-row columns, ThemLab hero label and three-row list, EscapeMenu hint centering"]
+static gX_I32 gX_Tests_GUI_AuditPolish(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_GUI_Style savedStyle = gui.style;
+    gX_Settings savedSettings = settings;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I1 savedY2K = arguments.cartridgeY2K;
+    gX_I1 savedRay1 = arguments.cartridgeRay1;
+    gX_I1 savedParticle = arguments.cartridgeParticle;
+    gX_U32 savedScreenW = maindata.screenWidth;
+    gX_U32 savedScreenH = maindata.screenHeight;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI AUDIT POLISH FAIL: canvas setup");
+        errors++;
+    } else {
+        if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 1024, 768};
+        maindata.screenWidth = 1024;
+        maindata.screenHeight = 768;
+        arguments.cartridgeY2K = false;
+        arguments.cartridgeRay1 = false;
+        arguments.cartridgeParticle = false;
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_SHADERLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *frost = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"FROST", false);
+            gX_GUI_Element *glass = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"GLASS", false);
+            gX_GUI_Element *lens = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"LENS", false);
+            gX_GUI_Element *chroma = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"CHROMA", false);
+            gX_GUI_Element *grade = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"GRADE", false);
+            gX_GUI_Element *poster = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"POSTER", false);
+            if (!frost || !glass || !lens || !chroma || !grade || !poster
+                || fabsf(chroma->rect.x - 0.80f * 128.0f) > 0.5f
+                || fabsf(grade->rect.x - 3.00f * 128.0f) > 0.5f
+                || fabsf(poster->rect.x - 5.20f * 128.0f) > 0.5f
+                || fabsf(chroma->rect.x - frost->rect.x) > 0.5f
+                || fabsf(grade->rect.x - glass->rect.x) > 0.5f
+                || fabsf(poster->rect.x - lens->rect.x) > 0.5f
+                || fabsf(chroma->rect.width - frost->rect.width) > 0.5f
+                || fabsf(grade->rect.width - glass->rect.width) > 0.5f
+                || fabsf(poster->rect.width - lens->rect.width) > 0.5f
+                || fabsf(grade->rect.y - chroma->rect.y) > 0.5f
+                || fabsf(poster->rect.y - chroma->rect.y) > 0.5f
+                || chroma->rect.y <= frost->rect.y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT POLISH FAIL: ShaderLab lower row columns");
+                errors++;
+            }
+        }
+
+        gX_GUI_Template_ThemLab_ResetState();
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_THEMLAB) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *hero = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"hero band", false);
+            gX_GUI_Element *row0 = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"continue", false);
+            gX_GUI_Element *row1 = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"new game", false);
+            gX_GUI_Element *row2 = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"load game", false);
+            gX_GUI_Element *row3 = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"settings", false);
+            if (!hero || !hero->stateRendering.TEXT_CENTER_X
+                || !hero->stateRendering.TEXT_CENTER_Y
+                || fabsf(hero->rect.x - 5.20f * 128.0f) > 0.5f
+                || fabsf(hero->rect.y - 0.82f * 96.0f) > 0.5f
+                || fabsf(hero->rect.width - 2.50f * 128.0f) > 0.5f
+                || fabsf(hero->rect.height - 0.40f * 96.0f) > 0.5f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT POLISH FAIL: ThemLab hero label centering");
+                errors++;
+            }
+            if (!row0 || !row1 || !row2 || row3
+                || fabsf(row0->rect.x - 0.15f * 128.0f) > 0.5f
+                || fabsf(row1->rect.y - row0->rect.y
+                    - 0.6f * 96.0f) > 0.5f
+                || fabsf(row2->rect.y - row1->rect.y
+                    - 0.6f * 96.0f) > 0.5f
+                || row2->rect.y + row2->rect.height
+                    > 6.25f * 96.0f + 0.5f) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT POLISH FAIL: ThemLab three-row list");
+                errors++;
+            }
+        }
+
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_ESCAPEMENU) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *hint = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"ESC to close", false);
+            if (!hint || !hint->stateRendering.TEXT_CENTER_X
+                || !hint->stateRendering.TEXT_CENTER_Y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT POLISH FAIL: EscapeMenu hint centering");
+                errors++;
+            }
+        }
+        arguments.cartridgeY2K = true;
+        if (gX_Test_RebuildTemplate(canvas, gX_GUI_TEMPLATE_ESCAPEMENU) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *hint = gX_Test_FindTextElement(canvas,
+                (const gX_I8*)"F6 STEP", true);
+            if (!hint || !hint->stateRendering.TEXT_CENTER_X
+                || !hint->stateRendering.TEXT_CENTER_Y) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI AUDIT POLISH FAIL: console hint centering");
+                errors++;
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    arguments.cartridgeY2K = savedY2K;
+    arguments.cartridgeRay1 = savedRay1;
+    arguments.cartridgeParticle = savedParticle;
+    gui.style = savedStyle;
+    settings = savedSettings;
+    maindata.screenWidth = savedScreenW;
+    maindata.screenHeight = savedScreenH;
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI audit polish tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I311, reason="headless regressions for EscapeMenu/Example canvas fixture dimensions and resize"]
 static gX_I32 gX_Tests_GUI_CanvasFixtures(gX_I0)
 {
@@ -12545,6 +12688,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_LowLevelHighs();
     errors += gX_Tests_GUI_SettingsRefresh();
     errors += gX_Tests_GUI_VisualPolish();
+    errors += gX_Tests_GUI_AuditPolish();
     errors += gX_Tests_GUI_CanvasFixtures();
     errors += gX_Tests_GUI_OverlayComposition();
     errors += gX_Tests_EditorCommands();

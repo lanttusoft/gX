@@ -1263,6 +1263,88 @@ def row_settings_refresh(rows):
         f"slider rail/fill/thumb visible={slider_ok}")
 
 
+#ai: GX-I327 — template audit polish: ShaderLab lower-row columns, ThemLab
+#  hero label/three-row list/visible 2D spinner and centered EscapeMenu hint.
+def row_audit_polish(rows):
+    with tempfile.TemporaryDirectory(prefix="gx327_polish_") as tmp:
+        tmp_path = Path(tmp)
+        theme_image, log = trace_run_shot(
+            "--title", {"GX_GUI_TEMPLATE_FORCE": "THEMLAB"},
+            90, 80, tmp_path / "themlab")
+        elements = latest_canvas_elements(log)
+        row0 = find_element(elements, "continue", canvas=2)
+        row1 = find_element(elements, "new game", canvas=2)
+        row2 = find_element(elements, "load game", canvas=2)
+        row3 = find_element(elements, "settings", canvas=2)
+        hero = find_element(elements, "hero band", canvas=2, clickable=False)
+        spinner = next((item for item in elements
+                        if item["canvas"] == 2 and item["visible"]
+                        and abs(item["rect"][0] - 0.15 * 128.0) <= 2.0
+                        and abs(item["rect"][1] - 6.85 * 96.0) <= 2.0
+                        and abs(item["rect"][2] - 0.5 * 128.0) <= 2.0
+                        and abs(item["rect"][3] - 0.5 * 96.0) <= 2.0), None)
+        list_ok = bool(row0 and row1 and row2 and not row3) and (
+            abs(row0["rect"][0] - 0.15 * 128.0) <= 2.0
+            and abs(row1["rect"][1] - row0["rect"][1]
+                    - 0.6 * 96.0) <= 2.0
+            and abs(row2["rect"][1] - row1["rect"][1]
+                    - 0.6 * 96.0) <= 2.0
+            and row2["rect"][1] + row2["rect"][3]
+            <= 6.25 * 96.0 + 2.0)
+        hero_ok = bool(hero) and (
+            abs(hero["rect"][0] - 5.20 * 128.0) <= 2.0
+            and abs(hero["rect"][1] - 0.82 * 96.0) <= 2.0
+            and abs(hero["rect"][2] - 2.50 * 128.0) <= 2.0
+            and abs(hero["rect"][3] - 0.40 * 96.0) <= 2.0)
+        center_px = theme_image[682, 51]
+        inner_px = theme_image[682, 61]
+        corner_px = theme_image[660, 20]
+        spinner_ok = bool(spinner) and (
+            float(center_px[2]) > 180.0
+            and float(center_px[2]) > float(center_px[0]) + 60.0
+            and float(inner_px[2]) > 150.0
+            and float(center_px[2]) > float(corner_px[2]) + 80.0)
+
+        code, log = trace_run("--title",
+                              {"GX_GUI_TEMPLATE_FORCE": "SHADERLAB"}, 90)
+        if code != 0:
+            return False, f"shaderlab discovery exited {code}"
+        elements = latest_canvas_elements(log)
+        top = [find_element(elements, name, canvas=2, clickable=False)
+               for name in ("FROST", "GLASS", "LENS")]
+        low = [find_element(elements, name, canvas=2, clickable=False)
+               for name in ("CHROMA", "GRADE", "POSTER")]
+        shader_ok = all(top) and all(low) and all(
+            abs(a["rect"][0] - b["rect"][0]) <= 1.0
+            and abs(a["rect"][2] - b["rect"][2]) <= 1.0
+            for a, b in zip(top, low)) and (
+            abs(low[0]["rect"][1] - low[1]["rect"][1]) <= 1.0
+            and abs(low[1]["rect"][1] - low[2]["rect"][1]) <= 1.0
+            and low[0]["rect"][1] > top[0]["rect"][1])
+
+        esc_image, log = trace_run_shot(
+            "--title", {"GX_GUI_TEMPLATE_FORCE": "ESCAPEMENU"},
+            90, 80, tmp_path / "escapemenu")
+        hint = find_element(latest_canvas_elements(log), "ESC to close",
+                            canvas=2, clickable=False)
+        hint_ok = False
+        if hint:
+            x, y, width, height = hint["rect"]
+            x0, y0 = int(round(x)), int(round(y))
+            region = esc_image[y0:y0 + int(round(height)),
+                               x0:x0 + int(round(width))]
+            ink_y, _ = np.where(region.max(axis=2) > 150)
+            if len(ink_y):
+                ink_center = y0 + (float(ink_y.min())
+                                   + float(ink_y.max())) * 0.5
+                hint_ok = abs(ink_center - (y + height * 0.5)) <= 2.0
+        ok = list_ok and hero_ok and spinner_ok and shader_ok and hint_ok
+        return ok, (
+            f"ThemLab rows/hero/spinner={list_ok and hero_ok and spinner_ok}, "
+            f"ShaderLab lower row aligned={shader_ok}, "
+            f"EscapeMenu hint centered={hint_ok}")
+
+
 #ai: GX-I313 — docking the GUI editor widens the window past the logical
 #  screen; raylib-native canvas text must follow the logical RHI projection
 #  instead of the window-sized RLGL projection.
@@ -1382,6 +1464,7 @@ ROWS = [
     ("visual-polish", row_visual_polish),
     ("spacing-rhythm", row_spacing_rhythm),
     ("settings-refresh", row_settings_refresh),
+    ("audit-polish", row_audit_polish),
     ("editor-docked-text", row_editor_docked_text),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]

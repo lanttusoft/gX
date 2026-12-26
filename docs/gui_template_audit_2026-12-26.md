@@ -18,9 +18,16 @@ gates, runtime interaction or repository edits were performed by the reviewer.
 pending publish), the shared slider rail/fill/thumb resolves R1/A6 slider
 affordance, R2 effective-level override indication is shown in the Settings
 header subtitle while the stored radio stays selected, and the full Settings
-cards/header/binding refresh lands. The legacy ordinary 2D circle/spinner
-culling investigation in R1 remains open, as do R3–R10.
+cards/header/binding refresh lands.
 <!-- [ai: idea=GX-I324, reason="record R1 slider affordance, R2 override and Settings refresh remediation on branch"] -->
+On stacked branch `fix/gui-audit-polish` (GX-I327, pending publish), R3 is fixed
+by centering the ThemLab hero label inside its band, R4 by aligning the
+ShaderLab lower row to the centered 0.80/3.00/5.20 columns, R8/LL-15 by
+tolerance-aware three-row list sizing, R9 by vertically centering both
+EscapeMenu hints, and R1's ordinary 2D circle/spinner culling by reversing the
+`gX_Circle_Draw` triangle-fan winding so the ThemLab spinner renders. R5, R6,
+R7 and R10 remain open.
+<!-- [ai: idea=GX-I327, reason="record R3/R4/R8/R9 and R1 circle winding remediation on branch"] -->
 
 ## 1. Remediation verification
 

@@ -131,8 +131,8 @@ not required merely to restyle a layout.
 Fixed boxes must declare `autoShrink` where text may vary by theme/copy; no
 component may depend on the historical 32px default text size. Line-height
 follows `a11y.typeLineHeight`. Text wrapping/truncation must reserve terminator
-space and measure actual wrapped lines; the low-level findings LL-01 and the
-Message height estimate in R5/T10 remain open until fixed and tested.
+space and measure actual wrapped lines; LL-01 is fixed (GX-I326) while the
+Message height estimate in R5/T10 remains open until fixed and tested.
 
 ## 5. Grid, spacing and geometry
 
@@ -202,9 +202,10 @@ uses the shared builder recipe:
   min/mid/max identification in grayscale.
 
 Step/range controls share the same label/value alignment and rail/track
-vocabulary where adjusted. The current missing rail/thumb and invisible
-ordinary 2D circle batches (R1/LL findings; culling/winding investigation
-required) are an open gap until fixed and captured.
+vocabulary where adjusted. The shared rail/fill/thumb (GX-I324) and the
+ordinary 2D circle/spinner winding fix (GX-I327) are captured in live rows;
+new ordinary 2D shape paths still require culling-aware winding and capture
+checks.
 
 ### 6.5 Toggles, radios, steppers, dropdowns and lists
 
@@ -256,12 +257,14 @@ not normalized into production templates.
 |---|---|---|
 | TitleGX, Dialog, DebugDisplay, MaterialsLab | Player/overlay/technical surfaces | Conforming for audited items (A11, A13, A14, A8/A12 top row); preserve |
 | Settings | Configuration modal + keyboard bindings | Refreshed on `feature/gui-settings-refresh` (GX-I324, pending publish): cards/header/level selector/shared slider rails+thumbs/binding card/effective-level override subtitle; dirty tracking for direct edits (LL-09) still open |
-| EscapeMenu | Pause overlay | Partial: shared overlay hierarchy fixed; hint centering (R9) and slider affordance (R1) open; fade-out state (LL-14) open |
+| EscapeMenu | Pause overlay | Partial: shared overlay hierarchy, sliders and hint centering fixed (GX-I317/GX-I324/GX-I327); fade-out state (LL-14) open |
 | Message | Notification overlay | Partial: compact panel/captions fixed; height/anchoring/competition (R5/T10) open |
-| ShaderLab | Effect gallery | Partial: caption strips/top row fixed; lower row alignment (R4) open |
-| ThemLab | Live theme preview | Partial: contrast fixed; hero label surface (R3), three-row list (R8/LL-15), global slider affordance (R1), crowding polish open |
+| ShaderLab | Effect gallery | Caption strips/top row (GX-I318) and centered lower-row columns (GX-I327) fixed; preserve |
+| ThemLab | Live theme preview | Contrast, sliders, hero label, three-row list and visible spinner fixed (GX-I309/GX-I324/GX-I327); preserve |
 | GuiEditor | Native canvas inspector | Partial: rows/paging/sync fixed; opaque sidebar surfaces (R7) open |
 | GuiTester, Example, Demo, Demo2, SDFT, Scene, ViewportGrid, SynthVisKeyboard | Fixtures | Diagnostic contracts preserved; fix only shared runtime defects that affect them |
+
+<!-- [ai: idea=GX-I327, reason="record R1 spinner winding and R3/R4/R8/R9 template conformance status in canon table"] -->
 
 ## 8. Front-end consistency rules
 
@@ -319,8 +322,10 @@ live `gui_interaction_check` rows) for every invariant they claim.
 
 1. **Shared slider affordance / 2D shape visibility (R1/A6):** shared slider
    rail/fill/thumb landed on `feature/gui-settings-refresh` (GX-I324, pending
-   publish); ordinary 2D circle/spinner culling and winding investigation
-   remains open with a min/mid/max capture test across templates.
+   publish) and the ordinary 2D circle/spinner winding is fixed on
+   `fix/gui-audit-polish` (GX-I327, pending publish); the ThemLab spinner is
+   visible in the live capture. Any new ordinary 2D shape path still needs
+   winding/culling verification.
 2. **Settings full visual refresh:** cards, accent header, right-aligned level
    selector with override subtitle (R2), shared slider rail/thumb, Basic
    Advanced-options card, gold Save primary and grouped binding card landed on
@@ -328,14 +333,18 @@ live `gui_interaction_check` rows) for every invariant they claim.
    tracking (LL-09) remains open for the lifecycle slice.
 <!-- [ai: idea=GX-I324, reason="record Settings refresh and slider affordance progress in canon gaps"] -->
 3. **Template polish:** ShaderLab lower row (R4), ThemLab hero label and
-   three-row list (R3/R8), EscapeMenu hint centering (R9), Message anchoring/dim
-   and actual-line height estimator (R5), GuiEditor opaque sidebars (R7).
+   three-row list (R3/R8/LL-15), EscapeMenu hint centering (R9) and the 2D
+   circle/spinner visibility fix (R1) landed on `fix/gui-audit-polish` (GX-I327,
+   pending publish); Message anchoring/dim and actual-line height estimator
+   (R5) and GuiEditor opaque sidebars (R7) remain open.
 4. **Ownership/navigation:** unify gallery close/return-focus paths (R6/T12)
    and title view/callback metadata (R10/T18).
 5. **Low-level audit remediation:** High LL-01–LL-04 are fixed on stacked
-   branch `fix/gui-low-level-highs` (GX-I326, pending publish); Medium LL-05–LL-13
-   and Low LL-14–LL-15 remain open and each needs its focused test.
+   branch `fix/gui-low-level-highs` (GX-I326, pending publish) and Low LL-15 is
+   fixed on `fix/gui-audit-polish` (GX-I327, pending publish); Medium LL-05–LL-13
+   and Low LL-14 remain open and each needs its focused test.
 <!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
+<!-- [ai: idea=GX-I327, reason="record R1/R3/R4/R8/R9 and LL-15 remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

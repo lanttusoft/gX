@@ -568,6 +568,8 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
                 ConsoleMenu ? "F6 STEP   F7 FF\nSTART / ESC RESUME   SOUTH SELECT   EAST BACK" : "ESC to close");
             gX_GUI_Builder_Text_Color(&b, gui.style.a11y.textOnSunken);
             gX_GUI_Builder_Text_CenterX(&b);
+            //[ai: idea=GX-I327, reason="regular and console hints share vertical centering inside the hint chip"]
+            gX_GUI_Builder_Text_CenterY(&b);
             if (b.curText) b.curText->autoShrink = true;
             //[ai: idea=GX-I317, reason="keyboard hint uses caption scale distinct from action buttons"]
             if (b.curText && !ConsoleMenu)
@@ -577,7 +579,6 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
                 //ai: two hint lines must clear the playback row and the
                 //   panel bottom; 14px keeps both lines inside the chip.
                 gX_GUI_Builder_Text_FontSize(&b, 14.0f * ConsoleTextScale);
-                gX_GUI_Builder_Text_CenterY(&b);
             }
         gX_GUI_Builder_Text_End(&b);
         gX_GUI_Builder_Class(&b, "pause-hint");

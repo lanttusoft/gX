@@ -12,9 +12,12 @@ finding established.**
 `fix/gui-low-level-highs` (GX-I326, pending publish): bounded wrap/ellipsis
 terminators, escaped literal slider labels with a single numeric conversion,
 scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
-ScrollableList construction when element allocation fails. Medium LL-05–LL-13
-and Low LL-14–LL-15 remain open in the GX-I325 queue.
+ScrollableList construction when element allocation fails. Low LL-15 is fixed
+on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
+tolerance-aware three-row ScrollableList sizing plus headless and live tests.
+Medium LL-05–LL-13 and Low LL-14 remain open in the GX-I325 queue.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
+<!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -203,7 +206,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
   zero.
 - **Test idea:** Sample opacity and draw admission across a 150 ms close.
 
-### LL-15 — ThemLab three-row list computes two rows
+### LL-15 — ThemLab three-row list computes two rows (fixed GX-I327)
 
 - **Evidence:** `src/gui/templates/themlab.c:264–267`;
   `src/gui/config.h:163`; `src/gui/builder_widgets.c:991–993`

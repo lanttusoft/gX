@@ -1003,7 +1003,8 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
     if (listW < 1.0f) { listW = totalW; scrollbarW = 0.0f; }
 
     gX_F32 itemH = gX_GUI_WIDGET_SCROLLLIST_ITEM_H;
-    gX_I32 visibleItems = (gX_I32)(gridH / itemH);
+    //[ai: idea=GX-I327, reason="tolerance-aware row count keeps ThemLab's 1.8/0.6 list at three visible rows"]
+    gX_I32 visibleItems = (gX_I32)(gridH / itemH + 0.001f);
     if (visibleItems < 1) visibleItems = 1;
 
     //clamp scroll offset

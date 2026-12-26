@@ -334,12 +334,14 @@ gX_I0 gX_GUI_Template_ThemLab(gX_I32 canvasindex) {
             gX_GUI_Builder_ColorV(&b, heroBg);
         gX_GUI_Builder_Element_End(&b);
         gX_GUI_Builder_Element_Begin(&b);
-            gX_GUI_Builder_RectGrid(&b, 5.20f, 1.28f, 2.50f, 0.22f);
+            //[ai: idea=GX-I327, reason="hero label sits optically centered inside the blue hero band surface"]
+            gX_GUI_Builder_RectGrid(&b, 5.20f, 0.82f, 2.50f, 0.40f);
             gX_GUI_Builder_Color(&b, 0, 0, 0, 0);
             b.currentElement->stateRendering.RECT_NO_DRAW = true;
             gX_GUI_Builder_Text_Begin(&b);
                 gX_GUI_Builder_Text_Set(&b, "hero band");
                 b.currentElement->stateRendering.TEXT_CENTER_X = true;
+                b.currentElement->stateRendering.TEXT_CENTER_Y = true;
                 if (b.curText) {
                     b.curText->fontSize = 10;
                     //[ai: idea=GX-I309, reason="hero label contrasts with the active hero band surface"]

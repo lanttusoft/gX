@@ -135,6 +135,7 @@ gX_I0 gX_Bezier_Draw(gX_Bezier bezier, gX_Color color) {
 }
 
 //opencode: D10 — filled circle via triangle fan through batch (replaces raylib DrawCircleV)
+//[ai: idea=GX-I327, reason="reverse fan winding so 2D circles and the ThemLab spinner survive face culling"]
 gX_I0 gX_Circle_Draw(gX_Circle circle, gX_Color color) {
     gX_Batch_Begin(GX_BATCH_TRIANGLES);
     gX_Batch_Color4ub(color.r, color.g, color.b, color.a);
@@ -143,8 +144,8 @@ gX_I0 gX_Circle_Draw(gX_Circle circle, gX_Color color) {
         gX_F32 a0 = (gX_F32)i * 2.0f * gX_PI / (gX_F32)segs;
         gX_F32 a1 = (gX_F32)(i + 1) * 2.0f * gX_PI / (gX_F32)segs;
         gX_Batch_Vertex2f(circle.center.x, circle.center.y);
-        gX_Batch_Vertex2f(circle.center.x + cosf(a0) * circle.radius, circle.center.y + sinf(a0) * circle.radius);
         gX_Batch_Vertex2f(circle.center.x + cosf(a1) * circle.radius, circle.center.y + sinf(a1) * circle.radius);
+        gX_Batch_Vertex2f(circle.center.x + cosf(a0) * circle.radius, circle.center.y + sinf(a0) * circle.radius);
     }
     gX_Batch_End();
 }

@@ -78,6 +78,11 @@ selector and override subtitle, binding card geometry and pixel-visible slider
 rail/fill/thumb; headless `GUI Settings refresh tests` cover header/level
 alignment, override and Basic-card modes, card token counts and binding card
 state. <!-- [ai: idea=GX-I324, reason="document Settings refresh tests and interaction row"] -->
+The `audit-polish` row checks ThemLab's hero label/three-row list and
+pixel-visible 2D spinner, ShaderLab's aligned lower-row columns and
+EscapeMenu's centered hint; headless `GUI audit polish tests` cover the same
+geometry and centering flags (GX-I327).
+<!-- [ai: idea=GX-I327, reason="document template audit polish tests and interaction row"] -->
 
 ## Snapshot and theme round-trips
 
