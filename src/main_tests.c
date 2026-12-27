@@ -70,6 +70,7 @@
 #include "gui/markup.h"
 #include "tools/editor/editor_commands.h"
 #include "tools/editor/editor_documents.h"
+#include "tools/editor/editor_modal.h"
 #include "tools/tools.h"
 #include "tools/agent/agent_protocol.h"
 #include "gui/style.h"
@@ -14022,6 +14023,241 @@ static gX_I32 gX_Tests_AgentLocalReject(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I339] read-only editor/resource snapshots and safe path names.
+static gX_I32 gX_Tests_AgentObserveQueries(const gX_I8 *outBuf)
+{
+    gX_I32 errors = 0;
+    struct json_object *doc = NULL;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"editor.state", NULL,
+            outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    if (!doc || !json_object_get_boolean(json_object_object_get(doc, "ok")))
+        errors++;
+    struct json_object *editorResult = doc
+        ? json_object_object_get(doc, "result") : NULL;
+    struct json_object *activeEditor = editorResult
+        ? json_object_object_get(editorResult, "activeEditor") : NULL;
+    struct json_object *editorFlags = editorResult
+        ? json_object_object_get(editorResult, "flags") : NULL;
+    struct json_object *editorModal = editorResult
+        ? json_object_object_get(editorResult, "modal") : NULL;
+    if (!editorResult
+        || !json_object_object_has_key(editorResult, "runtimeActive")
+        || !json_object_object_has_key(editorResult, "hostOpen")
+        || !json_object_object_has_key(editorResult, "hostActive")
+        || !json_object_object_has_key(editorResult, "sessionValid")
+        || !json_object_object_has_key(editorResult, "escapeAvailable")
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "runtimeActive")) != 0
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "hostOpen")) != 0
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "hostActive")) != 0
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "sessionValid")) != 0
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "escapeAvailable")) != 1
+        || !activeEditor
+        || !json_object_object_has_key(activeEditor, "index")
+        || json_object_get_int(json_object_object_get(activeEditor,
+            "index")) != -1
+        || !json_object_object_has_key(activeEditor, "id")
+        || strcmp(json_object_get_string(json_object_object_get(
+            activeEditor, "id")), "") != 0
+        || !json_object_object_has_key(activeEditor, "name")
+        || strcmp(json_object_get_string(json_object_object_get(
+            activeEditor, "name")), "") != 0
+        || !editorFlags
+        || !json_object_object_has_key(editorFlags, "gfx")
+        || json_object_get_boolean(json_object_object_get(editorFlags,
+            "gfx")) != 0
+        || !editorModal
+        || !json_object_object_has_key(editorModal, "active")
+        || !json_object_object_has_key(editorModal, "count")
+        || !json_object_object_has_key(editorModal, "top")
+        || json_object_get_boolean(json_object_object_get(editorModal,
+            "active")) != 0
+        || json_object_get_int(json_object_object_get(editorModal,
+            "count")) != 0
+        || strcmp(json_object_get_string(json_object_object_get(
+            editorModal, "top")), "") != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (!gX_EditorModal_Open((const gX_I8 *)"agent.modal",
+            (const gX_I8 *)"Agent modal"))
+        errors++;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"editor.state", NULL,
+            outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    editorResult = doc ? json_object_object_get(doc, "result") : NULL;
+    editorModal = editorResult
+        ? json_object_object_get(editorResult, "modal") : NULL;
+    if (!editorResult || !editorModal
+        || !json_object_object_has_key(editorResult, "escapeAvailable")
+        || json_object_get_boolean(json_object_object_get(editorResult,
+            "escapeAvailable")) != 0
+        || json_object_get_boolean(json_object_object_get(editorModal,
+            "active")) != 1
+        || json_object_get_int(json_object_object_get(editorModal,
+            "count")) != 1
+        || json_object_get_string(json_object_object_get(editorModal,
+            "top")) == NULL
+        || strcmp(json_object_get_string(json_object_object_get(editorModal,
+            "top")), "agent.modal") != 0)
+        errors++;
+    gX_EditorModal_Close((const gX_I8 *)"agent.modal");
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    {
+        gX_ResourceSlot *slot =
+            gX_ResourceSlot_Add(gX_DATATYPE_STRUCT_TEXTURE);
+        if (!slot) {
+            errors++;
+        } else {
+            static const char *rawNames[] = {
+                "/private/secret.png",
+                "C:private",
+                "../escape.png",
+                "file:///etc/passwd",
+                "\\\\server\\share\\unc.png"
+            };
+            static const char *expected[] = {
+                "secret.png", "<path>", "escape.png", "passwd", "unc.png"
+            };
+            gX_I32 entryIndexes[5] = {-1, -1, -1, -1, -1};
+            gX_I1 setupOk = 1;
+            for (gX_U32 i = 0; i < 5; i++) {
+                gX_I0 *entry = gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(
+                    &slot->heap, &entryIndexes[i]);
+                if (!entry || entryIndexes[i] < 0
+                    || gX_Heap_SetFileName(&slot->heap,
+                        (gX_U32)entryIndexes[i],
+                        (const gX_I8 *)rawNames[i])) {
+                    setupOk = 0;
+                    break;
+                }
+            }
+            if (setupOk && gX_Heap_SetFileName2(&slot->heap,
+                    (gX_U32)entryIndexes[0],
+                    (const gX_I8 *)"C:\\private\\secret2.frag"))
+                setupOk = 0;
+            if (!setupOk) {
+                errors++;
+            } else {
+                slot->stale[entryIndexes[0]] = 1;
+                if (gX_Agent_RunRuntime((const gX_I8 *)"resources", NULL,
+                        outBuf) != 0)
+                    errors++;
+                doc = json_object_from_file((const char *)outBuf);
+                struct json_object *res = doc
+                    ? json_object_object_get(doc, "result") : NULL;
+                struct json_object *slots = res
+                    ? json_object_object_get(res, "slots") : NULL;
+                gX_I1 found = 0;
+                if (res
+                    && json_object_object_has_key(res, "slots")
+                    && json_object_object_has_key(res, "activeSlots")
+                    && json_object_object_has_key(res, "maxSlots")
+                    && json_object_get_int(json_object_object_get(res,
+                        "maxSlots")) == GX_RESOURCE_SLOT_COUNT
+                    && json_object_get_int(json_object_object_get(res,
+                        "activeSlots")) >= 1
+                    && slots
+                    && json_object_get_type(slots) == json_type_array) {
+                    size_t slotCount = json_object_array_length(slots);
+                    for (size_t i = 0; i < slotCount; i++) {
+                        struct json_object *entrySlot =
+                            json_object_array_get_idx(slots, i);
+                        const char *slotName = entrySlot
+                            ? json_object_get_string(
+                                json_object_object_get(entrySlot, "name"))
+                            : NULL;
+                        if (!slotName
+                            || strcmp(slotName, "textureheap") != 0)
+                            continue;
+                        found = 1;
+                        struct json_object *entries = json_object_object_get(
+                            entrySlot, "entries");
+                        if (!json_object_object_has_key(entrySlot, "index")
+                            || !json_object_object_has_key(entrySlot,
+                                "typeName")
+                            || !json_object_object_has_key(entrySlot,
+                                "directory")
+                            || !json_object_object_has_key(entrySlot,
+                                "blockSize")
+                            || !json_object_object_has_key(entrySlot,
+                                "capacity")
+                            || !json_object_object_has_key(entrySlot,
+                                "allocated")
+                            || strcmp(json_object_get_string(
+                                json_object_object_get(entrySlot,
+                                    "typeName")), "STRUCT_TEXTURE") != 0
+                            || strcmp(json_object_get_string(
+                                json_object_object_get(entrySlot,
+                                    "directory")),
+                                "resources/texture/") != 0
+                            || json_object_get_int(json_object_object_get(
+                                entrySlot, "blockSize")) <= 0
+                            || json_object_get_int(json_object_object_get(
+                                entrySlot, "capacity")) <= 0
+                            || json_object_get_int(json_object_object_get(
+                                entrySlot, "allocated")) <= 0
+                            || json_object_get_int(json_object_object_get(
+                                entrySlot, "used")) != 5
+                            || json_object_get_int(json_object_object_get(
+                                entrySlot, "stale")) != 1
+                            || !entries
+                            || json_object_array_length(entries) != 5)
+                            errors++;
+                        if (entries
+                            && json_object_array_length(entries) == 5) {
+                            for (gX_U32 i = 0; i < 5; i++) {
+                                struct json_object *item =
+                                    json_object_array_get_idx(entries, i);
+                                const char *name1 = item
+                                    ? json_object_get_string(
+                                        json_object_object_get(item,
+                                            "fileName")) : NULL;
+                                const char *name2 = item
+                                    ? json_object_get_string(
+                                        json_object_object_get(item,
+                                            "fileName2")) : NULL;
+                                gX_I1 stale = item && json_object_get_boolean(
+                                    json_object_object_get(item, "stale"));
+                                gX_I1 staleKey = item
+                                    && json_object_object_has_key(item,
+                                        "stale");
+                                if (!item || !name1 || !name2
+                                    || strcmp(name1, expected[i]) != 0
+                                    || (i == 0
+                                        ? strcmp(name2,
+                                            "secret2.frag") != 0
+                                        : name2[0] != '\0')
+                                    || !staleKey || stale != (i == 0)) {
+                                    errors++;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (!found) errors++;
+                if (doc) json_object_put(doc);
+                remove((const char *)outBuf);
+            }
+        }
+        gX_ResourceManager_Unload();
+        remove((const char *)outBuf);
+    }
+    return errors;
+}
+
 static gX_I32 gX_Tests_AgentProtocol(void)
 {
     gX_I32 errors = 0;
@@ -14061,6 +14297,12 @@ static gX_I32 gX_Tests_AgentProtocol(void)
     remove((const char *)outBuf);
 
     if (gX_Agent_RunEarly((const gX_I8 *)"state", NULL,
+            (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
+        errors++;
+    if (gX_Agent_RunEarly((const gX_I8 *)"resources", NULL,
+            (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
+        errors++;
+    if (gX_Agent_RunEarly((const gX_I8 *)"editor.state", NULL,
             (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
         errors++;
     FILE *deferredFile = fopen((const char *)outBuf, "rb");
@@ -14146,6 +14388,8 @@ static gX_I32 gX_Tests_AgentProtocol(void)
         errors++;
     if (doc) json_object_put(doc);
     remove((const char *)outBuf);
+
+    errors += gX_Tests_AgentObserveQueries(outBuf);
 
     errors += gX_Tests_AgentBatchError(fileBuf, outBuf,
         "{\"schema\":1,\"commands\":[{\"command\":\"hello\","

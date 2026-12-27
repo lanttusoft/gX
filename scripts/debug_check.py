@@ -1125,6 +1125,159 @@ def runtime_diagnostics_leg():
     return True
 
 
+#[ai: idea=GX-I339] read-only resource inventory shape and safe names.
+def _agent_check_resource_snapshot(result, label, require_defaults=False,
+                                   require_pending=False,
+                                   require_model=False):
+    if not isinstance(result, dict):
+        raise RuntimeError(f"{label} resources result is not an object")
+    for key in ("defaultsLoadAsap", "defaultsLoaded", "defaultsReload"):
+        if not isinstance(result.get(key), bool):
+            raise RuntimeError(f"{label} resources.{key} is not boolean")
+    if result.get("maxSlots") != 6:
+        raise RuntimeError(f"{label} resources.maxSlots wrong: {result}")
+    active_slots = result.get("activeSlots")
+    if not isinstance(active_slots, int) or active_slots < 0 \
+            or active_slots > 6:
+        raise RuntimeError(f"{label} resources.activeSlots wrong: {result}")
+    if require_defaults and (
+            result.get("defaultsLoaded") is not True
+            or result.get("defaultsLoadAsap") is not False):
+        raise RuntimeError(f"{label} resources defaults not loaded: {result}")
+    if require_pending and (
+            result.get("defaultsLoadAsap") is not True
+            or result.get("defaultsLoaded") is not False):
+        raise RuntimeError(
+            f"{label} one-shot resources unexpectedly loaded defaults: "
+            f"{result}")
+    slots = result.get("slots")
+    if not isinstance(slots, list) or active_slots != len(slots):
+        raise RuntimeError(f"{label} resources slots wrong: {result}")
+    seen_slot_indexes = set()
+    model_found = False
+    model_teapot = False
+    for slot in slots:
+        if not isinstance(slot, dict) \
+                or not isinstance(slot.get("index"), int) \
+                or not 0 <= slot.get("index") < 6 \
+                or slot.get("index") in seen_slot_indexes \
+                or not isinstance(slot.get("type"), int) \
+                or not isinstance(slot.get("typeName"), str) \
+                or not isinstance(slot.get("name"), str) \
+                or not isinstance(slot.get("directory"), str) \
+                or not isinstance(slot.get("blockSize"), int) \
+                or not isinstance(slot.get("capacity"), int) \
+                or slot.get("capacity") <= 0 \
+                or not isinstance(slot.get("allocated"), int) \
+                or slot.get("allocated") <= 0 \
+                or not isinstance(slot.get("used"), int) \
+                or not isinstance(slot.get("stale"), int):
+            raise RuntimeError(f"{label} resources slot malformed: {slot}")
+        seen_slot_indexes.add(slot.get("index"))
+        entries = slot.get("entries")
+        if not isinstance(entries, list) \
+                or slot.get("used") != len(entries):
+            raise RuntimeError(
+                f"{label} resources entries count wrong: {slot}")
+        stale_entries = 0
+        for entry in entries:
+            if not isinstance(entry, dict) \
+                    or not isinstance(entry.get("index"), int) \
+                    or not isinstance(entry.get("fileName"), str) \
+                    or not isinstance(entry.get("fileName2"), str) \
+                    or not isinstance(entry.get("stale"), bool):
+                raise RuntimeError(
+                    f"{label} resources entry malformed: {entry}")
+            if entry["stale"]:
+                stale_entries += 1
+            for key in ("fileName", "fileName2"):
+                name = entry[key]
+                if name.startswith(("/", "\\")) \
+                        or ":" in name \
+                        or any(part == ".."
+                               for part in name.replace("\\", "/").split("/")):
+                    raise RuntimeError(
+                        f"{label} resources leaked unsafe name: {entry}")
+        if slot.get("stale") != stale_entries:
+            raise RuntimeError(
+                f"{label} resources stale count wrong: {slot}")
+        if slot.get("name") == "modelheap":
+            model_found = True
+            if slot.get("typeName") != "STRUCT_MODEL" \
+                    or slot.get("directory") != "resources/model/":
+                raise RuntimeError(
+                    f"{label} model resource slot metadata wrong: {slot}")
+            if any(entry.get("fileName") == "teapot.glb"
+                   for entry in entries):
+                model_teapot = True
+    if require_model and (not model_found or not model_teapot):
+        raise RuntimeError(
+            f"{label} default model resources missing: {result}")
+    return model_found
+
+
+#[ai: idea=GX-I339] editor/tool runtime state and active editor identity.
+def _agent_check_editor_state(result, label, active_id="", active_index=None,
+                              active_name="", expect_host_open=False):
+    if not isinstance(result, dict):
+        raise RuntimeError(f"{label} editor.state result is not an object")
+    flags = result.get("flags")
+    expected_flags = ("editor", "theme", "gfx", "script", "wavetable",
+                      "synth", "textwriter", "physics", "rail",
+                      "background", "sky")
+    if not isinstance(flags, dict) \
+            or any(not isinstance(flags.get(key), bool)
+                   for key in expected_flags):
+        raise RuntimeError(f"{label} editor.state flags malformed: {result}")
+    for key in ("runtimeActive", "hostOpen", "hostActive", "sessionValid",
+                "escapeAvailable"):
+        if not isinstance(result.get(key), bool):
+            raise RuntimeError(
+                f"{label} editor.state.{key} is not boolean: {result}")
+    active = result.get("activeEditor")
+    if not isinstance(active, dict) \
+            or not isinstance(active.get("index"), int) \
+            or not isinstance(active.get("id"), str) \
+            or not isinstance(active.get("name"), str):
+        raise RuntimeError(
+            f"{label} editor.state.activeEditor malformed: {result}")
+    modal = result.get("modal")
+    if not isinstance(modal, dict) \
+            or not isinstance(modal.get("active"), bool) \
+            or not isinstance(modal.get("count"), int) \
+            or not isinstance(modal.get("top"), str):
+        raise RuntimeError(f"{label} editor.state.modal malformed: {modal}")
+    if active_id:
+        if result.get("runtimeActive") is not True \
+                or result.get("hostActive") is not True \
+                or active.get("index") != active_index \
+                or active.get("id") != active_id \
+                or active.get("name") != active_name \
+                or flags.get(active_id) is not True \
+                or sum(1 for key in expected_flags if flags[key]) != 1 \
+                or result.get("sessionValid") is not True:
+            raise RuntimeError(
+                f"{label} active editor state wrong: {result}")
+        if result.get("hostOpen") is not expect_host_open:
+            raise RuntimeError(
+                f"{label} editor host open mismatch: {result}")
+    else:
+        if result.get("runtimeActive") is not False \
+                or result.get("hostActive") is not False \
+                or active.get("index") != -1 \
+                or active.get("id") != "" \
+                or active.get("name") != "" \
+                or any(flags[key] for key in expected_flags) \
+                or result.get("hostOpen") is not False \
+                or result.get("sessionValid") is not False \
+                or modal.get("active") is not False \
+                or modal.get("count") != 0 or modal.get("top") != "":
+            raise RuntimeError(
+                f"{label} inactive editor state wrong: {result}")
+    return True
+
+
+#[ai: idea=GX-I339] extends runtime response leg with resources/editor state.
 def agent_protocol_leg():
     #ai: GX-I338 — runtime agent command file executes read-only state
     #   queries after load and returns one JSONL response per command.
@@ -1141,11 +1294,16 @@ def agent_protocol_leg():
                 {"id": "settings", "command": "settings.values"},
                 {"id": "logs", "command": "logs.recent"},
                 {"id": "error", "command": "error.last"},
+                {"id": "resources", "command": "resources"},
+                {"id": "editor", "command": "editor.state"},
             ],
         }), encoding="utf-8")
         environment = audit.scene_env({
             "GX_FIXED_DT": "0.0166666667",
             "GX_LOG_CONSOLE": "0",
+            "GX_EDITOR_HOST": "0",
+            "GX_EDITOR_WORKSPACE": "",
+            "GX_TOOLS_OPEN": "",
         }, clean=True)
         audit.run_scene("--gfx", environment, width=None, height=None,
             fps=None, frames=5, timeout=120, check=True,
@@ -1154,7 +1312,8 @@ def agent_protocol_leg():
         docs = [json.loads(line) for line in
                 output.read_text(encoding="utf-8").splitlines()]
         ids = [doc.get("id") for doc in docs]
-        if ids != ["hello", "state", "settings", "logs", "error"]:
+        if ids != ["hello", "state", "settings", "logs", "error",
+                   "resources", "editor"]:
             raise RuntimeError(f"agent protocol response ids wrong: {ids}")
         if not all(doc.get("schema") == 1 and doc.get("ok") is True
                    for doc in docs):
@@ -1171,9 +1330,70 @@ def agent_protocol_leg():
             raise RuntimeError("agent protocol logs.recent missing")
         if "present" not in docs[4].get("result", {}):
             raise RuntimeError("agent protocol error.last missing")
+        _agent_check_resource_snapshot(
+            docs[5].get("result", {}), "agent protocol",
+            require_pending=True, require_model=False)
+        _agent_check_editor_state(
+            docs[6].get("result", {}), "agent protocol")
+
+        active_output = work / "editor_active.jsonl"
+        active_environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_CONSOLE": "0",
+            "GX_EDITOR_HOST": "1",
+            "GX_EDITOR_WORKSPACE": "",
+            "GX_TOOLS_OPEN": "",
+        }, clean=True)
+        audit.run_scene("--gfx", active_environment, width=None,
+            height=None, fps=None, frames=5, timeout=120, check=True,
+            extra_args=("--gfx-editor", "--agent-query", "editor.state",
+                        "--agent-out", str(active_output),
+                        "--logLevel", "none"))
+        active_docs = [json.loads(line) for line in
+                       active_output.read_text(
+                           encoding="utf-8").splitlines()]
+        if len(active_docs) != 1 \
+                or active_docs[0].get("id") != "query" \
+                or active_docs[0].get("command") != "editor.state" \
+                or active_docs[0].get("schema") != 1 \
+                or active_docs[0].get("ok") is not True:
+            raise RuntimeError(
+                f"agent active editor response wrong: {active_docs}")
+        _agent_check_editor_state(active_docs[0].get("result", {}),
+            "agent active editor", active_id="gfx", active_index=2,
+            active_name="GFX Editor", expect_host_open=True)
+
+        wavetable_output = work / "editor_wavetable.jsonl"
+        wavetable_environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_CONSOLE": "0",
+            "GX_EDITOR_HOST": "0",
+            "GX_EDITOR_WORKSPACE": "",
+            "GX_TOOLS_OPEN": "",
+        }, clean=True)
+        audit.run_scene("--gfx", wavetable_environment, width=None,
+            height=None, fps=None, frames=5, timeout=120, check=True,
+            extra_args=("--wavetable-editor", "--agent-query",
+                        "editor.state", "--agent-out",
+                        str(wavetable_output), "--logLevel", "none"))
+        wavetable_docs = [json.loads(line) for line in
+                          wavetable_output.read_text(
+                              encoding="utf-8").splitlines()]
+        if len(wavetable_docs) != 1 \
+                or wavetable_docs[0].get("id") != "query" \
+                or wavetable_docs[0].get("command") != "editor.state" \
+                or wavetable_docs[0].get("schema") != 1 \
+                or wavetable_docs[0].get("ok") is not True:
+            raise RuntimeError(
+                f"agent wavetable editor response wrong: {wavetable_docs}")
+        _agent_check_editor_state(wavetable_docs[0].get("result", {}),
+            "agent wavetable editor", active_id="wavetable",
+            active_index=4, active_name="Wavetable Editor",
+            expect_host_open=False)
     return True
 
 
+#[ai: idea=GX-I339] adds live resource/editor state checks to stdio leg.
 def agent_channel_leg():
     #ai: GX-I338 slice 2 — live stdio channel: ready line, JSONL requests,
     #   subscribe event stream from the log tap, unsubscribe and shutdown.
@@ -1181,6 +1401,9 @@ def agent_channel_leg():
         "GX_FIXED_DT": "0.0166666667",
         "GX_LOG_CONSOLE": "0",
         "GX_LOG_TEST_EVENT": "1",
+        "GX_EDITOR_HOST": "0",
+        "GX_EDITOR_WORKSPACE": "",
+        "GX_TOOLS_OPEN": "",
     }, clean=True)
     proc = subprocess.Popen([str(BIN), "--gfx", "--agent-stdio"],
         cwd=ROOT, env=environment, stdin=subprocess.PIPE,
@@ -1222,13 +1445,16 @@ def agent_channel_leg():
         send({"schema": 1, "id": "sub", "command": "subscribe",
               "args": {"level": "error"}})
         send({"schema": 1, "id": "state", "command": "state"})
+        send({"schema": 1, "id": "resources", "command": "resources"})
+        send({"schema": 1, "id": "editor", "command": "editor.state"})
         send({"schema": 1, "id": "bad", "command": "missing"})
         send({"schema": 1, "id": "deny", "command": "settings.set",
               "args": {"key": "uiLevel", "value": 1}})
         responses = {}
         event = None
         deadline = time.monotonic() + 20
-        while (not {"sub", "state", "bad", "deny"}.issubset(responses)
+        while (not {"sub", "state", "resources", "editor", "bad",
+                    "deny"}.issubset(responses)
                or event is None) and time.monotonic() < deadline:
             doc = read_line(max(0.1, deadline - time.monotonic()))
             if doc.get("type") == "response":
@@ -1245,6 +1471,15 @@ def agent_channel_leg():
                 or responses["state"].get("result", {}).get("scene", {}).get(
                     "index") != 13:
             raise RuntimeError("agent channel state response wrong")
+        if not responses.get("resources", {}).get("ok"):
+            raise RuntimeError("agent channel resources response wrong")
+        _agent_check_resource_snapshot(
+            responses["resources"].get("result", {}), "agent channel",
+            require_defaults=True, require_model=True)
+        if not responses.get("editor", {}).get("ok"):
+            raise RuntimeError("agent channel editor response wrong")
+        _agent_check_editor_state(
+            responses["editor"].get("result", {}), "agent channel")
         if responses.get("bad", {}).get("ok") is not False \
                 or responses["bad"].get("error", {}).get("code") \
                     != "unknown_command":

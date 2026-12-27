@@ -54,6 +54,7 @@ def require_parse_failure(args, label, needles=(), alternatives=()):
     return text
 
 
+#[ai: idea=GX-I339] read-only query descriptors and tools availability coverage.
 def main():
     if not audit.BIN.is_file():
         print("CLI_CONTRACT: missing binary", file=sys.stderr)
@@ -200,6 +201,10 @@ def main():
                 and caps_limits.get("max_provider_result_bytes") == 32768,
                 f"agent provider limits malformed: {caps_limits}")
             caps_commands = caps_result.get("commands", [])
+            require("resources" in caps_commands
+                and "editor.state" in caps_commands,
+                "read-only resource/editor queries missing from "
+                f"capabilities: {caps_commands}")
             require("script.load" not in caps_commands
                 and not any(str(name).startswith("script.")
                             for name in caps_commands),
@@ -243,6 +248,33 @@ def main():
                             and entry.get("name") != "script.load"
                             for entry in commands),
                 "builtin/dynamic command provider metadata malformed")
+            for name in ("resources", "editor.state"):
+                descriptor = by_name.get(name, {})
+                require(
+                    descriptor.get("requiresRuntime") is True
+                    and descriptor.get("channelOnly") is False
+                    and descriptor.get("readOnly") is True
+                    and descriptor.get("requiredCapability") == "observe"
+                    and descriptor.get("provider") == "builtin"
+                    and descriptor.get("available") is True,
+                    f"{name} descriptor malformed: {descriptor}")
+
+            tools_out = work / "tools.jsonl"
+            tools_run = run(["--logLevel", "none", "--agent-query", "tools",
+                "--agent-out", str(tools_out)])
+            require(tools_run.returncode == 0,
+                f"agent-query tools exited {tools_run.returncode}")
+            tool_docs = [json.loads(line) for line in
+                         tools_out.read_text(encoding="utf-8").splitlines()]
+            tools = tool_docs[0].get("result", []) if tool_docs else []
+            tools_by_id = {entry.get("id"): entry for entry in tools}
+            require(len(tools) >= 14
+                and all(isinstance(entry.get("available"), bool)
+                        for entry in tools)
+                and tools_by_id.get("editor", {}).get("available") is True
+                and tools_by_id.get("rail", {}).get("available") is False
+                and tools_by_id.get("script", {}).get("available") is False,
+                f"agent tools availability metadata malformed: {tools}")
 
             bad_out = work / "bad.jsonl"
             bad_run = run(["--logLevel", "none", "--agent-query", "bogus",

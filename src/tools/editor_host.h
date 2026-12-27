@@ -46,6 +46,9 @@ gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
 gX_I0 gX_EditorHost_SetOpen(gX_I1 open);
 gX_I1 gX_EditorHost_IsOpen(gX_I0);
 gX_I1 gX_EditorHost_Active(gX_I0);
+//[ai: idea=GX-I339] pure state accessors for read-only probes (no lazy init).
+gX_I1 gX_EditorHost_IsOpenState(gX_I0);
+gX_I1 gX_EditorHost_ActiveState(gX_I0);
 //[ai: idea=GX-I297, reason="explicit editor requests consume remembered startup workspaces"]
 gX_I0 gX_EditorHost_NoteEditorRequest(gX_I0);
 gX_I0 gX_EditorHost_Update(gX_I0);

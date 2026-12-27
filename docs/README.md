@@ -11,8 +11,9 @@ Start here:
   agents; [AI-assisted contributions](../AI_CONTRIBUTING.md) — the short
   review and provenance checklist.
 - [Agent protocol](agent_protocol.md) — dev-only headless JSON query and
-  command-file interface (GX-I338 slice 1): offline capabilities, runtime
-  state/settings/logs and atomic JSONL responses.
+  command-file interface (GX-I338 slices 1–5; GX-I339 read-only `resources`
+  and `editor.state` queries): offline capabilities, runtime state, settings,
+  logs, resources and editor state, and atomic JSONL responses.
 - [Changelog](../CHANGELOG.md) — released versions and current changes.
 <!-- [ai: idea=GX-I269] feature lookup entry and missing workflow/audit index links. -->
 - [Feature owner index](feature_owner_index.md) — curated feature → source,

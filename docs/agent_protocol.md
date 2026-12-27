@@ -1,13 +1,16 @@
 <!-- [ai: idea=GX-I338] gX agent communication protocol slices 1–5 and Astra hardening: headless queries/command files, live stdio JSONL channel, local Unix-domain socket / Windows named-pipe transport, typed capability-gated actions and the optional gx_shell AngelScript script provider. -->
-# gX agent protocol (slices 1–5)
+<!-- [ai: idea=GX-I339] read-only runtime resources and editor.state observe queries and tools availability metadata. -->
+# gX agent protocol (slices 1–5 + GX-I339)
 
 A small, harness-neutral JSON data/control boundary for tools and agents to
 query gX. Slices 1–5 are **local**: they cover offline and runtime queries, a
 command-file runner, a live stdio JSONL channel, a local Unix-domain socket or
 Windows named-pipe transport with structured log event subscriptions, typed
 channel-only mutation actions gated behind an explicit `author` capability, and
-an optional script provider exported by the `gx_shell` module. They do not
-start a network/TCP server, act as a daemon, expose credentials or provide an
+an optional script provider exported by the `gx_shell` module. GX-I339 adds
+two read-only observe runtime queries (`resources`, `editor.state`) and an
+additive `available` field in the static `tools` catalog. They do not start a
+network/TCP server, act as a daemon, expose credentials or provide an
 arbitrary OS shell. Script loading/invocation exists only when the optional
 `gx_shell` module (built with `GX_USE_ANGELSCRIPT=ON`) is loaded and a live
 channel client holds the `author` capability.
@@ -736,13 +739,15 @@ unload/clear, and script-module hooks are removed before module discard.
 | `capabilities` | no | Protocol metadata, effective `read_only`/`writable` plus active `capability` and `transport` (`cli-query`, `cli-command-file`, `stdio-jsonl`, `unix-socket`, `windows-pipe` or `none`), all transports available in this build (including the platform local name), event-stream flag, capability tier list, currently available command-name list, `provider` object (`name`, `available`, `commands`, `maxCommands`, `maxScripts`, `maxResultBytes`) and limits (`max_commands`, `max_output_bytes`, `max_line_bytes`, `max_requests_per_frame`, `max_clients`, `max_provider_commands`, `max_provider_scripts`, `max_provider_result_bytes`). |
 | `commands` | no | Array of `{name, description, requiresRuntime, channelOnly, readOnly, requiredCapability, provider, available}` descriptors; static descriptors stay in catalog order and validated provider `script.<suffix>` descriptors are appended when the provider is available. |
 | `scenes` | no | Array of `{index, name}` for every registered scene index. |
-| `tools` | no | Array of static tool catalog entries: `{index, id, name, description, tier}`. |
+| `tools` | no | Array of static tool catalog entries: `{index, id, name, description, tier, available}`; `available` reflects `gX_Tools_ToolAvailable` (module-dependent Rail/Script entries are `false` until a loaded module provides `toolsDraw`, e.g. `gx_shell`). |
 | `log_levels` | no | Array of `{name, level}` for every named log threshold. |
 | `settings.schema` | no | Persisted settings field manifest: `{key, label, type, level, min, max, recommended, unit}`. |
 | `state` | yes | Snapshot of scene index/name/loaded/switchResponse/pending, frame/time, target FPS, master volume, load commit, backend/audio flags, window/screen/render sizes, virtual-screen/filter flags, module-loaded and settings-dirty state. |
 | `settings.values` | yes | Current effective settings values keyed by `settings.schema` keys (types match the schema: bool/i32/u32/f32). |
 | `logs.recent` | yes | `{count, lines}` from the rolling bounded recent log history (`NOTICE` and above; the newest up to 16 lines, in chronological order). |
 | `error.last` | yes | `{present, code, name, message, file, line}` from the structured last-error slot; `present:false` when empty. |
+| `resources` | yes | Read-only resource-manager snapshot: `{defaultsLoadAsap, defaultsLoaded, defaultsReload, state, maxSlots, activeSlots, slots}` with active slot metadata and used entry names; absolute resource paths are never echoed (see below). |
+| `editor.state` | yes | Read-only editor/tool snapshot: `{runtimeActive, activeEditor, hostOpen, hostActive, modal, sessionValid, escapeAvailable, flags}`; `activeEditor.index` is `-1` with empty `id`/`name` when no tool is active. |
 | `subscribe` | yes, channel-only | Enable structured log events for this channel/client with optional `args.level` string or integer (default `notice`); returns `{subscribed:true, level, levelNumber}`. |
 | `unsubscribe` | yes, channel-only | Disable structured log events for this channel/client; returns `{subscribed:false}`. |
 | `shutdown` | yes, channel-only | Request clean channel/loop exit; returns `{shutdown:true, frame}`. On the local transport it exits the loop, closes all clients and removes the owned endpoint. |
@@ -754,6 +759,52 @@ unload/clear, and script-module hooks are removed before module discard.
 "Runtime" commands need engine load state (settings, scene, maindata) and
 therefore boot the backend like a normal headless audit run. Offline commands
 never initialize a window or GPU.
+
+### Read-only resource and editor queries (GX-I339)
+
+`resources` and `editor.state` are read-only `observe` runtime queries. They
+require no capability tier, live channel or script provider and do not
+initialize defaults, mutate resources/tools or trigger persistence.
+
+`resources` reports the current in-memory resource manager without adding
+side effects:
+
+- Top-level fields: `defaultsLoadAsap`, `defaultsLoaded`, `defaultsReload`,
+  numeric `state`, `maxSlots` (`GX_RESOURCE_SLOT_COUNT`, 6), `activeSlots` and
+  `slots`.
+- `slots` contains only active slots, each with `index` (slot array index),
+  `type` (numeric datatype), `typeName` (`gX_Datatypes_String`), `name`,
+  `directory`, `blockSize`, `capacity` (`heap.max`), `allocated`
+  (`heap.amount`), `used`, `stale` and `entries`.
+- `entries` contains only used heap slots: `{index, fileName, fileName2,
+  stale}`. `fileName`/`fileName2` are emitted as relative local paths when
+  admitted; absolute, scheme, traversal or drive-qualified names fall back to
+  the basename, and `<path>` if that basename is still not relative-local, so
+  a resource snapshot never echoes an absolute path.
+- One-shot `--agent-query`/`--agent-file` runs execute after `gX_Load` but
+  before the main loop, so they report only slots loaded during load and
+  usually still show `defaultsLoaded:false`. Live channels process requests
+  after the first frame update, where default resources are loaded
+  (`defaultsLoaded:true`). The query itself never calls the resource update.
+
+`editor.state` reports:
+
+- `runtimeActive` (`gX_Tools_RuntimeActive`), `activeEditor`
+  (`{index, id, name}`; `index` is the `gX_Tools_ActiveEditorId` value, not a
+  `tools` catalog index, and is `-1` with empty strings when none),
+  `hostOpen`/`hostActive` (pure `gX_EditorHost_IsOpenState`/`ActiveState`
+  values, which do not lazily initialize the host), `modal`
+  (`{active, count, top}` from the bounded editor modal stack; `top` is the
+  modal id, not its label), `sessionValid` (`gX_Tools_Session_Valid`) and
+  `escapeAvailable` (`gX_Tools_EscapeAvailable`).
+- `flags` with one boolean per runtime tool flag: `editor`, `theme`, `gfx`,
+  `script`, `wavetable`, `synth`, `textwriter`, `physics`, `rail`,
+  `background`, `sky`.
+
+The static `tools` catalog adds an additive boolean `available` from
+`gX_Tools_ToolAvailable`: module-dependent Rail and Script entries report
+`false` until a loaded module provides `toolsDraw` (for example `gx_shell`);
+other entries report `true`.
 
 ## Output and safety
 
@@ -806,7 +857,7 @@ never initialize a window or GPU.
   compiled out of `GX_LEAN_RELEASE`; default builds compile no scripting or
   provider code.
 
-## Slices 1–5
+## Slices 1–5 and GX-I339 follow-up
 
 Slices 1–5 are implemented. Slice 5 adds the optional `gx_shell` AngelScript
 script provider (`script.load` plus dynamic `script.<suffix>` commands), still
@@ -814,5 +865,7 @@ local, opt-in and compiled out of default/Lean builds; its audit hardening
 covers fail-closed provider selection/snapshot identity, compile-only global
 deferral and quarantine, unique module names, transactional reload/hook removal,
 strict JSON and canonical result caps, path containment and host-path
-redaction. Network/TCP transports, daemons, credentials and arbitrary OS shell
-surfaces remain out of scope.
+redaction. GX-I339 adds the read-only `resources` and `editor.state` observe
+queries and the additive `tools[].available` field; it changes no capability,
+provider, gate, default or persistence rule. Network/TCP transports, daemons,
+credentials and arbitrary OS shell surfaces remain out of scope.

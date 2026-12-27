@@ -1027,6 +1027,15 @@ extern "C" gX_I1 gX_EditorHost_Active(gX_I0) {
     return host_active_editor() ? 1 : 0;
 }
 
+//[ai: idea=GX-I339] read-only probes must not initialize the editor host.
+extern "C" gX_I1 gX_EditorHost_IsOpenState(gX_I0) {
+    return s_hostOpen;
+}
+
+extern "C" gX_I1 gX_EditorHost_ActiveState(gX_I0) {
+    return host_active_editor() ? 1 : 0;
+}
+
 extern "C" gX_I0 gX_EditorHost_EnsureCommands(gX_I0) {
     host_init_env();
 }

@@ -60,7 +60,10 @@
 #include "../../common/platform.h"
 #include "../../main.h"
 #include "../../module/module.h"
+#include "../../resource/resource.h"
 #include "../../settings.h"
+#include "../editor/editor_modal.h"
+#include "../editor_host.h"
 #include "../tools.h"
 #if gX_ENABLE_SCENE == 1
 #include "../../scene/scene.h"
@@ -161,6 +164,12 @@ static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
       1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"error.last",
       (const gX_I8 *)"Last structured error slot",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
+    { (const gX_I8 *)"resources",
+      (const gX_I8 *)"Runtime resource-manager slots and loaded resource inventory",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
+    { (const gX_I8 *)"editor.state",
+      (const gX_I8 *)"Runtime editor/tool flags, active editor, host and modal state",
       1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"subscribe",
       (const gX_I8 *)"Enable structured log event stream (channel only)",
@@ -1003,6 +1012,7 @@ static struct json_object *gX_Agent_ResultScenes(void)
     return result;
 }
 
+//[ai: idea=GX-I339] additive module-dependent tool availability metadata.
 static struct json_object *gX_Agent_ResultTools(void)
 {
     struct json_object *result = json_object_new_array();
@@ -1017,8 +1027,195 @@ static struct json_object *gX_Agent_ResultTools(void)
         gX_Agent_AddString(entry, "description", status->description);
         gX_Agent_AddString(entry, "tier",
             gX_Tools_Status_TierLabel(status->tier));
+        json_object_object_add(entry, "available",
+            json_object_new_boolean(gX_Tools_ToolAvailable(i) ? 1 : 0));
         json_object_array_add(result, entry);
     }
+    return result;
+}
+
+//[ai: idea=GX-I339] read-only resource and editor state snapshots.
+static const gX_I8 *gX_Agent_SafeResourceName(const gX_I8 *name)
+{
+    if (!name || !name[0]) return (const gX_I8 *)"";
+    if (gX_Admission_IsRelativeLocal(name)) return name;
+    const gX_I8 *base = gX_Path_Basename(name);
+    if (base && base[0] && gX_Admission_IsRelativeLocal(base))
+        return base;
+    return (const gX_I8 *)"<path>";
+}
+
+static struct json_object *gX_Agent_ResultResources(void)
+{
+    struct json_object *result = json_object_new_object();
+    json_object_object_add(result, "defaultsLoadAsap",
+        json_object_new_boolean(resources.defaultsLoadAsap ? 1 : 0));
+    json_object_object_add(result, "defaultsLoaded",
+        json_object_new_boolean(resources.defaultsLoaded ? 1 : 0));
+    json_object_object_add(result, "defaultsReload",
+        json_object_new_boolean(resources.defaultsReload ? 1 : 0));
+    json_object_object_add(result, "state",
+        json_object_new_int64((int64_t)resources.state));
+    json_object_object_add(result, "maxSlots",
+        json_object_new_int(GX_RESOURCE_SLOT_COUNT));
+    struct json_object *slots = json_object_new_array();
+    gX_I32 activeSlots = 0;
+    for (gX_U32 si = 0; si < GX_RESOURCE_SLOT_COUNT; si++) {
+        gX_ResourceSlot *slot = &resources.slots[si];
+        if (!slot->active) continue;
+        activeSlots++;
+        struct json_object *entry = json_object_new_object();
+        json_object_object_add(entry, "index",
+            json_object_new_int((gX_I32)si));
+        json_object_object_add(entry, "type",
+            json_object_new_int(slot->type));
+        gX_Agent_AddString(entry, "typeName",
+            gX_Datatypes_String(slot->type));
+        gX_Agent_AddString(entry, "name", slot->name);
+        gX_Agent_AddString(entry, "directory", slot->directory);
+        gX_Heap *heap = &slot->heap;
+        json_object_object_add(entry, "blockSize",
+            json_object_new_int64((int64_t)heap->blockSize));
+        json_object_object_add(entry, "capacity",
+            json_object_new_int64((int64_t)heap->max));
+        json_object_object_add(entry, "allocated",
+            json_object_new_int64((int64_t)heap->amount));
+        struct json_object *entries = json_object_new_array();
+        gX_I32 used = 0;
+        gX_I32 stale = 0;
+        if (heap->meta) {
+            for (gX_U32 hi = 0; hi < heap->amount; hi++) {
+                if (!heap->meta[hi].USED) continue;
+                used++;
+                gX_I1 isStale = (slot->stale && slot->stale[hi]) ? 1 : 0;
+                if (isStale) stale++;
+                struct json_object *item = json_object_new_object();
+                json_object_object_add(item, "index",
+                    json_object_new_int((gX_I32)hi));
+                const gX_I8 *name1 = (heap->fileName
+                    && heap->fileName[hi][0])
+                    ? heap->fileName[hi] : (const gX_I8 *)"";
+                const gX_I8 *name2 = (heap->fileName2
+                    && heap->fileName2[hi][0])
+                    ? heap->fileName2[hi] : (const gX_I8 *)"";
+                gX_Agent_AddString(item, "fileName",
+                    gX_Agent_SafeResourceName(name1));
+                gX_Agent_AddString(item, "fileName2",
+                    gX_Agent_SafeResourceName(name2));
+                json_object_object_add(item, "stale",
+                    json_object_new_boolean(isStale));
+                json_object_array_add(entries, item);
+            }
+        }
+        json_object_object_add(entry, "used",
+            json_object_new_int(used));
+        json_object_object_add(entry, "stale",
+            json_object_new_int(stale));
+        json_object_object_add(entry, "entries", entries);
+        json_object_array_add(slots, entry);
+    }
+    json_object_object_add(result, "activeSlots",
+        json_object_new_int(activeSlots));
+    json_object_object_add(result, "slots", slots);
+    return result;
+}
+
+static const gX_I8 *const gX_Agent_EditorIds[] = {
+    (const gX_I8 *)"editor",
+    (const gX_I8 *)"theme",
+    (const gX_I8 *)"gfx",
+    (const gX_I8 *)"script",
+    (const gX_I8 *)"wavetable",
+    (const gX_I8 *)"synth",
+    (const gX_I8 *)"textwriter",
+    (const gX_I8 *)"physics",
+    (const gX_I8 *)"rail",
+    (const gX_I8 *)"background",
+    (const gX_I8 *)"sky"
+};
+
+static struct json_object *gX_Agent_EditorInfo(gX_I32 editorId)
+{
+    struct json_object *info = json_object_new_object();
+    gX_I32 count = (gX_I32)(sizeof(gX_Agent_EditorIds)
+        / sizeof(gX_Agent_EditorIds[0]));
+    if (editorId < 0 || editorId >= count) {
+        json_object_object_add(info, "index", json_object_new_int(-1));
+        gX_Agent_AddString(info, "id", (const gX_I8 *)"");
+        gX_Agent_AddString(info, "name", (const gX_I8 *)"");
+        return info;
+    }
+    const gX_I8 *wanted = gX_Agent_EditorIds[editorId];
+    const gX_I8 *name = wanted;
+    gX_I32 toolCount = gX_Tools_Status_Count();
+    for (gX_I32 i = 0; i < toolCount; i++) {
+        const gX_ToolStatus *status = gX_Tools_Status_At(i);
+        if (status && status->id
+            && strcmp((const char *)status->id,
+                (const char *)wanted) == 0) {
+            name = status->name;
+            break;
+        }
+    }
+    json_object_object_add(info, "index", json_object_new_int(editorId));
+    gX_Agent_AddString(info, "id", wanted);
+    gX_Agent_AddString(info, "name", name);
+    return info;
+}
+
+static gX_I0 gX_Agent_AddRuntimeFlag(struct json_object *flags,
+    const char *name, const gX_I1 *flag)
+{
+    json_object_object_add(flags, name,
+        json_object_new_boolean(flag && *flag ? 1 : 0));
+}
+
+static struct json_object *gX_Agent_ResultEditorState(void)
+{
+    struct json_object *result = json_object_new_object();
+    json_object_object_add(result, "runtimeActive",
+        json_object_new_boolean(gX_Tools_RuntimeActive() ? 1 : 0));
+    json_object_object_add(result, "activeEditor",
+        gX_Agent_EditorInfo(gX_Tools_ActiveEditorId()));
+    json_object_object_add(result, "hostOpen",
+        json_object_new_boolean(gX_EditorHost_IsOpenState() ? 1 : 0));
+    json_object_object_add(result, "hostActive",
+        json_object_new_boolean(gX_EditorHost_ActiveState() ? 1 : 0));
+    struct json_object *modal = json_object_new_object();
+    json_object_object_add(modal, "active",
+        json_object_new_boolean(gX_EditorModal_Active() ? 1 : 0));
+    json_object_object_add(modal, "count",
+        json_object_new_int(gX_EditorModal_Count()));
+    gX_Agent_AddString(modal, "top", gX_EditorModal_Top());
+    json_object_object_add(result, "modal", modal);
+    json_object_object_add(result, "sessionValid",
+        json_object_new_boolean(gX_Tools_Session_Valid() ? 1 : 0));
+    json_object_object_add(result, "escapeAvailable",
+        json_object_new_boolean(gX_Tools_EscapeAvailable() ? 1 : 0));
+    struct json_object *flags = json_object_new_object();
+    gX_Agent_AddRuntimeFlag(flags, "editor",
+        gX_Tools_RuntimeEditorFlag());
+    gX_Agent_AddRuntimeFlag(flags, "theme",
+        gX_Tools_RuntimeThemeFlag());
+    gX_Agent_AddRuntimeFlag(flags, "gfx",
+        gX_Tools_RuntimeGfxFlag());
+    gX_Agent_AddRuntimeFlag(flags, "script",
+        gX_Tools_RuntimeScriptFlag());
+    gX_Agent_AddRuntimeFlag(flags, "wavetable",
+        gX_Tools_RuntimeWavetableFlag());
+    gX_Agent_AddRuntimeFlag(flags, "synth",
+        gX_Tools_RuntimeSynthFlag());
+    gX_Agent_AddRuntimeFlag(flags, "textwriter",
+        gX_Tools_RuntimeTextwriterFlag());
+    gX_Agent_AddRuntimeFlag(flags, "physics",
+        gX_Tools_RuntimePhysicsFlag());
+    gX_Agent_AddRuntimeFlag(flags, "rail",
+        gX_Tools_RuntimeRailFlag());
+    gX_Agent_AddRuntimeFlag(flags, "background",
+        gX_Tools_RuntimeBackgroundFlag());
+    gX_Agent_AddRuntimeFlag(flags, "sky",
+        gX_Tools_RuntimeSkyFlag());
+    json_object_object_add(result, "flags", flags);
     return result;
 }
 
@@ -1311,6 +1508,10 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             return gX_Agent_ResultLogsRecent();
         if (strcmp((const char *)item->command, "error.last") == 0)
             return gX_Agent_ResultErrorLast();
+        if (strcmp((const char *)item->command, "resources") == 0)
+            return gX_Agent_ResultResources();
+        if (strcmp((const char *)item->command, "editor.state") == 0)
+            return gX_Agent_ResultEditorState();
         if (strcmp((const char *)item->command, "scene.switch") == 0)
             return gX_Agent_ActionSceneSwitch(item, errorCode,
                 errorMessage, errorMessageSize);

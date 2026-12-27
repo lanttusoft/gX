@@ -1963,6 +1963,7 @@ def probe_markup_bridge(workdir, failures):
 #   module build: compile-only load/idempotency, path and script rejection,
 #   metadata/forced policy, invalid result, watchdog/Sleep/Yield timeout,
 #   Quit/Fail isolation, observe denial, liveness and no settings/state save.
+#[ai: idea=GX-I339] asserts loaded-module tools availability metadata.
 def probe_agent_provider(workdir, failures):
     root = workdir / "provider_root"
     root.mkdir()
@@ -2181,6 +2182,16 @@ def probe_agent_provider(workdir, failures):
                           and name != "script.load"
                           for name in available_cmds),
               f"commands={available_cmds}", failures)
+
+        response = author.request("tools")
+        tool_entries = {entry.get("id"): entry
+                        for entry in (response.get("result") or [])}
+        check("provider: tools availability reflects loaded gx_shell",
+              response.get("ok") is True
+              and tool_entries.get("rail", {}).get("available") is True
+              and tool_entries.get("script", {}).get("available") is True
+              and tool_entries.get("editor", {}).get("available") is True,
+              f"tools={tool_entries}", failures)
 
         response = author.request("commands")
         entries = response.get("result") or []
