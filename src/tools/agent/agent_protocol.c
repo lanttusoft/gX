@@ -50,6 +50,7 @@
 #endif
 
 #include "gx_build_info.h"
+#include "../../common/admission.h"
 #include "../../common/data.h"
 #include "../../common/enum.h"
 #include "../../common/error.h"
@@ -72,7 +73,25 @@ typedef struct gX_AgentCommandSpec {
     gX_I1 channelOnly;
     gX_I1 readOnly;
     gX_I32 capability;
+    //[ai: idea=GX-I338] provider gate metadata for static catalog entries.
+    gX_I1 requiresProvider;
+    const gX_I8 *provider;
 } gX_AgentCommandSpec;
+
+//[ai: idea=GX-I338] host-side validated provider command snapshot.
+#define GX_AGENT_PROVIDER_DETAIL_MAX 256
+typedef struct gX_AgentDynamicCommand {
+    gX_I8 name[64];
+    gX_I8 description[192];
+} gX_AgentDynamicCommand;
+
+typedef struct gX_AgentProviderSnapshot {
+    const gX_AgentProvider *provider;
+    gX_U32 count;
+    gX_AgentDynamicCommand commands[GX_AGENT_PROVIDER_MAX_COMMANDS];
+} gX_AgentProviderSnapshot;
+
+static gX_AgentProviderSnapshot gX_AgentProviderCommands;
 
 #define GX_AGENT_CAP_OBSERVE 0
 #define GX_AGENT_CAP_AUTHOR 1
@@ -112,52 +131,55 @@ typedef struct gX_AgentOutput {
 static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
     { (const gX_I8 *)"hello",
       (const gX_I8 *)"Protocol handshake and engine build identity",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"capabilities",
       (const gX_I8 *)"Supported protocol metadata, commands and limits",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"commands",
       (const gX_I8 *)"Command descriptors with runtime/capability requirements",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"scenes",
       (const gX_I8 *)"Scene indices and names",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"tools",
       (const gX_I8 *)"Tool catalog metadata",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"log_levels",
       (const gX_I8 *)"Named log levels and numeric thresholds",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"settings.schema",
       (const gX_I8 *)"Persisted settings field manifest",
-      0, 0, 1, GX_AGENT_CAP_OBSERVE },
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"state",
       (const gX_I8 *)"Current engine, scene, window and module state",
-      1, 0, 1, GX_AGENT_CAP_OBSERVE },
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"settings.values",
       (const gX_I8 *)"Current effective settings values by schema key",
-      1, 0, 1, GX_AGENT_CAP_OBSERVE },
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"logs.recent",
       (const gX_I8 *)"Recent bounded log history lines",
-      1, 0, 1, GX_AGENT_CAP_OBSERVE },
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"error.last",
       (const gX_I8 *)"Last structured error slot",
-      1, 0, 1, GX_AGENT_CAP_OBSERVE },
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"subscribe",
       (const gX_I8 *)"Enable structured log event stream (channel only)",
-      1, 1, 1, GX_AGENT_CAP_OBSERVE },
+      1, 1, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"unsubscribe",
       (const gX_I8 *)"Disable structured log event stream (channel only)",
-      1, 1, 1, GX_AGENT_CAP_OBSERVE },
+      1, 1, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"shutdown",
       (const gX_I8 *)"Request clean channel exit (channel only)",
-      1, 1, 1, GX_AGENT_CAP_OBSERVE },
+      1, 1, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"scene.switch",
       (const gX_I8 *)"Request a scene switch by index or name (channel + author)",
-      1, 1, 0, GX_AGENT_CAP_AUTHOR },
+      1, 1, 0, GX_AGENT_CAP_AUTHOR, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"settings.set",
       (const gX_I8 *)"Set one persisted settings field (channel + author)",
-      1, 1, 0, GX_AGENT_CAP_AUTHOR },
+      1, 1, 0, GX_AGENT_CAP_AUTHOR, 0, (const gX_I8 *)"builtin" },
+    { (const gX_I8 *)"script.load",
+      (const gX_I8 *)"Load an admitted AngelScript provider script (channel + author)",
+      1, 1, 0, GX_AGENT_CAP_AUTHOR, 1, (const gX_I8 *)"script" },
 };
 
 static const gX_AgentCommandSpec *gX_Agent_FindCommand(const gX_I8 *name)
@@ -272,6 +294,251 @@ static gX_I0 gX_Agent_Utf8Preview(char *out, size_t outSize,
         written += 3;
     }
     out[written] = '\0';
+}
+
+//[ai: idea=GX-I338] validated optional provider snapshot and policy helpers.
+static const gX_AgentProvider *gX_Agent_ValidProvider(void)
+{
+    const gX_AgentProvider *provider = gX_Module_GetAgentProvider();
+    if (!provider) return NULL;
+    if (provider->abiVersion != GX_AGENT_PROVIDER_ABI) return NULL;
+    if (provider->structSize != (gX_U32)sizeof(gX_AgentProvider)) return NULL;
+    if (!provider->name
+        || strcmp((const char *)provider->name, "script") != 0)
+        return NULL;
+    if (!provider->describe || !provider->loadScript || !provider->invoke)
+        return NULL;
+    return provider;
+}
+
+static gX_I1 gX_Agent_ProviderAvailable(void)
+{
+    return gX_Agent_ValidProvider() ? 1 : 0;
+}
+
+static gX_I1 gX_Agent_BoundedCString(gX_I8 *out, size_t outSize,
+    const gX_I8 *text)
+{
+    if (!out || outSize < 2 || !text) return 0;
+    size_t length = 0;
+    while (length < outSize - 1 && text[length]) length++;
+    if (text[length] != '\0') return 0;
+    if (!gX_Agent_Utf8Valid(text, length)) return 0;
+    memcpy(out, text, length + 1);
+    return gX_Agent_Utf8Valid(out, length);
+}
+
+static gX_I1 gX_Agent_DynamicNameValid(const gX_I8 *name)
+{
+    if (!name) return 0;
+    if (strncmp((const char *)name, "script.", 7) != 0) return 0;
+    size_t total = strlen((const char *)name);
+    if (total <= 7 || total > 63) return 0;
+    size_t suffixLength = total - 7;
+    if (suffixLength < 1 || suffixLength > 40) return 0;
+    const char *suffix = (const char *)name + 7;
+    for (size_t i = 0; i < suffixLength; i++) {
+        char c = suffix[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || c == '_'))
+            return 0;
+    }
+    if (strcmp((const char *)name, "script.load") == 0) return 0;
+    for (size_t i = 0;
+         i < sizeof(gX_Agent_CommandSpecs) / sizeof(gX_Agent_CommandSpecs[0]);
+         i++) {
+        if (strcasecmp((const char *)name,
+                (const char *)gX_Agent_CommandSpecs[i].name) == 0)
+            return 0;
+    }
+    return 1;
+}
+
+static gX_I32 gX_Agent_DynamicCommandCompare(const gX_I0 *left,
+    const gX_I0 *right)
+{
+    const gX_AgentDynamicCommand *a = (const gX_AgentDynamicCommand *)left;
+    const gX_AgentDynamicCommand *b = (const gX_AgentDynamicCommand *)right;
+    return (gX_I32)strcmp((const char *)a->name, (const char *)b->name);
+}
+
+static gX_I0 gX_Agent_ProviderSnapshotClear(void)
+{
+    memset(&gX_AgentProviderCommands, 0, sizeof(gX_AgentProviderCommands));
+}
+
+static gX_I0 gX_Agent_ProviderSnapshotRefresh(void)
+{
+    const gX_AgentProvider *provider = gX_Agent_ValidProvider();
+    if (!provider) {
+        gX_Agent_ProviderSnapshotClear();
+        return;
+    }
+    //[ai: idea=GX-I338] provider identity change invalidates the old snapshot first.
+    if (gX_AgentProviderCommands.provider != provider)
+        gX_Agent_ProviderSnapshotClear();
+    gX_AgentProviderCommand raw[GX_AGENT_PROVIDER_MAX_COMMANDS];
+    memset(raw, 0, sizeof(raw));
+    gX_U32 count = 0;
+    gX_I32 status = provider->describe(provider->user, raw,
+        GX_AGENT_PROVIDER_MAX_COMMANDS, &count);
+    if (status != GX_AGENT_PROVIDER_OK) return;
+    if (count > GX_AGENT_PROVIDER_MAX_COMMANDS) return;
+    gX_AgentProviderSnapshot next;
+    memset(&next, 0, sizeof(next));
+    next.provider = provider;
+    for (gX_U32 i = 0; i < count; i++) {
+        if (!raw[i].name || !raw[i].description) return;
+        if (!gX_Agent_BoundedCString(next.commands[i].name,
+                sizeof(next.commands[i].name), raw[i].name))
+            return;
+        if (!gX_Agent_DynamicNameValid(next.commands[i].name)) return;
+        if (!gX_Agent_BoundedCString(next.commands[i].description,
+                sizeof(next.commands[i].description), raw[i].description))
+            return;
+        for (gX_U32 j = 0; j < i; j++) {
+            if (strcasecmp((const char *)next.commands[j].name,
+                    (const char *)next.commands[i].name) == 0)
+                return;
+        }
+        next.count++;
+    }
+    if (next.count > 1) {
+        qsort(next.commands, next.count, sizeof(next.commands[0]),
+            (int (*)(const void *, const void *))
+                gX_Agent_DynamicCommandCompare);
+    }
+    gX_AgentProviderCommands = next;
+}
+
+static const gX_AgentDynamicCommand *gX_Agent_FindDynamicCommand(
+    const gX_I8 *name)
+{
+    if (!name) return NULL;
+    for (gX_U32 i = 0; i < gX_AgentProviderCommands.count; i++) {
+        if (strcmp((const char *)name,
+                (const char *)gX_AgentProviderCommands.commands[i].name) == 0)
+            return &gX_AgentProviderCommands.commands[i];
+    }
+    return NULL;
+}
+
+//[ai: idea=GX-I338] out-of-place bounded path scrubber for provider details.
+static gX_I1 gX_Agent_PathStartsAt(const char *text, size_t length,
+    size_t index)
+{
+    if (!text || index >= length) return 0;
+    char c = text[index];
+    if (c == '/') return 1;
+    if (((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
+        && index + 2 < length && text[index + 1] == ':'
+        && (text[index + 2] == '/' || text[index + 2] == '\\'))
+        return 1;
+    return c == '\\' && index + 1 < length && text[index + 1] == '\\';
+}
+
+static gX_I0 gX_Agent_ScrubAppend(char *out, size_t outSize, size_t *written,
+    const char *text, size_t length)
+{
+    if (!out || !written || outSize == 0 || *written + 1 >= outSize) return;
+    size_t room = outSize - 1 - *written;
+    if (length > room) length = room;
+    if (text && length > 0) {
+        memcpy(out + *written, text, length);
+        *written += length;
+    }
+    out[*written] = '\0';
+}
+
+static gX_I0 gX_Agent_RedactPaths(const char *input, char *output,
+    size_t outputSize)
+{
+    if (!output || outputSize == 0) return;
+    output[0] = '\0';
+    if (!input) return;
+    size_t length = strlen(input);
+    size_t read = 0;
+    size_t written = 0;
+    while (read < length && written + 1 < outputSize) {
+        char c = input[read];
+        if ((c == '"' || c == '\'')
+            && gX_Agent_PathStartsAt(input, length, read + 1)) {
+            gX_Agent_ScrubAppend(output, outputSize, &written, &c, 1);
+            gX_Agent_ScrubAppend(output, outputSize, &written, "<path>", 6);
+            read++;
+            while (read < length && input[read] != c
+                && input[read] != '\n' && input[read] != '\r')
+                read++;
+            if (read < length && input[read] == c) {
+                gX_Agent_ScrubAppend(output, outputSize, &written,
+                    &input[read], 1);
+                read++;
+            }
+            continue;
+        }
+        if (gX_Agent_PathStartsAt(input, length, read)) {
+            gX_Agent_ScrubAppend(output, outputSize, &written, "<path>", 6);
+            while (read < length && input[read] != ' '
+                && input[read] != '\t' && input[read] != '\n'
+                && input[read] != '\r' && input[read] != '\f'
+                && input[read] != '\v' && input[read] != '"'
+                && input[read] != '\'')
+                read++;
+            continue;
+        }
+        gX_Agent_ScrubAppend(output, outputSize, &written, &c, 1);
+        read++;
+    }
+    output[written] = '\0';
+}
+
+static gX_I0 gX_Agent_ProviderMessage(gX_I8 *errorMessage,
+    size_t errorMessageSize, const char *prefix, const gX_I8 *detail)
+{
+    if (!errorMessage || errorMessageSize == 0) return;
+    errorMessage[0] = '\0';
+    char cleaned[GX_AGENT_PROVIDER_DETAIL_MAX + 1];
+    size_t length = detail ? strlen((const char *)detail) : 0;
+    if (length > GX_AGENT_PROVIDER_DETAIL_MAX)
+        length = GX_AGENT_PROVIDER_DETAIL_MAX;
+    size_t written = 0;
+    for (size_t i = 0; i < length && written < GX_AGENT_PROVIDER_DETAIL_MAX;
+         i++) {
+        gX_U8 ch = (gX_U8)detail[i];
+        cleaned[written++] = (ch >= 0x20 && ch != 0x7F) ? (char)ch : ' ';
+    }
+    cleaned[written] = '\0';
+    char redacted[GX_AGENT_PROVIDER_DETAIL_MAX + 1];
+    gX_Agent_RedactPaths(cleaned, redacted, sizeof(redacted));
+    gX_I8 *sanitized = gX_Agent_Utf8Sanitize(redacted);
+    const char *safe = sanitized ? sanitized : "";
+    size_t prefixLength = prefix ? strlen(prefix) : 0;
+    if (prefixLength > errorMessageSize - 1)
+        prefixLength = errorMessageSize - 1;
+    if (prefixLength > 0) {
+        memcpy(errorMessage, prefix, prefixLength);
+        errorMessage[prefixLength] = '\0';
+    }
+    size_t used = prefixLength;
+    if (safe[0]) {
+        size_t separator = used > 0 ? 2 : 0;
+        if (used + separator + 2 < errorMessageSize) {
+            if (separator > 0) {
+                errorMessage[used++] = ':';
+                errorMessage[used++] = ' ';
+                errorMessage[used] = '\0';
+            }
+            size_t remaining = errorMessageSize - used;
+            size_t maxText = remaining > 1 ? remaining - 1 : 0;
+            if (maxText > 160) maxText = 160;
+            gX_Agent_Utf8Preview((char *)errorMessage + used, remaining,
+                safe, maxText);
+        }
+    } else if (used == 0) {
+        snprintf((char *)errorMessage, errorMessageSize,
+            "provider failure");
+    }
+    free(sanitized);
 }
 
 static gX_I0 gX_Agent_AddString(struct json_object *object, const char *key,
@@ -572,6 +839,9 @@ static struct json_object *gX_Agent_ResultCapabilities(
     gX_I32 capability = context ? context->capability : gX_AgentCapabilityLevel;
     gX_I1 writable = capability >= GX_AGENT_CAP_AUTHOR
         && context && context->channelActive;
+    //[ai: idea=GX-I338] refresh and expose optional provider metadata.
+    gX_Agent_ProviderSnapshotRefresh();
+    gX_I1 providerAvailable = gX_Agent_ProviderAvailable();
     struct json_object *result = json_object_new_object();
     gX_Agent_AddString(result, "protocol", (const gX_I8 *)"gX-agent");
     json_object_object_add(result, "schema",
@@ -601,10 +871,39 @@ static struct json_object *gX_Agent_ResultCapabilities(
     size_t count = sizeof(gX_Agent_CommandSpecs)
         / sizeof(gX_Agent_CommandSpecs[0]);
     for (size_t i = 0; i < count; i++) {
+        if (gX_Agent_CommandSpecs[i].requiresProvider
+            && !providerAvailable)
+            continue;
         json_object_array_add(commands, json_object_new_string(
             (const char *)gX_Agent_CommandSpecs[i].name));
     }
+    if (providerAvailable) {
+        for (gX_U32 i = 0; i < gX_AgentProviderCommands.count; i++) {
+            json_object_array_add(commands, json_object_new_string(
+                (const char *)gX_AgentProviderCommands.commands[i].name));
+        }
+    }
     json_object_object_add(result, "commands", commands);
+    struct json_object *provider = json_object_new_object();
+    gX_Agent_AddString(provider, "name", (const gX_I8 *)"script");
+    json_object_object_add(provider, "available",
+        json_object_new_boolean(providerAvailable ? 1 : 0));
+    struct json_object *providerCommands = json_object_new_array();
+    if (providerAvailable) {
+        for (gX_U32 i = 0; i < gX_AgentProviderCommands.count; i++) {
+            json_object_array_add(providerCommands,
+                json_object_new_string((const char *)
+                    gX_AgentProviderCommands.commands[i].name));
+        }
+    }
+    json_object_object_add(provider, "commands", providerCommands);
+    json_object_object_add(provider, "maxCommands",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_COMMANDS));
+    json_object_object_add(provider, "maxScripts",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_SCRIPTS));
+    json_object_object_add(provider, "maxResultBytes",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_RESULT_BYTES));
+    json_object_object_add(result, "provider", provider);
     gX_Agent_AddString(result, "capability",
         gX_AgentCapabilityName(capability));
     json_object_object_add(result, "writable",
@@ -624,12 +923,21 @@ static struct json_object *gX_Agent_ResultCapabilities(
         json_object_new_int(8));
     json_object_object_add(limits, "max_clients",
         json_object_new_int(GX_AGENT_LOCAL_MAX_CLIENTS));
+    json_object_object_add(limits, "max_provider_commands",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_COMMANDS));
+    json_object_object_add(limits, "max_provider_scripts",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_SCRIPTS));
+    json_object_object_add(limits, "max_provider_result_bytes",
+        json_object_new_int(GX_AGENT_PROVIDER_MAX_RESULT_BYTES));
     json_object_object_add(result, "limits", limits);
     return result;
 }
 
 static struct json_object *gX_Agent_ResultCommands(void)
 {
+    //[ai: idea=GX-I338] static descriptors carry provider/available metadata.
+    gX_Agent_ProviderSnapshotRefresh();
+    gX_I1 providerAvailable = gX_Agent_ProviderAvailable();
     struct json_object *result = json_object_new_array();
     size_t count = sizeof(gX_Agent_CommandSpecs)
         / sizeof(gX_Agent_CommandSpecs[0]);
@@ -646,7 +954,37 @@ static struct json_object *gX_Agent_ResultCommands(void)
             json_object_new_boolean(gX_Agent_CommandSpecs[i].readOnly));
         gX_Agent_AddString(entry, "requiredCapability",
             gX_AgentCapabilityName(gX_Agent_CommandSpecs[i].capability));
+        gX_Agent_AddString(entry, "provider",
+            gX_Agent_CommandSpecs[i].provider
+                ? gX_Agent_CommandSpecs[i].provider
+                : (const gX_I8 *)"builtin");
+        gX_I1 available = !gX_Agent_CommandSpecs[i].requiresProvider
+            || providerAvailable;
+        json_object_object_add(entry, "available",
+            json_object_new_boolean(available ? 1 : 0));
         json_object_array_add(result, entry);
+    }
+    if (providerAvailable) {
+        for (gX_U32 i = 0; i < gX_AgentProviderCommands.count; i++) {
+            struct json_object *entry = json_object_new_object();
+            gX_Agent_AddString(entry, "name",
+                gX_AgentProviderCommands.commands[i].name);
+            gX_Agent_AddString(entry, "description",
+                gX_AgentProviderCommands.commands[i].description);
+            json_object_object_add(entry, "requiresRuntime",
+                json_object_new_boolean(1));
+            json_object_object_add(entry, "channelOnly",
+                json_object_new_boolean(1));
+            json_object_object_add(entry, "readOnly",
+                json_object_new_boolean(0));
+            gX_Agent_AddString(entry, "requiredCapability",
+                gX_AgentCapabilityName(GX_AGENT_CAP_AUTHOR));
+            gX_Agent_AddString(entry, "provider",
+                (const gX_I8 *)"script");
+            json_object_object_add(entry, "available",
+                json_object_new_boolean(1));
+            json_object_array_add(result, entry);
+        }
     }
     return result;
 }
@@ -883,6 +1221,21 @@ static struct json_object *gX_Agent_ResultErrorLast(void)
     return result;
 }
 
+static struct json_object *gX_Agent_ActionSceneSwitch(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize);
+static struct json_object *gX_Agent_ActionSettingsSet(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize);
+static struct json_object *gX_Agent_ActionScriptLoad(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize);
+static struct json_object *gX_Agent_ActionScriptInvoke(
+    const gX_AgentItem *item, const gX_AgentProvider *provider,
+    const gX_I8 **errorCode, gX_I8 *errorMessage,
+    size_t errorMessageSize);
+
+//[ai: idea=GX-I338] centralized static/dynamic command policy and dispatch.
 static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
     gX_I1 runtimeAvailable, const gX_AgentRequestContext *context,
     const gX_I8 **errorCode, gX_I8 *errorMessage,
@@ -906,60 +1259,123 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
         return NULL;
     }
     const gX_AgentCommandSpec *spec = gX_Agent_FindCommand(item->command);
-    if (!spec) {
+    if (spec) {
+        if (spec->capability > capability) {
+            *errorCode = (const gX_I8 *)"capability_denied";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' requires %s capability",
+                (const char *)item->command,
+                (const char *)gX_AgentCapabilityName(spec->capability));
+            return NULL;
+        }
+        if (spec->requiresRuntime && !runtimeAvailable) {
+            *errorCode = (const gX_I8 *)"runtime_unavailable";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' requires loaded runtime state",
+                (const char *)item->command);
+            return NULL;
+        }
+        if (spec->channelOnly && !(context && context->channelActive)) {
+            *errorCode = (const gX_I8 *)"channel_required";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' requires a live agent channel",
+                (const char *)item->command);
+            return NULL;
+        }
+        if (spec->requiresProvider && !gX_Agent_ProviderAvailable()) {
+            *errorCode = (const gX_I8 *)"provider_unavailable";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' requires the script provider",
+                (const char *)item->command);
+            return NULL;
+        }
+        if (strcmp((const char *)item->command, "hello") == 0)
+            return gX_Agent_ResultHello();
+        if (strcmp((const char *)item->command, "capabilities") == 0)
+            return gX_Agent_ResultCapabilities(context);
+        if (strcmp((const char *)item->command, "commands") == 0)
+            return gX_Agent_ResultCommands();
+        if (strcmp((const char *)item->command, "scenes") == 0)
+            return gX_Agent_ResultScenes();
+        if (strcmp((const char *)item->command, "tools") == 0)
+            return gX_Agent_ResultTools();
+        if (strcmp((const char *)item->command, "log_levels") == 0)
+            return gX_Agent_ResultLogLevels();
+        if (strcmp((const char *)item->command, "settings.schema") == 0)
+            return gX_Agent_ResultSettingsSchema();
+        if (strcmp((const char *)item->command, "state") == 0)
+            return gX_Agent_ResultState();
+        if (strcmp((const char *)item->command, "settings.values") == 0)
+            return gX_Agent_ResultSettingsValues();
+        if (strcmp((const char *)item->command, "logs.recent") == 0)
+            return gX_Agent_ResultLogsRecent();
+        if (strcmp((const char *)item->command, "error.last") == 0)
+            return gX_Agent_ResultErrorLast();
+        if (strcmp((const char *)item->command, "scene.switch") == 0)
+            return gX_Agent_ActionSceneSwitch(item, errorCode,
+                errorMessage, errorMessageSize);
+        if (strcmp((const char *)item->command, "settings.set") == 0)
+            return gX_Agent_ActionSettingsSet(item, errorCode,
+                errorMessage, errorMessageSize);
+        if (strcmp((const char *)item->command, "script.load") == 0)
+            return gX_Agent_ActionScriptLoad(item, errorCode,
+                errorMessage, errorMessageSize);
+        *errorCode = (const gX_I8 *)"internal_error";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' is not implemented", (const char *)item->command);
+        return NULL;
+    }
+    //[ai: idea=GX-I338] observe cannot probe the dynamic script namespace.
+    if (capability < GX_AGENT_CAP_AUTHOR
+        && strncmp((const char *)item->command, "script.", 7) == 0) {
+        *errorCode = (const gX_I8 *)"capability_denied";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' requires %s capability",
+            (const char *)item->command,
+            (const char *)gX_AgentCapabilityName(GX_AGENT_CAP_AUTHOR));
+        return NULL;
+    }
+    gX_Agent_ProviderSnapshotRefresh();
+    const gX_AgentDynamicCommand *dynamic =
+        gX_Agent_FindDynamicCommand(item->command);
+    if (!dynamic) {
         *errorCode = (const gX_I8 *)"unknown_command";
         snprintf((char *)errorMessage, errorMessageSize,
             "unknown command '%s'", (const char *)item->command);
         return NULL;
     }
-    if (spec->capability > capability) {
+    if (capability < GX_AGENT_CAP_AUTHOR) {
         *errorCode = (const gX_I8 *)"capability_denied";
         snprintf((char *)errorMessage, errorMessageSize,
             "command '%s' requires %s capability",
             (const char *)item->command,
-            (const char *)gX_AgentCapabilityName(spec->capability));
+            (const char *)gX_AgentCapabilityName(GX_AGENT_CAP_AUTHOR));
         return NULL;
     }
-    if (spec->requiresRuntime && !runtimeAvailable) {
-        *errorCode = (const gX_I8 *)"runtime_unavailable";
-        snprintf((char *)errorMessage, errorMessageSize,
-            "command '%s' requires loaded runtime state",
-            (const char *)item->command);
-        return NULL;
-    }
-    if (spec->channelOnly) {
+    if (!(context && context->channelActive)) {
         *errorCode = (const gX_I8 *)"channel_required";
         snprintf((char *)errorMessage, errorMessageSize,
             "command '%s' requires a live agent channel",
             (const char *)item->command);
         return NULL;
     }
-    if (strcmp((const char *)item->command, "hello") == 0)
-        return gX_Agent_ResultHello();
-    if (strcmp((const char *)item->command, "capabilities") == 0)
-        return gX_Agent_ResultCapabilities(context);
-    if (strcmp((const char *)item->command, "commands") == 0)
-        return gX_Agent_ResultCommands();
-    if (strcmp((const char *)item->command, "scenes") == 0)
-        return gX_Agent_ResultScenes();
-    if (strcmp((const char *)item->command, "tools") == 0)
-        return gX_Agent_ResultTools();
-    if (strcmp((const char *)item->command, "log_levels") == 0)
-        return gX_Agent_ResultLogLevels();
-    if (strcmp((const char *)item->command, "settings.schema") == 0)
-        return gX_Agent_ResultSettingsSchema();
-    if (strcmp((const char *)item->command, "state") == 0)
-        return gX_Agent_ResultState();
-    if (strcmp((const char *)item->command, "settings.values") == 0)
-        return gX_Agent_ResultSettingsValues();
-    if (strcmp((const char *)item->command, "logs.recent") == 0)
-        return gX_Agent_ResultLogsRecent();
-    if (strcmp((const char *)item->command, "error.last") == 0)
-        return gX_Agent_ResultErrorLast();
-    *errorCode = (const gX_I8 *)"internal_error";
-    snprintf((char *)errorMessage, errorMessageSize,
-        "command '%s' is not implemented", (const char *)item->command);
-    return NULL;
+    if (!runtimeAvailable) {
+        *errorCode = (const gX_I8 *)"runtime_unavailable";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' requires loaded runtime state",
+            (const char *)item->command);
+        return NULL;
+    }
+    const gX_AgentProvider *provider = gX_Agent_ValidProvider();
+    if (!provider) {
+        *errorCode = (const gX_I8 *)"provider_unavailable";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' requires the script provider",
+            (const char *)item->command);
+        return NULL;
+    }
+    return gX_Agent_ActionScriptInvoke(item, provider, errorCode,
+        errorMessage, errorMessageSize);
 }
 
 static gX_I1 gX_Agent_CopyText(gX_I8 *out, size_t outSize,
@@ -1121,6 +1537,14 @@ static gX_I32 gX_Agent_ExecuteQuery(const gX_I8 *query, const gX_I8 *filePath,
         return gX_Agent_WriteError(outputPath, (const gX_I8 *)"batch",
             (const gX_I8 *)"agent.file", (const gX_I8 *)"invalid_json",
             (const gX_I8 *)"command file is not valid JSON");
+    }
+    //[ai: idea=GX-I338] recursively reject invalid strings and keys in files.
+    if (!json_object_strict_valid(root)) {
+        json_object_put(root);
+        free(out.data);
+        return gX_Agent_WriteError(outputPath, (const gX_I8 *)"batch",
+            (const gX_I8 *)"agent.file", (const gX_I8 *)"invalid_json",
+            (const gX_I8 *)"command file contains invalid string data");
     }
     gX_AgentItem items[GX_AGENT_MAX_COMMANDS];
     gX_I32 itemCount = 0;
@@ -1466,6 +1890,248 @@ static struct json_object *gX_Agent_ActionSettingsSet(
     return result;
 }
 
+//[ai: idea=GX-I338] script.load admits a relative .as path and compiles only.
+static struct json_object *gX_Agent_ActionScriptLoad(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize)
+{
+    *errorCode = NULL;
+    errorMessage[0] = '\0';
+    const gX_AgentProvider *provider = gX_Agent_ValidProvider();
+    if (!provider) {
+        *errorCode = (const gX_I8 *)"provider_unavailable";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider unavailable", NULL);
+        return NULL;
+    }
+    if (!item->argsPresent || !item->args
+        || json_object_get_type(item->args) != json_type_object) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load requires an args object with path");
+        return NULL;
+    }
+    struct json_object *pathValue = NULL;
+    if (!gX_Agent_ObjectField(item->args, "path", &pathValue)
+        || !gX_Agent_StringValid(pathValue, 0)) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load requires a non-empty path string");
+        return NULL;
+    }
+    const gX_I8 *pathText = (const gX_I8 *)json_object_get_string(pathValue);
+    if (!gX_Admission_IsRelativeLocal(pathText)
+        || gX_Admission_HasScheme(pathText)
+        || gX_Admission_IsAbsoluteLocal(pathText)) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load path must be relative and local");
+        return NULL;
+    }
+    const gX_I8 *extension = gX_Path_Extension(pathText);
+    if (!extension || strcmp((const char *)extension, ".as") != 0) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load path must end in .as");
+        return NULL;
+    }
+    const gX_I8 *root = (const gX_I8 *)getenv("GX_SCRIPT_DIR");
+    if (!root || !root[0]) root = (const gX_I8 *)"resources/script";
+    gX_I8 resolved[1024];
+    memset(resolved, 0, sizeof(resolved));
+    gX_I32 admitted = gX_Admission_InRoot(root, pathText,
+        (gX_I64)GX_AGENT_PROVIDER_MAX_SCRIPT_BYTES, resolved,
+        (gX_U32)sizeof(resolved));
+    if (admitted == GX_ADMISSION_REJECTED) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load path is not admitted under the script root");
+        return NULL;
+    }
+    if (admitted == GX_ADMISSION_ABSENT) {
+        *errorCode = (const gX_I8 *)"invalid_file";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load file not found");
+        return NULL;
+    }
+    if (admitted != GX_ADMISSION_ACCEPTED) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load path is not admitted under the script root");
+        return NULL;
+    }
+    if (strlen((const char *)resolved)
+        >= (size_t)GX_AGENT_PROVIDER_MAX_SCRIPT_PATH) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "script.load resolved path is too long");
+        return NULL;
+    }
+    gX_I1 alreadyLoaded = 0;
+    gX_I8 detail[GX_AGENT_PROVIDER_DETAIL_MAX];
+    memset(detail, 0, sizeof(detail));
+    gX_I32 status = provider->loadScript(provider->user, resolved,
+        &alreadyLoaded, detail, (gX_U32)sizeof(detail));
+    detail[sizeof(detail) - 1] = '\0';
+    if (status == GX_AGENT_PROVIDER_OK) {
+        struct json_object *result = json_object_new_object();
+        json_object_object_add(result, "loaded", json_object_new_boolean(1));
+        gX_Agent_AddString(result, "path", pathText);
+        json_object_object_add(result, "alreadyLoaded",
+            json_object_new_boolean(alreadyLoaded ? 1 : 0));
+        gX_Agent_AddString(result, "provider", (const gX_I8 *)"script");
+        gX_Agent_ProviderSnapshotRefresh();
+        return result;
+    }
+    if (status == GX_AGENT_PROVIDER_UNAVAILABLE) {
+        *errorCode = (const gX_I8 *)"provider_unavailable";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider unavailable", detail);
+    } else if (status == GX_AGENT_PROVIDER_TIMEOUT) {
+        *errorCode = (const gX_I8 *)"provider_timeout";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider timed out", detail);
+    } else if (status == GX_AGENT_PROVIDER_TOO_LARGE) {
+        *errorCode = (const gX_I8 *)"result_too_large";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider result too large", detail);
+    } else {
+        *errorCode = (const gX_I8 *)"provider_error";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider failed", detail);
+    }
+    return NULL;
+}
+
+//[ai: idea=GX-I338] dynamic script.<suffix> invocation with bounded results.
+static struct json_object *gX_Agent_ActionScriptInvoke(
+    const gX_AgentItem *item, const gX_AgentProvider *provider,
+    const gX_I8 **errorCode, gX_I8 *errorMessage,
+    size_t errorMessageSize)
+{
+    *errorCode = NULL;
+    errorMessage[0] = '\0';
+    if (!provider) {
+        *errorCode = (const gX_I8 *)"provider_unavailable";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider unavailable", NULL);
+        return NULL;
+    }
+    gX_I8 argsBuffer[GX_AGENT_PROVIDER_MAX_ARGS_BYTES + 1];
+    if (item->argsPresent) {
+        if (!item->args
+            || json_object_get_type(item->args) != json_type_object) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' args must be an object",
+                (const char *)item->command);
+            return NULL;
+        }
+        const char *serialized = json_object_to_json_string_ext(item->args,
+            JSON_C_TO_STRING_PLAIN);
+        if (!serialized) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' args could not be serialized",
+                (const char *)item->command);
+            return NULL;
+        }
+        size_t length = strlen(serialized);
+        if (length > (size_t)GX_AGENT_PROVIDER_MAX_ARGS_BYTES) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "command '%s' args exceed %u bytes",
+                (const char *)item->command,
+                (gX_U32)GX_AGENT_PROVIDER_MAX_ARGS_BYTES);
+            return NULL;
+        }
+        memcpy(argsBuffer, serialized, length + 1);
+    } else {
+        memcpy(argsBuffer, "{}", 3);
+    }
+    gX_I8 resultBuffer[GX_AGENT_PROVIDER_MAX_RESULT_BYTES + 1];
+    memset(resultBuffer, 0xAA, sizeof(resultBuffer));
+    gX_U32 resultLength = 0;
+    gX_I8 detail[GX_AGENT_PROVIDER_DETAIL_MAX];
+    memset(detail, 0, sizeof(detail));
+    gX_I32 status = provider->invoke(provider->user, item->command,
+        argsBuffer, resultBuffer, (gX_U32)sizeof(resultBuffer),
+        &resultLength, detail, (gX_U32)sizeof(detail));
+    detail[sizeof(detail) - 1] = '\0';
+    if (status == GX_AGENT_PROVIDER_OK) {
+        if (resultLength > GX_AGENT_PROVIDER_MAX_RESULT_BYTES) {
+            *errorCode = (const gX_I8 *)"result_too_large";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command result too large", NULL);
+            return NULL;
+        }
+        if (resultBuffer[resultLength] != '\0'
+            || memchr(resultBuffer, '\0', resultLength) != NULL
+            || !gX_Agent_Utf8Valid((const gX_I8 *)resultBuffer,
+                (size_t)resultLength)) {
+            *errorCode = (const gX_I8 *)"invalid_result";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command returned invalid result", NULL);
+            return NULL;
+        }
+        struct json_object *parsed = json_object_from_string(
+            (const char *)resultBuffer);
+        if (!parsed) {
+            *errorCode = (const gX_I8 *)"invalid_result";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command returned invalid JSON", NULL);
+            return NULL;
+        }
+        //[ai: idea=GX-I338] validate result tree and canonical compact size.
+        if (!json_object_strict_valid(parsed)) {
+            json_object_put(parsed);
+            *errorCode = (const gX_I8 *)"invalid_result";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command returned invalid string data", NULL);
+            return NULL;
+        }
+        const char *canonical = json_object_to_json_string_ext(parsed,
+            JSON_C_TO_STRING_PLAIN);
+        if (!canonical || strcmp(canonical, "null") == 0) {
+            json_object_put(parsed);
+            *errorCode = (const gX_I8 *)"invalid_result";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command returned invalid JSON", NULL);
+            return NULL;
+        }
+        if (strlen(canonical) > (size_t)GX_AGENT_PROVIDER_MAX_RESULT_BYTES) {
+            json_object_put(parsed);
+            *errorCode = (const gX_I8 *)"result_too_large";
+            gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+                "script command result too large", NULL);
+            return NULL;
+        }
+        return parsed;
+    }
+    if (status == GX_AGENT_PROVIDER_FAILED) {
+        *errorCode = (const gX_I8 *)"provider_error";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script command failed", detail);
+    } else if (status == GX_AGENT_PROVIDER_TIMEOUT) {
+        *errorCode = (const gX_I8 *)"provider_timeout";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script command timed out", detail);
+    } else if (status == GX_AGENT_PROVIDER_UNAVAILABLE) {
+        *errorCode = (const gX_I8 *)"provider_unavailable";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script provider unavailable", detail);
+    } else if (status == GX_AGENT_PROVIDER_TOO_LARGE) {
+        *errorCode = (const gX_I8 *)"result_too_large";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script command result too large", detail);
+    } else {
+        *errorCode = (const gX_I8 *)"provider_error";
+        gX_Agent_ProviderMessage(errorMessage, errorMessageSize,
+            "script command failed", detail);
+    }
+    return NULL;
+}
+
 #define GX_AGENT_CHANNEL_LINES_PER_UPDATE 8
 
 //[ai: idea=GX-I338] accept max payload plus LF or CRLF terminator; reject
@@ -1640,6 +2306,9 @@ static struct json_object *gX_Agent_MakeReady(gX_I32 capability,
     json_object_object_add(ready, "writable",
         json_object_new_boolean(capability >= GX_AGENT_CAP_AUTHOR ? 1 : 0));
     gX_Agent_AddString(ready, "transport", transport);
+    //[ai: idea=GX-I338] additive provider availability on ready.
+    json_object_object_add(ready, "providerAvailable",
+        json_object_new_boolean(gX_Agent_ProviderAvailable() ? 1 : 0));
     return ready;
 }
 
@@ -1710,6 +2379,15 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
             (const gX_I8 *)"agent.channel",
             (const gX_I8 *)"invalid_json",
             (const gX_I8 *)"request line is not valid JSON");
+        return;
+    }
+    //[ai: idea=GX-I338] recursively reject invalid strings and keys in requests.
+    if (!json_object_strict_valid(root)) {
+        gX_Agent_SessionReject(emitter, defaultId,
+            (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_json",
+            (const gX_I8 *)"request line contains invalid string data");
+        json_object_put(root);
         return;
     }
     if (json_object_get_type(root) != json_type_object) {
@@ -1840,28 +2518,6 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
             NULL, NULL);
         session->exitRequested = 1;
         maindata.loop = false;
-        json_object_put(root);
-        return;
-    }
-    if (strcmp((const char *)item.command, "scene.switch") == 0
-        || strcmp((const char *)item.command, "settings.set") == 0) {
-        if (session->capability < GX_AGENT_CAP_AUTHOR) {
-            gX_Agent_SessionReject(emitter, item.id, item.command,
-                (const gX_I8 *)"capability_denied",
-                (const gX_I8 *)"mutating commands require author capability");
-        } else {
-            const gX_I8 *actionError = NULL;
-            gX_I8 actionMessage[192];
-            struct json_object *actionResult =
-                strcmp((const char *)item.command, "scene.switch") == 0
-                ? gX_Agent_ActionSceneSwitch(&item, &actionError,
-                    actionMessage, sizeof(actionMessage))
-                : gX_Agent_ActionSettingsSet(&item, &actionError,
-                    actionMessage, sizeof(actionMessage));
-            gX_Agent_SessionEmitResult(emitter, item.id, item.command,
-                actionResult, actionError,
-                actionError ? actionMessage : NULL);
-        }
         json_object_put(root);
         return;
     }

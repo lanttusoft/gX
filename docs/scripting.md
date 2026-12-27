@@ -33,11 +33,27 @@ feature-first porting contract and the drop-list decision note.
 
 - `src/scripting.h` / `src/scripting.cpp` — host: engine lifecycle, script
   heap, per-frame execution, mtime hot-reload, runaway watchdog, per-script
-  virtual-input merge, companion-script events, shell counters.
+  virtual-input merge, companion-script events, shell counters. Failed
+  `AddScript`/`AddScriptWithLibs` calls clean up their partial slot; ordinary
+  (non-provider) reload keeps restart semantics (`execute=true`), while
+  provider-owned scripts reload transactionally and stay compile-only;
+  slice-5+ `gx_shell` skips the automatic state save in agent modes.
+- `src/scripting/provider.cpp` — module-only agent script provider
+  (`gX_AgentProvider` callbacks): `AgentCmd_*` discovery/validation,
+  compile-only loading/global-init deferral with lazy init and quarantine,
+  transactional hot reload, per-call fresh-context invocation with a nested-hook
+  watchdog/wall-clock guard and post-cleanup shell-state restore, plus
+  deterministic UTF-8-safe command metadata (see the agent script provider
+  section below).
 - `src/scripting/script.{h,cpp}` — `.as` file loading (single or with library
-  files prepended), module compilation, per-script context + line callback.
+  files prepended), module compilation with unique internally generated module
+  names (`gx_script_<monotonic serial>`; display basename stays in
+  `gX_Script.name`), per-script context + line callback; provider compilation
+  defers global variable initialization.
 - `src/scripting/hooks.{h,cpp}` — named callback registry (`Hook(name, func)`
-  from scripts).
+  from scripts). `Hook_RemoveAll(NULL)` removes all hooks, and script-module
+  hooks are removed and their callback references released before module
+  discard so old callbacks stop after reload/removal.
 - `src/scripting/api_core.{h,cpp}` — math/easing, `Print`, `Yield`/`Sleep`,
   key state, mouse state, time, render scale, screenshot, `SwitchScene` +
   `SCENE_*`, `Vec3`, virtual input (`GUIClick`/`GUIKey`/`GUIClickElement`),
@@ -61,7 +77,9 @@ feature-first porting contract and the drop-list decision note.
 
 Wiring: `src/module/gx_shell.c` (the module entry registers the frame/scene/
 lifecycle hooks and the kernel interop: markup onclick + companion scripts,
-the ImGui debugger panel, the console overlay), `main_load` (module load
+the ImGui debugger panel, the console overlay; it also exports the optional
+`gX_Module_AgentProvider` symbol when not `GX_LEAN_RELEASE` and resets the
+provider script table on shutdown before unloading scripting), `main_load` (module load
 before the tools/markup builds), `main_loop` (scene → **modules** →
 renderer/gui; draw hooks after the GUI), `main_unload` (module shutdown before
 engine teardown), `main_update` (`scene_exit`/`scene_enter` around the module
@@ -74,17 +92,36 @@ responses), `src/gui/markup.c` (host interop seam).
   then it resumes on a later frame (and `Sleep` waits on `maindata.timeElapsed`).
 - Runaway watchdog: a line callback counts executed lines per frame; a script
   over the budget is suspended + killed (the frame loop never hangs).
-- Hot-reload: `.as` files are mtime-watched (rate-limited, CSS-style). A
-  suspended `main()` restarts from the top; the script keeps running.
+- Hot-reload: `.as` files are mtime-watched (rate-limited, CSS-style).
+  Ordinary (non-provider) scripts keep prior restart semantics: reload sets
+  `execute=true` and restarts a suspended or completed `main()` from the top,
+  including a completed one-shot that had stopped with `execute=false`.
+  Provider-owned scripts reload transactionally and stay compile-only
+  (`execute=false`) (see the provider section below).
 - Hooks: `Hook("name", Func)` registers a `void()` callback; `TriggerHook`
   fires callbacks on fresh contexts. Built-in hooks: `scene_enter` (after the
   new scene's flags are set) and `scene_exit` (before the old scene's flags
-  are cleared).
+  are cleared). `Hook_RemoveAll(NULL)` removes all hooks; unloading/discarding
+  a script module removes its hooks before `Discard` (ordinary unload, provider
+  reload/shutdown), so old callbacks never run after reload/removal.
+- Module ownership: AngelScript modules compiled from scripts use unique
+  internally generated module names (`gx_script_<monotonic serial>`) instead of
+  the basename while `gX_Script.name` remains the display basename. Console
+  one-liners (`console_N`), ordinary/markup/`/exec` scripts and provider reload
+  candidates therefore cannot discard or hide each other by matching basename.
+  Provider scripts are marked provider-owned and provider lookups ignore
+  ordinary non-provider slots; the provider still enforces its own
+  basename-collision rule among provider scripts.
 - State: `ScriptSetInt/Float/String` + getters survive hot-reload; the module
   rebuild resets script globals, the C-side store does not. It also persists
-  across processes: loaded at shell load, saved at unload to
+  across processes: loaded at shell load and saved at unload to
   `save/script_state.json` (JSON array of typed entries; `GX_SCRIPT_STATE`
-  overrides the path, `=0` disables).
+  overrides the path, `=0` disables). Agent modes (`--agent-query`,
+  `--agent-file`, `--agent-stdio`, `--agent-socket`) skip that automatic save
+  on unload for `gx_shell` built with slice 5 or later; an explicit script
+  `ScriptSaveState()` remains explicit. An older pre-slice-5 shell module can
+  still auto-save script state inside its own unload (the host cannot prevent
+  module-internal work). Agent modes never auto-save Settings either.
 - Debugger: breakpoints (16 per script) pause the line callback; Continue
   passes the paused line once, Step/StepOver/StepOut move the context.
   `DebugIsPaused`/`DebugGetLine` read state; `ScriptCount`/`ScriptGetPath`/
@@ -98,9 +135,11 @@ responses), `src/gui/markup.c` (host interop seam).
   `gX_Scripting_RunFunctionByName` (fresh context; safe while `main()` sleeps).
 - Load paths: `--script <path>` (one-shot), the boot scan of
   `resources/script/*.as` (`GX_SCRIPT_SCAN=0` opts out, `GX_SCRIPT_DIR`
-  overrides the directory), the mod scan of `<mods>/<name>/script/*.as`
-  (`GX_SCRIPT_MOD_DIR` overrides the root, default `custom`), and markup
-  companion scripts. Scans load in sorted order for deterministic boots.
+  overrides the directory and is also the agent `script.load` admission root;
+  default `resources/script`), the mod scan of
+  `<mods>/<name>/script/*.as` (`GX_SCRIPT_MOD_DIR` overrides the root, default
+  `custom`), and markup companion scripts. Scans load in sorted order for
+  deterministic boots.
 - Headless markup: `GX_GUI_MARKUP=<path>` registers a markup template and
   builds it on the audit canvas (2) *without* the editor, so scripts can
   query and click it (`--tools` remains the editor path; its edit lock keeps
@@ -110,6 +149,268 @@ responses), `src/gui/markup.c` (host interop seam).
   write to the executing script's slot; `GUIClickElement` converts an
   element's buffer-space rect center to screen pixels via
   `gX_GUI_Canvas_ToScreenPoint` (offset/scale/angle aware).
+
+<!-- [ai: idea=GX-I338] optional AngelScript agent provider via gx_shell. -->
+## Agent script provider (slice 5)
+
+`gx_shell` optionally supplies the agent protocol's script provider
+(`docs/agent_protocol.md`): `src/scripting/provider.cpp` is built into the
+module only (`GX_USE_ANGELSCRIPT=ON`; default and `GX_LEAN_RELEASE` builds
+compile no scripting/provider code), and `src/module/gx_shell.c` exports the
+optional symbol
+
+```c
+const gX_AgentProvider *gX_Module_AgentProvider(gX_I0);
+```
+
+Usage on a live author channel (module build; the provider is unavailable in
+the default build and in early offline queries):
+
+```bash
+cmake -B build/scripting -DGX_USE_ANGELSCRIPT=ON -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/scripting -j$(nproc)
+GX_SCRIPT_DIR=/path/to/scripts GX_SCRIPT_SCAN=0 \
+  ./build/scripting/gX_build --module build/scripting/gx_shell.so \
+  --gfx --agent-stdio --agent-capability author
+# send {"schema":1,"command":"script.load","args":{"path":"provider.as"}}
+# then {"schema":1,"command":"script.echo","args":{"value":7}}
+```
+
+(guarded by `#if !defined(GX_LEAN_RELEASE)` for Release compile compatibility).
+The host resolves it after the module ABI handshake and exposes it through
+`gX_Module_GetAgentProvider()` (NULL without a provider) without changing
+`gX_Module_Host`, `GX_MODULE_ABI_VERSION` or the module export list. The
+accessor returns the first structurally valid active provider slot in module
+load order, skipping absent/old-ABI/wrong-size/wrong-name/incomplete
+declarations so an invalid declaration cannot mask a later valid provider.
+Snapshot handling is transactional: when the current valid provider pointer
+differs from the snapshot's provider the old snapshot is cleared before
+refresh, a failed `describe` for a new provider leaves no old dynamic names
+advertised/invocable, a failed `describe` for the same provider keeps the
+previous valid snapshot, and an absent/unloaded provider clears it. The module
+entry loads scripting before the host calls the provider; provider callbacks
+check that `g_scripting.loaded` and `g_scripting.engine` are live; script-module
+hooks are removed before module discard; shutdown resets the provider script
+table before scripting unload/clear. An absent, old, invalid or failed provider
+never fails boot or stops the engine; only script commands fail, and
+`docs/dynamic_modules.md` covers the optional symbol. Agent-mode no-auto-save
+for script state applies to slice-5+ `gx_shell`; an older pre-slice-5 shell
+module can still auto-save inside its own unload.
+
+### Script convention
+
+A loaded provider script (`.as`) exposes public functions with the exact
+signature:
+
+```angelscript
+string AgentCmd_<suffix>(const string &in argsJson)
+```
+
+Each valid function maps to wire command `script.<suffix>`. The suffix must be
+lowercase `[a-z0-9_]{1,40}`, the full command name at most 63 characters, and
+`suffix` may not be `load` (`script.load` is the static loader). A provider
+script must define at least one `AgentCmd_` function; any invalid signature,
+invalid/reserved/duplicate name or command-table overflow rejects the script
+with `provider_error`. Provider scripts must also have unique basenames by
+provider convention (independent of unique internal AngelScript module names)
+and may not reuse a path already loaded outside the provider. Provider scripts
+are tracked as provider-owned and provider lookups ignore ordinary non-provider
+script slots. Total provider commands across loaded scripts are capped at 16
+and provider scripts at 8; a duplicate canonical path of a valid existing script
+is idempotent (`alreadyLoaded:true`, no duplicate script slot or commands).
+
+```json
+{"schema":1,"id":"load","command":"script.load","args":{"path":"provider.as"}}
+{"schema":1,"id":"echo","command":"script.echo","args":{"value":7,"name":"x"}}
+```
+
+The `args` object (optional; omitted arrives as `"{}"`) is serialized as compact
+JSON (<=8192 bytes) in the exe and copied before the provider call; `argsJson`
+is a `std::string` argument and the script returns a JSON text `std::string`.
+Results must be strict UTF-8, NUL-free, recursively valid (every string key/value
+length == `strlen`, valid UTF-8, no unpaired surrogates; valid surrogate pairs
+and literal escaped backslashes accepted) and parse to a non-null JSON value;
+both the raw bytes and the canonical compact plain serialization
+(`JSON_C_TO_STRING_PLAIN`, including slash escaping) must fit 32768 bytes. The
+host validates and maps failures to `invalid_result`, `result_too_large`,
+`provider_error`, `provider_timeout` or `provider_unavailable` as described in
+`docs/agent_protocol.md`. Only UTF-8 C strings and provider status codes cross
+the module boundary; JSON serialization/parsing stays in the exe's shared JSON
+layer.
+
+### Compile-only loading, global initialization and lifecycle
+
+`script.load` admits a relative-local `.as` path from `GX_SCRIPT_DIR` or
+`resources/script` (max 256 KiB, canonical/symlink-contained by the shared
+admission layer) and calls the provider's `loadScript`. Path admission follows
+the shared containment rules: on POSIX a root without Windows-style/drive syntax
+treats `\` literally (not a separator/boundary; trailing `\` is literal), while
+Windows-style/Windows roots accept both separators with case-insensitive root
+comparison on `_WIN32` and junction/symlink-aware canonicalization; provider
+canonical-path duplicate checks are case-insensitive on Windows; Windows path
+APIs use the active narrow code page, so non-ASCII script paths require a
+matching ANSI/UTF-8 code page (Windows runtime is not locally verified).
+`loadScript` validates the path/size, prunes stale provider records and rejects paths already
+loaded outside the provider (duplicate canonical path returns
+`alreadyLoaded:true` for a valid existing script).
+
+The provider:
+
+- fixes `gX_Scripting_AddScript`/`AddScriptWithLibs` to clean up a partially
+  created slot (unload/clear/mark heap slot unused) on failure, so a compile
+  error does not leak the slot and the same path can succeed after the file is
+  fixed;
+- compiles compile-only scripts with AngelScript's
+  `asEP_INIT_GLOBAL_VARS_AFTER_BUILD` property set to `0` (previous value saved
+  and restored around `Build`), leaving module globals uninitialized. No script
+  code — including global initializers or `main()` — runs during `script.load`
+  or provider validation, even for a rejected script; `main()` is never
+  auto-invoked or scheduled;
+- validates all `AgentCmd_` functions (exact signature, suffix/name rules,
+  duplicate/reserved names across loaded provider scripts, at least one command,
+  totals <=16 commands / <=8 scripts, unique basenames), removes the script on
+  any failure and returns FAILED with a bounded sanitized detail. A rejected
+  script still runs no script code (including its global initializers). On
+  success the host refreshes the dynamic command snapshot.
+
+On the first provider command invocation for a script, its module globals are
+initialized lazily on the guarded fresh context (`ResetGlobalVars(ctx)` after
+attaching the provider line callback and before preparing the target function)
+under the same watchdog/deadline and shell-state snapshot/restore as the call.
+An initializer that suspends via `Yield`/`Sleep` returns `provider_timeout`; a
+failed/timed-out initialization quarantines further invocations of that script
+(`provider_error`) until a valid reload replaces it, and removes hooks
+registered by the failed initializer. Reload clears the globals-ready/failed
+state. Provider validation rejects `shared` functions/types (shared definitions
+could otherwise keep stale bodies across reload) and compares full basenames
+case-insensitively on Windows.
+
+Provider scripts are marked provider-owned and stay separate from ordinary
+scripts (provider lookups ignore non-provider slots). AngelScript module names
+are uniquely generated (`gx_script_<monotonic serial>`) rather than the
+basename, while `gX_Script.name` remains the display basename; console
+`console_N`, ordinary scripts, markup/`/exec` loads and reload candidates
+therefore cannot discard/hide each other or a provider module by matching
+basename. Unloading/discarding a script module removes hooks owned by it before
+and after `Discard` (covering provider reload/shutdown and ordinary unload),
+including bound-method delegates and callbacks registered by global destructors
+during teardown, so old callbacks never run after reload/removal;
+`Hook_RemoveAll(NULL)` removes all hooks. Provider-owned unload runs under a
+cleanup watchdog guard (engine internal/destructor contexts use registered
+engine context callbacks so they receive the same line callback) and disables
+engine auto-GC for the discard, bounding destructor loops and preventing a
+rejected load from collecting deferred cyclic garbage from an earlier command.
+
+Provider hot reload is transactional and compile-only. Ordinary (non-provider)
+`gX_Script_Reload` keeps prior restart semantics (`execute=true`, completed
+one-shots restart); provider-owned scripts call provider reload instead:
+
+- re-run root admission against the current `GX_SCRIPT_DIR`/`resources/script`
+  root (`.as`, regular file, <=256 KiB, current resolved path equals the stored
+  canonical path, no symlink/traversal/sibling escape) and read replacement
+  bytes from the opened regular file (POSIX `O_NOFOLLOW|O_CLOEXEC`, fstat and
+  complete bounded read) so admission/open TOCTOU is minimized;
+- compile the candidate into a new module with global initialization deferred
+  and validate `AgentCmd_*` signatures/names/uniqueness/totals across all
+  provider scripts before swapping;
+- on any admission/compile/validation failure discard the candidate and keep
+  the previous valid module, commands and invocability (no catalog/invoke
+  divergence or stranded slot); the watcher retries when the file changes
+  again;
+- on success swap slot contents, clear global-init state, unload the old module
+  (removing its hooks), and keep `execute=false`. Duplicate `script.load` of a
+  valid existing script continues to return `alreadyLoaded:true`.
+
+Provider invoke revalidates the target script's `AgentCmd_*` definitions (or
+relies on the enforced invariant) and refuses to dispatch invalid/duplicate
+commands. Provider unload/shutdown clears the provider script table. Agent
+modes skip the automatic `gX_Scripting_State_Save()` on unload for `gx_shell`
+built with slice 5 or later (`--agent-query`, `--agent-file`, `--agent-stdio`,
+`--agent-socket`); an explicit `ScriptSaveState()` call remains explicit and
+still writes, and agent modes never auto-save Settings. An older pre-slice-5
+shell module can still auto-save script state inside its own unload; the host
+cannot prevent module-internal work.
+
+### Invocation, watchdog, redaction and isolation
+
+Each `script.<suffix>` call finds the function across the loaded provider
+scripts, creates a fresh `asIScriptContext`, passes the copied `argsJson` with
+`SetArgObject` and copies the `std::string` return with `GetReturnObject`. Main
+contexts are never reused or suspended by a call, and function pointers are not
+cached across reloads. A missing/unknown function returns provider FAILED
+(`provider_error`). The target module's `AgentCmd_*` definitions are validated
+again before dispatch; invalid/duplicate definitions are rejected without
+executing.
+
+A dedicated per-call watchdog line callback plus wall-clock guard bounds
+invocation. The default budget is 100,000 executed lines and 200 ms; the line
+budget is a separate safety cap and wall-clock time is sampled on every line
+callback and after `Execute`/global initialization. Development/test builds
+honor `GX_T_AGENT_PROVIDER_TIMEOUT_MS` (default 200) and
+`GX_T_AGENT_PROVIDER_MAX_LINES` (default 100000) environment overrides, parsed
+and clamped only outside `GX_LEAN_RELEASE`, so tests can exercise wall-clock and
+line-budget timeouts independently. On limit/timeout the active/suspended
+context is aborted and the call returns `GX_AGENT_PROVIDER_TIMEOUT`
+(`provider_timeout`); it does not touch the shared frame watchdog state or mark
+the script `watchdogKilled`. `Yield()` and `Sleep()` inside a handler suspend
+the context and return `provider_timeout` (no async continuation). Exceptions
+return FAILED with a bounded sanitized detail (`provider_error`). An infinite
+loop returns promptly while the engine and other clients stay responsive.
+
+The watchdog guard also covers nested hook execution: while a provider
+invocation is active, `gX_Scripting_Hook_Trigger` attaches the provider line
+callback to its fresh hook contexts. If a hook hits the limit, calls
+`Suspend`/`Sleep`/`Yield` or times out, the guard is marked timed out, the hook
+context is aborted, further hooks are not triggered and the outer provider
+invocation returns `provider_timeout`. A hook exception marks the guard failed,
+stops subsequent hook triggers and returns `provider_error` with a bounded
+detail. Timeout/failure aborts already-active outer contexts; the line callback
+aborts (not just suspends) because AngelScript auto-resumes suspended destructor
+contexts. Engine context callbacks ensure internal/destructor contexts created
+during cleanup also receive the callback and are bounded. Timeout or hook
+failure raised during final context release overrides a previously selected
+success status; global destructor loops on provider reload or shutdown run
+under the bounded cleanup guard.
+
+The provider snapshots `g_scripting.shellFailures`,
+`g_scripting.shellExitCode` and `maindata.loop` before any provider script
+execution/global initialization. On every return path it releases/aborts the
+provider context (running local destructors) before restoring those values and
+keeps the watchdog guard active through context release, so script/destructor/
+nested-hook `Quit`/`Fail`/assert/`Yield`/exceptions cannot stop the process,
+force the wrapper exit code, poison the shell harness or leave the script
+`watchdogKilled`. Scripts still inherit the shell API surface and are
+**operator-trusted code, not sandboxed**: side effects such as `SwitchScene`,
+screenshots, preset saves and state-KV edits remain possible. Load only
+operator-owned scripts.
+
+Provider error details are bounded valid UTF-8 and scrubbed out-of-place for
+POSIX absolute paths, Windows drive paths, UNC `\\server\share` /
+`//server/share` and quoted paths containing spaces; invalid result bytes and
+raw host absolute paths are never emitted to clients. Provider loads/reloads
+and hot-reload watcher log lines emit the script basename or a generic message
+rather than canonical absolute paths to agent log subscriptions; ordinary
+script parse-path logs keep existing behavior.
+
+### Describe and metadata
+
+`describe` scans loaded provider script modules for valid `AgentCmd_` functions,
+sorts names deterministically, caps at 16 and labels descriptions for example
+`Script command from <sanitized basename>` in valid UTF-8, truncated at 160
+bytes on codepoint boundaries with invalid bytes replaced, so long multibyte
+basenames never make host snapshot refresh fail and suppress later commands.
+Basename collision detection compares the full basename (case-insensitively on
+Windows) rather than the truncated display name, so distinct long basenames
+remain loadable while genuine same-basename collisions are still rejected;
+`shared` functions/types are rejected because AngelScript would otherwise reuse
+stale shared definitions across reload.
+Invalid signatures, duplicates or over-cap state make `describe` fail: for the
+same provider the host keeps the previous valid dynamic snapshot; for a new/
+different provider the host clears the old snapshot before refresh, so stale
+names are never advertised or dispatchable; a load success refreshes it, and an
+absent/unloaded provider clears it. Host-side `commands`/`capabilities`/`ready`
+metadata, forced author + channel-only policy, observe/query/file restrictions
+and the stable provider error codes are specified in `docs/agent_protocol.md`.
 
 ## Tour APIs
 
@@ -409,7 +710,41 @@ audio, the background param surface incl. presets/transition, the synth
 surface incl. note/arp/sequencer/patch/preset, the textwriter file/reveal/
 font surface incl. tagged draws, the overlay paint list, raymarch params/
 objects/presets, postprocess chain/feedback/inject), the ident and stage
-demo self-tests/captures + boot smokes, and markup companion lazy-load.
+demo self-tests/captures + boot smokes, markup companion lazy-load, and the
+agent script provider leg (temporary `GX_SCRIPT_DIR`/`GX_SCRIPT_SCAN=0`,
+`GX_SCRIPT_STATE` sentinel and clean `SETTINGS_SEED`; module provider available
+with zero dynamic commands before load; `script.load` success and idempotent
+duplicate; compile-only global
+initializer deferral and `main()` not run, including rejected scripts; valid
+script global initialization deferred to first invocation under the watchdog/
+state guard; `AgentCmd_` JSON round trip, capabilities/commands metadata and
+forced policy; observe restrictions; path rejection matrix, compile/
+validation failures and failed-add cleanup (compile error then valid rewrite);
+8/9-script and
+16/17-command capacities; long UTF-8 basename descriptions; spin/Sleep/nested
+hook timeouts and line-budget vs wall-clock env-override probes; raw/canonical
+32 KiB result boundaries with a real local Unix-socket probe; strict JSON
+result validation for surrogates/NUL keys/values/escaped backslashes; exception
+recovery and Quit/Fail/destructor isolation with clean exit; transactional hot
+reload keeping the previous module/commands on compile/validation/admission
+rejection, recovering on valid edits and removing old hooks; settings in-memory/
+no-save checks; no automatic script-state save with an explicit
+`ScriptSaveState()` still writing). Second-audit regressions additionally cover
+failed/suspended global init quarantine and recovery, rejected shared
+declarations, bounded destructor loops (return/Yield/exception/yield-loop and
+global destructors on reload/shutdown), hook exceptions and delegate/teardown
+hook ownership removal, long distinct basenames, deferred cyclic garbage across
+rejected loads, same-process Unix-socket peer responsiveness, and wall-clock
+early interruption with a completion marker.
+Default builds (no module) are covered by `scripts/cli_contract_check.py`
+(offline `script.load` forced descriptor, early capabilities excluding
+unavailable script commands, provider metadata/limits) and
+`scripts/debug_check.py` (default no-provider/absent-provider legs: provider
+metadata, unavailable `script.load`, observe denial, unknown dynamic command,
+runtime query/file `channel_required`, session survival, and strict JSON
+channel cases for unpaired surrogates, valid surrogate pairs and escaped
+backslashes); `scripts/module_exports.py --check` still passes because the
+optional provider symbol does not change the host export list.
 
 ## Not in this slice
 

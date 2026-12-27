@@ -93,6 +93,10 @@ int json_object_object_get_ex(const struct json_object *obj, const char *key, st
 int json_object_object_add(struct json_object *obj, const char *key, struct json_object *val);
 
 int json_object_put(struct json_object *obj);
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] recursive strict string/key validation for agent inputs.
+int json_object_strict_valid(const struct json_object *obj);
+#endif
 
 struct json_object *json_object_from_file(const char *filename);
 //[ai: idea=GX-I338] parse one in-memory JSON document (runtime channel lines).

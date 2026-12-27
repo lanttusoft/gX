@@ -59,6 +59,7 @@ gX_I32 gX_Scripting_Hook_Register(const gX_I8 *name, asIScriptFunction *func) {
     return 0;
 }
 
+//[ai: idea=GX-I338] nested hook calls share the provider watchdog guard.
 gX_I32 gX_Scripting_Hook_Trigger(const gX_I8 *name) {
     if (!name) return -1;
     if (!g_scripting.engine) return -1;
@@ -66,17 +67,53 @@ gX_I32 gX_Scripting_Hook_Trigger(const gX_I8 *name) {
     int count = 0;
     for (gX_U32 i = 0; i < g_scripting.hooksCount; i++) {
         if (strcmp(g_scripting.hooks[i].name, name) != 0) continue;
-
+#ifndef GX_LEAN_RELEASE
+        if (gX_Scripting_ProviderWatchdogTimedOut()) break;
+        gX_I1 guardActive = gX_Scripting_ProviderWatchdogActive();
+#endif
         asIScriptContext *ctx = g_scripting.engine->CreateContext();
         if (!ctx) continue;
-
-        int r = ctx->Prepare(g_scripting.hooks[i].func);
-        if (r >= 0) {
-            r = ctx->Execute();
-            if (r == asEXECUTION_EXCEPTION) {
-                gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "hook '%s' exception: %s",
-                    name, ctx->GetExceptionString());
+#ifndef GX_LEAN_RELEASE
+        if (guardActive) {
+            gX_Scripting_ProviderWatchdogAttach(ctx);
+            gX_Scripting_ProviderWatchdogRegister(ctx);
+            if (gX_Scripting_ProviderWatchdogTimedOut()) {
+                gX_Scripting_ProviderWatchdogUnregister(ctx);
+                ctx->Release();
+                break;
             }
+        }
+#endif
+        int r = ctx->Prepare(g_scripting.hooks[i].func);
+        if (r >= 0) r = ctx->Execute();
+#ifndef GX_LEAN_RELEASE
+        if (guardActive) {
+            if (r == asEXECUTION_SUSPENDED
+                || gX_Scripting_ProviderWatchdogTimedOut()) {
+                gX_Scripting_ProviderWatchdogTrip();
+                gX_Scripting_ProviderWatchdogUnregister(ctx);
+                ctx->Abort();
+                ctx->Release();
+                count++;
+                break;
+            }
+            if (r == asEXECUTION_EXCEPTION) {
+                gX_TraceLog_SCRIPTING(gX_LOG_WARNING,
+                    "hook '%s' exception: %s", name, ctx->GetExceptionString());
+                gX_Scripting_ProviderWatchdogFail();
+                gX_Scripting_ProviderWatchdogUnregister(ctx);
+                ctx->Abort();
+                ctx->Release();
+                count++;
+                break;
+            }
+            gX_Scripting_ProviderWatchdogUnregister(ctx);
+        }
+        else
+#endif
+        if (r == asEXECUTION_EXCEPTION) {
+            gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "hook '%s' exception: %s",
+                name, ctx->GetExceptionString());
         }
         ctx->Release();
         count++;
@@ -88,9 +125,12 @@ gX_I32 gX_Scripting_Hook_Trigger(const gX_I8 *name) {
 gX_I32 gX_Scripting_Hook_RemoveAll(const gX_I8 *name) {
     int removed = 0;
     gX_U32 writeIdx = 0;
-    for (gX_U32 i = 0; i < g_scripting.hooksCount; i++) {
-        if (name && strcmp(g_scripting.hooks[i].name, name) == 0) {
-            g_scripting.hooks[i].func->Release();
+    gX_U32 oldCount = g_scripting.hooksCount;
+    for (gX_U32 i = 0; i < oldCount; i++) {
+        if (!name || strcmp(g_scripting.hooks[i].name, name) == 0) {
+            if (g_scripting.hooks[i].func)
+                g_scripting.hooks[i].func->Release();
+            g_scripting.hooks[i].func = 0;
             removed++;
             continue;
         }
@@ -100,5 +140,49 @@ gX_I32 gX_Scripting_Hook_RemoveAll(const gX_I8 *name) {
         writeIdx++;
     }
     g_scripting.hooksCount = writeIdx;
+    for (gX_U32 i = writeIdx; i < oldCount; i++) {
+        memset(&g_scripting.hooks[i], 0, sizeof(g_scripting.hooks[i]));
+    }
     return removed;
 }
+
+#ifndef GX_LEAN_RELEASE
+static gX_I1 gX_Scripting_HookOwnedByModule(asIScriptFunction *func,
+    struct asIScriptModule *module) {
+    if (!func || !module) return 0;
+    if (func->GetFuncType() == asFUNC_DELEGATE) {
+        asIScriptFunction *base = func->GetDelegateFunction();
+        if (base && base->GetModule() == module) return 1;
+        asITypeInfo *objectType = func->GetDelegateObjectType();
+        if (objectType && objectType->GetModule() == module) return 1;
+        return 0;
+    }
+    return func->GetModule() == module ? 1 : 0;
+}
+
+gX_I32 gX_Scripting_Hook_RemoveModule(struct asIScriptModule *module) {
+    if (!module) return 0;
+    int removed = 0;
+    gX_U32 writeIdx = 0;
+    gX_U32 oldCount = g_scripting.hooksCount;
+    for (gX_U32 i = 0; i < oldCount; i++) {
+        gX_ScriptHook *hook = &g_scripting.hooks[i];
+        if (hook->func
+            && gX_Scripting_HookOwnedByModule(hook->func, module)) {
+            hook->func->Release();
+            hook->func = 0;
+            removed++;
+            continue;
+        }
+        if (writeIdx != i) {
+            g_scripting.hooks[writeIdx] = g_scripting.hooks[i];
+        }
+        writeIdx++;
+    }
+    g_scripting.hooksCount = writeIdx;
+    for (gX_U32 i = writeIdx; i < oldCount; i++) {
+        memset(&g_scripting.hooks[i], 0, sizeof(g_scripting.hooks[i]));
+    }
+    return removed;
+}
+#endif

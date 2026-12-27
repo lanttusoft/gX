@@ -68,6 +68,10 @@
 #include "../common/log.h"
 #include "../wrappers/file.h"
 #include "../main.h"
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] provider declaration validation uses the shared ABI types.
+#include "../tools/agent/agent_protocol.h"
+#endif
 
 #define GX_MODULE_MAX 8
 
@@ -87,6 +91,9 @@ typedef struct gX_Module_Slot {
     gX_Module_DrawFn toolsDraw;
     gX_Module_HasFn overlayOpen;
     gX_Module_DrawFn overlayDraw;
+#ifndef GX_LEAN_RELEASE
+    const struct gX_AgentProvider *agentProvider;
+#endif
 } gX_Module_Slot;
 
 static gX_Module_Slot s_slots[GX_MODULE_MAX];
@@ -238,6 +245,12 @@ gX_I32 gX_Module_Load(const gX_I8 *path) {
     host.RegisterToolsDraw = gX_Module_RegisterToolsDraw;
     host.RegisterOverlayOpen = gX_Module_RegisterOverlayOpen;
     host.RegisterOverlayDraw = gX_Module_RegisterOverlayDraw;
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I338] optional provider symbol resolved after the ABI handshake.
+    const struct gX_AgentProvider *(*agentProviderFn)(gX_I0) =
+        (const struct gX_AgentProvider *(*)(gX_I0))gX_Module_Symbol(handle,
+            "gX_Module_AgentProvider");
+#endif
 
     memset(&s_slots[s_slotCount], 0, sizeof(gX_Module_Slot));
     s_slots[s_slotCount].handle = handle;
@@ -251,6 +264,10 @@ gX_I32 gX_Module_Load(const gX_I8 *path) {
         gX_TraceLog(gX_LOG_ERROR, "MODULE: '%s' entry failed (%i)", path, errors);
         return errors;
     }
+#ifndef GX_LEAN_RELEASE
+    if (agentProviderFn)
+        s_slots[s_slotCount].agentProvider = agentProviderFn();
+#endif
 
     s_slots[s_slotCount].used = 1;
     s_slotCount++;
@@ -368,6 +385,9 @@ gX_I0 gX_Module_PreUnload(gX_I0) {
 gX_I0 gX_Module_Unload(gX_I0) {
     for (gX_U32 i = 0; i < s_slotCount; i++) {
         s_slots[i].used = 0;
+#ifndef GX_LEAN_RELEASE
+        s_slots[i].agentProvider = NULL;
+#endif
     }
 }
 
@@ -452,3 +472,29 @@ gX_I0 gX_Module_OverlayDraw(gX_I0) {
 gX_I1 gX_Module_ToolsAvailable(gX_I0) {
     return gX_Module_HasToolsDraw();
 }
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] skip structurally invalid/old provider declarations.
+static gX_I1 gX_Module_AgentProviderValid(
+    const struct gX_AgentProvider *provider) {
+    if (!provider) return 0;
+    if (provider->abiVersion != GX_AGENT_PROVIDER_ABI) return 0;
+    if (provider->structSize != (gX_U32)sizeof(gX_AgentProvider)) return 0;
+    if (!provider->name
+        || strcmp((const char *)provider->name, "script") != 0)
+        return 0;
+    if (!provider->describe || !provider->loadScript || !provider->invoke)
+        return 0;
+    return 1;
+}
+
+//[ai: idea=GX-I338] first active valid module provider in load-slot order.
+const struct gX_AgentProvider *gX_Module_GetAgentProvider(gX_I0) {
+    for (gX_U32 i = 0; i < s_slotCount; i++) {
+        if (s_slots[i].used
+            && gX_Module_AgentProviderValid(s_slots[i].agentProvider))
+            return s_slots[i].agentProvider;
+    }
+    return NULL;
+}
+#endif

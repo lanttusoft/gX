@@ -485,6 +485,78 @@ int json_object_object_has_key(const struct json_object *obj, const char *key) {
     return 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] strict recursive string/key validation for agent inputs.
+static int json_utf8_sequence(const unsigned char *text, size_t remaining) {
+    if (remaining == 0) return 0;
+    unsigned char first = text[0];
+    if (first < 0x80) return 1;
+    if (first >= 0xC2 && first <= 0xDF) {
+        if (remaining < 2) return 0;
+        return (text[1] >= 0x80 && text[1] <= 0xBF) ? 2 : 0;
+    }
+    if (first >= 0xE0 && first <= 0xEF) {
+        if (remaining < 3) return 0;
+        unsigned char second = text[1];
+        if (second < 0x80 || second > 0xBF) return 0;
+        if (first == 0xE0 && second < 0xA0) return 0;
+        if (first == 0xED && second > 0x9F) return 0;
+        return (text[2] >= 0x80 && text[2] <= 0xBF) ? 3 : 0;
+    }
+    if (first >= 0xF0 && first <= 0xF4) {
+        if (remaining < 4) return 0;
+        unsigned char second = text[1];
+        if (second < 0x80 || second > 0xBF) return 0;
+        if (first == 0xF0 && second < 0x90) return 0;
+        if (first == 0xF4 && second > 0x8F) return 0;
+        return (text[2] >= 0x80 && text[2] <= 0xBF
+            && text[3] >= 0x80 && text[3] <= 0xBF) ? 4 : 0;
+    }
+    return 0;
+}
+
+static int json_utf8_valid_bytes(const char *text, size_t length) {
+    if (!text) return 0;
+    size_t offset = 0;
+    while (offset < length) {
+        int step = json_utf8_sequence((const unsigned char *)text + offset,
+            length - offset);
+        if (step <= 0) return 0;
+        offset += (size_t)step;
+    }
+    return 1;
+}
+
+int json_object_strict_valid(const struct json_object *obj) {
+    if (!obj) return 1;
+    switch (obj->o_type) {
+        case json_type_string:
+            if (!obj->o.c_string.str || obj->o.c_string.len < 0) return 0;
+            if (strlen(obj->o.c_string.str) != (size_t)obj->o.c_string.len)
+                return 0;
+            return json_utf8_valid_bytes(obj->o.c_string.str,
+                (size_t)obj->o.c_string.len);
+        case json_type_array:
+            for (size_t i = 0; i < obj->o.c_array.size; i++) {
+                if (!json_object_strict_valid(obj->o.c_array.elements[i]))
+                    return 0;
+            }
+            return 1;
+        case json_type_object:
+            for (size_t i = 0; i < obj->o.c_object.size; i++) {
+                const char *key = obj->o.c_object.entries[i].key;
+                if (!key) return 0;
+                if (!json_utf8_valid_bytes(key, strlen(key))) return 0;
+                if (!json_object_strict_valid(obj->o.c_object.entries[i].value))
+                    return 0;
+            }
+            return 1;
+        default:
+            return 1;
+    }
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Parsing
 // ---------------------------------------------------------------------------
@@ -538,8 +610,17 @@ static struct json_object *parse_string(parser *ps) {
                     }
                     if (!ok) { free(s.buf); return NULL; }
                     ps->p += 4;
-                    if (cp >= 0xD800 && cp <= 0xDBFF && ps->p + 6 <= ps->end &&
-                        ps->p[0] == '\\' && ps->p[1] == 'u') {
+                    //[ai: idea=GX-I338] reject unpaired UTF-16 surrogate escapes.
+                    if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        free(s.buf);
+                        return NULL;
+                    }
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        if (ps->p + 6 > ps->end || ps->p[0] != '\\'
+                            || ps->p[1] != 'u') {
+                            free(s.buf);
+                            return NULL;
+                        }
                         unsigned lo = 0;
                         int lok = 1;
                         for (int i = 0; i < 4; i++) {
@@ -550,10 +631,12 @@ static struct json_object *parse_string(parser *ps) {
                             else if (h >= 'A' && h <= 'F') lo |= (unsigned)(h - 'A' + 10);
                             else { lok = 0; break; }
                         }
-                        if (lok && lo >= 0xDC00 && lo <= 0xDFFF) {
-                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                            ps->p += 6;
+                        if (!lok || lo < 0xDC00 || lo > 0xDFFF) {
+                            free(s.buf);
+                            return NULL;
                         }
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        ps->p += 6;
                     }
                     if (cp < 0x80) {
                         sbuf_appendc(&s, (char)cp);
@@ -680,6 +763,13 @@ static struct json_object *parse_object(parser *ps) {
         struct json_object *keyo = parse_string(ps);
         if (!keyo) { json_object_put(obj); return NULL; }
         const char *key = json_object_get_string(keyo);
+        //[ai: idea=GX-I338] reject object keys whose decoded bytes contain NUL.
+        if (json_object_get_string_length(keyo) < 0
+            || strlen(key) != (size_t)json_object_get_string_length(keyo)) {
+            json_object_put(keyo);
+            json_object_put(obj);
+            return NULL;
+        }
         skip_ws(ps);
         if (ps->p >= ps->end || *ps->p != ':') { json_object_put(keyo); json_object_put(obj); return NULL; }
         ps->p++;

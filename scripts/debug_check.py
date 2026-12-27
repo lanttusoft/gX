@@ -1519,9 +1519,10 @@ def agent_channel_action_leg():
 
 
 def agent_channel_edges_leg():
-    #ai: GX-I338 — malformed/null/NUL request rejection, numeric subscribe
-    #   levels, fragmented input, exact 8192-byte line boundary, oversize
-    #   recovery, EOF final line, broken stdout exit and stderr log routing.
+    #ai: GX-I338 — malformed/null/NUL request rejection, strict JSON surrogate/
+    #   key checks, numeric subscribe levels, fragmented input, exact 8192-byte
+    #   line boundary, oversize recovery, EOF final line, broken stdout exit and
+    #   stderr log routing.
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_LOG_CONSOLE": "0",
@@ -1546,6 +1547,16 @@ def agent_channel_edges_leg():
              b'"args":{"x":"a\x00b"}}\n', "invalid_json"),
             (b'{"schema":1,"id":"esc_nul","command":"hello\\u0000x"}\n',
              "invalid_json"),
+            (b'{"schema":1,"id":"esc_nul_arg","command":"hello",'
+             b'"args":{"x":"a\\u0000b"}}\n', "invalid_json"),
+            (b'{"schema":1,"id":"bad_high_surrogate","command":"hello",'
+             b'"args":{"x":"\\ud800"}}\n', "invalid_json"),
+            (b'{"schema":1,"id":"bad_low_surrogate","command":"hello",'
+             b'"args":{"x":"\\udc00"}}\n', "invalid_json"),
+            (b'{"schema":1,"id":"nul_key","command":"hello",'
+             b'"args":{"bad\\u0000key":1}}\n', "invalid_json"),
+            (b'{"schema":1,"id":"raw_nul_key","command":"hello",'
+             b'"args":{"bad\x00key":1}}\n', "invalid_json"),
             (b"{bad\n", "invalid_json"),
             (b'{"schema":null,"id":"ns","command":"hello"}\n',
              "invalid_schema"),
@@ -1555,6 +1566,22 @@ def agent_channel_edges_leg():
         ]
         for payload, code in checks:
             _agent_expect_error(session, payload, code)
+        session.send_bytes(
+            b'{"schema":1,"id":"surrogate_\\ud83d\\ude00",'
+            b'"command":"hello","args":{"emoji":"\\ud83d\\ude00"}}\n')
+        surrogate_doc = session.read_line(20)
+        if surrogate_doc.get("id") != "surrogate_\U0001F600" \
+                or surrogate_doc.get("ok") is not True:
+            raise RuntimeError(
+                f"valid surrogate pair request failed: {surrogate_doc}")
+        session.send_bytes(
+            b'{"schema":1,"id":"literal_\\\\ud800",'
+            b'"command":"hello","args":{"path":"a\\\\b"}}\n')
+        backslash_doc = session.read_line(20)
+        if backslash_doc.get("id") != "literal_\\ud800" \
+                or backslash_doc.get("ok") is not True:
+            raise RuntimeError(
+                f"literal escaped backslash request failed: {backslash_doc}")
         session.send({"schema": 1, "id": "sub_num", "command": "subscribe",
                       "args": {"level": 10}})
         sub = session.read_line(20)
@@ -1775,6 +1802,194 @@ def agent_boot_tests_capability_leg():
             raise RuntimeError(
                 f"agent author grant lost after boot tests: {caps}")
     return True
+
+
+def agent_script_provider_absent_leg():
+    #ai: GX-I338 slice 5 — default build without the optional gx_shell script
+    #   provider: script commands fail closed with stable codes, metadata
+    #   reports an unavailable provider/limits, query/file stays read-only
+    #   and live sessions survive.
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_LOG_CONSOLE": "0",
+        "GX_MODULE": "",
+        "GX_SCRIPT_SCAN": "0",
+    }, clean=True)
+    session = _AgentChannel(extra_args=("--agent-capability", "author"),
+                            env=environment)
+    try:
+        ready = session.read_line(20)
+        if ready.get("type") != "ready" \
+                or ready.get("capability") != "author" \
+                or ready.get("writable") is not True \
+                or ready.get("transport") != "stdio-jsonl" \
+                or ready.get("providerAvailable") is not False:
+            raise RuntimeError(
+                f"agent provider absent ready line wrong: {ready}")
+        session.send({"schema": 1, "id": "caps", "command": "capabilities"})
+        caps = session.read_line(20)
+        caps_result = caps.get("result", {})
+        caps_provider = caps_result.get("provider", {})
+        caps_limits = caps_result.get("limits", {})
+        if caps.get("ok") is not True \
+                or caps_provider.get("name") != "script" \
+                or caps_provider.get("available") is not False \
+                or caps_provider.get("commands") != [] \
+                or caps_provider.get("maxCommands") != 16 \
+                or caps_provider.get("maxScripts") != 8 \
+                or caps_provider.get("maxResultBytes") != 32768:
+            raise RuntimeError(
+                f"agent absent provider metadata wrong: {caps}")
+        if caps_limits.get("max_provider_commands") != 16 \
+                or caps_limits.get("max_provider_scripts") != 8 \
+                or caps_limits.get("max_provider_result_bytes") != 32768:
+            raise RuntimeError(
+                f"agent absent provider limits wrong: {caps_limits}")
+        caps_commands = caps_result.get("commands", [])
+        if "script.load" in caps_commands \
+                or any(str(name).startswith("script.")
+                       for name in caps_commands):
+            raise RuntimeError(
+                "agent absent provider leaked unavailable script commands: "
+                f"{caps_commands}")
+        session.send({"schema": 1, "id": "commands", "command": "commands"})
+        commands_doc = session.read_line(20)
+        commands = commands_doc.get("result", []) \
+            if commands_doc.get("ok") is True else []
+        by_name = {entry.get("name"): entry for entry in commands}
+        load_desc = by_name.get("script.load", {})
+        if load_desc.get("requiresRuntime") is not True \
+                or load_desc.get("channelOnly") is not True \
+                or load_desc.get("readOnly") is not False \
+                or load_desc.get("requiredCapability") != "author" \
+                or load_desc.get("provider") != "script" \
+                or load_desc.get("available") is not False:
+            raise RuntimeError(
+                f"agent absent script.load descriptor wrong: {load_desc}")
+        hello_desc = by_name.get("hello", {})
+        if hello_desc.get("provider") != "builtin" \
+                or hello_desc.get("available") is not True:
+            raise RuntimeError(
+                f"agent builtin provider metadata wrong: {hello_desc}")
+        if any(str(entry.get("name") or "").startswith("script.")
+               and entry.get("name") != "script.load"
+               for entry in commands):
+            raise RuntimeError(
+                f"agent absent provider exposed dynamic commands: {commands}")
+        _agent_expect_error(session, {
+            "schema": 1, "id": "load", "command": "script.load",
+            "args": {"path": "provider.as"},
+        }, "provider_unavailable")
+        _agent_expect_error(session, {
+            "schema": 1, "id": "dynamic", "command": "script.echo",
+            "args": {},
+        }, "unknown_command")
+        session.send({"schema": 1, "id": "state", "command": "state"})
+        state_doc = session.read_line(20)
+        scene = (state_doc.get("result") or {}).get("scene", {})
+        if state_doc.get("ok") is not True \
+                or not isinstance(scene, dict) \
+                or not isinstance(scene.get("index"), int):
+            raise RuntimeError(
+                f"agent absent provider session state wrong: {state_doc}")
+        session.send({"schema": 1, "id": "bye", "command": "shutdown"})
+        bye = session.read_line(20)
+        if bye.get("id") != "bye" or bye.get("ok") is not True:
+            raise RuntimeError(
+                f"agent absent provider shutdown response wrong: {bye}")
+        returncode = session.proc.wait(timeout=10)
+        if returncode != 0:
+            raise RuntimeError(
+                f"agent absent provider author exited {returncode}")
+    finally:
+        session.finish()
+
+    observe = _AgentChannel(env=environment)
+    try:
+        ready = observe.read_line(20)
+        if ready.get("type") != "ready" \
+                or ready.get("capability") != "observe" \
+                or ready.get("writable") is not False \
+                or ready.get("providerAvailable") is not False:
+            raise RuntimeError(
+                f"agent absent provider observe ready wrong: {ready}")
+        _agent_expect_error(observe, {
+            "schema": 1, "id": "observe_load", "command": "script.load",
+            "args": {"path": "provider.as"},
+        }, "capability_denied")
+        observe.send({"schema": 1, "id": "hello", "command": "hello"})
+        hello = observe.read_line(20)
+        if hello.get("ok") is not True \
+                or hello.get("result", {}).get("protocol") != "gX-agent":
+            raise RuntimeError(
+                f"agent absent provider observe session wrong: {hello}")
+        observe.send({"schema": 1, "id": "bye", "command": "shutdown"})
+        bye = observe.read_line(20)
+        if bye.get("id") != "bye" or bye.get("ok") is not True:
+            raise RuntimeError(
+                f"agent absent provider observe shutdown wrong: {bye}")
+        if observe.proc.wait(timeout=10) != 0:
+            raise RuntimeError(
+                "agent absent provider observe exited nonzero")
+    finally:
+        observe.finish()
+
+    with tempfile.TemporaryDirectory(prefix="agent_provider_absent_",
+                                     dir="/tmp/opencode") as temporary:
+        work = Path(temporary)
+        query_out = work / "query.jsonl"
+        query_run = subprocess.run([
+            str(BIN), "--gfx", "--agent-query", "script.load",
+            "--agent-capability", "author", "--agent-out", str(query_out),
+            "--logLevel", "none",
+        ], cwd=ROOT, env=environment, text=True, capture_output=True,
+            timeout=120)
+        if query_run.returncode == 0:
+            raise RuntimeError(
+                "agent runtime query script.load succeeded without provider")
+        query_docs = [json.loads(line) for line in
+                      query_out.read_text(encoding="utf-8").splitlines()
+                      if line.strip()]
+        if len(query_docs) != 1 \
+                or query_docs[0].get("id") != "query" \
+                or query_docs[0].get("command") != "script.load" \
+                or query_docs[0].get("ok") is not False \
+                or query_docs[0].get("error", {}).get("code") \
+                    != "channel_required":
+            raise RuntimeError(
+                f"agent runtime query script.load wrong: {query_docs}")
+
+        batch = work / "batch.json"
+        batch.write_text(json.dumps({
+            "schema": 1,
+            "commands": [
+                {"id": "load", "command": "script.load",
+                 "args": {"path": "provider.as"}},
+            ],
+        }), encoding="utf-8")
+        file_out = work / "file.jsonl"
+        file_run = subprocess.run([
+            str(BIN), "--gfx", "--agent-file", str(batch),
+            "--agent-capability", "author", "--agent-out", str(file_out),
+            "--logLevel", "none",
+        ], cwd=ROOT, env=environment, text=True, capture_output=True,
+            timeout=120)
+        if file_run.returncode == 0:
+            raise RuntimeError(
+                "agent runtime file script.load succeeded without provider")
+        file_docs = [json.loads(line) for line in
+                     file_out.read_text(encoding="utf-8").splitlines()
+                     if line.strip()]
+        if len(file_docs) != 1 \
+                or file_docs[0].get("id") != "load" \
+                or file_docs[0].get("command") != "script.load" \
+                or file_docs[0].get("ok") is not False \
+                or file_docs[0].get("error", {}).get("code") \
+                    != "channel_required":
+            raise RuntimeError(
+                f"agent runtime file script.load wrong: {file_docs}")
+    return True
+
 
 def agent_socket_leg():
     #ai: GX-I338 slice 4 — POSIX Unix-socket channel: stale/live endpoint
@@ -2358,6 +2573,42 @@ def agent_socket_leg():
                 b'"args":{"x":"\xff"}}\n',
                 "invalid_json", ids=("input",), prefixes=("req-",),
                 command="agent.channel")
+            _agent_socket_expect_error(
+                client_c,
+                b'{"schema":1,"id":"bad_high_surrogate","command":"hello",'
+                b'"args":{"x":"\\ud800"}}\n',
+                "invalid_json", ids=("input",), prefixes=("req-",),
+                command="agent.channel")
+            _agent_socket_expect_error(
+                client_c,
+                b'{"schema":1,"id":"bad_low_surrogate","command":"hello",'
+                b'"args":{"x":"\\udc00"}}\n',
+                "invalid_json", ids=("input",), prefixes=("req-",),
+                command="agent.channel")
+            _agent_socket_expect_error(
+                client_c,
+                b'{"schema":1,"id":"bad_nul_key","command":"hello",'
+                b'"args":{"bad\\u0000key":1}}\n',
+                "invalid_json", ids=("input",), prefixes=("req-",),
+                command="agent.channel")
+            socket_surrogate_id = "socket_surrogate_\U0001F600"
+            client_c.expect_response(ids=(socket_surrogate_id,))
+            client_c.send_bytes(
+                b'{"schema":1,"id":"socket_surrogate_\\ud83d\\ude00",'
+                b'"command":"hello","args":{"emoji":"\\ud83d\\ude00"}}\n')
+            socket_surrogate = client_c.wait_ids(
+                [socket_surrogate_id], 20)[socket_surrogate_id]
+            _agent_socket_require_ok(
+                socket_surrogate, socket_surrogate_id, "hello")
+            socket_backslash_id = "socket_literal_\\ud800"
+            client_c.expect_response(ids=(socket_backslash_id,))
+            client_c.send_bytes(
+                b'{"schema":1,"id":"socket_literal_\\\\ud800",'
+                b'"command":"hello","args":{"path":"a\\\\b"}}\n')
+            socket_backslash = client_c.wait_ids(
+                [socket_backslash_id], 20)[socket_backslash_id]
+            _agent_socket_require_ok(
+                socket_backslash, socket_backslash_id, "hello")
             client_c.send({"schema": 1, "id": "after_utf8",
                            "command": "hello"})
             after_utf8 = client_c.wait_ids(
@@ -2747,6 +2998,7 @@ def main():
         agent_channel_action_leg()
         agent_channel_edges_leg()
         agent_boot_tests_capability_leg()
+        agent_script_provider_absent_leg()
         socket_result = agent_socket_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
@@ -2763,6 +3015,7 @@ def main():
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
           f"module levels, trace sub-levels, JSON, runtime diagnostics, "
           f"agent protocol, stdio channel/actions/edges/boot-tests, "
+          f"absent script provider, "
           f"{socket_note})")
     return 0
 

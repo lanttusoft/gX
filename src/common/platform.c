@@ -29,6 +29,13 @@
 //   MinGW CRT headers without leaking either into shared C/C++ headers.
 #if !defined(_WIN32)
 #define _XOPEN_SOURCE 700
+#else
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#elif _WIN32_WINNT < 0x0600
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #endif
 #include "platform.h"
 #include <errno.h>
@@ -101,6 +108,55 @@ gX_U64 gX_Platform_EnvUnsigned(const gX_I8 *name, gX_U64 fallback,
     return gX_Platform_ParseUnsigned(text, fallback, maximum);
 }
 
+#if defined(_WIN32)
+//[ai: idea=GX-I338] resolve Windows junctions/symlinks to a final drive or UNC path.
+static char *gX_Platform_WindowsFinalPath(const char *path)
+{
+    size_t pathLength = strlen(path);
+    char *openPath = (char *)malloc(pathLength + 1);
+    if (!openPath) return NULL;
+    memcpy(openPath, path, pathLength + 1);
+    size_t length = pathLength;
+    while (length > 1
+        && (openPath[length - 1] == '/' || openPath[length - 1] == '\\')
+        && !(length == 3 && openPath[1] == ':'))
+        openPath[--length] = '\0';
+    HANDLE handle = CreateFileA(openPath, 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    free(openPath);
+    if (handle == INVALID_HANDLE_VALUE) return NULL;
+    char *resolved = NULL;
+    DWORD capacity = 256;
+    char *buffer = (char *)malloc((size_t)capacity);
+    while (buffer) {
+        DWORD length = GetFinalPathNameByHandleA(handle, buffer, capacity, 0);
+        if (length == 0) break;
+        if (length < capacity) {
+            resolved = buffer;
+            buffer = NULL;
+            break;
+        }
+        capacity = length + 1;
+        char *next = (char *)realloc(buffer, (size_t)capacity);
+        if (!next) break;
+        buffer = next;
+    }
+    free(buffer);
+    CloseHandle(handle);
+    if (!resolved) return NULL;
+    if (strncmp(resolved, "\\\\?\\UNC\\", 8) == 0) {
+        size_t length = strlen(resolved + 8);
+        memmove(resolved + 2, resolved + 8, length + 1);
+        resolved[0] = '\\';
+        resolved[1] = '\\';
+    } else if (strncmp(resolved, "\\\\?\\", 4) == 0) {
+        memmove(resolved, resolved + 4, strlen(resolved + 4) + 1);
+    }
+    return resolved;
+}
+#endif
+
 //ai: canonicalize into caller storage. Allocate the platform result first so
 //   POSIX realpath cannot overflow a caller buffer smaller than PATH_MAX;
 //   MinGW has _fullpath instead of realpath. Returns 0 on success.
@@ -112,7 +168,8 @@ gX_I32 gX_Platform_RealPath(const gX_I8 *path, gX_I8 *out, gX_U32 size)
     //    the POSIX admission semantics before canonicalizing.
     struct stat info;
     if (stat((const char *)path, &info) != 0) return -1;
-    char *resolved = _fullpath(NULL, (const char *)path, 0);
+    char *resolved = gX_Platform_WindowsFinalPath((const char *)path);
+    if (!resolved) resolved = _fullpath(NULL, (const char *)path, 0);
 #else
     char *resolved = realpath((const char *)path, NULL);
 #endif

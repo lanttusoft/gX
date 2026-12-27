@@ -103,19 +103,57 @@ gX_I1 gX_Admission_IsRelativeLocal(const gX_I8 *subpath)
     return 1;
 }
 
+//[ai: idea=GX-I338] POSIX roots use one separator; drive/UNC roots keep both.
 gX_I1 gX_Admission_WithinRoot(const gX_I8 *candidate, const gX_I8 *root)
 {
     if (!candidate || !candidate[0] || !root || !root[0]) return 0;
+#if defined(_WIN32)
+    gX_I1 windowsRules = 1;
+#else
+    gX_I1 windowsRules = 0;
+    if (root[1] != '\0'
+        && (((root[0] >= 'A' && root[0] <= 'Z')
+                || (root[0] >= 'a' && root[0] <= 'z'))
+            && root[1] == ':'
+            && (root[2] == '/' || root[2] == '\\')))
+        windowsRules = 1;
+    if (root[0] == '\\' && root[1] == '\\' && root[2] != '\0')
+        windowsRules = 1;
+#endif
     size_t rootLength = strlen((const char *)root);
-    while (rootLength > 1
-        && (root[rootLength - 1] == '/' || root[rootLength - 1] == '\\'))
-        rootLength--;
+    if (windowsRules) {
+        while (rootLength > 1
+            && (root[rootLength - 1] == '/' || root[rootLength - 1] == '\\'))
+            rootLength--;
+    } else {
+        while (rootLength > 1 && root[rootLength - 1] == '/')
+            rootLength--;
+    }
     if (rootLength == 0) return 0;
-    if (rootLength == 1 && root[0] == '/') return candidate[0] == '/';
-    if (strncmp((const char *)candidate, (const char *)root,
-            rootLength) != 0) return 0;
+    if (rootLength == 1 && (root[0] == '/'
+            || (windowsRules && root[0] == '\\'))) {
+        return candidate[0] == '/'
+            || (windowsRules && candidate[0] == '\\');
+    }
+    for (size_t i = 0; i < rootLength; i++) {
+        char candidateChar = (char)candidate[i];
+        char rootChar = (char)root[i];
+        if (candidateChar == '\0') return 0;
+        if (windowsRules) {
+            if (candidateChar == '\\') candidateChar = '/';
+            if (rootChar == '\\') rootChar = '/';
+        }
+#if defined(_WIN32)
+        if (candidateChar >= 'A' && candidateChar <= 'Z')
+            candidateChar = (char)(candidateChar - 'A' + 'a');
+        if (rootChar >= 'A' && rootChar <= 'Z')
+            rootChar = (char)(rootChar - 'A' + 'a');
+#endif
+        if (candidateChar != rootChar) return 0;
+    }
     char next = (char)candidate[rootLength];
-    return next == 0 || next == '/' || next == '\\';
+    return next == '\0' || next == '/'
+        || (windowsRules && next == '\\');
 }
 
 gX_I1 gX_Admission_RegularFile(const gX_I8 *path, gX_I64 maxBytes,
@@ -162,8 +200,22 @@ gX_I32 gX_Admission_InRoot(const gX_I8 *root, const gX_I8 *subpath,
     gX_I8 joined[PATH_MAX];
     size_t rootLength = strlen((const char *)rootReal);
     gX_I32 written;
+#if defined(_WIN32)
+    gX_I1 windowsRules = 1;
+#else
+    gX_I1 windowsRules = 0;
+    if (rootReal[1] != '\0'
+        && (((rootReal[0] >= 'A' && rootReal[0] <= 'Z')
+                || (rootReal[0] >= 'a' && rootReal[0] <= 'z'))
+            && rootReal[1] == ':'
+            && (rootReal[2] == '/' || rootReal[2] == '\\')))
+        windowsRules = 1;
+    if (rootReal[0] == '\\' && rootReal[1] == '\\'
+        && rootReal[2] != '\0')
+        windowsRules = 1;
+#endif
     if (rootLength > 0 && (rootReal[rootLength - 1] == '/'
-            || rootReal[rootLength - 1] == '\\')) {
+            || (windowsRules && rootReal[rootLength - 1] == '\\'))) {
         written = snprintf((char *)joined, sizeof(joined), "%s%s",
             (const char *)rootReal, (const char *)subpath);
     } else {

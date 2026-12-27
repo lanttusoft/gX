@@ -1,6 +1,7 @@
 # gX and the C ABI
 
 <!-- //ai: research note; source compatibility is not a stable binary ABI promise. -->
+<!-- [ai: idea=GX-I338] optional module-to-host AgentProvider export note; no host ABI change. -->
 
 Status: **research note**. gX is a C99 engine with a C-facing API, but it does
 not currently promise a stable binary ABI for the whole engine. This note
@@ -21,7 +22,20 @@ contract (dynamic modules).
   `modules/module_exports.txt` is the one explicit binary contract:
   append-only within an ABI major, verified by `scripts/module_exports.py`,
   with a host handshake and a Windows import library. See
-  [`dynamic_modules.md`](dynamic_modules.md).
+  [`dynamic_modules.md`](dynamic_modules.md). Within that contract a module may
+  also optionally export `const gX_AgentProvider *gX_Module_AgentProvider(gX_I0)`
+  (dev-only): the host resolves it after the ABI handshake and exposes
+  `gX_Module_GetAgentProvider` to the agent protocol; absence is ignored and the
+  pointer is cleared on unload. The accessor returns the first structurally
+  valid active slot in module load order, skipping absent/old/invalid
+  declarations so an invalid declaration cannot mask a later valid provider.
+  This optional module→host symbol changes neither `gX_Module_Host`,
+  `GX_MODULE_ABI_VERSION` nor `modules/module_exports.txt`, and adds no
+  host-exported `gX_Agent_*` symbol; old modules load unchanged without a
+  provider, and the provider ABI is versioned inside `gX_AgentProvider`
+  (`GX_AGENT_PROVIDER_ABI` 1). Host snapshots of provider commands are validated
+  atomically and cleared on provider identity change or unload; see
+  [`agent_protocol.md`](agent_protocol.md).
 - **No whole-engine binary ABI.** Public structs are passed by value and
   contain pointers, arrays, enums and function pointers. Headers also use
   static inline helpers and macros. Layout and symbol visibility can change

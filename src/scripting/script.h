@@ -40,6 +40,10 @@ gX_I32 gX_Script_LoadFile(gX_Script *s, const gX_I8 *path);
 gX_I32 gX_Script_LoadFileWithLib(gX_Script *s, const gX_I8 *mainPath, const gX_I8 *libPath);
 gX_I32 gX_Script_LoadFileWithLibs(gX_Script *s, const gX_I8 *mainPath, const gX_I8 *libPaths[], gX_U32 libCount);
 gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine);
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] provider compile-only path defers global initializers.
+gX_I32 gX_Script_CompileModuleDeferred(gX_Script *s, struct asIScriptEngine *engine);
+#endif
 gX_I32 gX_Script_CreateContext(gX_Script *s, struct asIScriptEngine *engine);
 gX_I32 gX_Script_RunFunction(gX_Script *s, const gX_I8 *decl);
 

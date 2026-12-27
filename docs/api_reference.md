@@ -113,12 +113,17 @@ this source beta.
   `HasScheme` (URI/`data:` schemes; drive paths excluded), `IsAbsoluteLocal`,
   `IsForbiddenRoot` (`/proc`, `/sys`, `/dev`), `HasTraversal` (both separator
   spellings), `IsRelativeLocal` (relative local paths without traversal or
-  colon), `WithinRoot` (both separators, root/trailing-separator boundaries),
-  `RegularFile` / `Directory` (canonical path, regular/directory check,
-  forbidden-root rejection, optional byte cap) and `InRoot` (tri-state
-  accepted/absent/rejected containment with `ENOENT`/`ENOTDIR` distinguished
-  from canonicalization failures). Used by GFX presets, path overrides and glTF
-  sidecar confinement; covered by `make external-content-check`.
+  colon), `WithinRoot` (separator rules: Windows-style/Windows roots accept both
+  `\` and `/` with case-insensitive root comparison on `_WIN32`; POSIX roots
+  without Windows-style/path syntax treat `\` literally, not as a separator or
+  boundary, and a trailing `\` is not stripped), `RegularFile` / `Directory`
+  (canonical path, regular/directory check, forbidden-root rejection, optional
+  byte cap) and `InRoot` (tri-state accepted/absent/rejected containment with
+  `ENOENT`/`ENOTDIR` distinguished from canonicalization failures; Windows
+  canonicalization resolves junctions/symlinks via
+  `GetFinalPathNameByHandleA` with `_fullpath` fallback). Used by GFX presets,
+  path overrides and glTF sidecar confinement; covered by
+  `make external-content-check`.
 - `gX_JSON_Escape` / `gX_JSON_EscapeFile` — bounded UTF-8-aware JSON string
   escaping for diagnostics
 - `gX_Msg_Output_Query` — newest-first bounded on-screen log-history query
@@ -157,10 +162,14 @@ this source beta.
   marshal (custom json_impl, drop-in json-c subset).
   <!-- //ai: file input limits do not constrain programmatically built objects. -->
   File parsing is limited to 16 MiB and 64 nested containers; non-finite numeric
-  overflow, malformed numbers and trailing data reject the document. Saves
-  validate the finite tree and serialize into the shared atomic writer, so a
-  failed write or replacement leaves the previous valid file intact; identical
-  saves are a no-op.
+  overflow, malformed numbers and trailing data reject the document. Parsing
+  rejects unpaired UTF-16 surrogate escapes (valid pairs decode to UTF-8) and
+  object keys containing embedded NUL before insertion; agent request, command-
+  file and provider-result validation additionally checks every string key/value
+  recursively (byte length == `strlen`, valid UTF-8, no unpaired surrogates)
+  before use. Saves validate the finite tree and serialize into the shared
+  atomic writer, so a failed write or replacement leaves the previous valid file
+  intact; identical saves are a no-op.
 - `gX_Enum*` — X-macro enums (scenes, datatypes, keys, binds, texture
   formats) with `gX_*_String()`
 - `gX_Shader_Compiler_*` — GLSL preprocessor/compiler (hot-reload, ES/VK
@@ -1005,9 +1014,22 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   getters drives the process exit), `AnyLoaded` / `ToolsAvailable`, and the
   kernel interop `MarkupClick` / `MarkupEnsure` / `ToolsDraw` / `OverlayOpen`
   / `OverlayDraw` (module-provided handlers for markup onclick, companion
-  scripts, the debugger panel and the console overlay). The export list
-  (`modules/module_exports.txt`, `make module-exports`) is the ABI —
-  append-only within `GX_MODULE_ABI_VERSION`.
+  scripts, the debugger panel and the console overlay). The dev-only
+  `GetAgentProvider` (declared under `#ifndef GX_LEAN_RELEASE`) returns the
+  first structurally valid active module slot's optional
+  `gX_Module_AgentProvider` pointer in module load order, skipping absent,
+  old-ABI, wrong-size, wrong-name or incomplete declarations so an invalid
+  declaration cannot mask a later valid provider (NULL when none); a module may
+  export `const gX_AgentProvider *gX_Module_AgentProvider(gX_I0)`, which the
+  host resolves after the ABI handshake, ignores when absent and clears on
+  unload (`docs/dynamic_modules.md`). The host ties the dynamic command snapshot
+  to the provider pointer (identity change clears the old snapshot before
+  refresh; new-provider refresh failure leaves no stale commands; same-provider
+  failure keeps the previous valid snapshot; absent/unloaded clears it). This
+  adds no `gX_Module_Host` field, no `GX_MODULE_ABI_VERSION` bump and no
+  export-list entry. The export list (`modules/module_exports.txt`,
+  `make module-exports`) is the ABI — append-only within
+  `GX_MODULE_ABI_VERSION`.
 - `gX_DevCube_*` — module-local 60 Hz phase helper (`PhaseTicks`,
   `PhaseSeconds`) shared by `gx_devcube` and its headless test; see
   `docs/dynamic_modules.md`.
@@ -1023,14 +1045,51 @@ the not-in-slice list live in `docs/scripting.md`.
 - `gX_Scripting_*` — host lifecycle + script heap: `Load` / `Unload` /
   `Update` (engine, heap, per-frame execution, hot-reload watch,
   virtual-input merge), `AddScript` / `AddScriptWithLibs` / `GetScript` /
-  `RemoveScript` / `RemoveAllScripts`, `RegisterHook` / `TriggerHook`
-  (named callbacks; `Hook("scene_enter", Func)` scene wiring),
+  `RemoveScript` / `RemoveAllScripts` (failed add cleans up its partial slot),
+  `RegisterHook` / `TriggerHook`
+  (named callbacks; `Hook("scene_enter", Func)` scene wiring; `Hook_RemoveAll`
+  with NULL removes all hooks and unloading/discarding a script module removes
+  its hooks before discard),
   `GetActiveVirt`, `CheckReload`, `RunFunctionByName` / `IsLoaded` /
   `EnsureLoaded` / `FireEvent` (companion-script dispatch on fresh contexts;
-  markup `onclick`) and the `State_*` KV store surviving hot-reload
+  markup `onclick`) and the `State_*` KV store surviving hot-reload; `Unload`
+  skips its automatic state save in agent modes for slice-5+ `gx_shell`
+  (`ScriptSaveState` stays explicit; an older pre-slice-5 shell module may
+  still auto-save inside its own unload)
 - `gX_Script_*` — script file/module/context lifecycle: `Load` / `Unload` /
   `Compile` / `Execute` / `Reload` (hot-reload preserves the path across the
-  struct reset; the gameX original silently lost it)
+  struct reset; ordinary non-provider reload keeps prior restart semantics with
+  `execute=true`, including completed one-shots, while provider-owned scripts
+  reload transactionally and stay compile-only; modules use unique internally
+  generated names `gx_script_<monotonic serial>` while `name` stays the display
+  basename; the gameX original silently lost the path). Compile-only provider
+  compilation defers global initialization (`asEP_INIT_GLOBAL_VARS_AFTER_BUILD`
+  0, saved/restored around `Build`) so no script code runs at load/validation;
+  globals initialize lazily on the first guarded invocation (`ResetGlobalVars`
+  under watchdog/state snapshot) and failed global init quarantines further
+  invocations until reload.
+- `src/scripting/provider.cpp` / `gX_Module_AgentProvider` — optional
+  `gx_shell` agent script provider (`GX_USE_ANGELSCRIPT=ON` module only):
+  `AgentCmd_<suffix>(const string &in argsJson)` commands; `script.load`
+  compile-only transaction (no global initializers/`main()` during load,
+  rejected scripts included; provider-owned slots separate from ordinary
+  scripts); unique module names avoid ownership collisions; transactional hot
+  reload re-admits the root, compiles/validates a candidate module before swap,
+  keeps the previous valid module/commands/invocations on admission/compile/
+  validation failure, removes old-module hooks on success and stays
+  compile-only; fresh-context per-call invocation revalidates target commands
+  and uses a watchdog guard covering nested hooks, per-line wall-clock sampling
+  and a separate line budget (defaults 200 ms / 100000 lines; dev/test env
+  overrides `GX_T_AGENT_PROVIDER_TIMEOUT_MS` / `GX_T_AGENT_PROVIDER_MAX_LINES`
+  parsed/clamped only outside `GX_LEAN_RELEASE`), aborts active/suspended
+  contexts on timeout, restores shell failure/exit/loop state only after
+  context cleanup/destructors with the guard active, and returns sanitized
+  path-scrubbed errors; provider load/reload/watcher logs emit basenames/generic
+  text rather than canonical paths. Describe output is deterministic, sorted,
+  capped at 16 and built as valid UTF-8 (descriptions <=160 bytes on codepoint
+  boundaries); provider details/results use strict UTF-8/NUL-free JSON with raw
+  and canonical compact serialization <=32 KiB; see `docs/scripting.md` and
+  `docs/agent_protocol.md`
 - Shell surface (script-visible): math/Print/Sleep, `Assert*`/`Fail`/`Quit`,
   key/mouse state + `KEY_*`, virtual input (`GUIClick`/`GUIClickElement`/
   `GUIKey`/`GUIDeactivateVirtualInput`), GUI/DOM queries (`GUIFindElement`,
@@ -1073,14 +1132,15 @@ the not-in-slice list live in `docs/scripting.md`.
 
 ## tools (ImGui suite, deterministic editor chrome)
 
-<!-- [ai: idea=GX-I338] agent protocol slices 1–4 add local socket/named-pipe transport. -->
+<!-- [ai: idea=GX-I338] agent protocol slices 1–5 add local socket/named-pipe transport and optional script provider. -->
 - `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
   `ChannelStart` / `ChannelStartLocal` / `ChannelUpdate` / `ChannelStop` for
   the live `--agent-stdio` and local `--agent-socket` transports and
   `SetCapability` for `observe`/`author` tiers) implementing schema-1 JSON
   command files, read-only `--agent-query` queries, JSONL responses/events,
   channel subscriptions and typed channel-only author actions (`scene.switch`,
-  `settings.set`; `--agent-file`, `--agent-out`, `--agent-stdio`,
+  `settings.set`, plus optional provider `script.load` / dynamic
+  `script.<suffix>`; `--agent-file`, `--agent-out`, `--agent-stdio`,
   `--agent-socket`, `--agent-capability`; `GX_AGENT_DEFER` marks runtime
   deferral). `ChannelStartLocal(const gX_I8 *endpoint)` binds a local POSIX
   Unix-domain stream socket or Windows named pipe after endpoint validation
@@ -1100,16 +1160,121 @@ the not-in-slice list live in `docs/scripting.md`.
   client without stopping the engine, and malformed requests return structured
   errors without closing the client; reconnects receive a fresh `ready`. A
   client `shutdown` exits cleanly and removes the owned socket. Request
-  validation rejects raw/escaped NULs and explicit null arguments, effective
+  validation rejects raw/escaped NULs, unpaired UTF-16 surrogate escapes (valid
+  pairs decode to UTF-8), embedded-NUL object keys and explicit null arguments,
+  and recursively validates parsed request lines/command files/provider result
+  trees (byte length == `strlen`, valid UTF-8, no unpaired surrogates; invalid
+  request/file -> `invalid_json`, invalid result -> `invalid_result`); effective
   `capabilities` report transport-aware `read_only`/`writable` plus active
   `transport` and `limits.max_clients`, `ready` carries the matching
   `transport`, stdio `ChannelStop` returns `1` after a failed stdout write, and
-  agent modes never auto-save Settings on unload; see
-  [`agent_protocol.md`](agent_protocol.md). Compiled out of
-  `GX_LEAN_RELEASE`.
+  agent modes never auto-save Settings or trigger the automatic script-state
+  save on unload for slice-5+ `gx_shell` (an older pre-slice-5 shell module may
+  still auto-save script state in its own unload; explicit `ScriptSaveState()`
+  stays explicit); see [`agent_protocol.md`](agent_protocol.md). Slice 5 adds
+  the optional `gx_shell` script provider: `src/tools/agent/agent_protocol.h`
+  defines the dev-only (`#ifndef GX_LEAN_RELEASE`) provider ABI —
+  `GX_AGENT_PROVIDER_ABI` (1), `GX_AGENT_PROVIDER_MAX_COMMANDS` (16),
+  `GX_AGENT_PROVIDER_MAX_SCRIPTS` (8),
+  `GX_AGENT_PROVIDER_MAX_RESULT_BYTES` (32768),
+  `GX_AGENT_PROVIDER_MAX_SCRIPT_BYTES` (262144),
+  `GX_AGENT_PROVIDER_MAX_SCRIPT_PATH` (256),
+  `GX_AGENT_PROVIDER_MAX_ARGS_BYTES` (8192), statuses
+  `GX_AGENT_PROVIDER_OK/FAILED/TIMEOUT/UNAVAILABLE/TOO_LARGE`,
+  `gX_AgentProviderCommand` and `gX_AgentProvider` (`abiVersion`,
+  `structSize`, `name` `"script"`, `describe`/`loadScript`/`invoke`, `user`) —
+  resolved via the optional module-exported `gX_Module_AgentProvider` and
+  `gX_Module_GetAgentProvider` with no host ABI/export-list change.
+  `gX_Module_GetAgentProvider` returns the first structurally valid active slot
+  in module load order (skipping absent/old-ABI/wrong-size/wrong-name/incomplete
+  declarations so an invalid declaration cannot mask a later valid provider),
+  and the host ties its command snapshot to the provider pointer: identity
+  change clears the old snapshot before refresh, a failed describe for a new
+  provider leaves no stale commands advertised/dispatchable, a failed describe
+  for the same provider keeps the previous valid snapshot, and absent/unloaded
+  clears it. Static `script.load` and dynamic `script.<suffix>` commands are
+  always author + channel-only + runtime-required; `script.load` admits a
+  relative-local `*.as` under `GX_SCRIPT_DIR`/`resources/script` (<=256 KiB,
+  canonical/symlink containment via `gX_Admission_InRoot`; POSIX roots without
+  Windows-style syntax treat `\` literally, Windows roots accept both
+  separators with case-insensitive root comparison on `_WIN32` and
+  junction/symlink-aware canonicalization; canonical duplicate checks are
+  case-insensitive on Windows; Windows path APIs use the active narrow code
+  page), compiles only (`execute=false`;
+  `asEP_INIT_GLOBAL_VARS_AFTER_BUILD=0` saved/restored around `Build`, no
+  global initializers/`main()` run during load/validation even for rejected
+  scripts; globals initialize lazily on the first guarded invocation
+  (`ResetGlobalVars` under watchdog/state restore), suspended init returns
+  `provider_timeout`, failed init quarantines further invocations until reload
+  and removes hooks registered during the failed init; `main()` is never
+  auto-invoked/scheduled), is idempotent by canonical path for valid existing
+  scripts and rejects invalid `AgentCmd_` signatures/names, duplicate commands,
+  `shared` functions/types, >16 provider commands, >8 scripts, full-basename
+  collisions (case-insensitive on Windows) or paths already loaded outside the
+  provider.
+  Provider scripts are provider-owned and kept separate from ordinary scripts
+  (provider lookups ignore non-provider slots); unique internally generated
+  AngelScript module names (`gx_script_<serial>`) while `name` stays the display
+  basename prevent basename ownership collisions across ordinary/markup/console/
+  reload candidates. Provider hot reload is transactional: it re-runs root
+  admission (regular `.as`, <=256 KiB, stored canonical path, no symlink/
+  traversal/sibling escape; POSIX `O_NOFOLLOW|O_CLOEXEC` open with fstat and
+  bounded read), compiles/validates a candidate module before swapping, keeps
+  the previous valid module/commands/invocations on any failure (watcher retries
+  on later file change), removes old-module hooks on successful swap and stays
+  compile-only; ordinary non-provider reload keeps restart semantics
+  (`execute=true`, completed one-shots restart); script-module hooks (including
+  bound-method delegates and callbacks registered by global destructors) are
+  removed before and after discard, and `Hook_RemoveAll(NULL)` removes all
+  hooks. Provider-owned module unload runs under a bounded cleanup watchdog
+  guard (engine context callbacks cover internal/destructor contexts) and
+  disables auto-GC for the discard, so destructor loops on reload/shutdown are
+  bounded and rejected loads cannot collect deferred cyclic garbage.
+  `AgentCmd_<suffix>(const string &in argsJson)` returns JSON text; the exe
+  serializes optional `args` (<=8 KiB compact JSON, copied before the call) and
+  validates strict UTF-8, NUL-free, recursively valid, non-null JSON results
+  where both raw bytes and canonical compact plain serialization
+  (`JSON_C_TO_STRING_PLAIN`, including slash escaping) fit 32768 bytes.
+  Per-call fresh contexts run under a watchdog guard covering nested hook
+  execution with per-line wall-clock sampling and a separate line budget
+  (defaults 200 ms / 100000 lines; dev/test env overrides
+  `GX_T_AGENT_PROVIDER_TIMEOUT_MS` / `GX_T_AGENT_PROVIDER_MAX_LINES`
+  parsed/clamped only outside `GX_LEAN_RELEASE`; `Yield`/`Sleep`/loop/nested
+  hook suspend -> `provider_timeout`; hook exception -> `provider_error` and
+  stops later hook triggers), timeout/failure aborts active/suspended contexts
+  and leaves the shared frame watchdog and script `watchdogKilled` untouched;
+  exceptions -> `provider_error` with sanitized bounded detail; provider invoke
+  revalidates target `AgentCmd_*` definitions and refuses invalid/duplicate
+  dispatch. Cleanup timeout/failure overrides a previously selected success
+  status. Invocation snapshots shell failure/exit/loop state before
+  execution/global init and restores it only after context cleanup/destructors
+  with the watchdog guard still active, so `Quit`/`Fail`/assert/`Yield`/
+  exceptions from scripts or destructors cannot stop the process, poison the
+  wrapper exit code or leave the script `watchdogKilled`; provider error
+  details are bounded valid UTF-8 scrubbed out-of-place for POSIX absolute,
+  Windows drive, UNC `\\server\share`/`//server/share` and quoted paths with
+  spaces; provider load/reload/watcher logs emit basenames/generic text rather
+  than canonical absolute paths to agent log subscriptions (ordinary parse-path
+  logs keep existing behavior); scripts remain operator-trusted and not
+  sandboxed. Provider `describe` labels are sorted/deterministic, capped at 16
+  and valid UTF-8 (<=160 bytes on codepoint boundaries, invalid bytes replaced)
+  so long multibyte basenames cannot break snapshot refresh. Metadata adds
+  `provider`/`available` to `commands` descriptors, `capabilities.provider`
+  (`name`/`available`/`commands`/`maxCommands`/`maxScripts`/`maxResultBytes`),
+  `limits.max_provider_commands`/`max_provider_scripts`/
+  `max_provider_result_bytes`, and `ready.providerAvailable`; early
+  `--agent-query` runs before module load so the provider reads unavailable.
+  Provider errors are `provider_unavailable`, `provider_error`,
+  `provider_timeout`, `invalid_result`, `result_too_large`; observe `script.*`
+  requests (including unknown dynamic names) return `capability_denied` before
+  catalog lookup, query/file modes return `channel_required`, and without a
+  loaded provider live author `script.load` returns `provider_unavailable`
+  while unknown author dynamic names return `unknown_command`. Compiled out of
+  `GX_LEAN_RELEASE`; default builds compile no script-provider code.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
-  `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and
-  `WriteFileAtomic` (Win32 and POSIX implementations in
+  `MakeDirectory`, `SetEnv`, `RealPath` (Windows resolves
+  junctions/symlinks via `GetFinalPathNameByHandleA` with `_fullpath` fallback),
+  `ReplaceFile` and `WriteFileAtomic` (Win32 and POSIX implementations in
   `src/common/platform.h`; these live in `src/common/platform.c` so POSIX
   feature macros stay out of shared headers)
 - `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`).

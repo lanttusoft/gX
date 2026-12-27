@@ -2748,6 +2748,32 @@ static gX_I32 gX_Tests_JSON(gX_I0) {
         json_object_put(root);
     }
 
+    // 3b. lone surrogates and NUL object keys fail closed
+    f = fopen(path, "wb");
+    if (!f) return errors + 1;
+    fputs("{\"s\":\"\\uD800\"}", f);
+    fclose(f);
+    if (json_object_from_file(path) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "JSON test 3b: lone high surrogate accepted");
+        errors++;
+    }
+    f = fopen(path, "wb");
+    if (!f) return errors + 1;
+    fputs("{\"s\":\"\\uDC00\"}", f);
+    fclose(f);
+    if (json_object_from_file(path) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "JSON test 3b: lone low surrogate accepted");
+        errors++;
+    }
+    f = fopen(path, "wb");
+    if (!f) return errors + 1;
+    fputs("{\"a\\u0000b\":1}", f);
+    fclose(f);
+    if (json_object_from_file(path) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "JSON test 3b: NUL object key accepted");
+        errors++;
+    }
+
     // 4. int vs double fidelity
     f = fopen(path, "wb");
     if (!f) return errors + 1;
@@ -13747,6 +13773,14 @@ static gX_I32 gX_Tests_CommonReuse(void)
         || gX_Path_WithinRoot((const gX_I8 *)"C:\\workshop\\file.png",
             (const gX_I8 *)"C:\\work"))
         errors++;
+#if !defined(_WIN32)
+    //[ai: idea=GX-I338] POSIX backslash is a filename byte, not a root boundary.
+    if (gX_Path_WithinRoot((const gX_I8 *)"/tmp/root\\evil/file",
+            (const gX_I8 *)"/tmp/root")
+        || gX_Admission_WithinRoot((const gX_I8 *)"/tmp/root\\evil/file",
+            (const gX_I8 *)"/tmp/root"))
+        errors++;
+#endif
     //[ai: idea=GX-I275] shared external-content admission boundaries.
     if (!gX_Admission_HasScheme((const gX_I8 *)"https://example/a.png")
         || !gX_Admission_HasScheme((const gX_I8 *)"data:image/png;base64,x")

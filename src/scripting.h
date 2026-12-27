@@ -85,6 +85,12 @@ typedef struct gX_Script {
 
     gX_I32 exceptionLine;
     gX_I8 exceptionMessage[256];
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I338] provider-owned script flags and lazy global-init state.
+    gX_I1 providerOwned;
+    gX_I1 providerGlobalsReady;
+    gX_I1 providerGlobalsFailed;
+#endif
 } gX_Script;
 
 typedef struct gX_ScriptHook {
@@ -157,6 +163,21 @@ gX_I32 gX_Script_Unload(gX_Script *s);
 gX_I32 gX_Script_Compile(gX_Script *s);
 gX_I32 gX_Script_Execute(gX_Script *s);
 gX_I32 gX_Script_Reload(gX_Script *s);
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] provider transaction and shared watchdog hooks.
+gX_I32 gX_Scripting_ProviderReload(gX_Script *s);
+gX_I0  gX_Scripting_ProviderCleanupBegin(gX_I0);
+gX_I0  gX_Scripting_ProviderCleanupEnd(gX_I0);
+gX_I1  gX_Scripting_ProviderWatchdogActive(gX_I0);
+gX_I1  gX_Scripting_ProviderWatchdogTimedOut(gX_I0);
+gX_I1  gX_Scripting_ProviderWatchdogFailed(gX_I0);
+gX_I0  gX_Scripting_ProviderWatchdogAttach(struct asIScriptContext *ctx);
+gX_I0  gX_Scripting_ProviderWatchdogRegister(struct asIScriptContext *ctx);
+gX_I0  gX_Scripting_ProviderWatchdogUnregister(struct asIScriptContext *ctx);
+gX_I0  gX_Scripting_ProviderWatchdogTrip(gX_I0);
+gX_I0  gX_Scripting_ProviderWatchdogFail(gX_I0);
+#endif
 
 gX_I32 gX_Scripting_AddScript(const gX_I8 *path);
 gX_I32 gX_Scripting_AddScriptWithLibs(const gX_I8 *mainPath, const gX_I8 *libPaths[], gX_U32 libCount);

@@ -36,6 +36,11 @@
 #include "../main.h"
 #include "../scripting.h"
 #include "../console/console.h"
+#if !defined(GX_LEAN_RELEASE)
+#include "../tools/agent/agent_protocol.h"
+extern const gX_AgentProvider *gX_Scripting_AgentProvider(void);
+extern gX_I0 gX_Scripting_AgentProviderReset(void);
+#endif
 
 //opencode: tools panel runtime lives in the module too (script_panel.cpp);
 //   the exe's open flag/theme opener stays kernel-side (exported).
@@ -66,6 +71,10 @@ static gX_I0 gx_shell_scene_enter(gX_I0) {
 }
 
 static gX_I0 gx_shell_shutdown(gX_I0) {
+#if !defined(GX_LEAN_RELEASE)
+    //[ai: idea=GX-I338] clear provider script table before scripting unload.
+    gX_Scripting_AgentProviderReset();
+#endif
     gX_Console_Uninit();
     gX_Scripting_Unload();
 }
@@ -171,3 +180,11 @@ GX_MODULE_EXPORT gX_U32 gX_Module_ABI(gX_I0);
 GX_MODULE_EXPORT gX_U32 gX_Module_ABI(gX_I0) {
     return GX_MODULE_ABI_VERSION;
 }
+
+#if !defined(GX_LEAN_RELEASE)
+//[ai: idea=GX-I338] optional module-exported agent provider symbol.
+GX_MODULE_EXPORT const gX_AgentProvider *gX_Module_AgentProvider(gX_I0);
+GX_MODULE_EXPORT const gX_AgentProvider *gX_Module_AgentProvider(gX_I0) {
+    return gX_Scripting_AgentProvider();
+}
+#endif

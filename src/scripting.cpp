@@ -249,10 +249,21 @@ gX_I32 gX_Scripting_Load(gX_I0) {
     return 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] agent modes skip the automatic script-state save on unload.
+static gX_I1 gX_Scripting_AgentMode(void) {
+    return (arguments.hasAgentQuery || arguments.hasAgentFile
+        || arguments.hasAgentStdio || arguments.hasAgentSocket) ? 1 : 0;
+}
+#endif
+
 gX_I32 gX_Scripting_Unload(gX_I0) {
     gX_TRACELOG_PROLOGUE("ScriptingUnload", "SCRIPTING: Unloading")
 
-    gX_Scripting_State_Save();
+#ifndef GX_LEAN_RELEASE
+    if (!gX_Scripting_AgentMode())
+#endif
+        gX_Scripting_State_Save();
 
     gX_Scripting_Hook_RemoveAll(0);
 
@@ -262,6 +273,9 @@ gX_I32 gX_Scripting_Unload(gX_I0) {
             gX_Script_Unload(&scripts[i]);
         }
     }
+#ifndef GX_LEAN_RELEASE
+    gX_Scripting_Hook_RemoveAll(0);
+#endif
     gX_Heap_DeInit(&g_scripting.scripts);
 
     if (g_scripting.engine) {
@@ -298,7 +312,14 @@ gX_I0 gX_Scripting_CheckReload(gX_I0) {
         gX_I64 mt = (gX_I64)st.st_mtime;
         if (mt == s->mtime) continue;
 
-        gX_TraceLog_SCRIPTING(gX_LOG_INFO, "SCRIPT: hot-reload '%s'", s->path);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *reloadLabel = s->providerOwned
+            ? gX_Path_Basename(s->path) : s->path;
+#else
+        const gX_I8 *reloadLabel = s->path;
+#endif
+        gX_TraceLog_SCRIPTING(gX_LOG_INFO, "SCRIPT: hot-reload '%s'",
+            reloadLabel ? reloadLabel : "script");
         s->mtime = mt;
         gX_Script_Reload(s);
     }
@@ -418,13 +439,26 @@ gX_I32 gX_Script_Load(gX_Script *s, const gX_I8 *path) {
 }
 
 gX_I32 gX_Script_Unload(gX_Script *s) {
+#ifndef GX_LEAN_RELEASE
+    gX_I1 providerCleanup = s && s->providerOwned && g_scripting.engine;
+    if (providerCleanup)
+        gX_Scripting_ProviderCleanupBegin();
+#endif
     if (s->context) {
         s->context->Release();
         s->context = 0;
     }
     if (s->module) {
+#ifndef GX_LEAN_RELEASE
+        asIScriptModule *discarded = s->module;
+        gX_Scripting_Hook_RemoveModule(s->module);
         s->module->Discard();
         s->module = 0;
+        gX_Scripting_Hook_RemoveModule(discarded);
+#else
+        s->module->Discard();
+        s->module = 0;
+#endif
     }
     if (s->text) {
         free(s->text);
@@ -432,6 +466,10 @@ gX_I32 gX_Script_Unload(gX_Script *s) {
     }
     s->loaded = false;
     s->compiled = false;
+#ifndef GX_LEAN_RELEASE
+    if (providerCleanup)
+        gX_Scripting_ProviderCleanupEnd();
+#endif
     return 0;
 }
 
@@ -445,6 +483,11 @@ gX_I32 gX_Script_Execute(gX_Script *s) {
 }
 
 gX_I32 gX_Script_Reload(gX_Script *s) {
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I338] provider scripts use transactional re-admission.
+    if (s && s->providerOwned)
+        return gX_Scripting_ProviderReload(s);
+#endif
     //ai: fix carried from gameX — Init memsets the struct, so the path must be
     //   saved before it is cleared (gameX's original read s->path after Init
     //   and reloaded an empty path, silently killing the script), and the
@@ -461,6 +504,7 @@ gX_I32 gX_Script_Reload(gX_Script *s) {
     if (r != 0) return r;
     r = gX_Script_CreateContext(s, g_scripting.engine);
     if (r != 0) return r;
+    //[ai: idea=GX-I338] ordinary reloads restart, including one-shots.
     s->execute = true;
     return r;
 }
@@ -487,6 +531,20 @@ gX_I32 gX_Scripting_FireEvent(const gX_I8 *scriptPath, const gX_I8 *funcName) {
     return gX_Scripting_RunFunctionByName(scriptPath, funcName);
 }
 
+//[ai: idea=GX-I338] roll back a partially created script slot on add failure.
+static gX_I32 gX_Scripting_AddScriptFailed(gX_Script *s, gX_I32 error) {
+    if (!s) return error;
+    gX_Script_Unload(s);
+    memset(s, 0, sizeof(gX_Script));
+    gX_Script *scripts = (gX_Script*)g_scripting.scripts.data;
+    if (scripts && g_scripting.scripts.meta
+        && s >= scripts && s < scripts + g_scripting.scripts.amount) {
+        gX_U32 index = (gX_U32)(s - scripts);
+        g_scripting.scripts.meta[index].USED = false;
+    }
+    return error;
+}
+
 gX_I32 gX_Scripting_AddScript(const gX_I8 *path) {
     gX_Script *s = (gX_Script*)gX_Heap_Add_FirstEmpty_NoPtr(&g_scripting.scripts);
     if (!s) {
@@ -496,11 +554,11 @@ gX_I32 gX_Scripting_AddScript(const gX_I8 *path) {
 
     gX_Script_Init(s);
     int r = gX_Script_LoadFile(s, path);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
     r = gX_Script_CompileModule(s, g_scripting.engine);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
     r = gX_Script_CreateContext(s, g_scripting.engine);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
 
     s->execute = true;
 
@@ -518,11 +576,11 @@ gX_I32 gX_Scripting_AddScriptWithLibs(const gX_I8 *mainPath, const gX_I8 *libPat
 
     gX_Script_Init(s);
     int r = gX_Script_LoadFileWithLibs(s, mainPath, libPaths, libCount);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
     r = gX_Script_CompileModule(s, g_scripting.engine);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
     r = gX_Script_CreateContext(s, g_scripting.engine);
-    if (r != 0) return r;
+    if (r != 0) return gX_Scripting_AddScriptFailed(s, r);
 
     s->execute = true;
 

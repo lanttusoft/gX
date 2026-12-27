@@ -184,10 +184,19 @@ gX_I32 gX_Script_LoadFileWithLib(gX_Script *s, const gX_I8 *mainPath, const gX_I
     return gX_Script_LoadFileWithLibs(s, mainPath, libs, 1);
 }
 
-gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine) {
+//[ai: idea=GX-I338] unique module names prevent basename ownership collisions.
+static gX_U32 gX_ScriptModuleSerial = 0;
+
+static gX_I32 gX_Script_CompileModuleInternal(gX_Script *s,
+    struct asIScriptEngine *engine, gX_I1 deferGlobals) {
     gX_TRACELOG_PROLOGUE("ScriptCompile", "SCRIPT: Compiling script")
     if (!s->loaded || !s->text) {
         gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "script not loaded");
+        gX_TRACELOG_EPILOGUE("SCRIPT: Compile failed")
+        return -1;
+    }
+    if (!engine) {
+        gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "scripting engine unavailable");
         gX_TRACELOG_EPILOGUE("SCRIPT: Compile failed")
         return -1;
     }
@@ -197,7 +206,11 @@ gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine) {
         s->module = 0;
     }
 
-    s->module = engine->GetModule(s->name, asGM_ALWAYS_CREATE);
+    gX_I8 moduleName[64];
+    gX_ScriptModuleSerial++;
+    snprintf(moduleName, sizeof(moduleName), "gx_script_%u",
+        (unsigned int)gX_ScriptModuleSerial);
+    s->module = engine->GetModule(moduleName, asGM_ALWAYS_CREATE);
     if (!s->module) {
         gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "failed to create module");
         gX_TRACELOG_EPILOGUE("SCRIPT: Compile failed")
@@ -211,7 +224,19 @@ gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine) {
         return -3;
     }
 
+    asPWORD previousInit = 0;
+    gX_I1 restoreInit = 0;
+    if (deferGlobals) {
+        previousInit = engine->GetEngineProperty(
+            asEP_INIT_GLOBAL_VARS_AFTER_BUILD);
+        engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, 0);
+        restoreInit = 1;
+    }
     r = s->module->Build();
+    if (restoreInit) {
+        engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD,
+            previousInit);
+    }
     if (r < 0) {
         gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "Build() failed (%d)", r);
         gX_TRACELOG_EPILOGUE("SCRIPT: Compile failed")
@@ -222,6 +247,17 @@ gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine) {
     gX_TRACELOG_EPILOGUE("SCRIPT: Compile done")
     return 0;
 }
+
+gX_I32 gX_Script_CompileModule(gX_Script *s, struct asIScriptEngine *engine) {
+    return gX_Script_CompileModuleInternal(s, engine, 0);
+}
+
+#ifndef GX_LEAN_RELEASE
+gX_I32 gX_Script_CompileModuleDeferred(gX_Script *s,
+    struct asIScriptEngine *engine) {
+    return gX_Script_CompileModuleInternal(s, engine, 1);
+}
+#endif
 
 gX_I32 gX_Script_CreateContext(gX_Script *s, struct asIScriptEngine *engine) {
     if (s->context) {

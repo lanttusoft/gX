@@ -180,6 +180,7 @@ def main():
                          caps_out.read_text(encoding="utf-8").splitlines()]
             caps_result = caps_docs[0].get("result", {}) if caps_docs else {}
             caps_limits = caps_result.get("limits", {})
+            caps_provider = caps_result.get("provider", {})
             require(caps_docs and caps_docs[0].get("ok") is True
                 and caps_result.get("read_only") is True
                 and caps_result.get("writable") is False
@@ -187,6 +188,23 @@ def main():
                 and caps_limits.get("max_line_bytes") == 8192
                 and caps_limits.get("max_requests_per_frame") == 8,
                 "agent capability metadata did not reflect query transport")
+            require(caps_provider.get("name") == "script"
+                and caps_provider.get("available") is False
+                and caps_provider.get("commands") == []
+                and caps_provider.get("maxCommands") == 16
+                and caps_provider.get("maxScripts") == 8
+                and caps_provider.get("maxResultBytes") == 32768,
+                f"agent provider metadata malformed: {caps_provider}")
+            require(caps_limits.get("max_provider_commands") == 16
+                and caps_limits.get("max_provider_scripts") == 8
+                and caps_limits.get("max_provider_result_bytes") == 32768,
+                f"agent provider limits malformed: {caps_limits}")
+            caps_commands = caps_result.get("commands", [])
+            require("script.load" not in caps_commands
+                and not any(str(name).startswith("script.")
+                            for name in caps_commands),
+                "unavailable script commands leaked into capabilities: "
+                f"{caps_commands}")
 
             commands_out = work / "commands.jsonl"
             commands_run = run(["--logLevel", "none", "--agent-query",
@@ -204,6 +222,27 @@ def main():
                     == "author"
                 and by_name.get("hello", {}).get("readOnly") is True,
                 "agent command descriptors malformed")
+            load_descriptor = by_name.get("script.load", {})
+            require(
+                load_descriptor.get("requiresRuntime") is True
+                and load_descriptor.get("channelOnly") is True
+                and load_descriptor.get("readOnly") is False
+                and load_descriptor.get("requiredCapability") == "author"
+                and load_descriptor.get("provider") == "script"
+                and load_descriptor.get("available") is False,
+                f"script.load descriptor malformed: {load_descriptor}")
+            require(
+                all(entry.get("provider") in ("builtin", "script")
+                    and isinstance(entry.get("available"), bool)
+                    for entry in commands)
+                and by_name.get("hello", {}).get("provider") == "builtin"
+                and by_name.get("hello", {}).get("available") is True
+                and by_name.get("scene.switch", {}).get("provider") == "builtin"
+                and by_name.get("scene.switch", {}).get("available") is True
+                and not any(str(entry.get("name") or "").startswith("script.")
+                            and entry.get("name") != "script.load"
+                            for entry in commands),
+                "builtin/dynamic command provider metadata malformed")
 
             bad_out = work / "bad.jsonl"
             bad_run = run(["--logLevel", "none", "--agent-query", "bogus",
@@ -348,7 +387,7 @@ def main():
         "lower levels, first-run rule documented, offline agent "
         "queries/command files structured, agent-socket parse "
         "conflicts/validation checks passed; transport/"
-        "capability metadata and color-code conflict checked")
+        "capability/provider metadata and color-code conflict checked")
     return 0
 
 

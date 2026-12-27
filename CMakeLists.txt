@@ -621,6 +621,7 @@ if(GX_USE_ANGELSCRIPT)
         ${GX_AS_SOURCES}
         src/module/gx_shell.c
         src/scripting.cpp
+        src/scripting/provider.cpp
         src/scripting/script.cpp
         src/scripting/hooks.cpp
         src/scripting/api_core.cpp

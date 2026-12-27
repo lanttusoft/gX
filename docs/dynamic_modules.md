@@ -211,6 +211,57 @@ Route A + the shell as the first client is built:
   source/release exports track only `modules/module_exports.txt` ABI metadata.
   `make module-policy-check` audits source, package and runtime loader policy.
 
+## Optional agent script provider export (2026-12-27 — GX-I338 slice 5)
+
+<!-- [ai: idea=GX-I338] optional module-to-host AgentProvider export; no host ABI or export-list change. -->
+The agent protocol's optional AngelScript script provider uses an optional
+module→host export instead of widening the host table or export list:
+
+- **Module side:** a module (currently `gx_shell`) may export
+  `const gX_AgentProvider *gX_Module_AgentProvider(gX_I0)` (`GX_MODULE_EXPORT`).
+  It is an ordinary optional lookup symbol; `gx_shell` guards the export with
+  `#if !defined(GX_LEAN_RELEASE)` for Release compile compatibility. Its
+  provider ABI (`gX_AgentProvider`, `GX_AGENT_PROVIDER_ABI` 1, callback and
+  limit constants) is defined in `src/tools/agent/agent_protocol.h` and
+  implemented in `src/scripting/provider.cpp` (module only,
+  `GX_USE_ANGELSCRIPT=ON`).
+- **Host side:** after the existing ABI handshake, `module.c` resolves
+  `gX_Module_AgentProvider` with the same module symbol resolver used for
+  `gX_Module_Entry`/`gX_Module_ABI`, stores the pointer per module slot, ignores
+  its absence and clears it on unload. Dev-only host code
+  (`#ifndef GX_LEAN_RELEASE`) reads the first structurally valid active slot in
+  module load order via
+  `const struct gX_AgentProvider *gX_Module_GetAgentProvider(gX_I0)` in
+  `src/module/module.h` (NULL when none). Selection skips absent, old-ABI,
+  wrong-size, wrong-name or incomplete declarations, so an invalid declaration
+  cannot mask a later valid provider.
+- **No ABI change:** `gX_Module_Host` layout and `GX_MODULE_ABI_VERSION` are
+  unchanged; `modules/module_exports.txt` gains no entries and no host-exported
+  `gX_Agent_*` symbol is added (avoiding the export-list/`--gc-sections` symbol
+  trap). Old/new compatibility is bidirectional and optional: an old module
+  without the export loads unchanged and simply has no provider; a new module
+  exporting it still loads on a host that does not look for it; the host
+  validates provider `abiVersion`/`structSize`/name/callbacks and command
+  descriptors atomically and treats any absent/invalid/failed declaration as
+  "provider unavailable", never as a boot failure. The dynamic command snapshot
+  is tied to the provider pointer: when the current valid provider differs from
+  the snapshot's provider, the old snapshot is cleared before refresh; a failed
+  `describe` for a new provider leaves no old names advertised or dispatchable,
+  while a failed `describe` for the same provider keeps the previous valid
+  dynamic snapshot; an absent/unloaded provider clears it.
+- **Lifecycle:** the provider is advisory module state, not a new registration
+  callback: `gx_shell` loads scripting in `gX_Module_Entry` before the host
+  calls provider callbacks, callbacks check the scripting engine is loaded, and
+  module shutdown resets the provider script table before scripting unload/clear.
+  Script-module hooks (including delegates and callbacks registered during
+  global destruction) are removed before and after module discard; provider hot
+  reload is transactional (previous module/commands kept on reject; a
+  successful swap unloads the old module under a bounded cleanup guard that
+  disables auto-GC and removes its hooks). Agent-mode automatic
+  script-state no-save applies to `gx_shell` built with slice 5 or later; an
+  older pre-slice-5 shell module can still auto-save script state inside its
+  own unload, which the host cannot prevent. Handles are still never `dlclose`d.
+
 ## Ship profile (audited 2026-10-21 — AUD-10)
 
 The **default executable is the shipped engine**. `gx_shell` and `gx_devcube`

@@ -38,6 +38,10 @@ extern "C" {
 gX_I32 gX_Scripting_Hook_Register(const gX_I8 *name, struct asIScriptFunction *func);
 gX_I32 gX_Scripting_Hook_Trigger(const gX_I8 *name);
 gX_I32 gX_Scripting_Hook_RemoveAll(const gX_I8 *name);
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] drop hooks owned by a module before it is discarded.
+gX_I32 gX_Scripting_Hook_RemoveModule(struct asIScriptModule *module);
+#endif
 
 #ifdef __cplusplus
 }

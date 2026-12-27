@@ -115,6 +115,11 @@ gX_I0 gX_Module_OverlayDraw(gX_I0);
 //opencode: true when a loaded module draws the scripting debugger (tools
 //   opener hint path).
 gX_I1 gX_Module_ToolsAvailable(gX_I0);
+//[ai: idea=GX-I338] optional module-exported agent provider lookup (dev-only).
+#ifndef GX_LEAN_RELEASE
+struct gX_AgentProvider;
+const struct gX_AgentProvider *gX_Module_GetAgentProvider(gX_I0);
+#endif
 
 #ifdef __cplusplus
 }

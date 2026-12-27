@@ -39,6 +39,36 @@
 //[ai: idea=GX-I338] local channel bounds (dev-only).
 #define GX_AGENT_LOCAL_MAX_CLIENTS 4
 #define GX_AGENT_LOCAL_OUTBOX_BYTES (64u * 1024u)
+//[ai: idea=GX-I338] optional module-exported script provider ABI.
+#define GX_AGENT_PROVIDER_ABI 1
+#define GX_AGENT_PROVIDER_MAX_COMMANDS 16
+#define GX_AGENT_PROVIDER_MAX_SCRIPTS 8
+#define GX_AGENT_PROVIDER_MAX_RESULT_BYTES (32u * 1024u)
+#define GX_AGENT_PROVIDER_MAX_SCRIPT_BYTES (256u * 1024u)
+#define GX_AGENT_PROVIDER_MAX_SCRIPT_PATH 256
+#define GX_AGENT_PROVIDER_MAX_ARGS_BYTES 8192
+#define GX_AGENT_PROVIDER_OK 0
+#define GX_AGENT_PROVIDER_FAILED 1
+#define GX_AGENT_PROVIDER_TIMEOUT 2
+#define GX_AGENT_PROVIDER_UNAVAILABLE 3
+#define GX_AGENT_PROVIDER_TOO_LARGE 4
+typedef struct gX_AgentProviderCommand {
+    const gX_I8 *name;
+    const gX_I8 *description;
+} gX_AgentProviderCommand;
+typedef struct gX_AgentProvider {
+    gX_U32 abiVersion;
+    gX_U32 structSize;
+    const gX_I8 *name;
+    gX_I32 (*describe)(gX_I0 *user, gX_AgentProviderCommand *out,
+        gX_U32 maxCommands, gX_U32 *count);
+    gX_I32 (*loadScript)(gX_I0 *user, const gX_I8 *resolvedPath,
+        gX_I1 *alreadyLoaded, gX_I8 *detail, gX_U32 detailCapacity);
+    gX_I32 (*invoke)(gX_I0 *user, const gX_I8 *command,
+        const gX_I8 *argsJson, gX_I8 *resultJson, gX_U32 resultCapacity,
+        gX_U32 *resultLength, gX_I8 *detail, gX_U32 detailCapacity);
+    gX_I0 *user;
+} gX_AgentProvider;
 
 #ifdef __cplusplus
 extern "C" {
