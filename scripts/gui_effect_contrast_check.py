@@ -29,7 +29,8 @@ THEME_DEFAULT = audit.ROOT / "resources" / "style" / "theme.json"
 THEME_AERO = audit.ROOT / "resources" / "style" / "theme_aero.json"
 #opencode: escape menu bands at 1024x768 (the grid scales with the window).
 ROIS = {
-    "hint": (350, 635, 670, 660),
+    #ai: GX-I342 — target the centered caption-scale hint glyphs, not the chip.
+    "hint": (425, 623, 596, 635),
     "title": (405, 150, 610, 200),
     "button": (280, 230, 745, 280),
 }

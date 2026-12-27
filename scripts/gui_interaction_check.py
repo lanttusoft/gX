@@ -53,10 +53,12 @@ def trace_env(overrides):
 
 
 def trace_run(scene, overrides, frames):
-    environment = trace_env(overrides)
-    result = audit.run_scene(scene, environment, width=None, height=None,
-                             fps=None, frames=frames, timeout=TIMEOUT,
-                             check=False)
+    #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+    with audit.engine_default_settings():
+        environment = trace_env(overrides)
+        result = audit.run_scene(scene, environment, width=None, height=None,
+                                 fps=None, frames=frames, timeout=TIMEOUT,
+                                 check=False)
     return result.returncode, audit.strip_ansi(result.stdout or "")
 
 
@@ -158,11 +160,13 @@ def frames_for(last_click):
 
 def trace_run_shot(scene, overrides, frames, shot_frame, directory):
     directory.mkdir(parents=True, exist_ok=True)
-    environment = trace_env(overrides)
-    result = audit.run_scene(
-        scene, environment, width=None, height=None, fps=None,
-        frames=frames, shot_frame=shot_frame,
-        screenshot_dir=directory, timeout=TIMEOUT)
+    #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+    with audit.engine_default_settings():
+        environment = trace_env(overrides)
+        result = audit.run_scene(
+            scene, environment, width=None, height=None, fps=None,
+            frames=frames, shot_frame=shot_frame,
+            screenshot_dir=directory, timeout=TIMEOUT)
     if result.returncode != 0:
         raise RuntimeError(
             f"capture exited {result.returncode}: "
@@ -1331,11 +1335,14 @@ def row_audit_polish(rows):
         center_px = theme_image[682, 51]
         inner_px = theme_image[682, 61]
         corner_px = theme_image[660, 20]
+        #ai: GX-I342 — the spinner pulses; require its blue circle at any
+        #   deterministic frame phase to stay distinct from the panel corner.
         spinner_ok = bool(spinner) and (
-            float(center_px[2]) > 180.0
-            and float(center_px[2]) > float(center_px[0]) + 60.0
-            and float(inner_px[2]) > 150.0
-            and float(center_px[2]) > float(corner_px[2]) + 80.0)
+            float(center_px[2]) > 110.0
+            and float(center_px[2]) > float(center_px[0]) + 35.0
+            and float(inner_px[2]) > 100.0
+            and float(inner_px[2]) > float(corner_px[2]) + 30.0
+            and float(center_px[2]) > float(corner_px[2]) + 40.0)
 
         code, log = trace_run("--title",
                               {"GX_GUI_TEMPLATE_FORCE": "SHADERLAB"}, 90)

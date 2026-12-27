@@ -121,15 +121,17 @@ def main():
         if output.exists():
             shutil.rmtree(output)
         screenshots.mkdir(parents=True)
-        environment = audit.scene_env({
-            "GX_GFX_GRID": "1",
-            "GX_FIXED_DT": "0.0166666667",
-            "GX_T_TAA": "1",
-            "GX_T_MOTIONBLUR": "1",
-            "GX_PASS_DUMP": "1",
-        }, clean=True)
-        first = capture("first", environment, screenshots, output)
-        second = capture("second", environment, screenshots, output)
+        #ai: GX-I342 — grid capture uses deterministic defaults, never user settings.
+        with audit.engine_default_settings():
+            environment = audit.scene_env({
+                "GX_GFX_GRID": "1",
+                "GX_FIXED_DT": "0.0166666667",
+                "GX_T_TAA": "1",
+                "GX_T_MOTIONBLUR": "1",
+                "GX_PASS_DUMP": "1",
+            }, clean=True)
+            first = capture("first", environment, screenshots, output)
+            second = capture("second", environment, screenshots, output)
         first_metrics = grid_metrics(first)
         second_metrics = grid_metrics(second)
         first_pixels = np.asarray(Image.open(first).convert("RGB"), dtype=np.int16)

@@ -82,12 +82,14 @@ def capture(binary, tag, actions):
     overrides = {"GX_FIXED_DT": "0.0166666667", "GX_FRAMES": str(FRAMES)}
     if actions:
         overrides["GX_AI_INPUT"] = actions
-    environment = audit.scene_env(overrides, clean=True)
-    environment["GX_SKIP_TESTS"] = "1"
-    result = audit.run_scene("--title", environment, width=1024, height=768,
-                             fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
-                             screenshot_dir=directory, timeout=180,
-                             binary=binary, check=False)
+    #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+    with audit.engine_default_settings():
+        environment = audit.scene_env(overrides, clean=True)
+        environment["GX_SKIP_TESTS"] = "1"
+        result = audit.run_scene("--title", environment, width=1024, height=768,
+                                 fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
+                                 screenshot_dir=directory, timeout=180,
+                                 binary=binary, check=False)
     if result.returncode != 0:
         raise RuntimeError(
             f"TITLE_FLOW {tag}: engine exited {result.returncode} "
@@ -108,12 +110,14 @@ def extras_layout(binary):
         "GX_AI_INPUT": EXTRAS,
         "GX_GUI_TRACE": "1",
     }
-    environment = audit.scene_env(overrides, clean=True)
-    environment["GX_SKIP_TESTS"] = "1"
-    result = audit.run_scene("--title", environment, width=1024, height=768,
-                             fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
-                             screenshot_dir=directory, timeout=180,
-                             binary=binary, check=False)
+    #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+    with audit.engine_default_settings():
+        environment = audit.scene_env(overrides, clean=True)
+        environment["GX_SKIP_TESTS"] = "1"
+        result = audit.run_scene("--title", environment, width=1024, height=768,
+                                 fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
+                                 screenshot_dir=directory, timeout=180,
+                                 binary=binary, check=False)
     if result.returncode != 0:
         raise RuntimeError(
             f"TITLE_FLOW extras_layout: engine exited {result.returncode}")
@@ -158,19 +162,21 @@ def plain_hint(binary):
     directory.mkdir(parents=True, exist_ok=True)
     for stale in directory.glob("gXss_*.png"):
         stale.unlink()
-    environment = audit.scene_env({
-        "GX_SKIPTITLE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_FRAMES": "60",
-        "GX_SHOT_FRAME": "60",
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_SCREENSHOT_DIR": str(directory),
-    }, clean=True)
-    result = subprocess.run(
-        [str(binary or audit.BIN), "--screenWidth", "1024",
-         "--screenHeight", "768", "--ai-screenshot-final"],
-        cwd=str(audit.ROOT), env=environment, text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+    with audit.engine_default_settings():
+        environment = audit.scene_env({
+            "GX_SKIPTITLE": "1",
+            "GX_SKIP_TESTS": "1",
+            "GX_FRAMES": "60",
+            "GX_SHOT_FRAME": "60",
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_SCREENSHOT_DIR": str(directory),
+        }, clean=True)
+        result = subprocess.run(
+            [str(binary or audit.BIN), "--screenWidth", "1024",
+             "--screenHeight", "768", "--ai-screenshot-final"],
+            cwd=str(audit.ROOT), env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     log = audit.strip_ansi(result.stdout or "")
     if result.returncode != 0:
         raise RuntimeError(

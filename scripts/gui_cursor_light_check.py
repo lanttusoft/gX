@@ -23,8 +23,9 @@ import audit_common as audit
 DEFAULT_OUT = "/tmp/opencode/gui_cursor_light_check"
 THEME_PATH = audit.ROOT / "resources" / "style" / "theme.json"
 TEMPLATE = "SETTINGS"
-POSITION_A = (294, 237)   # Fullscreen toggle row
-POSITION_B = (294, 456)   # Volume slider row
+#ai: GX-I342 — centers of the refreshed Settings Display/Audio card controls.
+POSITION_A = (294, 218)   # Fullscreen toggle row
+POSITION_B = (294, 417)   # Volume slider row
 ROI_RADIUS = 60
 LIGHT_ON = {"strength": 0.8, "radius": 120.0, "color": [255, 235, 205, 255]}
 LIGHT_OFF = {"strength": 0.0, "radius": 120.0, "color": [255, 235, 205, 255]}
@@ -116,8 +117,10 @@ def row_light_follows(rows):
                    rows.tempdir / "on-a")
     on_b = capture(themed(rows.tempdir, LIGHT_ON, "on"), POSITION_B,
                    rows.tempdir / "on-b")
-    a_lift = float(roi(on_a, POSITION_A).mean() - roi(on_a, POSITION_B).mean())
-    b_lift = float(roi(on_b, POSITION_B).mean() - roi(on_b, POSITION_A).mean())
+    #ai: GX-I342 — compare each ROI across the two cursor positions; refreshed
+    #   Settings cards have different intrinsic surface brightness.
+    a_lift = float(roi(on_a, POSITION_A).mean() - roi(on_b, POSITION_A).mean())
+    b_lift = float(roi(on_b, POSITION_B).mean() - roi(on_a, POSITION_B).mean())
     rows.images["on_a"] = on_a
     rows.images["on_b"] = on_b
     ok = a_lift > FOLLOW_MIN and b_lift > FOLLOW_MIN
@@ -142,8 +145,10 @@ def row_light_off(rows):
                     rows.tempdir / "off-a2")
     off_b = capture(themed(rows.tempdir, LIGHT_OFF, "off"), POSITION_B,
                     rows.tempdir / "off-b2")
-    a_bias = float(roi(off_a, POSITION_A).mean() - roi(off_a, POSITION_B).mean())
-    b_bias = float(roi(off_b, POSITION_B).mean() - roi(off_b, POSITION_A).mean())
+    #ai: GX-I342 — measure cursor-position bias per ROI instead of assuming
+    #   the two refreshed Settings controls share one background luminance.
+    a_bias = float(roi(off_a, POSITION_A).mean() - roi(off_b, POSITION_A).mean())
+    b_bias = float(roi(off_b, POSITION_B).mean() - roi(off_a, POSITION_B).mean())
     ok = abs(a_bias) < OFF_MAX and abs(b_bias) < OFF_MAX
     return ok, f"strength 0 stays off (A {a_bias:+.1f}, B {b_bias:+.1f} hover bias)"
 
@@ -201,8 +206,10 @@ def main():
     rows = Rows(names)
     with tempfile.TemporaryDirectory(prefix="cursor_themes_", dir="/tmp/opencode") as temp:
         rows.tempdir = Path(temp)
-        for name, function in ROWS:
-            rows.run(name, function)
+        #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+        with audit.engine_default_settings():
+            for name, function in ROWS:
+                rows.run(name, function)
     failures = [name for name, ok, _ in rows.results if not ok]
     print(f"\nGUI_CURSOR_LIGHT_CHECK: {'PASS' if not failures else 'FAIL'} "
           f"({len(rows.results) - len(failures)}/{len(rows.results)} rows)")

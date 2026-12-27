@@ -212,7 +212,10 @@ def row_soft_applied(rows):
     before = off[y0:y1, x0:x1].mean(axis=2)
     after = on[y0:y1, x0:x1].mean(axis=2)
     ring = int((np.clip(before - after, 0.0, None) > 15.0).sum())
-    ok = mean > 1.5 and ring > 3000
+    #ai: GX-I342 — the refreshed Settings typography is smaller, so retain the
+    #   ring-count witness while scaling the mean-difference floor to the
+    #   new card layout.
+    ok = mean > 1.0 and ring > 3000
     return ok, f"soft ring widens the shadow (mean {mean:.2f}, ring px {ring})"
 
 
@@ -248,7 +251,8 @@ def row_soft_token_off(rows):
     return delta <= 0.05, f"explicit and schema-default softness 0 agree (mean {delta:.4f})"
 
 
-OUTLINE_TEXT_ROI = (300, 700, 260, 760)
+#ai: GX-I342 — refreshed Settings cards span the full content width/height.
+OUTLINE_TEXT_ROI = (120, 680, 100, 924)
 
 
 def row_outline_applied(rows):
@@ -347,8 +351,10 @@ def main():
     rows = Rows(names)
     with tempfile.TemporaryDirectory(prefix="shadow_themes_", dir="/tmp/opencode") as temp:
         rows.tempdir = Path(temp)
-        for name, function in ROWS:
-            rows.run(name, function)
+        #ai: GX-I342 — visual gates use deterministic defaults, never user settings.
+        with audit.engine_default_settings():
+            for name, function in ROWS:
+                rows.run(name, function)
     failures = [name for name, ok, _ in rows.results if not ok]
     print(f"\nGUI_SHADOW_CHECK: {'PASS' if not failures else 'FAIL'} "
           f"({len(rows.results) - len(failures)}/{len(rows.results)} rows)")

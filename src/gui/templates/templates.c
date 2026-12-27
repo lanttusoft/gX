@@ -145,6 +145,7 @@ gX_I0 gX_GUI_Template_ViewportGrid(gX_I32 canvasindex) {
     gX_GUI_Builder_Element_End(&b);
 
     gX_RendererGFX *gfx = renderer.gfx.data;
+    gX_I1 liveGrid = gX_RendererGFX_ViewportGrid_Enabled();
     for (gX_U32 i = 0; gfx && i < GX_GFX_VIEWPORT_GRID_COUNT; i++) {
         gX_U32 column = i % 2u;
         gX_U32 row = i / 2u;
@@ -152,10 +153,14 @@ gX_I0 gX_GUI_Template_ViewportGrid(gX_I32 canvasindex) {
         gX_F32 y = titleHeight + margin + (gX_F32)row * (tileHeight + margin);
         gX_Texture *texture = gX_RendererGFX_ViewportGrid_GetTexture(gfx, i);
         gX_I1 available = (texture && texture->id > 0);
+        //[ai: idea=GX-I342] Keep the live texture element when the grid will
+        //   render into its targets after this build; only a non-rendering
+        //   grid shows the static unavailable identity.
+        gX_I1 showTexture = (texture && (available || liveGrid));
         //[ai: idea=GX-I311, reason="unavailable grid tiles render an explicit dark identity instead of a blank white rectangle"]
         gX_GUI_Builder_Element_Begin(&b);
             gX_GUI_Builder_Rect(&b, x, y, tileWidth, tileHeight);
-            if (available) {
+            if (showTexture) {
                 gX_GUI_Builder_ColorV(&b, gX_WHITE);
                 b.currentElement->stateRendering.RECT_NO_DRAW = true;
                 gX_GUI_Builder_Texture_Begin(&b);
@@ -165,7 +170,7 @@ gX_I0 gX_GUI_Template_ViewportGrid(gX_I32 canvasindex) {
                 gX_GUI_Builder_Color(&b, 18, 26, 40, 255);
             }
         gX_GUI_Builder_Element_End(&b);
-        if (!available) {
+        if (!showTexture) {
             gX_GUI_Builder_Element_Begin(&b);
                 gX_GUI_Builder_Rect(&b, x + 12.0f,
                     y + tileHeight * 0.5f - 12.0f, tileWidth - 24.0f, 24.0f);
@@ -552,7 +557,10 @@ gX_I0 gX_GUI_Template_EscapeMenu(gX_I32 canvasindex) {
     gX_GUI_Builder_Element_Begin(&b);
         gX_GUI_Builder_RectGrid(&b, 2.65f, 6.30f, 2.7f, 0.55f);
         if (ConsoleMenu) console_pause_rect(&b, 24, 486, 512, 56);
+        //[ai: idea=GX-I342] keep this non-interactive hint strip out of the
+        //   SDF cursor-light pass so Aero's glow cannot wash out the hint text.
         gX_GUI_Builder_ColorV(&b, gui.style.a11y.surfaceSunken);
+        b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
         b.currentElement->cornerRadius = gui.style.cornerRadius;
     gX_GUI_Builder_Element_End(&b);
     gX_GUI_Builder_Element_Begin(&b);
