@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -61,7 +62,20 @@ typedef struct gX_AgentCommandSpec {
     const gX_I8 *name;
     const gX_I8 *description;
     gX_I1 requiresRuntime;
+    gX_I1 channelOnly;
+    gX_I1 readOnly;
+    gX_I32 capability;
 } gX_AgentCommandSpec;
+
+#define GX_AGENT_CAP_OBSERVE 0
+#define GX_AGENT_CAP_AUTHOR 1
+static gX_I32 gX_AgentCapabilityLevel = GX_AGENT_CAP_OBSERVE;
+
+static const gX_I8 *gX_AgentCapabilityName(gX_I32 capability)
+{
+    return capability >= GX_AGENT_CAP_AUTHOR
+        ? (const gX_I8 *)"author" : (const gX_I8 *)"observe";
+}
 
 typedef struct gX_AgentItem {
     gX_I8 id[64];
@@ -80,33 +94,53 @@ typedef struct gX_AgentOutput {
 //   script execution. Runtime commands defer until gX_Load completes.
 static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
     { (const gX_I8 *)"hello",
-      (const gX_I8 *)"Protocol handshake and engine build identity", 0 },
+      (const gX_I8 *)"Protocol handshake and engine build identity",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"capabilities",
-      (const gX_I8 *)"Supported protocol metadata, commands and limits", 0 },
+      (const gX_I8 *)"Supported protocol metadata, commands and limits",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"commands",
-      (const gX_I8 *)"Command descriptors with runtime requirements", 0 },
+      (const gX_I8 *)"Command descriptors with runtime/capability requirements",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"scenes",
-      (const gX_I8 *)"Scene indices and names", 0 },
+      (const gX_I8 *)"Scene indices and names",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"tools",
-      (const gX_I8 *)"Tool catalog metadata", 0 },
+      (const gX_I8 *)"Tool catalog metadata",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"log_levels",
-      (const gX_I8 *)"Named log levels and numeric thresholds", 0 },
+      (const gX_I8 *)"Named log levels and numeric thresholds",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"settings.schema",
-      (const gX_I8 *)"Persisted settings field manifest", 0 },
+      (const gX_I8 *)"Persisted settings field manifest",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"state",
-      (const gX_I8 *)"Current engine, scene, window and module state", 1 },
+      (const gX_I8 *)"Current engine, scene, window and module state",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"settings.values",
-      (const gX_I8 *)"Current effective settings values by schema key", 1 },
+      (const gX_I8 *)"Current effective settings values by schema key",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"logs.recent",
-      (const gX_I8 *)"Recent bounded log history lines", 1 },
+      (const gX_I8 *)"Recent bounded log history lines",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"error.last",
-      (const gX_I8 *)"Last structured error slot", 1 },
+      (const gX_I8 *)"Last structured error slot",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"subscribe",
-      (const gX_I8 *)"Enable structured log event stream (channel only)", 1 },
+      (const gX_I8 *)"Enable structured log event stream (channel only)",
+      1, 1, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"unsubscribe",
-      (const gX_I8 *)"Disable structured log event stream (channel only)", 1 },
+      (const gX_I8 *)"Disable structured log event stream (channel only)",
+      1, 1, 1, GX_AGENT_CAP_OBSERVE },
     { (const gX_I8 *)"shutdown",
-      (const gX_I8 *)"Request clean channel exit (channel only)", 1 },
+      (const gX_I8 *)"Request clean channel exit (channel only)",
+      1, 1, 1, GX_AGENT_CAP_OBSERVE },
+    { (const gX_I8 *)"scene.switch",
+      (const gX_I8 *)"Request a scene switch by index or name (channel + author)",
+      1, 1, 0, GX_AGENT_CAP_AUTHOR },
+    { (const gX_I8 *)"settings.set",
+      (const gX_I8 *)"Set one persisted settings field (channel + author)",
+      1, 1, 0, GX_AGENT_CAP_AUTHOR },
 };
 
 static const gX_AgentCommandSpec *gX_Agent_FindCommand(const gX_I8 *name)
@@ -290,6 +324,15 @@ static struct json_object *gX_Agent_ResultCapabilities(void)
             (const char *)gX_Agent_CommandSpecs[i].name));
     }
     json_object_object_add(result, "commands", commands);
+    gX_Agent_AddString(result, "capability",
+        gX_AgentCapabilityName(gX_AgentCapabilityLevel));
+    json_object_object_add(result, "writable",
+        json_object_new_boolean(gX_AgentCapabilityLevel
+            >= GX_AGENT_CAP_AUTHOR ? 1 : 0));
+    struct json_object *tiers = json_object_new_array();
+    json_object_array_add(tiers, json_object_new_string("observe"));
+    json_object_array_add(tiers, json_object_new_string("author"));
+    json_object_object_add(result, "capabilities", tiers);
     struct json_object *limits = json_object_new_object();
     json_object_object_add(limits, "max_commands",
         json_object_new_int(GX_AGENT_MAX_COMMANDS));
@@ -311,7 +354,12 @@ static struct json_object *gX_Agent_ResultCommands(void)
             gX_Agent_CommandSpecs[i].description);
         json_object_object_add(entry, "requiresRuntime",
             json_object_new_boolean(gX_Agent_CommandSpecs[i].requiresRuntime));
-        json_object_object_add(entry, "readOnly", json_object_new_boolean(1));
+        json_object_object_add(entry, "channelOnly",
+            json_object_new_boolean(gX_Agent_CommandSpecs[i].channelOnly));
+        json_object_object_add(entry, "readOnly",
+            json_object_new_boolean(gX_Agent_CommandSpecs[i].readOnly));
+        gX_Agent_AddString(entry, "requiredCapability",
+            gX_AgentCapabilityName(gX_Agent_CommandSpecs[i].capability));
         json_object_array_add(result, entry);
     }
     return result;
@@ -572,6 +620,14 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             "unknown command '%s'", (const char *)item->command);
         return NULL;
     }
+    if (spec->capability > gX_AgentCapabilityLevel) {
+        *errorCode = (const gX_I8 *)"capability_denied";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' requires %s capability",
+            (const char *)item->command,
+            (const char *)gX_AgentCapabilityName(spec->capability));
+        return NULL;
+    }
     if (spec->requiresRuntime && !runtimeAvailable) {
         *errorCode = (const gX_I8 *)"runtime_unavailable";
         snprintf((char *)errorMessage, errorMessageSize,
@@ -579,9 +635,7 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             (const char *)item->command);
         return NULL;
     }
-    if (strcmp((const char *)item->command, "subscribe") == 0
-        || strcmp((const char *)item->command, "unsubscribe") == 0
-        || strcmp((const char *)item->command, "shutdown") == 0) {
+    if (spec->channelOnly) {
         *errorCode = (const gX_I8 *)"channel_required";
         snprintf((char *)errorMessage, errorMessageSize,
             "command '%s' requires --agent-stdio channel",
@@ -814,6 +868,256 @@ gX_I32 gX_Agent_RunRuntime(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath)
 {
     return gX_Agent_ExecuteQuery(query, filePath, outputPath, 1);
+}
+
+gX_I32 gX_Agent_SetCapability(const gX_I8 *name)
+{
+    if (!name || !name[0]
+        || strcasecmp((const char *)name, "observe") == 0) {
+        gX_AgentCapabilityLevel = GX_AGENT_CAP_OBSERVE;
+        return 0;
+    }
+    if (strcasecmp((const char *)name, "author") == 0) {
+        gX_AgentCapabilityLevel = GX_AGENT_CAP_AUTHOR;
+        return 0;
+    }
+    return 1;
+}
+
+static struct json_object *gX_Agent_ActionSceneSwitch(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize)
+{
+    *errorCode = NULL;
+    errorMessage[0] = '\0';
+    if (!item->args
+        || json_object_get_type(item->args) != json_type_object) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "scene.switch requires an args object with index or name");
+        return NULL;
+    }
+    struct json_object *indexValue = NULL;
+    struct json_object *nameValue = NULL;
+    gX_I1 hasIndex = json_object_object_get_ex(item->args, "index",
+        &indexValue);
+    gX_I1 hasName = json_object_object_get_ex(item->args, "name",
+        &nameValue);
+    if (!hasIndex && !hasName) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "scene.switch requires index or name");
+        return NULL;
+    }
+    gX_I32 resolved = -1;
+    if (hasName) {
+        if (json_object_get_type(nameValue) != json_type_string) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "scene.switch name must be a string");
+            return NULL;
+        }
+        const char *name = json_object_get_string(nameValue);
+        for (gX_I32 i = 1; i < 4096; i++) {
+            const gX_I8 *candidate = gX_Scenes_String(i);
+            if (!candidate
+                || strcmp((const char *)candidate, "undefined") == 0)
+                break;
+            if (name && strcasecmp(name, (const char *)candidate) == 0) {
+                resolved = i;
+                break;
+            }
+        }
+        if (resolved < 0) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "unknown scene name");
+            return NULL;
+        }
+    }
+    if (hasIndex) {
+        if (json_object_get_type(indexValue) != json_type_int) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "scene.switch index must be an integer");
+            return NULL;
+        }
+        gX_I32 index = json_object_get_int(indexValue);
+        const gX_I8 *name = index >= 1 ? gX_Scenes_String(index) : NULL;
+        if (!name || strcmp((const char *)name, "undefined") == 0) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "unknown scene index");
+            return NULL;
+        }
+        if (resolved >= 0 && resolved != index) {
+            *errorCode = (const gX_I8 *)"invalid_argument";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "scene.switch index and name do not match");
+            return NULL;
+        }
+        resolved = index;
+    }
+    if (resolved < 1) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "scene.switch could not resolve a scene");
+        return NULL;
+    }
+    const gX_I8 *canonical = gX_Scenes_String(resolved);
+    if (gX_MainData_Switch(resolved) != 0) {
+        *errorCode = (const gX_I8 *)"internal_error";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "scene switch request failed");
+        return NULL;
+    }
+    struct json_object *result = json_object_new_object();
+    json_object_object_add(result, "requested",
+        json_object_new_boolean(1));
+    json_object_object_add(result, "pending",
+        json_object_new_boolean(1));
+    json_object_object_add(result, "index",
+        json_object_new_int(resolved));
+    gX_Agent_AddString(result, "name", canonical);
+    return result;
+}
+
+static struct json_object *gX_Agent_ActionSettingsSet(
+    const gX_AgentItem *item, const gX_I8 **errorCode,
+    gX_I8 *errorMessage, size_t errorMessageSize)
+{
+    *errorCode = NULL;
+    errorMessage[0] = '\0';
+    if (!item->args
+        || json_object_get_type(item->args) != json_type_object) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "settings.set requires an args object with key and value");
+        return NULL;
+    }
+    struct json_object *keyValue = NULL;
+    struct json_object *value = NULL;
+    if (!json_object_object_get_ex(item->args, "key", &keyValue)
+        || json_object_get_type(keyValue) != json_type_string
+        || !json_object_get_string(keyValue)[0]) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "settings.set requires a non-empty key string");
+        return NULL;
+    }
+    if (!json_object_object_get_ex(item->args, "value", &value)) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "settings.set requires a value");
+        return NULL;
+    }
+    const char *keyText = json_object_get_string(keyValue);
+    const gX_Settings_FieldInfo *field = NULL;
+    for (gX_U32 i = 0; i < gX_Settings_FieldCount(); i++) {
+        const gX_Settings_FieldInfo *candidate = gX_Settings_FieldAt(i);
+        if (candidate && strcmp((const char *)candidate->key,
+                keyText) == 0) {
+            field = candidate;
+            break;
+        }
+    }
+    if (!field) {
+        *errorCode = (const gX_I8 *)"invalid_argument";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "unknown settings key '%s'", keyText);
+        return NULL;
+    }
+    gX_U8 *target = (gX_U8 *)&settings + field->offset;
+    struct json_object *stored = NULL;
+    switch (field->type) {
+        case GX_SETTINGS_FIELD_BOOL: {
+            if (json_object_get_type(value) != json_type_boolean) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' expects a boolean", keyText);
+                return NULL;
+            }
+            gX_I1 v = json_object_get_boolean(value) ? 1 : 0;
+            memcpy(target, &v, sizeof(v));
+            stored = json_object_new_boolean(v ? 1 : 0);
+            break;
+        }
+        case GX_SETTINGS_FIELD_I32: {
+            if (json_object_get_type(value) != json_type_int) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' expects an integer", keyText);
+                return NULL;
+            }
+            gX_I32 v = json_object_get_int(value);
+            if ((gX_F64)v < (gX_F64)field->minimum
+                || (gX_F64)v > (gX_F64)field->maximum) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' is outside its range", keyText);
+                return NULL;
+            }
+            memcpy(target, &v, sizeof(v));
+            stored = json_object_new_int(v);
+            break;
+        }
+        case GX_SETTINGS_FIELD_U32: {
+            if (json_object_get_type(value) != json_type_int) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' expects an integer", keyText);
+                return NULL;
+            }
+            gX_I32 input = json_object_get_int(value);
+            if (input < 0
+                || (gX_F64)input < (gX_F64)field->minimum
+                || (gX_F64)input > (gX_F64)field->maximum) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' is outside its range", keyText);
+                return NULL;
+            }
+            gX_U32 v = (gX_U32)input;
+            memcpy(target, &v, sizeof(v));
+            stored = json_object_new_int64((int64_t)v);
+            break;
+        }
+        case GX_SETTINGS_FIELD_F32: {
+            if (json_object_get_type(value) != json_type_int
+                && json_object_get_type(value) != json_type_double) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' expects a number", keyText);
+                return NULL;
+            }
+            gX_F64 numeric = json_object_get_double(value);
+            if (!isfinite(numeric)
+                || numeric < (gX_F64)field->minimum
+                || numeric > (gX_F64)field->maximum) {
+                *errorCode = (const gX_I8 *)"invalid_argument";
+                snprintf((char *)errorMessage, errorMessageSize,
+                    "settings field '%s' is outside its range", keyText);
+                return NULL;
+            }
+            gX_F32 v = (gX_F32)numeric;
+            memcpy(target, &v, sizeof(v));
+            stored = json_object_new_double((double)v);
+            break;
+        }
+        default: {
+            *errorCode = (const gX_I8 *)"internal_error";
+            snprintf((char *)errorMessage, errorMessageSize,
+                "settings field '%s' has an unsupported type", keyText);
+            return NULL;
+        }
+    }
+    settings.dirtyFlag = true;
+    struct json_object *result = json_object_new_object();
+    gX_Agent_AddString(result, "key", field->key);
+    json_object_object_add(result, "value",
+        stored ? stored : json_object_new_object());
+    json_object_object_add(result, "dirty", json_object_new_boolean(1));
+    return result;
 }
 
 #define GX_AGENT_CHANNEL_LINES_PER_UPDATE 8
@@ -1086,6 +1390,28 @@ static gX_I0 gX_Agent_ChannelProcessLine(gX_AgentChannel *channel,
         json_object_put(root);
         return;
     }
+    if (strcmp((const char *)item.command, "scene.switch") == 0
+        || strcmp((const char *)item.command, "settings.set") == 0) {
+        if (gX_AgentCapabilityLevel < GX_AGENT_CAP_AUTHOR) {
+            gX_Agent_ChannelReject(item.id, item.command,
+                (const gX_I8 *)"capability_denied",
+                (const gX_I8 *)"mutating commands require author capability");
+        } else {
+            const gX_I8 *actionError = NULL;
+            gX_I8 actionMessage[192];
+            struct json_object *actionResult =
+                strcmp((const char *)item.command, "scene.switch") == 0
+                ? gX_Agent_ActionSceneSwitch(&item, &actionError,
+                    actionMessage, sizeof(actionMessage))
+                : gX_Agent_ActionSettingsSet(&item, &actionError,
+                    actionMessage, sizeof(actionMessage));
+            gX_Agent_ChannelEmit(gX_Agent_MakeResponse(item.id, item.command,
+                actionResult, actionError,
+                actionError ? actionMessage : NULL));
+        }
+        json_object_put(root);
+        return;
+    }
 
     const gX_I8 *errorCode = NULL;
     gX_I8 errorMessage[192];
@@ -1200,6 +1526,11 @@ gX_I32 gX_Agent_ChannelStart(gX_I0)
     json_object_object_add(ready, "result", gX_Agent_ResultHello());
     json_object_object_add(ready, "subscribed", json_object_new_boolean(0));
     json_object_object_add(ready, "events", json_object_new_boolean(1));
+    gX_Agent_AddString(ready, "capability",
+        gX_AgentCapabilityName(gX_AgentCapabilityLevel));
+    json_object_object_add(ready, "writable",
+        json_object_new_boolean(gX_AgentCapabilityLevel
+            >= GX_AGENT_CAP_AUTHOR ? 1 : 0));
     gX_Agent_ChannelEmit(ready);
     if (channel->writeFailed) {
         gX_Agent_ChannelStop();

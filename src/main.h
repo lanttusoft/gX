@@ -114,6 +114,8 @@ typedef struct gX_MainArguments {
     gX_I1   hasAgentQuery;
     gX_I1   hasAgentFile;
     gX_I1   hasAgentStdio;
+    gX_I1   hasAgentCapability;
+    gX_I1   agentCapabilityAuthor;
     gX_I8   agentQuery[64];
     gX_I8  *agentFilePath;
     gX_I8  *agentOutputPath;

@@ -1072,10 +1072,12 @@ the not-in-slice list live in `docs/scripting.md`.
 
 - `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
   `ChannelStart` / `ChannelUpdate` / `ChannelStop` for the live `--agent-stdio`
-  channel) implementing schema-1 JSON command files, read-only `--agent-query`
-  queries, JSONL responses/events and channel subscriptions (`--agent-file`,
-  `--agent-out`, `--agent-stdio`; `GX_AGENT_DEFER` marks runtime deferral);
-  see [`agent_protocol.md`](agent_protocol.md). Compiled out of
+  channel and `SetCapability` for `observe`/`author` tiers) implementing
+  schema-1 JSON command files, read-only `--agent-query` queries, JSONL
+  responses/events, channel subscriptions and typed channel-only author actions
+  (`scene.switch`, `settings.set`; `--agent-file`, `--agent-out`,
+  `--agent-stdio`, `--agent-capability`; `GX_AGENT_DEFER` marks runtime
+  deferral); see [`agent_protocol.md`](agent_protocol.md). Compiled out of
   `GX_LEAN_RELEASE`.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
   `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and

@@ -56,7 +56,8 @@ def main():
             and "--log-level" in help_text,
             "--help did not document named warning log levels")
         require("--agent-query" in help_text and "--agent-file" in help_text
-            and "--agent-stdio" in help_text,
+            and "--agent-stdio" in help_text
+            and "--agent-capability" in help_text,
             "--help did not document the dev-only agent protocol flags")
         for line in DEBUG_LINES:
             require(line not in help_text,
@@ -204,6 +205,16 @@ def main():
         require("--agent-stdio" in audit.strip_ansi(
             stdio_conflict.stdout or ""),
             "agent stdio conflict did not name the flag")
+        bad_capability = run(["--agent-query", "hello",
+            "--agent-capability", "banana"])
+        require(bad_capability.returncode != 0,
+            "invalid agent capability exited 0")
+        require("observe or author" in audit.strip_ansi(
+            bad_capability.stdout or ""),
+            "invalid agent capability message unclear")
+        missing_mode = run(["--agent-capability", "author"])
+        require(missing_mode.returncode != 0,
+            "agent capability without mode exited 0")
 
         page = audit.ROOT / "docs" / "getting_started.md"
         require(page.is_file(), "docs/getting_started.md is missing")

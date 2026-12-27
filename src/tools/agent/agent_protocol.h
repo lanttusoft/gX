@@ -46,6 +46,9 @@ gX_I32 gX_Agent_RunEarly(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath);
 gX_I32 gX_Agent_RunRuntime(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath);
+//[ai: idea=GX-I338] capability tier: "observe" (default, read-only) or
+//   "author" (typed channel-only actions); returns 0 on success, 1 if unknown.
+gX_I32 gX_Agent_SetCapability(const gX_I8 *name);
 //[ai: idea=GX-I338] Live stdio JSONL runtime channel (--agent-stdio): reads
 //   requests from stdin, writes ready/responses/events to stdout on the main
 //   thread at frame boundaries. Start after gX_Load, update per frame, stop

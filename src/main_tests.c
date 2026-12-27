@@ -14065,6 +14065,34 @@ static gX_I32 gX_Tests_AgentProtocol(void)
     if (doc) json_object_put(doc);
     remove((const char *)outBuf);
 
+    if (gX_Agent_SetCapability((const gX_I8 *)"bogus") == 0)
+        errors++;
+    if (gX_Agent_SetCapability((const gX_I8 *)"author") != 0)
+        errors++;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"scene.switch", NULL,
+            (const gX_I8 *)outBuf) != 1)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    err = doc ? json_object_object_get(doc, "error") : NULL;
+    if (!doc || !err || strcmp(json_object_get_string(
+            json_object_object_get(err, "code")), "channel_required") != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (gX_Agent_SetCapability((const gX_I8 *)"observe") != 0)
+        errors++;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"scene.switch", NULL,
+            (const gX_I8 *)outBuf) != 1)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    err = doc ? json_object_object_get(doc, "error") : NULL;
+    if (!doc || !err || strcmp(json_object_get_string(
+            json_object_object_get(err, "code")), "capability_denied") != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "AGENT PROTOCOL tests: all passed");
     return errors;

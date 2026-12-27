@@ -84,6 +84,7 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --agent-file <path>    Run a JSON agent command file (dev)\n"
         "      --agent-out <path>     Write agent JSONL responses to file (default stdout)\n"
         "      --agent-stdio          Live JSONL runtime channel on stdin/stdout (dev; logs to stderr)\n"
+        "      --agent-capability <t> Agent tier: observe (default) or author (dev)\n"
 #endif
         "      --color-code <text>    Show a screen color code; SPACE fit/1:1,\n"
         "                             F fullscreen, ESC close\n"
@@ -278,6 +279,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"agent-file",  required_argument,  NULL, 0},
         {"agent-out",   required_argument,  NULL, 0},
         {"agent-stdio", no_argument,        NULL, 0},
+        {"agent-capability", required_argument, NULL, 0},
 #endif
         {"color-code",  required_argument,  NULL, 0},
         {"color-code-tv", required_argument, NULL, 0},
@@ -446,6 +448,19 @@ gX_I32 gX_Parse(int argc, char **argv) {
                 }
                 if (!strcmp(long_options[option_index].name,"agent-stdio")) {
                     arguments.hasAgentStdio = true;
+                }
+                if (!strcmp(long_options[option_index].name,
+                        "agent-capability")) {
+                    if (!optarg || (strcasecmp(optarg, "observe") != 0
+                            && strcasecmp(optarg, "author") != 0)) {
+                        fprintf(stderr,
+                            "PARSE: --agent-capability expects observe or author\n");
+                        errors = 1;
+                        goto parse_ret;
+                    }
+                    arguments.hasAgentCapability = true;
+                    arguments.agentCapabilityAuthor =
+                        strcasecmp(optarg, "author") == 0 ? 1 : 0;
                 }
 #endif
 #ifdef GX_PROFILE_CORE
@@ -1057,6 +1072,13 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
         && !arguments.hasAgentFile) {
         fprintf(stderr,
             "PARSE: --agent-out requires --agent-query or --agent-file\n");
+        errors = 1;
+    }
+    if (arguments.hasAgentCapability
+        && !(arguments.hasAgentQuery || arguments.hasAgentFile
+            || arguments.hasAgentStdio)) {
+        fprintf(stderr,
+            "PARSE: --agent-capability requires an agent mode\n");
         errors = 1;
     }
     if (errors) goto parse_ret;

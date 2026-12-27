@@ -1,11 +1,12 @@
 <!-- [ai: idea=GX-I338] gX agent communication protocol slices 1-2: headless queries/command files and live stdio JSONL channel. -->
-# gX agent protocol (slices 1–2)
+# gX agent protocol (slices 1–3)
 
 A small, harness-neutral JSON data/control boundary for tools and agents to
-query gX. Slices 1–2 are **read-only and local**: they cover offline and
-runtime queries, a command-file runner, and a live stdio JSONL channel with
-structured log event subscriptions. They do not start a network server, load
-scripts or expose mutating actions.
+query gX. Slices 1–3 are **local**: they cover offline and runtime queries, a
+command-file runner, a live stdio JSONL channel with structured log event
+subscriptions, and typed channel-only mutation actions gated behind an
+explicit `author` capability. They do not start a network server, load scripts
+or expose shell/filesystem operations.
 
 Status: development/tooling feature. The implementation is compiled out of
 `GX_LEAN_RELEASE` (`GX_LEAN_RELEASE` builds keep no agent code or payload) and
@@ -29,6 +30,10 @@ DISPLAY=:1 GX_AUDIT_WINDOW=hidden GX_NO_SETTINGS_SAVE=1 \
 # responses and subscribed events from stdout (engine logs move to stderr)
 DISPLAY=:1 GX_AUDIT_WINDOW=hidden GX_NO_SETTINGS_SAVE=1 \
   ./build/gX_build --gfx --agent-stdio
+
+# opt in to typed channel-only actions (scene.switch, settings.set)
+DISPLAY=:1 GX_AUDIT_WINDOW=hidden GX_NO_SETTINGS_SAVE=1 \
+  ./build/gX_build --gfx --agent-stdio --agent-capability author
 ```
 
 Flags (development builds only):
@@ -39,6 +44,7 @@ Flags (development builds only):
 | `--agent-file <path>` | Run a schema-1 JSON command batch. If any command needs runtime state, the whole batch runs after `gX_Load` in input order. |
 | `--agent-out <path>` | Write JSONL responses atomically to `path`. Without it, responses go to stdout (normal engine logs may share stdout; use `--agent-out` or `--logLevel none`). |
 | `--agent-stdio` | Start the live runtime channel after `gX_Load`. Requests arrive on stdin; ready/responses/events are written to stdout. Engine console logs are routed to stderr. |
+| `--agent-capability <tier>` | Permission tier for this process: `observe` (default, read-only) or `author` (adds typed channel-only actions). Requires an agent mode. |
 
 `--agent-query` and `--agent-file` are mutually exclusive. `--agent-stdio`
 cannot be combined with `--agent-query`, `--agent-file` or `--agent-out`. Agent
@@ -90,8 +96,9 @@ a stable `code` and a human-readable `message`.
 
 Stable error codes: `invalid_file`, `invalid_json`, `invalid_schema`,
 `invalid_command`, `invalid_argument`, `unknown_command`, `runtime_unavailable`,
-`channel_required`, `line_too_long`, `internal_error`. File-level failures
-before a batch can be parsed use `id:"batch"` and `command:"agent.file"`.
+`channel_required`, `capability_denied`, `line_too_long`, `internal_error`.
+File-level failures before a batch can be parsed use `id:"batch"` and
+`command:"agent.file"`.
 
 ## Live stdio runtime channel (`--agent-stdio`)
 
@@ -99,7 +106,7 @@ After `gX_Load` succeeds, gX emits one ready line and then enters the normal
 frame loop:
 
 ```json
-{"schema":1,"type":"ready","result":{"protocol":"gX-agent","schema":1,"engine":{"name":"gX","version":"0.46.0 beta","revision":"…","build_date":"…","profile":"default","license":"GPL-3.0-or-later"}},"subscribed":false,"events":true}
+{"schema":1,"type":"ready","result":{"protocol":"gX-agent","schema":1,"engine":{"name":"gX","version":"0.46.0 beta","revision":"…","build_date":"…","profile":"default","license":"GPL-3.0-or-later"}},"subscribed":false,"events":true,"capability":"observe","writable":false}
 ```
 
 - **Requests** are one JSON object per line on stdin using the same fields as a
@@ -143,13 +150,29 @@ The event fields mirror the JSONL logging fields (`seq`, `frame`, `level`,
 `truncated`, `msg`). Logs emitted before subscription are not replayed; use
 `logs.recent` for the bounded history.
 
+### Capability tiers and channel-only actions
+
+Capabilities are an explicit startup grant; there is no in-channel escalation.
+
+- `observe` (default): all queries, channel control and event subscription.
+  Mutating commands return `capability_denied`.
+- `author`: observe plus the typed channel-only actions `scene.switch` and
+  `settings.set`. Query/file modes remain read-only: using an action there
+  returns `channel_required` (or `capability_denied` under `observe`).
+
+`settings.set` writes one manifest field with strict JSON type and manifest
+range checks, marks Settings dirty, and returns the stored value. `scene.switch`
+validates the index/name, calls the same `gX_MainData_Switch` path as the CLI,
+and returns a pending request; the scene change and its `scene.switch` event
+occur on a later frame.
+
 ## Commands
 
 | Command | Runtime | Result |
 | --- | --- | --- |
 | `hello` | no | Protocol name/schema and engine identity: name, version, revision, build date, profile, license. |
-| `capabilities` | no | Protocol metadata, read-only/transports (`cli-query`, `cli-command-file`, `stdio-jsonl`), event-stream flag, command-name list and limits. |
-| `commands` | no | Array of `{name, description, requiresRuntime, readOnly}` descriptors. |
+| `capabilities` | no | Protocol metadata, read-only default plus active `capability`/`writable`, transports (`cli-query`, `cli-command-file`, `stdio-jsonl`), event-stream flag, capability tier list, command-name list and limits. |
+| `commands` | no | Array of `{name, description, requiresRuntime, channelOnly, readOnly, requiredCapability}` descriptors. |
 | `scenes` | no | Array of `{index, name}` for every registered scene index. |
 | `tools` | no | Array of static tool catalog entries: `{index, id, name, description, tier}`. |
 | `log_levels` | no | Array of `{name, level}` for every named log threshold. |
@@ -161,6 +184,8 @@ The event fields mirror the JSONL logging fields (`seq`, `frame`, `level`,
 | `subscribe` | yes, channel-only | Enable structured log events with optional `args.level` (default `notice`); returns `{subscribed:true, level, levelNumber}`. |
 | `unsubscribe` | yes, channel-only | Disable structured log events; returns `{subscribed:false}`. |
 | `shutdown` | yes, channel-only | Request clean channel/loop exit; returns `{shutdown:true, frame}`. |
+| `scene.switch` | yes, channel-only + `author` | Request a scene switch by `args.index` or `args.name`; returns `{requested:true, pending:true, index, name}`. |
+| `settings.set` | yes, channel-only + `author` | Set one manifest field by `args.key`/`args.value` with strict type/range checks; marks dirty and returns `{key, value, dirty:true}`. |
 
 "Runtime" commands need engine load state (settings, scene, maindata) and
 therefore boot the backend like a normal headless audit run. Offline commands
@@ -172,9 +197,9 @@ never initialize a window or GPU.
   sibling then replace) so an agent never reads a partial response.
 - The stdio channel runs only when explicitly requested, executes on the main
   thread at frame boundaries, and writes direct flushed JSONL lines.
-- No mutation, script execution, shell, filesystem listing or network surface
-  exists in slices 1–2: every command is a fixed, read-only query plus channel
-  control.
+- Mutating actions are limited to the typed, channel-only `scene.switch` and
+  `settings.set` commands and require the explicit `author` startup capability;
+  no script execution, shell, filesystem listing or network surface exists.
 - JSON construction uses the shared marshal layer and stable field names;
   output is UTF-8 JSONL with one object per command/event.
 - Runtime queries/channel are development tooling only and remain compiled out
@@ -182,6 +207,5 @@ never initialize a window or GPU.
 
 ## Intended follow-up slices
 
-1. typed mutation/action commands with explicit capability tiers;
-2. local socket/named-pipe transport, optional loopback token only if needed;
-3. optional AngelScript `script.load`/command providers through `gx_shell`.
+1. local socket/named-pipe transport, optional loopback token only if needed;
+2. optional AngelScript `script.load`/command providers through `gx_shell`.

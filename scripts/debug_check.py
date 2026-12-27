@@ -754,16 +754,20 @@ def agent_channel_leg():
     try:
         ready = read_line(20)
         if ready.get("type") != "ready" or ready.get("schema") != 1 \
-                or ready.get("events") is not True:
+                or ready.get("events") is not True \
+                or ready.get("capability") != "observe" \
+                or ready.get("writable") is not False:
             raise RuntimeError(f"agent channel ready line wrong: {ready}")
         send({"schema": 1, "id": "sub", "command": "subscribe",
               "args": {"level": "error"}})
         send({"schema": 1, "id": "state", "command": "state"})
         send({"schema": 1, "id": "bad", "command": "missing"})
+        send({"schema": 1, "id": "deny", "command": "settings.set",
+              "args": {"key": "uiLevel", "value": 1}})
         responses = {}
         event = None
         deadline = time.monotonic() + 20
-        while (not {"sub", "state", "bad"}.issubset(responses)
+        while (not {"sub", "state", "bad", "deny"}.issubset(responses)
                or event is None) and time.monotonic() < deadline:
             doc = read_line(max(0.1, deadline - time.monotonic()))
             if doc.get("type") == "response":
@@ -784,6 +788,10 @@ def agent_channel_leg():
                 or responses["bad"].get("error", {}).get("code") \
                     != "unknown_command":
             raise RuntimeError("agent channel unknown command response wrong")
+        if responses.get("deny", {}).get("ok") is not False \
+                or responses["deny"].get("error", {}).get("code") \
+                    != "capability_denied":
+            raise RuntimeError("agent channel observe capability gate wrong")
         if not event or event.get("level") != "ERROR" \
                 or event.get("fields") != "kind=failure" \
                 or "GX_LOG_TEST_ERROR" not in event.get("msg", ""):
@@ -814,6 +822,117 @@ def agent_channel_leg():
     return True
 
 
+def agent_channel_action_leg():
+    #ai: GX-I338 slice 3 — author capability enables typed channel-only
+    #   actions: settings.set, scene.switch and the resulting scene event.
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_LOG_CONSOLE": "0",
+    }, clean=True)
+    proc = subprocess.Popen([str(BIN), "--gfx", "--agent-stdio",
+        "--agent-capability", "author"], cwd=ROOT, env=environment,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE)
+    buffer = b""
+
+    def read_line(timeout):
+        nonlocal buffer
+        deadline = time.monotonic() + timeout
+        fd = proc.stdout.fileno()
+        while True:
+            if b"\n" in buffer:
+                raw, buffer = buffer.split(b"\n", 1)
+                if raw.strip():
+                    return json.loads(raw.decode("utf-8"))
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("agent action channel read timeout")
+            ready, _, _ = select.select([fd], [], [], remaining)
+            if not ready:
+                raise RuntimeError("agent action channel read timeout")
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                raise RuntimeError("agent action channel closed stdout")
+            buffer += chunk
+
+    def send(document):
+        proc.stdin.write((json.dumps(document) + "\n").encode("utf-8"))
+        proc.stdin.flush()
+
+    try:
+        ready = read_line(20)
+        if ready.get("type") != "ready" \
+                or ready.get("capability") != "author" \
+                or ready.get("writable") is not True:
+            raise RuntimeError(f"agent author ready line wrong: {ready}")
+        send({"schema": 1, "id": "sub", "command": "subscribe",
+              "args": {"level": "notice"}})
+        send({"schema": 1, "id": "set", "command": "settings.set",
+              "args": {"key": "uiLevel", "value": 1}})
+        send({"schema": 1, "id": "vals", "command": "settings.values"})
+        send({"schema": 1, "id": "switch", "command": "scene.switch",
+              "args": {"name": "TITLE"}})
+        responses = {}
+        switched = False
+        deadline = time.monotonic() + 20
+        while (not {"sub", "set", "vals", "switch"}.issubset(responses)
+               or not switched) and time.monotonic() < deadline:
+            doc = read_line(max(0.1, deadline - time.monotonic()))
+            if doc.get("type") == "response":
+                responses[doc.get("id")] = doc
+            elif doc.get("type") == "event":
+                inner = doc.get("event", {})
+                if inner.get("section") == "scene" \
+                        and inner.get("event") == "switch" \
+                        and "to=1" in inner.get("fields", ""):
+                    switched = True
+        if responses.get("set", {}).get("ok") is not True \
+                or responses["set"].get("result", {}).get("value") != 1:
+            raise RuntimeError("agent settings.set response wrong")
+        if responses.get("vals", {}).get("result", {}).get(
+                "uiLevel") != 1:
+            raise RuntimeError("agent settings.set not visible in values")
+        if responses.get("switch", {}).get("ok") is not True \
+                or responses["switch"].get("result", {}).get(
+                    "index") != 1:
+            raise RuntimeError("agent scene.switch response wrong")
+        if not switched:
+            raise RuntimeError("agent scene.switch event missing")
+        send({"schema": 1, "id": "state", "command": "state"})
+        send({"schema": 1, "id": "bye", "command": "shutdown"})
+        state_response = None
+        seen = set()
+        deadline = time.monotonic() + 10
+        while (state_response is None or "bye" not in seen) \
+                and time.monotonic() < deadline:
+            doc = read_line(max(0.1, deadline - time.monotonic()))
+            if doc.get("type") == "response":
+                seen.add(doc.get("id"))
+                if doc.get("id") == "state":
+                    state_response = doc
+        if not state_response \
+                or state_response.get("result", {}).get("scene", {}).get(
+                    "index") != 1:
+            raise RuntimeError("agent state after scene.switch wrong")
+        if "bye" not in seen:
+            raise RuntimeError("agent action channel shutdown missing")
+        returncode = proc.wait(timeout=10)
+        if returncode != 0:
+            raise RuntimeError(
+                f"agent action channel exited {returncode}")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return True
+
+
 def main():
     if not BIN.is_file():
         print("DEBUG_CHECK: missing binary", file=sys.stderr)
@@ -829,6 +948,7 @@ def main():
         runtime_diagnostics_leg()
         agent_protocol_leg()
         agent_channel_leg()
+        agent_channel_action_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
@@ -839,7 +959,7 @@ def main():
           f"macro (message, error slot, fatal abort) + frame watchdog "
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
           f"module levels, trace sub-levels, JSON, runtime diagnostics, "
-          f"agent protocol, stdio channel)")
+          f"agent protocol, stdio channel/actions)")
     return 0
 
 

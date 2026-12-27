@@ -168,6 +168,9 @@ int main(int argc, char **argv) {
 #endif
 
 #ifndef GX_LEAN_RELEASE
+    if (arguments.hasAgentCapability)
+        gX_Agent_SetCapability((const gX_I8 *)(
+            arguments.agentCapabilityAuthor ? "author" : "observe"));
     gX_I1 agentPending = 0;
     if (arguments.hasAgentQuery || arguments.hasAgentFile)
     {
@@ -339,6 +342,7 @@ int main(int argc, char **argv) {
 error:
     {
 #ifndef GX_LEAN_RELEASE
+        if (arguments.hasAgentStdio) gX_Agent_ChannelStop();
         gX_Main_AgentFreePaths();
 #endif
         //opencode: keep the boot/loop failure code — the unload result only
