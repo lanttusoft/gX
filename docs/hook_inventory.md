@@ -45,7 +45,7 @@ tests are excluded from references to avoid self-references.
 | `GX_ASSETS` | `documented` | `src/main_load.c:436`, `src/tools/gfx/gfx_editor.cpp:1202,3973` | `scripts/editor_host_check.py`, `scripts/gfx_asset_roots_check.py` (+3) | `docs/architecture.md`, `docs/dogfooding.md` (+4) |
 | `GX_ASSET_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:4079` | `scripts/gfx_asset_roots_check.py` | - |
 | `GX_AUDIO_MUTE` | `documented` | `src/audio.c:428` | `scripts/gui_editor_check.py`, `scripts/gx_diagnose.py` (+4) | `docs/api_reference.md`, `docs/architecture.md` (+1) |
-| `GX_AUDIT_WINDOW` | `diagnostic` | `src/input.c:1528`, `src/main_load.c:305` | `scripts/aov_bundle_check.py`, `scripts/audit_cache.py` (+32) | `docs/bloom_audit.md`, `docs/dogfooding.md` (+5) |
+| `GX_AUDIT_WINDOW` | `diagnostic` | `src/input.c:1528`, `src/main_load.c:305` | `scripts/aov_bundle_check.py`, `scripts/audit_cache.py` (+32) | `docs/agent_protocol.md`, `docs/bloom_audit.md` (+6) |
 | `GX_BATTLE_TEST_ADVANCE_WAVE` | `gate-only` | `src/scene/battle.c:874` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_IMPACT` | `gate-only` | `src/scene/battle.c:890` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_INTENT` | `gate-only` | `src/scene/battle.c:916` | `scripts/gfx_battle_check.py` | - |
@@ -335,7 +335,7 @@ tests are excluded from references to avoid self-references.
 | `GX_NO_CLUSTER` | `documented` | `src/renderer/gfx/load.c:389` | `scripts/compute_feature_check.py`, `scripts/gl_level_check.py` (+4) | `docs/architecture.md`, `docs/light_culling_research.md` (+1) |
 | `GX_NO_COMPUTE` | `gate-only` | `src/renderer/gfx/clusters.c:307` | `scripts/cluster_radius_check.py`, `scripts/compute_feature_check.py` (+2) | - |
 | `GX_NO_IMMUTABLE_STORAGE` | `documented` | `src/rhi/rhi_tex.c:315` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/gl_legacy_native_check.py` (+1) | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
-| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/console_240p.md`, `docs/dogfooding.md` (+13) |
+| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/agent_protocol.md`, `docs/console_240p.md` (+14) |
 | `GX_NO_SHADER_CACHE` | `documented` | `src/wrappers/shader.c:125` | `scripts/audit_common.py`, `scripts/gfx_color_decode_check.py` (+4) | `docs/gate_determinism_audit_2026-12.md`, `docs/ideas.md` (+1) |
 | `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` | `docs/texture_compression.md` |
 | `GX_OFFSCREEN_HIDE` | `gate-only` | `src/renderer/gfx/scene.c:1357` | `scripts/offscreen_reflection_check.py`, `scripts/test_offscreen_reflection_check.py` | - |
