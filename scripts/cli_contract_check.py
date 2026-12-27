@@ -38,6 +38,22 @@ def run(args):
         stderr=subprocess.STDOUT, timeout=TIMEOUT)
 
 
+def require_parse_failure(args, label, needles=(), alternatives=()):
+    result = run(args)
+    text = audit.strip_ansi(result.stdout or "")
+    require(result.returncode != 0, f"{label} exited 0")
+    require("gX_Scene: switched" not in text,
+        f"{label} still booted the engine")
+    for needle in needles:
+        require(needle in text,
+            f"{label} message did not mention {needle!r}: "
+            f"{text[-300:]!r}")
+    if alternatives:
+        require(any(needle in text for needle in alternatives),
+            f"{label} message was unclear: {text[-300:]!r}")
+    return text
+
+
 def main():
     if not audit.BIN.is_file():
         print("CLI_CONTRACT: missing binary", file=sys.stderr)
@@ -57,8 +73,11 @@ def main():
             "--help did not document named warning log levels")
         require("--agent-query" in help_text and "--agent-file" in help_text
             and "--agent-stdio" in help_text
+            and "--agent-socket" in help_text
             and "--agent-capability" in help_text,
             "--help did not document the dev-only agent protocol flags")
+        require("unix" in help_text.lower() and "pipe" in help_text.lower(),
+            "--help did not document --agent-socket endpoint semantics")
         for line in DEBUG_LINES:
             require(line not in help_text,
                 f"--help leaked parser debug line: {line!r}")
@@ -228,6 +247,64 @@ def main():
                     == "invalid_file",
                 "missing agent file response malformed")
 
+            #ai: GX-I338 slice 4 — --agent-socket parses display-free and
+            #   shares the dev-only agent mode conflicts/validation.
+            socket_endpoint = str(work / "agent.sock")
+            socket_conflicts = (
+                ("--agent-stdio", ["--agent-socket", socket_endpoint,
+                                   "--agent-stdio"]),
+                ("--agent-query", ["--agent-socket", socket_endpoint,
+                                   "--agent-query", "hello"]),
+                ("--agent-file", ["--agent-socket", socket_endpoint,
+                                  "--agent-file", str(batch)]),
+                ("--agent-out", ["--agent-socket", socket_endpoint,
+                                 "--agent-out", str(work / "socket.jsonl")]),
+            )
+            for flag, args in socket_conflicts:
+                text = require_parse_failure(
+                    args, f"socket/{flag}",
+                    alternatives=("--agent-socket", flag))
+                require("cannot be combined" in text
+                    or "mutually exclusive" in text,
+                    f"socket/{flag} conflict message was unclear: "
+                    f"{text[-300:]!r}")
+            require_parse_failure(
+                ["--agent-socket", socket_endpoint, "--color-code", "test"],
+                "socket/color-code", ("color-code",))
+            require_parse_failure(
+                ["--agent-socket", socket_endpoint, "--test-only"],
+                "socket/test-only", ("test-only",))
+            require_parse_failure(
+                ["--agent-socket", socket_endpoint,
+                 "--agent-capability", "banana"],
+                "socket/bad-capability", ("observe or author",))
+            socket_cap_test = require_parse_failure(
+                ["--agent-socket", socket_endpoint,
+                 "--agent-capability", "author", "--test-only"],
+                "socket/capability+test-only")
+            require("requires an agent mode" not in socket_cap_test,
+                "socket capability still reported a missing agent mode: "
+                f"{socket_cap_test[-300:]!r}")
+            require("test-only" in socket_cap_test
+                and "cannot be combined" in socket_cap_test,
+                "socket capability/test-only conflict was unclear: "
+                f"{socket_cap_test[-300:]!r}")
+            missing_socket = require_parse_failure(
+                ["--agent-socket"], "missing --agent-socket value")
+            require("missing argument" in missing_socket
+                or "unknown option" in missing_socket
+                or "--agent-socket" in missing_socket,
+                "missing --agent-socket value message was unclear: "
+                f"{missing_socket[-300:]!r}")
+            require_parse_failure(
+                ["--agent-socket", ""], "empty --agent-socket endpoint",
+                alternatives=("--agent-socket", "endpoint", "path"))
+            require_parse_failure(
+                ["--agent-socket", "--screenWidth", "1024"],
+                "flag-like --agent-socket endpoint",
+                alternatives=("--agent-socket", "endpoint",
+                              "missing argument"))
+
         conflict = run(["--agent-query", "hello", "--agent-file", "x.json"])
         require(conflict.returncode != 0,
             "conflicting agent query/file flags exited 0")
@@ -269,7 +346,9 @@ def main():
     print("CLI_CONTRACT: PASS help exits 0, unknown/missing "
         "options fail closed, named warning log level filters "
         "lower levels, first-run rule documented, offline agent "
-        "queries/command files structured; transport/capability metadata and color-code conflict checked")
+        "queries/command files structured, agent-socket parse "
+        "conflicts/validation checks passed; transport/"
+        "capability metadata and color-code conflict checked")
     return 0
 
 

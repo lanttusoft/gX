@@ -96,7 +96,7 @@ gX_I32 gX_Unload(gX_I0) {
     //[ai: idea=GX-I338] agent query/file/channel runs never auto-persist
     //   transient UI/settings changes on unload.
     if (arguments.hasAgentQuery || arguments.hasAgentFile
-        || arguments.hasAgentStdio)
+        || arguments.hasAgentStdio || arguments.hasAgentSocket)
         persistSettings = 0;
 #endif
     if (maindata.loadCommitted && persistSettings)

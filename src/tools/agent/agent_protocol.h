@@ -36,6 +36,9 @@
 #define GX_AGENT_MAX_COMMANDS 64
 #define GX_AGENT_MAX_OUTPUT_BYTES (8u * 1024u * 1024u)
 #define GX_AGENT_CHANNEL_MAX_LINE 8192
+//[ai: idea=GX-I338] local channel bounds (dev-only).
+#define GX_AGENT_LOCAL_MAX_CLIENTS 4
+#define GX_AGENT_LOCAL_OUTBOX_BYTES (64u * 1024u)
 
 #ifdef __cplusplus
 extern "C" {
@@ -56,8 +59,12 @@ gX_I32 gX_Agent_SetCapability(const gX_I8 *name);
 //   thread at frame boundaries. Start after gX_Load, update per frame, stop
 //   before unload.
 gX_I32 gX_Agent_ChannelStart(gX_I0);
+//[ai: idea=GX-I338] Local-only channel (--agent-socket): POSIX Unix domain
+//   stream socket or Windows named pipe. Same protocol as stdio; up to
+//   GX_AGENT_LOCAL_MAX_CLIENTS clients, per-client sessions and budgets.
+gX_I32 gX_Agent_ChannelStartLocal(const gX_I8 *endpoint);
 gX_I0 gX_Agent_ChannelUpdate(gX_I0);
-//[ai: idea=GX-I338] returns nonzero when a channel stdout write failed.
+//[ai: idea=GX-I338] returns nonzero when a stdio channel stdout write failed.
 gX_I32 gX_Agent_ChannelStop(gX_I0);
 
 #ifdef __cplusplus

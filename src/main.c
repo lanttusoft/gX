@@ -58,6 +58,7 @@ gX_MainData maindata;
 #endif //gX_ENABLE_RENDERER
 
 #ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I338] path allocations owned by agent CLI modes.
 static gX_I0 gX_Main_AgentFreePaths(gX_I0)
 {
     if (arguments.agentFilePath)
@@ -69,6 +70,11 @@ static gX_I0 gX_Main_AgentFreePaths(gX_I0)
     {
         gX_Free((gX_I0 *)arguments.agentOutputPath);
         arguments.agentOutputPath = NULL;
+    }
+    if (arguments.agentSocketPath)
+    {
+        gX_Free((gX_I0 *)arguments.agentSocketPath);
+        arguments.agentSocketPath = NULL;
     }
 }
 
@@ -279,14 +285,17 @@ int main(int argc, char **argv) {
     }
 
 #ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I338] stderr routing stays stdio-only; POSIX ignores SIGPIPE
+    //   for both live channel transports.
     if (arguments.hasAgentStdio)
     {
         FILE *console = stderr;
         gX_Log_SetConsoleStream(console);
+    }
 #if !defined(_WIN32)
+    if (arguments.hasAgentStdio || arguments.hasAgentSocket)
         signal(SIGPIPE, SIG_IGN);
 #endif
-    }
     gX_Main_AgentApplyCapability();
 #endif
 
@@ -295,6 +304,13 @@ int main(int argc, char **argv) {
 
 #ifndef GX_LEAN_RELEASE
     if (arguments.hasAgentStdio && gX_Agent_ChannelStart() != 0)
+    {
+        errors = 1;
+        goto error;
+    }
+    //[ai: idea=GX-I338] local channel starts after a successful gX_Load.
+    if (arguments.hasAgentSocket
+        && gX_Agent_ChannelStartLocal(arguments.agentSocketPath) != 0)
     {
         errors = 1;
         goto error;
@@ -354,7 +370,7 @@ error:
         //   boot error, so a failed load still exited 0).
         gX_I32 earlierErrors = errors;
 #ifndef GX_LEAN_RELEASE
-        if (arguments.hasAgentStdio)
+        if (arguments.hasAgentStdio || arguments.hasAgentSocket)
         {
             if (gX_Agent_ChannelStop() != 0 && earlierErrors == 0)
                 earlierErrors = 1;
@@ -379,5 +395,8 @@ error:
         }
     }
 parse_ret:
+#ifndef GX_LEAN_RELEASE
+    gX_Main_AgentFreePaths();
+#endif
     return errors;
 }

@@ -13964,6 +13964,30 @@ static gX_I32 gX_Tests_AgentBatchError(const gX_I8 *fileBuf,
     return good ? 0 : 1;
 }
 
+//[ai: idea=GX-I338] local transport rejects invalid endpoints without side effects.
+static gX_I32 gX_Tests_AgentLocalReject(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_I8 missingBuf[160];
+    gX_Tests_TempPath("agent_local_missing/agent.sock", missingBuf,
+        sizeof(missingBuf));
+    if (gX_Agent_ChannelStartLocal(NULL) == 0)
+        errors++;
+    else
+        (void)gX_Agent_ChannelStop();
+    if (gX_Agent_ChannelStartLocal((const gX_I8 *)"") == 0)
+        errors++;
+    else
+        (void)gX_Agent_ChannelStop();
+    if (gX_Agent_ChannelStartLocal((const gX_I8 *)missingBuf) == 0)
+        errors++;
+    else
+        (void)gX_Agent_ChannelStop();
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "AGENT LOCAL tests: all passed");
+    return errors;
+}
+
 static gX_I32 gX_Tests_AgentProtocol(void)
 {
     gX_I32 errors = 0;
@@ -14197,6 +14221,8 @@ static gX_I32 gX_Tests_AgentProtocol(void)
         errors++;
     if (doc) json_object_put(doc);
     remove((const char *)outBuf);
+
+    errors += gX_Tests_AgentLocalReject();
 
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "AGENT PROTOCOL tests: all passed");

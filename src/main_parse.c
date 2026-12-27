@@ -39,6 +39,7 @@
 #include "common/log.h"
 
 //opencode: help function + expanded option handlers
+//[ai: idea=GX-I338] --agent-socket (local-only dev channel endpoint).
 static gX_I0 gX_Parse_Help(const gX_I8 *name) {
     fprintf(stdout,
         "\n"
@@ -84,6 +85,8 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --agent-file <path>    Run a JSON agent command file (dev)\n"
         "      --agent-out <path>     Write agent JSONL responses to file (default stdout)\n"
         "      --agent-stdio          Live JSONL runtime channel on stdin/stdout (dev; logs to stderr)\n"
+        "      --agent-socket <path>  Local agent channel: Unix socket path (POSIX)\n"
+        "                             or named pipe \\\\.\\pipe\\name (Windows) (dev)\n"
         "      --agent-capability <t> Agent tier: observe (default) or author (dev)\n"
 #endif
         "      --color-code <text>    Show a screen color code; SPACE fit/1:1,\n"
@@ -279,6 +282,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"agent-file",  required_argument,  NULL, 0},
         {"agent-out",   required_argument,  NULL, 0},
         {"agent-stdio", no_argument,        NULL, 0},
+        {"agent-socket", required_argument, NULL, 0},
         {"agent-capability", required_argument, NULL, 0},
 #endif
         {"color-code",  required_argument,  NULL, 0},
@@ -448,6 +452,18 @@ gX_I32 gX_Parse(int argc, char **argv) {
                 }
                 if (!strcmp(long_options[option_index].name,"agent-stdio")) {
                     arguments.hasAgentStdio = true;
+                }
+                //[ai: idea=GX-I338] --agent-socket endpoint path copy.
+                if (!strcmp(long_options[option_index].name,"agent-socket")) {
+                    if (!optarg || !optarg[0]
+                        || (optarg[0] == '-' && optarg[1] == '-')
+                        || !agent_path_set(&arguments.agentSocketPath, optarg)) {
+                        fprintf(stderr,
+                            "PARSE: --agent-socket requires an endpoint path; run --help for usage\n");
+                        errors = 1;
+                        goto parse_ret;
+                    }
+                    arguments.hasAgentSocket = true;
                 }
                 if (!strcmp(long_options[option_index].name,
                         "agent-capability")) {
@@ -1039,6 +1055,13 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                     && !strcmp(argv[optind - 1] + 2, "tools"))
                     fprintf(stderr,
                         "PARSE: --" "tools requires a markup path; run --help for usage\n");
+#ifndef GX_LEAN_RELEASE
+                else if (optopt == 0 && optind > 0 && optind <= argc
+                    && argv[optind - 1][0] == '-' && argv[optind - 1][1] == '-'
+                    && !strcmp(argv[optind - 1] + 2, "agent-socket"))
+                    fprintf(stderr,
+                        "PARSE: --agent-socket requires an endpoint path; run --help for usage\n");
+#endif
                 else
                     fprintf(stderr, "unknown option; run --help for valid options\n");
                 errors = 1;
@@ -1060,8 +1083,16 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
             "PARSE: --agent-stdio cannot be combined with --agent-query, --agent-file or --agent-out\n");
         errors = 1;
     }
+    //[ai: idea=GX-I338] --agent-socket conflicts and agent-mode checks.
+    if (arguments.hasAgentSocket && (arguments.hasAgentStdio
+            || arguments.hasAgentQuery || arguments.hasAgentFile
+            || arguments.agentOutputPath)) {
+        fprintf(stderr,
+            "PARSE: --agent-socket cannot be combined with --agent-stdio, --agent-query, --agent-file or --agent-out\n");
+        errors = 1;
+    }
     if ((arguments.hasAgentQuery || arguments.hasAgentFile
-            || arguments.hasAgentStdio)
+            || arguments.hasAgentStdio || arguments.hasAgentSocket)
         && (arguments.hasTestOnly || arguments.hasEsDumpShader
             || arguments.hasVkDumpShader)) {
         fprintf(stderr,
@@ -1076,13 +1107,14 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
     }
     if (arguments.hasAgentCapability
         && !(arguments.hasAgentQuery || arguments.hasAgentFile
-            || arguments.hasAgentStdio)) {
+            || arguments.hasAgentStdio || arguments.hasAgentSocket)) {
         fprintf(stderr,
             "PARSE: --agent-capability requires an agent mode\n");
         errors = 1;
     }
     if ((arguments.hasAgentQuery || arguments.hasAgentFile
-            || arguments.hasAgentStdio) && arguments.hasColorCode) {
+            || arguments.hasAgentStdio || arguments.hasAgentSocket)
+        && arguments.hasColorCode) {
         fprintf(stderr,
             "PARSE: agent mode cannot be combined with color-code presentation\n");
         errors = 1;

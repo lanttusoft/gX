@@ -1073,17 +1073,38 @@ the not-in-slice list live in `docs/scripting.md`.
 
 ## tools (ImGui suite, deterministic editor chrome)
 
+<!-- [ai: idea=GX-I338] agent protocol slices 1–4 add local socket/named-pipe transport. -->
 - `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
-  `ChannelStart` / `ChannelUpdate` / `ChannelStop` for the live `--agent-stdio`
-  channel and `SetCapability` for `observe`/`author` tiers) implementing
-  schema-1 JSON command files, read-only `--agent-query` queries, JSONL
-  responses/events, channel subscriptions and typed channel-only author actions
-  (`scene.switch`, `settings.set`; `--agent-file`, `--agent-out`,
-  `--agent-stdio`, `--agent-capability`; `GX_AGENT_DEFER` marks runtime
-  deferral). Request validation rejects raw/escaped NULs and explicit null
-  arguments, effective `capabilities` report transport-aware
-  `read_only`/`writable`, `ChannelStop` returns `1` after a failed stdout write,
-  and agent modes never auto-save Settings on unload; see
+  `ChannelStart` / `ChannelStartLocal` / `ChannelUpdate` / `ChannelStop` for
+  the live `--agent-stdio` and local `--agent-socket` transports and
+  `SetCapability` for `observe`/`author` tiers) implementing schema-1 JSON
+  command files, read-only `--agent-query` queries, JSONL responses/events,
+  channel subscriptions and typed channel-only author actions (`scene.switch`,
+  `settings.set`; `--agent-file`, `--agent-out`, `--agent-stdio`,
+  `--agent-socket`, `--agent-capability`; `GX_AGENT_DEFER` marks runtime
+  deferral). `ChannelStartLocal(const gX_I8 *endpoint)` binds a local POSIX
+  Unix-domain stream socket or Windows named pipe after endpoint validation
+  (parent directory owned by the effective uid and not group-/world-writable on
+  POSIX, or owner-only pipe DACL on Windows; stale-socket cleanup without
+  removing live/unrelated endpoints; a private sibling lock file with an
+  advisory lock serializing concurrent POSIX startup across endpoint
+  inspection/bind/listen so a second starter fails closed), caps clients at
+  `GX_AGENT_LOCAL_MAX_CLIENTS` (4), uses bounded 64 KiB per-client outboxes and
+  a shared fair 8-request/frame round-robin budget on the single main thread (no
+  I/O/worker threads; the local log tap appends events to eligible clients'
+  outboxes and `ChannelUpdate()` flushes sockets on the main thread, never
+  writing a socket from the tap). Startup failure returns nonzero;
+  `ChannelUpdate`/`ChannelStop` dispatch the active transport. Per-client EOF
+  (half-close drains the final buffered request and flushes that client's
+  output before closing it), write failure or outbox overflow closes only that
+  client without stopping the engine, and malformed requests return structured
+  errors without closing the client; reconnects receive a fresh `ready`. A
+  client `shutdown` exits cleanly and removes the owned socket. Request
+  validation rejects raw/escaped NULs and explicit null arguments, effective
+  `capabilities` report transport-aware `read_only`/`writable` plus active
+  `transport` and `limits.max_clients`, `ready` carries the matching
+  `transport`, stdio `ChannelStop` returns `1` after a failed stdout write, and
+  agent modes never auto-save Settings on unload; see
   [`agent_protocol.md`](agent_protocol.md). Compiled out of
   `GX_LEAN_RELEASE`.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,

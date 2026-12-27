@@ -10,10 +10,13 @@
 #   2. variable trace — a built-in watch (GX_DEBUG_WATCH_TEST) must register
 #      and report strictly increasing frameCount changes.
 
+import errno
 import json
 import os
 import re
 import select
+import socket
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -96,6 +99,398 @@ def _agent_expect_error(session, payload, code, timeout=20):
         raise RuntimeError(
             f"agent malformed request expected {code}: {doc}")
     return doc
+
+
+class _AgentSocketClient:
+    """Small JSONL driver for live --agent-socket Unix-domain tests."""
+
+    def __init__(self, path, timeout=20, proc=None):
+        self.sock = None
+        deadline = time.monotonic() + timeout
+        last_error = None
+        while True:
+            if proc is not None and proc.poll() is not None:
+                raise RuntimeError(
+                    f"agent socket server exited {proc.returncode}")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    f"agent socket connect timeout: {last_error}")
+            candidate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            candidate.settimeout(min(1.0, remaining))
+            try:
+                candidate.connect(str(path))
+            except OSError as error:
+                last_error = error
+                candidate.close()
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"agent socket connect timeout: {last_error}"
+                    ) from last_error
+                time.sleep(0.02)
+                continue
+            candidate.settimeout(10.0)
+            self.sock = candidate
+            break
+        self.buffer = b""
+        self.expected = []
+        self.responses = {}
+        self.seen_response_ids = set()
+        self.events = []
+        self.ready_seen = 0
+        self.request_counter = 0
+
+    def unique_id(self, prefix):
+        self.request_counter += 1
+        return f"{prefix}_{self.request_counter}"
+
+    def expect_response(self, ids=(), prefixes=()):
+        ids = tuple(ids)
+        prefixes = tuple(prefixes)
+        if not ids and not prefixes:
+            raise RuntimeError(
+                "agent socket expectation needs an id or prefix")
+        for value in ids + prefixes:
+            if not isinstance(value, str) or not value:
+                raise RuntimeError(
+                    "agent socket expectation must be non-empty text")
+        self.expected.append((ids, prefixes))
+
+    def _consume_expectation(self, response_id, document):
+        for index, (ids, prefixes) in enumerate(self.expected):
+            if response_id in ids \
+                    or any(response_id.startswith(prefix)
+                           for prefix in prefixes):
+                del self.expected[index]
+                return
+        raise RuntimeError(
+            f"agent socket unsolicited response id {response_id!r}: "
+            f"{document}")
+
+    def _record(self, document):
+        if not isinstance(document, dict):
+            raise RuntimeError(
+                f"agent socket line is not a JSON object: {document!r}")
+        if document.get("schema") != 1:
+            raise RuntimeError(
+                f"agent socket line schema wrong: {document}")
+        kind = document.get("type")
+        if kind == "ready":
+            if self.ready_seen:
+                raise RuntimeError(
+                    f"agent socket duplicate ready line: {document}")
+            self.ready_seen += 1
+            return document
+        if kind == "event":
+            entry = document.get("event")
+            if not isinstance(entry, dict):
+                raise RuntimeError(
+                    f"agent socket event malformed: {document}")
+            self.events.append(entry)
+            return document
+        if kind != "response":
+            raise RuntimeError(
+                f"agent socket unexpected line type: {document}")
+        response_id = document.get("id")
+        if not isinstance(response_id, str) or not response_id:
+            raise RuntimeError(
+                f"agent socket response id missing: {document}")
+        if not isinstance(document.get("command"), str) \
+                or not document.get("command"):
+            raise RuntimeError(
+                f"agent socket response command missing: {document}")
+        if not isinstance(document.get("ok"), bool):
+            raise RuntimeError(
+                f"agent socket response ok not boolean: {document}")
+        fallback_id = response_id == "input" \
+            or response_id.startswith("req-")
+        if response_id in self.responses \
+                or (response_id in self.seen_response_ids
+                    and not fallback_id):
+            raise RuntimeError(
+                f"agent socket duplicate response id {response_id!r}: "
+                f"{document}")
+        self.seen_response_ids.add(response_id)
+        self._consume_expectation(response_id, document)
+        self.responses[response_id] = document
+        return document
+
+    def _read_until(self, deadline):
+        while True:
+            if b"\n" in self.buffer:
+                raw, self.buffer = self.buffer.split(b"\n", 1)
+                if not raw.strip():
+                    continue
+                try:
+                    document = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    raise RuntimeError(
+                        f"agent socket line is not JSONL: {raw[:200]!r}"
+                    ) from error
+                return self._record(document)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            ready, _, _ = select.select([self.sock], [], [], remaining)
+            if not ready:
+                return None
+            try:
+                chunk = self.sock.recv(65536)
+            except OSError as error:
+                raise RuntimeError(
+                    f"agent socket read failed: {error}") from error
+            if not chunk:
+                raise RuntimeError("agent socket closed")
+            self.buffer += chunk
+
+    def read_line(self, timeout=20):
+        document = self._read_until(time.monotonic() + timeout)
+        if document is None:
+            raise RuntimeError("agent socket read timeout")
+        return document
+
+    def expect_quiet(self, timeout=0.3):
+        if self.buffer:
+            raise RuntimeError(
+                f"agent socket unexpected buffered bytes: "
+                f"{self.buffer[:120]!r}")
+        document = self._read_until(time.monotonic() + timeout)
+        if document is not None:
+            raise RuntimeError(
+                f"agent socket unexpected line: {document}")
+        if self.buffer:
+            raise RuntimeError(
+                f"agent socket unexpected trailing bytes: "
+                f"{self.buffer[:120]!r}")
+
+    def wait_ids(self, ids, timeout=20):
+        wanted = list(ids)
+        deadline = time.monotonic() + timeout
+        while not all(name in self.responses for name in wanted):
+            if time.monotonic() >= deadline:
+                missing = [name for name in wanted
+                           if name not in self.responses]
+                raise RuntimeError(
+                    f"agent socket missing responses {missing}")
+            if self._read_until(deadline) is None:
+                missing = [name for name in wanted
+                           if name not in self.responses]
+                raise RuntimeError(
+                    f"agent socket missing responses {missing}")
+        return {name: self.responses.pop(name) for name in wanted}
+
+    def wait_response(self, timeout=20):
+        deadline = time.monotonic() + timeout
+        while not self.responses:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("agent socket response timeout")
+            if self._read_until(deadline) is None:
+                raise RuntimeError("agent socket response timeout")
+        response_id = next(iter(self.responses))
+        return self.responses.pop(response_id)
+
+    def wait_event(self, predicate, timeout=20, start=0):
+        deadline = time.monotonic() + timeout
+        while True:
+            for event in self.events[start:]:
+                if predicate(event):
+                    return event
+            if time.monotonic() >= deadline:
+                raise RuntimeError("agent socket event timeout")
+            if self._read_until(deadline) is None:
+                raise RuntimeError("agent socket event timeout")
+
+    def send_bytes(self, data):
+        if self.sock is None:
+            raise RuntimeError("agent socket is not connected")
+        try:
+            self.sock.sendall(data)
+        except OSError as error:
+            raise RuntimeError(
+                f"agent socket write failed: {error}") from error
+
+    def encode_documents(self, documents):
+        documents = list(documents)
+        for document in documents:
+            if not isinstance(document, dict) \
+                    or not isinstance(document.get("id"), str):
+                raise RuntimeError(
+                    "agent socket pipelined request needs an id")
+        payload = "".join(json.dumps(document) + "\n"
+            for document in documents)
+        for document in documents:
+            self.expect_response(ids=(document["id"],))
+        return payload.encode("utf-8")
+
+    def send_documents(self, documents):
+        self.send_bytes(self.encode_documents(documents))
+
+    def send(self, document):
+        if isinstance(document, dict) \
+                and isinstance(document.get("id"), str):
+            self.expect_response(ids=(document["id"],))
+        self.send_bytes((json.dumps(document) + "\n").encode("utf-8"))
+
+    def shutdown_write(self):
+        try:
+            self.sock.shutdown(socket.SHUT_WR)
+        except OSError as error:
+            raise RuntimeError(
+                f"agent socket half-close failed: {error}") from error
+
+    def expect_closed(self, timeout=10):
+        if self.sock is None:
+            return
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("agent socket did not close")
+            ready, _, _ = select.select([self.sock], [], [], remaining)
+            if not ready:
+                raise RuntimeError("agent socket did not close")
+            try:
+                chunk = self.sock.recv(65536)
+            except ConnectionResetError:
+                return
+            except OSError as error:
+                if error.errno in (errno.ECONNRESET, errno.ENOTCONN):
+                    return
+                raise
+            if not chunk:
+                return
+
+    def close(self):
+        if self.sock is None:
+            return
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _agent_fields_tokens(fields):
+    if not isinstance(fields, str):
+        return set()
+    return set(fields.split())
+
+
+def _agent_socket_ready(client, timeout=20, capability="author"):
+    expected_writable = capability == "author"
+    ready = client.read_line(timeout)
+    if ready.get("type") != "ready" or ready.get("schema") != 1 \
+            or ready.get("capability") != capability \
+            or ready.get("writable") is not expected_writable \
+            or ready.get("transport") != "unix-socket" \
+            or ready.get("events") is not True \
+            or ready.get("subscribed") is not False:
+        raise RuntimeError(f"agent socket ready line wrong: {ready}")
+    return ready
+
+
+def _agent_socket_require_ok(document, request_id, command):
+    if document.get("schema") != 1 \
+            or document.get("type") != "response" \
+            or document.get("id") != request_id \
+            or document.get("command") != command \
+            or document.get("ok") is not True:
+        raise RuntimeError(
+            f"agent socket response {request_id!r} wrong: {document}")
+    return document
+
+
+def _agent_socket_check_error(client, code, ids=(), prefixes=(),
+                              command=None, timeout=20):
+    ids = tuple(ids)
+    prefixes = tuple(prefixes)
+    document = client.wait_response(timeout)
+    response_id = document.get("id", "")
+    if response_id not in ids \
+            and not any(response_id.startswith(prefix)
+                        for prefix in prefixes):
+        raise RuntimeError(
+            f"agent socket error id {response_id!r} not expected: "
+            f"{document}")
+    error = document.get("error")
+    if document.get("schema") != 1 \
+            or document.get("type") != "response" \
+            or document.get("ok") is not False \
+            or not isinstance(error, dict) \
+            or error.get("code") != code:
+        raise RuntimeError(
+            f"agent socket malformed request expected {code}: {document}")
+    if command is not None and document.get("command") != command:
+        raise RuntimeError(
+            f"agent socket malformed request command expected "
+            f"{command!r}: {document}")
+    return document
+
+
+def _agent_socket_expect_error(client, payload, code, ids=(),
+                               prefixes=(), command=None, timeout=20):
+    client.expect_response(ids=ids, prefixes=prefixes)
+    client.send_bytes(payload if isinstance(payload, bytes)
+                      else (json.dumps(payload) + "\n").encode("utf-8"))
+    return _agent_socket_check_error(client, code, ids, prefixes,
+                                     command, timeout)
+
+
+def _agent_socket_wait_settled(client, timeout=20):
+    deadline = time.monotonic() + timeout
+    while True:
+        request_id = client.unique_id("settle")
+        client.send({"schema": 1, "id": request_id, "command": "state"})
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("agent socket scene switch never settled")
+        response = client.wait_ids([request_id], remaining)[request_id]
+        _agent_socket_require_ok(response, request_id, "state")
+        scene = response.get("result", {}).get("scene", {})
+        if scene.get("pending") is False:
+            return response
+        time.sleep(0.05)
+
+
+def _agent_socket_spawn(endpoint, capability, environment):
+    command = [str(BIN), "--gfx", "--targetFPS", "5",
+               "--agent-socket", str(endpoint)]
+    if capability:
+        command += ["--agent-capability", capability]
+    return subprocess.Popen(command, cwd=ROOT, env=environment,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL)
+
+
+def _agent_socket_startup_failure(endpoint, environment,
+                                  extra_args=(), require_status=None):
+    command = [str(BIN), "--gfx", "--targetFPS", "5",
+               "--agent-socket", str(endpoint), *extra_args]
+    try:
+        result = subprocess.run(command, cwd=ROOT, env=environment,
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=60)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(
+            f"agent socket startup failure hung for {endpoint}") from error
+    if result.returncode <= 0 \
+            or (require_status is not None
+                and result.returncode != require_status):
+        raise RuntimeError(
+            f"agent socket startup failure exited {result.returncode} "
+            f"for {endpoint}")
+    return audit.strip_ansi(result.stdout or "")
+
+
+def _agent_socket_startup_diagnostic(text):
+    lower = (text or "").lower()
+    subject = any(word in lower
+        for word in ("agent", "socket", "local", "endpoint"))
+    channel = any(word in lower
+        for word in ("channel", "socket", "endpoint", "local"))
+    failure = any(word in lower
+        for word in ("fail", "error", "cannot", "unable", "reject",
+                     "already", "live", "in use", "denied"))
+    return subject and channel and failure
 
 
 def crash_leg():
@@ -995,7 +1390,8 @@ def agent_channel_action_leg():
                 inner = doc.get("event", {})
                 if inner.get("section") == "scene" \
                         and inner.get("event") == "switch" \
-                        and "to=1" in inner.get("fields", ""):
+                        and "to=1" in _agent_fields_tokens(
+                            inner.get("fields")):
                     switched = True
         if responses.get("set", {}).get("ok") is not True \
                 or responses["set"].get("result", {}).get("value") != 1:
@@ -1210,6 +1606,42 @@ def agent_channel_edges_leg():
                     "index") != 13:
             raise RuntimeError(
                 f"agent channel did not recover after oversize: {recover}")
+        max_crlf = json.dumps({"schema": 1, "id": "max8192crlf",
+                               "command": "hello"},
+                              separators=(",", ":")).encode("utf-8")
+        max_crlf += b" " * (8192 - len(max_crlf))
+        if len(max_crlf) != 8192:
+            raise RuntimeError("test fixture wrong 8192-byte CRLF line")
+        session.send_bytes(max_crlf + b"\r")
+        time.sleep(0.1)
+        session.send_bytes(b"\n")
+        crlf_response = session.read_line(20)
+        if crlf_response.get("id") != "max8192crlf" \
+                or crlf_response.get("ok") is not True:
+            raise RuntimeError(
+                f"exact 8192-byte CRLF request rejected: {crlf_response}")
+        too_long_crlf = json.dumps({"schema": 1, "id": "too_long_crlf",
+                                    "command": "hello"},
+                                   separators=(",", ":")).encode("utf-8")
+        too_long_crlf += b" " * (8193 - len(too_long_crlf))
+        session.send_bytes(too_long_crlf + b"\r")
+        time.sleep(0.1)
+        session.send_bytes(b"\n")
+        crlf_error = session.read_line(20)
+        if crlf_error.get("type") != "response" \
+                or crlf_error.get("ok") is not False \
+                or crlf_error.get("error", {}).get("code") \
+                    != "line_too_long":
+            raise RuntimeError(
+                f"8193-byte CRLF request not rejected: {crlf_error}")
+        session.send({"schema": 1, "id": "recover_crlf",
+                      "command": "state"})
+        crlf_recover = session.read_line(20)
+        if crlf_recover.get("id") != "recover_crlf" \
+                or crlf_recover.get("ok") is not True:
+            raise RuntimeError(
+                f"agent channel did not recover after CRLF oversize: "
+                f"{crlf_recover}")
         session.send({"schema": 1, "id": "bye", "command": "shutdown"})
         bye = session.read_line(20)
         if bye.get("id") != "bye" or bye.get("ok") is not True:
@@ -1344,6 +1776,959 @@ def agent_boot_tests_capability_leg():
                 f"agent author grant lost after boot tests: {caps}")
     return True
 
+def agent_socket_leg():
+    #ai: GX-I338 slice 4 — POSIX Unix-socket channel: stale/live endpoint
+    #   lifecycle, strict JSONL correlation, per-client framing/subscriptions,
+    #   CRLF/discard-tail bounds, fair shared budget, slot reset, security,
+    #   observe denials/replacement preservation, EOF/reconnect and shutdown.
+    if os.name != "posix":
+        return "skip"
+    with tempfile.TemporaryDirectory(prefix="agent_socket_",
+                                     dir="/tmp/opencode") as temporary:
+        work = Path(temporary)
+        os.chmod(temporary, 0o700)
+        endpoint = work / "agent.sock"
+        original_settings = (ROOT / "resources" / "settings.json").read_bytes()
+        settings_file = work / "settings.json"
+        settings_file.write_bytes(original_settings)
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_TEST_EVENT": "1",
+        }, clean=True)
+        environment.pop("GX_NO_SETTINGS_SAVE", None)
+        environment["GX_SETTINGS_PATH"] = str(settings_file)
+        failure_environment = dict(environment)
+        failure_environment["GX_NO_SETTINGS_SAVE"] = "1"
+        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            stale.bind(str(endpoint))
+            stale.close()
+            os.chmod(endpoint, 0o600)
+        except OSError:
+            stale.close()
+            raise
+        proc = _agent_socket_spawn(endpoint, "author", environment)
+        clients = []
+        try:
+            client_a = _AgentSocketClient(endpoint, timeout=30, proc=proc)
+            clients.append(client_a)
+            client_b = _AgentSocketClient(endpoint, timeout=10, proc=proc)
+            clients.append(client_b)
+            _agent_socket_ready(client_a, 20)
+            _agent_socket_ready(client_b, 20)
+            endpoint_stat = endpoint.stat()
+            if not endpoint.is_socket() \
+                    or endpoint_stat.st_uid != os.geteuid() \
+                    or stat.S_IMODE(endpoint_stat.st_mode) != 0o600:
+                raise RuntimeError(
+                    "agent socket endpoint ownership/mode wrong")
+
+            client_a.send({"schema": 1, "id": "sub_a",
+                           "command": "subscribe",
+                           "args": {"level": "notice"}})
+            client_b.send({"schema": 1, "id": "sub_b",
+                           "command": "subscribe",
+                           "args": {"level": "error"}})
+            sub_a = client_a.wait_ids(["sub_a"], 20)["sub_a"]
+            sub_b = client_b.wait_ids(["sub_b"], 20)["sub_b"]
+            _agent_socket_require_ok(sub_a, "sub_a", "subscribe")
+            _agent_socket_require_ok(sub_b, "sub_b", "subscribe")
+            if sub_a.get("result", {}).get("subscribed") is not True \
+                    or sub_a.get("result", {}).get("level") != "NOTICE" \
+                    or sub_a.get("result", {}).get("levelNumber") != 8:
+                raise RuntimeError(
+                    f"agent socket notice subscribe wrong: {sub_a}")
+            if sub_b.get("result", {}).get("subscribed") is not True \
+                    or sub_b.get("result", {}).get("level") != "ERROR" \
+                    or sub_b.get("result", {}).get("levelNumber") != 10:
+                raise RuntimeError(
+                    f"agent socket error subscribe wrong: {sub_b}")
+            error_predicate = lambda event: (
+                event.get("section") == "test"
+                and event.get("event") == "error")
+            event_a = client_a.wait_event(error_predicate, 20)
+            event_b = client_b.wait_event(error_predicate, 20)
+            for label, event in (("A", event_a), ("B", event_b)):
+                if event.get("level") != "ERROR" \
+                        or event.get("fields") != "kind=failure" \
+                        or "GX_LOG_TEST_ERROR" not in event.get("msg", ""):
+                    raise RuntimeError(
+                        f"agent socket {label} log event wrong: {event}")
+
+            client_a.send({"schema": 1, "id": "caps",
+                           "command": "capabilities"})
+            caps = client_a.wait_ids(["caps"], 20)["caps"]
+            _agent_socket_require_ok(caps, "caps", "capabilities")
+            caps_result = caps.get("result", {})
+            caps_limits = caps_result.get("limits", {})
+            if caps_result.get("transport") != "unix-socket" \
+                    or caps_result.get("writable") is not True \
+                    or caps_result.get("read_only") is not False \
+                    or "unix-socket" not in caps_result.get(
+                        "transports", []) \
+                    or caps_limits.get("max_clients") != 4 \
+                    or caps_limits.get("max_line_bytes") != 8192 \
+                    or caps_limits.get("max_requests_per_frame") != 8:
+                raise RuntimeError(
+                    f"agent socket capability metadata wrong: {caps}")
+
+            fragment = json.dumps({"schema": 1, "id": "frag_a",
+                                   "command": "hello"}).encode("utf-8")
+            client_a.expect_response(ids=("frag_a",))
+            client_a.send_bytes(fragment[:11])
+            time.sleep(0.3)
+            client_b.send({"schema": 1, "id": "b_state",
+                           "command": "state"})
+            b_state = client_b.wait_ids(["b_state"], 20)["b_state"]
+            _agent_socket_require_ok(b_state, "b_state", "state")
+            if b_state.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket B state during A fragment wrong: "
+                    f"{b_state}")
+            client_a.send_bytes(fragment[11:] + b"\n")
+            frag_response = client_a.wait_ids(
+                ["frag_a"], 20)["frag_a"]
+            _agent_socket_require_ok(frag_response, "frag_a", "hello")
+
+            max_line = json.dumps({"schema": 1, "id": "max8192",
+                                   "command": "hello"},
+                                  separators=(",", ":")).encode("utf-8")
+            max_line += b" " * (8192 - len(max_line))
+            if len(max_line) != 8192:
+                raise RuntimeError("test fixture wrong 8192-byte line")
+            client_a.expect_response(ids=("max8192",))
+            client_a.send_bytes(max_line + b"\n")
+            max_response = client_a.wait_ids(
+                ["max8192"], 20)["max8192"]
+            _agent_socket_require_ok(max_response, "max8192", "hello")
+
+            max_crlf = json.dumps({"schema": 1, "id": "max8192crlf",
+                                   "command": "hello"},
+                                  separators=(",", ":")).encode("utf-8")
+            max_crlf += b" " * (8192 - len(max_crlf))
+            if len(max_crlf) != 8192:
+                raise RuntimeError("test fixture wrong 8192-byte CRLF line")
+            client_a.expect_response(ids=("max8192crlf",))
+            client_a.send_bytes(max_crlf + b"\r")
+            time.sleep(0.3)
+            client_a.send_bytes(b"\n")
+            crlf_response = client_a.wait_ids(
+                ["max8192crlf"], 20)["max8192crlf"]
+            _agent_socket_require_ok(
+                crlf_response, "max8192crlf", "hello")
+
+            client_a.send({"schema": 1, "id": "bounds_vals_before",
+                           "command": "settings.values"})
+            before_tail = client_a.wait_ids(
+                ["bounds_vals_before"], 20)["bounds_vals_before"]
+            _agent_socket_require_ok(
+                before_tail, "bounds_vals_before", "settings.values")
+            tail_values = before_tail.get("result", {})
+            if not isinstance(tail_values, dict):
+                raise RuntimeError(
+                    f"agent socket values before oversize wrong: "
+                    f"{before_tail}")
+            tail_value = 0 if tail_values.get("uiLevel") != 0 else 1
+            tail_document = {
+                "schema": 1, "id": "discard_tail", "command": "settings.set",
+                "args": {"key": "uiLevel", "value": tail_value},
+            }
+            tail_bytes = json.dumps(
+                tail_document, separators=(",", ":")).encode("utf-8")
+            too_long = json.dumps({"schema": 1, "id": "too_long",
+                                   "command": "hello"},
+                                  separators=(",", ":")).encode("utf-8")
+            too_long += b" " * (8193 - len(too_long))
+            if len(too_long) != 8193:
+                raise RuntimeError("test fixture wrong 8193-byte line")
+            _agent_socket_expect_error(
+                client_a, too_long, "line_too_long",
+                ids=("input",), prefixes=("req-",),
+                command="agent.channel")
+            client_a.send_bytes(tail_bytes)
+            client_a.send_bytes(b"\n")
+            client_a.send({"schema": 1, "id": "bounds_vals_after",
+                           "command": "settings.values"})
+            after_tail = client_a.wait_ids(
+                ["bounds_vals_after"], 20)["bounds_vals_after"]
+            _agent_socket_require_ok(
+                after_tail, "bounds_vals_after", "settings.values")
+            if after_tail.get("result", {}) != tail_values:
+                raise RuntimeError(
+                    "agent socket oversize discard tail changed settings: "
+                    f"{after_tail}")
+
+            too_long_crlf = json.dumps({"schema": 1, "id": "too_long_crlf",
+                                        "command": "hello"},
+                                       separators=(",", ":")).encode("utf-8")
+            too_long_crlf += b" " * (8193 - len(too_long_crlf))
+            if len(too_long_crlf) != 8193:
+                raise RuntimeError("test fixture wrong 8193-byte CRLF line")
+            client_a.expect_response(ids=("input",), prefixes=("req-",))
+            client_a.send_bytes(too_long_crlf + b"\r")
+            time.sleep(0.3)
+            client_a.send_bytes(b"\n")
+            _agent_socket_check_error(
+                client_a, "line_too_long", ids=("input",),
+                prefixes=("req-",), command="agent.channel")
+            client_a.send({"schema": 1, "id": "recover_crlf",
+                           "command": "state"})
+            recover_crlf = client_a.wait_ids(
+                ["recover_crlf"], 20)["recover_crlf"]
+            _agent_socket_require_ok(
+                recover_crlf, "recover_crlf", "state")
+            if recover_crlf.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket did not recover after CRLF oversize: "
+                    f"{recover_crlf}")
+            client_b.send({"schema": 1, "id": "b_after_oversize",
+                           "command": "hello"})
+            b_after = client_b.wait_ids(
+                ["b_after_oversize"], 20)["b_after_oversize"]
+            _agent_socket_require_ok(
+                b_after, "b_after_oversize", "hello")
+
+            boot_state = _agent_socket_wait_settled(client_a, 20)
+            if boot_state.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket initial scene wrong: {boot_state}")
+            client_a.send_documents((
+                {"schema": 1, "id": "set", "command": "settings.set",
+                 "args": {"key": "uiLevel", "value": 1}},
+                {"schema": 1, "id": "vals", "command": "settings.values"},
+            ))
+            action_responses = client_a.wait_ids(["set", "vals"], 20)
+            set_doc = action_responses["set"]
+            vals_doc = action_responses["vals"]
+            _agent_socket_require_ok(set_doc, "set", "settings.set")
+            _agent_socket_require_ok(vals_doc, "vals", "settings.values")
+            if set_doc.get("result", {}).get("value") != 1 \
+                    or set_doc.get("result", {}).get("dirty") is not True:
+                raise RuntimeError(
+                    f"agent socket settings.set response wrong: {set_doc}")
+            if vals_doc.get("result", {}).get("uiLevel") != 1:
+                raise RuntimeError(
+                    f"agent socket settings.values wrong: {vals_doc}")
+
+            mark_a = len(client_a.events)
+            mark_b = len(client_b.events)
+            client_a.send({"schema": 1, "id": "switch",
+                           "command": "scene.switch",
+                           "args": {"name": "TITLE"}})
+            switch_doc = client_a.wait_ids(["switch"], 20)["switch"]
+            _agent_socket_require_ok(switch_doc, "switch", "scene.switch")
+            if switch_doc.get("result", {}).get("index") != 1 \
+                    or switch_doc.get("result", {}).get(
+                        "requested") is not True \
+                    or switch_doc.get("result", {}).get(
+                        "pending") is not True:
+                raise RuntimeError(
+                    f"agent socket scene.switch response wrong: "
+                    f"{switch_doc}")
+            switch_event_a = client_a.wait_event(
+                lambda event: event.get("section") == "scene"
+                and event.get("event") == "switch"
+                and "to=1" in _agent_fields_tokens(
+                    event.get("fields", "")), 20, mark_a)
+            if switch_event_a.get("level") != "NOTICE":
+                raise RuntimeError(
+                    f"agent socket scene.switch event level wrong: "
+                    f"{switch_event_a}")
+            client_b.send({"schema": 1, "id": "barrier_b1",
+                           "command": "hello"})
+            barrier_b1 = client_b.wait_ids(
+                ["barrier_b1"], 20)["barrier_b1"]
+            _agent_socket_require_ok(barrier_b1, "barrier_b1", "hello")
+            unexpected = [event for event in client_b.events[mark_b:]
+                          if event.get("section") == "scene"
+                          and event.get("event") == "switch"]
+            if unexpected:
+                raise RuntimeError(
+                    f"agent socket B error subscription got notice: "
+                    f"{unexpected}")
+            settled_one = _agent_socket_wait_settled(client_a, 20)
+            scene_one = settled_one.get("result", {}).get("scene", {})
+            if scene_one.get("index") != 1 \
+                    or scene_one.get("pending") is not False:
+                raise RuntimeError(
+                    f"agent socket scene.switch state wrong: "
+                    f"{settled_one}")
+
+            client_a.send_documents((
+                {"schema": 1, "id": "neg_state_before", "command": "state"},
+                {"schema": 1, "id": "neg_vals_before",
+                 "command": "settings.values"},
+            ))
+            neg_before = client_a.wait_ids(
+                ["neg_state_before", "neg_vals_before"], 20)
+            _agent_socket_require_ok(
+                neg_before["neg_state_before"], "neg_state_before", "state")
+            _agent_socket_require_ok(
+                neg_before["neg_vals_before"], "neg_vals_before",
+                "settings.values")
+            neg_state_before = neg_before["neg_state_before"].get(
+                "result", {})
+            neg_values_before = neg_before["neg_vals_before"].get(
+                "result", {})
+            if not isinstance(neg_values_before, dict) \
+                    or "musicVolume" not in neg_values_before:
+                raise RuntimeError(
+                    f"agent socket negative baseline wrong: {neg_before}")
+            client_a.send_documents((
+                {"schema": 1, "id": "same", "command": "scene.switch",
+                 "args": {"name": "TITLE"}},
+                {"schema": 1, "id": "badscene", "command": "scene.switch",
+                 "args": {"name": "WORLD"}},
+                {"schema": 1, "id": "badrange", "command": "settings.set",
+                 "args": {"key": "musicVolume", "value": 1.5}},
+            ))
+            neg_responses = client_a.wait_ids(
+                ["same", "badscene", "badrange"], 20)
+            same = neg_responses["same"]
+            _agent_socket_require_ok(same, "same", "scene.switch")
+            if same.get("result", {}).get("requested") is not False \
+                    or same.get("result", {}).get("pending") is not False \
+                    or same.get("result", {}).get(
+                        "alreadyActive") is not True:
+                raise RuntimeError(
+                    f"agent socket same-scene response wrong: {same}")
+            for key, command in (("badscene", "scene.switch"),
+                                 ("badrange", "settings.set")):
+                document = neg_responses[key]
+                error = document.get("error")
+                if document.get("schema") != 1 \
+                        or document.get("type") != "response" \
+                        or document.get("id") != key \
+                        or document.get("command") != command \
+                        or document.get("ok") is not False \
+                        or not isinstance(error, dict) \
+                        or error.get("code") != "invalid_argument":
+                    raise RuntimeError(
+                        f"agent socket negative action {key} not rejected: "
+                        f"{document}")
+            client_a.send_documents((
+                {"schema": 1, "id": "neg_state_after", "command": "state"},
+                {"schema": 1, "id": "neg_vals_after",
+                 "command": "settings.values"},
+            ))
+            neg_after = client_a.wait_ids(
+                ["neg_state_after", "neg_vals_after"], 20)
+            _agent_socket_require_ok(
+                neg_after["neg_state_after"], "neg_state_after", "state")
+            _agent_socket_require_ok(
+                neg_after["neg_vals_after"], "neg_vals_after",
+                "settings.values")
+            neg_state_after = neg_after["neg_state_after"].get("result", {})
+            neg_values_after = neg_after["neg_vals_after"].get("result", {})
+            if neg_values_after != neg_values_before:
+                raise RuntimeError(
+                    "agent socket rejected actions changed exact values: "
+                    f"{neg_values_before} -> {neg_values_after}")
+            if neg_state_after.get("scene") \
+                        != neg_state_before.get("scene") \
+                    or neg_state_after.get("settingsDirty") \
+                        != neg_state_before.get("settingsDirty"):
+                raise RuntimeError(
+                    "agent socket rejected actions changed exact state: "
+                    f"{neg_state_before} -> {neg_state_after}")
+
+            client_b.send({"schema": 1, "id": "sub_b_notice",
+                           "command": "subscribe",
+                           "args": {"level": "notice"}})
+            sub_b_notice = client_b.wait_ids(
+                ["sub_b_notice"], 20)["sub_b_notice"]
+            _agent_socket_require_ok(
+                sub_b_notice, "sub_b_notice", "subscribe")
+            client_b.send({"schema": 1, "id": "unsub_b",
+                           "command": "unsubscribe"})
+            unsub_b = client_b.wait_ids(["unsub_b"], 20)["unsub_b"]
+            _agent_socket_require_ok(unsub_b, "unsub_b", "unsubscribe")
+            if unsub_b.get("result", {}).get("subscribed") is not False:
+                raise RuntimeError(
+                    f"agent socket B unsubscribe wrong: {unsub_b}")
+            client_b.send({"schema": 1, "id": "barrier_unsub",
+                           "command": "hello"})
+            _agent_socket_require_ok(
+                client_b.wait_ids(["barrier_unsub"], 20)["barrier_unsub"],
+                "barrier_unsub", "hello")
+            mark_a = len(client_a.events)
+            mark_b = len(client_b.events)
+            client_a.send({"schema": 1, "id": "switch2",
+                           "command": "scene.switch",
+                           "args": {"name": "RENDERER_GFX"}})
+            switch2 = client_a.wait_ids(["switch2"], 20)["switch2"]
+            _agent_socket_require_ok(switch2, "switch2", "scene.switch")
+            if switch2.get("result", {}).get("index") != 13 \
+                    or switch2.get("result", {}).get(
+                        "requested") is not True \
+                    or switch2.get("result", {}).get(
+                        "pending") is not True:
+                raise RuntimeError(
+                    f"agent socket second scene.switch wrong: {switch2}")
+            client_a.wait_event(
+                lambda event: event.get("section") == "scene"
+                and event.get("event") == "switch"
+                and "to=13" in _agent_fields_tokens(
+                    event.get("fields", "")), 20, mark_a)
+            client_b.send({"schema": 1, "id": "barrier_b2",
+                           "command": "hello"})
+            _agent_socket_require_ok(
+                client_b.wait_ids(["barrier_b2"], 20)["barrier_b2"],
+                "barrier_b2", "hello")
+            leaked = client_b.events[mark_b:]
+            if leaked:
+                raise RuntimeError(
+                    f"agent socket unsubscribed B received events: "
+                    f"{leaked}")
+            settled_two = _agent_socket_wait_settled(client_a, 20)
+            scene_two = settled_two.get("result", {}).get("scene", {})
+            if scene_two.get("index") != 13 \
+                    or scene_two.get("pending") is not False:
+                raise RuntimeError(
+                    f"agent socket second scene switch state wrong: "
+                    f"{settled_two}")
+
+            endpoint_before = endpoint.stat()
+            competitor_environment = dict(failure_environment)
+            competitor_environment["GX_LOG_CONSOLE"] = "1"
+            competitor_text = _agent_socket_startup_failure(
+                endpoint, competitor_environment,
+                extra_args=("--logLevel", "error",
+                            "--agent-capability", "author"),
+                require_status=1)
+            if not _agent_socket_startup_diagnostic(competitor_text):
+                raise RuntimeError(
+                    "agent socket live endpoint diagnostic missing: "
+                    f"{competitor_text[-300:]!r}")
+            if proc.poll() is not None:
+                raise RuntimeError(
+                    f"agent socket first server exited {proc.returncode} "
+                    "after live endpoint rejection")
+            endpoint_after = endpoint.stat() if endpoint.exists() else None
+            if endpoint_after is None or not endpoint.is_socket() \
+                    or (endpoint_after.st_dev, endpoint_after.st_ino) \
+                        != (endpoint_before.st_dev, endpoint_before.st_ino):
+                raise RuntimeError(
+                    "agent socket live endpoint was replaced or removed")
+            client_b.send({"schema": 1, "id": "b_after_live",
+                           "command": "state"})
+            b_after_live = client_b.wait_ids(
+                ["b_after_live"], 20)["b_after_live"]
+            _agent_socket_require_ok(
+                b_after_live, "b_after_live", "state")
+            if b_after_live.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket B state after live conflict wrong: "
+                    f"{b_after_live}")
+
+            client_a.expect_response(ids=("eof_final",))
+            client_a.send_bytes(
+                b'{"schema":1,"id":"eof_final","command":"hello"}')
+            client_a.shutdown_write()
+            eof_response = client_a.wait_ids(
+                ["eof_final"], 20)["eof_final"]
+            _agent_socket_require_ok(
+                eof_response, "eof_final", "hello")
+            client_a.expect_closed(10)
+            if proc.poll() is not None:
+                raise RuntimeError(
+                    f"agent socket server exited {proc.returncode} on "
+                    "client EOF")
+            client_b.send({"schema": 1, "id": "b_after_eof",
+                           "command": "state"})
+            b_after_eof = client_b.wait_ids(
+                ["b_after_eof"], 20)["b_after_eof"]
+            _agent_socket_require_ok(
+                b_after_eof, "b_after_eof", "state")
+            if b_after_eof.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket B state after A EOF wrong: "
+                    f"{b_after_eof}")
+
+            client_c = _AgentSocketClient(endpoint, timeout=20, proc=proc)
+            clients.append(client_c)
+            _agent_socket_ready(client_c, 20)
+            client_c.expect_response(ids=("req-1",))
+            client_c.send_bytes(b'{"schema":1,"command":"hello"}\n')
+            idless = client_c.wait_ids(["req-1"], 20)["req-1"]
+            _agent_socket_require_ok(idless, "req-1", "hello")
+            if idless.get("result", {}).get("protocol") != "gX-agent":
+                raise RuntimeError(
+                    f"agent socket reconnected default id wrong: {idless}")
+            client_c.send({"schema": 1, "id": "c_state",
+                           "command": "state"})
+            c_state = client_c.wait_ids(["c_state"], 20)["c_state"]
+            _agent_socket_require_ok(c_state, "c_state", "state")
+            if c_state.get("result", {}).get(
+                    "scene", {}).get("index") != 13:
+                raise RuntimeError(
+                    f"agent socket reconnect state wrong: {c_state}")
+            client_b.send({"schema": 1, "id": "switch_after_eof",
+                           "command": "scene.switch",
+                           "args": {"name": "TITLE"}})
+            switch_after = client_b.wait_ids(
+                ["switch_after_eof"], 20)["switch_after_eof"]
+            _agent_socket_require_ok(
+                switch_after, "switch_after_eof", "scene.switch")
+            if switch_after.get("result", {}).get("index") != 1 \
+                    or switch_after.get("result", {}).get(
+                        "requested") is not True \
+                    or switch_after.get("result", {}).get(
+                        "pending") is not True:
+                raise RuntimeError(
+                    f"agent socket reconnect scene.switch wrong: "
+                    f"{switch_after}")
+            settled_after = _agent_socket_wait_settled(client_b, 20)
+            scene_after = settled_after.get("result", {}).get("scene", {})
+            if scene_after.get("index") != 1 \
+                    or scene_after.get("pending") is not False:
+                raise RuntimeError(
+                    f"agent socket reconnect switch state wrong: "
+                    f"{settled_after}")
+            client_c.send({"schema": 1, "id": "c_barrier",
+                           "command": "state"})
+            c_barrier = client_c.wait_ids(["c_barrier"], 20)["c_barrier"]
+            _agent_socket_require_ok(c_barrier, "c_barrier", "state")
+            if c_barrier.get("result", {}).get(
+                    "scene", {}).get("index") != 1:
+                raise RuntimeError(
+                    f"agent socket reconnect barrier state wrong: "
+                    f"{c_barrier}")
+            if client_c.events:
+                raise RuntimeError(
+                    "agent socket reconnected unsubscribed client got "
+                    f"events: {client_c.events}")
+
+            client_d = _AgentSocketClient(endpoint, timeout=20, proc=proc)
+            clients.append(client_d)
+            _agent_socket_ready(client_d, 20)
+            tail_payload = (
+                "".join(json.dumps({"schema": 1,
+                                    "id": f"closed_hello_{index}",
+                                    "command": "hello"}) + "\n"
+                        for index in range(10))
+                + json.dumps({"schema": 1, "id": "closed_tail",
+                              "command": "settings.set",
+                              "args": {"key": "uiLevel", "value": 2}})
+            ).encode("utf-8")
+            client_d.send_bytes(tail_payload)
+            client_d.close()
+            deadline = time.monotonic() + 5
+            while True:
+                poll_id = client_b.unique_id("closed_poll")
+                client_b.send({"schema": 1, "id": poll_id,
+                               "command": "settings.values"})
+                poll = client_b.wait_ids([poll_id], 20)[poll_id]
+                _agent_socket_require_ok(
+                    poll, poll_id, "settings.values")
+                if poll.get("result", {}).get("uiLevel") == 2:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        "agent socket final unterminated request after "
+                        f"full client disconnect was not applied: {poll}")
+                time.sleep(0.05)
+
+            literal_id = "\\u0000"
+            client_c.send({"schema": 1, "id": literal_id,
+                           "command": "hello"})
+            literal = client_c.wait_ids([literal_id], 20)[literal_id]
+            _agent_socket_require_ok(literal, literal_id, "hello")
+            long_key = "é" * 85
+            client_c.send({"schema": 1, "id": "utf8_key",
+                           "command": "settings.set",
+                           "args": {"key": long_key, "value": 1}})
+            utf8_key = client_c.wait_ids(["utf8_key"], 20)["utf8_key"]
+            if utf8_key.get("ok") is not False \
+                    or utf8_key.get("error", {}).get("code") \
+                        != "invalid_argument" \
+                    or "unknown settings key" not in utf8_key.get(
+                        "error", {}).get("message", ""):
+                raise RuntimeError(
+                    f"agent socket multibyte key error wrong: {utf8_key}")
+            _agent_socket_expect_error(
+                client_c,
+                b'{"schema":1,"id":"bad_utf8","command":"hello",'
+                b'"args":{"x":"\xff"}}\n',
+                "invalid_json", ids=("input",), prefixes=("req-",),
+                command="agent.channel")
+            client_c.send({"schema": 1, "id": "after_utf8",
+                           "command": "hello"})
+            after_utf8 = client_c.wait_ids(
+                ["after_utf8"], 20)["after_utf8"]
+            _agent_socket_require_ok(after_utf8, "after_utf8", "hello")
+
+            bad_shutdowns = (
+                (b'{"schema":1,"id":"shutdown_null","command":"shutdown",'
+                 b'"args":null}\n', "invalid_argument",
+                 ("shutdown_null",), (), "shutdown"),
+                (b'{"schema":1,"id":"shutdown_arr","command":"shutdown",'
+                 b'"args":[]}\n', "invalid_argument",
+                 ("shutdown_arr",), (), "shutdown"),
+                (b'{"schema":1,"id":"shutdown_raw_nul","command":"shutdown",'
+                 b'"args":{"x":"a\x00b"}}\n', "invalid_json",
+                 ("input",), ("req-",), "agent.channel"),
+                (b'{"schema":1,"id":"shutdown_esc_nul",'
+                 b'"command":"shutdown\\u0000x"}\n', "invalid_json",
+                 ("input",), ("req-",), "agent.channel"),
+                (b'{"schema":1,"id":"shutdown_bad","command":"shutdown"\n',
+                 "invalid_json", ("input",), ("req-",), "agent.channel"),
+            )
+            for payload, code, ids, prefixes, command in bad_shutdowns:
+                _agent_socket_expect_error(
+                    client_c, payload, code, ids=ids, prefixes=prefixes,
+                    command=command)
+                if proc.poll() is not None:
+                    raise RuntimeError(
+                        f"agent socket exited {proc.returncode} on "
+                        "malformed shutdown")
+            client_b.send({"schema": 1, "id": "b_after_bad",
+                           "command": "state"})
+            b_after_bad = client_b.wait_ids(
+                ["b_after_bad"], 20)["b_after_bad"]
+            _agent_socket_require_ok(
+                b_after_bad, "b_after_bad", "state")
+            if b_after_bad.get("result", {}).get(
+                    "scene", {}).get("index") != 1:
+                raise RuntimeError(
+                    f"agent socket B state after malformed shutdown wrong: "
+                    f"{b_after_bad}")
+            client_c.send({"schema": 1, "id": "c_after_bad",
+                           "command": "hello"})
+            c_after_bad = client_c.wait_ids(
+                ["c_after_bad"], 20)["c_after_bad"]
+            _agent_socket_require_ok(
+                c_after_bad, "c_after_bad", "hello")
+
+            client_b.send({"schema": 1, "id": "bye",
+                           "command": "shutdown"})
+            bye = client_b.wait_ids(["bye"], 20)["bye"]
+            _agent_socket_require_ok(bye, "bye", "shutdown")
+            if bye.get("result", {}).get("shutdown") is not True \
+                    or bye.get("result", {}).get("frame") is None:
+                raise RuntimeError(
+                    f"agent socket shutdown response wrong: {bye}")
+            returncode = proc.wait(timeout=20)
+            if returncode != 0:
+                raise RuntimeError(
+                    f"agent socket channel exited {returncode}")
+            if os.path.lexists(endpoint):
+                raise RuntimeError(
+                    "agent socket endpoint was not removed at shutdown")
+            client_b.expect_closed(10)
+            client_c.expect_closed(10)
+            if settings_file.read_bytes() != original_settings:
+                raise RuntimeError(
+                    "agent socket mode persisted settings on unload")
+        finally:
+            for client in clients:
+                client.close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+        observe_endpoint = work / "observe.sock"
+        observe_proc = _agent_socket_spawn(
+            observe_endpoint, None, environment)
+        observe_clients = []
+        try:
+            client_o0 = _AgentSocketClient(
+                observe_endpoint, timeout=30, proc=observe_proc)
+            observe_clients.append(client_o0)
+            _agent_socket_ready(client_o0, 20, capability="observe")
+            observe_stat = observe_endpoint.stat()
+            if not observe_endpoint.is_socket() \
+                    or observe_stat.st_uid != os.geteuid() \
+                    or stat.S_IMODE(observe_stat.st_mode) != 0o600:
+                raise RuntimeError(
+                    "agent observe endpoint ownership/mode wrong")
+            client_o0.expect_response(ids=("starter_caps",))
+            client_o0.send_bytes(
+                b'{"schema":1,"id":"starter_caps",'
+                b'"command":"capabilities"}\n')
+            starter_caps = client_o0.wait_ids(
+                ["starter_caps"], 20)["starter_caps"]
+            _agent_socket_require_ok(
+                starter_caps, "starter_caps", "capabilities")
+            client_o0.expect_quiet(0.3)
+            if client_o0.events or client_o0.responses \
+                    or client_o0.expected:
+                raise RuntimeError(
+                    "agent socket starter capabilities left extra state")
+            observe_caps = starter_caps.get("result", {})
+            observe_limits = observe_caps.get("limits", {})
+            if observe_caps.get("capability") != "observe" \
+                    or observe_caps.get("transport") != "unix-socket" \
+                    or observe_caps.get("read_only") is not True \
+                    or observe_caps.get("writable") is not False \
+                    or "unix-socket" not in observe_caps.get(
+                        "transports", []) \
+                    or observe_limits.get("max_clients") != 4 \
+                    or observe_limits.get("max_line_bytes") != 8192 \
+                    or observe_limits.get("max_requests_per_frame") != 8:
+                raise RuntimeError(
+                    f"agent observe capability metadata wrong: "
+                    f"{starter_caps}")
+            observe_settled = _agent_socket_wait_settled(client_o0, 20)
+            observe_scene = observe_settled.get("result", {}).get(
+                "scene", {})
+            if observe_scene.get("index") != 13 \
+                    or observe_scene.get("pending") is not False:
+                raise RuntimeError(
+                    f"agent observe initial scene wrong: "
+                    f"{observe_settled}")
+            client_o0.send_documents((
+                {"schema": 1, "id": "obs_state_before", "command": "state"},
+                {"schema": 1, "id": "obs_vals_before",
+                 "command": "settings.values"},
+            ))
+            obs_before = client_o0.wait_ids(
+                ["obs_state_before", "obs_vals_before"], 20)
+            _agent_socket_require_ok(
+                obs_before["obs_state_before"], "obs_state_before",
+                "state")
+            _agent_socket_require_ok(
+                obs_before["obs_vals_before"], "obs_vals_before",
+                "settings.values")
+            obs_state_before = obs_before["obs_state_before"].get(
+                "result", {})
+            obs_values_before = obs_before["obs_vals_before"].get(
+                "result", {})
+            if not isinstance(obs_values_before, dict):
+                raise RuntimeError(
+                    f"agent observe baseline values wrong: {obs_before}")
+            obs_scene_before = obs_state_before.get("scene")
+            obs_dirty_before = obs_state_before.get("settingsDirty")
+            client_o0.send_documents((
+                {"schema": 1, "id": "obs_set", "command": "settings.set",
+                 "args": {"key": "uiLevel", "value": 1}},
+                {"schema": 1, "id": "obs_switch", "command": "scene.switch",
+                 "args": {"name": "TITLE"}},
+            ))
+            obs_denied = client_o0.wait_ids(
+                ["obs_set", "obs_switch"], 20)
+            for request_id, command in (("obs_set", "settings.set"),
+                                        ("obs_switch", "scene.switch")):
+                document = obs_denied[request_id]
+                error = document.get("error")
+                if document.get("schema") != 1 \
+                        or document.get("type") != "response" \
+                        or document.get("id") != request_id \
+                        or document.get("command") != command \
+                        or document.get("ok") is not False \
+                        or not isinstance(error, dict) \
+                        or error.get("code") != "capability_denied":
+                    raise RuntimeError(
+                        f"agent observe {command} not denied: {document}")
+            client_o0.send_documents((
+                {"schema": 1, "id": "obs_state_after", "command": "state"},
+                {"schema": 1, "id": "obs_vals_after",
+                 "command": "settings.values"},
+            ))
+            obs_after = client_o0.wait_ids(
+                ["obs_state_after", "obs_vals_after"], 20)
+            _agent_socket_require_ok(
+                obs_after["obs_state_after"], "obs_state_after", "state")
+            _agent_socket_require_ok(
+                obs_after["obs_vals_after"], "obs_vals_after",
+                "settings.values")
+            obs_state_after = obs_after["obs_state_after"].get(
+                "result", {})
+            obs_values_after = obs_after["obs_vals_after"].get(
+                "result", {})
+            if obs_values_after != obs_values_before \
+                    or obs_state_after.get("scene") != obs_scene_before \
+                    or obs_state_after.get("settingsDirty") \
+                        != obs_dirty_before:
+                raise RuntimeError(
+                    "agent observe denied actions changed state: "
+                    f"{obs_before} -> {obs_after}")
+
+            capacity_clients = [client_o0]
+            for index in range(1, 4):
+                extra = _AgentSocketClient(
+                    observe_endpoint, timeout=10, proc=observe_proc)
+                observe_clients.append(extra)
+                _agent_socket_ready(extra, 20, capability="observe")
+                capacity_clients.append(extra)
+            for index, client in enumerate(capacity_clients):
+                request_id = f"cap_base_{index}"
+                client.send({"schema": 1, "id": request_id,
+                             "command": "state"})
+            for index, client in enumerate(capacity_clients):
+                request_id = f"cap_base_{index}"
+                baseline = client.wait_ids([request_id], 20)[request_id]
+                _agent_socket_require_ok(baseline, request_id, "state")
+                if baseline.get("result", {}).get(
+                        "scene", {}).get("index") != 13:
+                    raise RuntimeError(
+                        f"agent socket capacity client {index} state "
+                        f"wrong: {baseline}")
+            burst_clients = capacity_clients[:3]
+            burst_size = 30
+            payloads = []
+            for index, client in enumerate(burst_clients):
+                documents = [{
+                    "schema": 1,
+                    "id": f"burst_{index}_{sequence}",
+                    "command": "state",
+                } for sequence in range(burst_size)]
+                payloads.append(client.encode_documents(documents))
+            for client, payload in zip(burst_clients, payloads):
+                client.send_bytes(payload)
+            frame_counts = {}
+            last_frames = []
+            for index, client in enumerate(burst_clients):
+                ids = [f"burst_{index}_{sequence}"
+                       for sequence in range(burst_size)]
+                responses = client.wait_ids(ids, 30)
+                client_frames = []
+                for request_id in ids:
+                    document = _agent_socket_require_ok(
+                        responses[request_id], request_id, "state")
+                    frame = document.get("result", {}).get("frame")
+                    if not isinstance(frame, int):
+                        raise RuntimeError(
+                            f"agent socket burst response missing frame: "
+                            f"{document}")
+                    frame_counts[frame] = frame_counts.get(frame, 0) + 1
+                    client_frames.append(frame)
+                last_frames.append(max(client_frames))
+            if max(frame_counts.values()) > 8:
+                raise RuntimeError(
+                    f"agent socket shared frame budget exceeded: "
+                    f"{frame_counts}")
+            if max(last_frames) - min(last_frames) > 1:
+                raise RuntimeError(
+                    f"agent socket shared budget unfair: "
+                    f"last frames {last_frames} counts {frame_counts}")
+
+            os.unlink(observe_endpoint)
+            sentinel = b"agent-socket-replacement-sentinel\n"
+            observe_endpoint.write_bytes(sentinel)
+            client_o0.send({"schema": 1, "id": "obs_after_replace",
+                            "command": "hello"})
+            replace_response = client_o0.wait_ids(
+                ["obs_after_replace"], 20)["obs_after_replace"]
+            _agent_socket_require_ok(
+                replace_response, "obs_after_replace", "hello")
+            client_o0.send({"schema": 1, "id": "obs_bye",
+                            "command": "shutdown"})
+            obs_bye = client_o0.wait_ids(["obs_bye"], 20)["obs_bye"]
+            _agent_socket_require_ok(obs_bye, "obs_bye", "shutdown")
+            if obs_bye.get("result", {}).get("shutdown") is not True \
+                    or obs_bye.get("result", {}).get("frame") is None:
+                raise RuntimeError(
+                    f"agent observe shutdown response wrong: {obs_bye}")
+            obs_rc = observe_proc.wait(timeout=20)
+            if obs_rc != 0:
+                raise RuntimeError(
+                    f"agent observe socket channel exited {obs_rc}")
+            if not observe_endpoint.is_file() \
+                    or observe_endpoint.is_socket() \
+                    or observe_endpoint.read_bytes() != sentinel:
+                raise RuntimeError(
+                    "agent socket stop altered replacement endpoint file")
+            for client in observe_clients:
+                client.expect_closed(10)
+            if settings_file.read_bytes() != original_settings:
+                raise RuntimeError(
+                    "agent observe mode persisted settings on unload")
+        finally:
+            for client in observe_clients:
+                client.close()
+            if observe_proc.poll() is None:
+                observe_proc.kill()
+                observe_proc.wait()
+
+        race_endpoint = work / "race.sock"
+        race_procs = [
+            _agent_socket_spawn(race_endpoint, None, failure_environment)
+            for _ in range(2)
+        ]
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline \
+                    and not any(p.poll() is not None for p in race_procs):
+                time.sleep(0.02)
+            time.sleep(0.2)
+            alive = [p for p in race_procs if p.poll() is None]
+            failed = [p for p in race_procs if p.poll() is not None]
+            if len(alive) != 1 or len(failed) != 1 \
+                    or failed[0].returncode != 1:
+                raise RuntimeError(
+                    "agent socket concurrent startup did not elect exactly "
+                    f"one server: alive={len(alive)} "
+                    f"codes={[p.returncode for p in failed]}")
+            race_client = _AgentSocketClient(
+                race_endpoint, timeout=10, proc=alive[0])
+            try:
+                _agent_socket_ready(race_client, 10, capability="observe")
+                race_client.send({"schema": 1, "id": "race_bye",
+                                  "command": "shutdown"})
+                race_bye = race_client.wait_ids(
+                    ["race_bye"], 20)["race_bye"]
+                _agent_socket_require_ok(
+                    race_bye, "race_bye", "shutdown")
+                if alive[0].wait(timeout=20) != 0:
+                    raise RuntimeError(
+                        "agent socket concurrent winner exited nonzero")
+                if os.path.lexists(race_endpoint):
+                    raise RuntimeError(
+                        "agent socket concurrent winner left endpoint")
+            finally:
+                race_client.close()
+        finally:
+            for process in race_procs:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
+        insecure_parent = work / "world_writable_parent"
+        insecure_parent.mkdir()
+        os.chmod(insecure_parent, 0o777)
+        try:
+            insecure_endpoint = insecure_parent / "agent.sock"
+            _agent_socket_startup_failure(
+                insecure_endpoint, failure_environment)
+            if not insecure_parent.is_dir() \
+                    or stat.S_IMODE(
+                        insecure_parent.stat().st_mode) != 0o777 \
+                    or os.path.lexists(insecure_endpoint):
+                raise RuntimeError(
+                    "agent socket insecure parent left an endpoint")
+        finally:
+            os.chmod(insecure_parent, 0o700)
+        regular_endpoint = work / "regular-endpoint.sock"
+        regular_bytes = b"agent regular endpoint sentinel\n"
+        regular_endpoint.write_bytes(regular_bytes)
+        _agent_socket_startup_failure(
+            regular_endpoint, failure_environment)
+        if not regular_endpoint.is_file() \
+                or regular_endpoint.is_socket() \
+                or regular_endpoint.read_bytes() != regular_bytes:
+            raise RuntimeError(
+                "agent socket startup altered regular endpoint file")
+        symlink_target = work / "symlink-target.txt"
+        symlink_bytes = b"agent symlink target sentinel\n"
+        symlink_target.write_bytes(symlink_bytes)
+        symlink_endpoint = work / "symlink-endpoint.sock"
+        os.symlink(str(symlink_target), str(symlink_endpoint))
+        _agent_socket_startup_failure(
+            symlink_endpoint, failure_environment)
+        if not os.path.islink(symlink_endpoint) \
+                or os.readlink(symlink_endpoint) != str(symlink_target) \
+                or symlink_target.read_bytes() != symlink_bytes:
+            raise RuntimeError(
+                "agent socket startup altered symlink endpoint")
+    return True
+
 def main():
     if not BIN.is_file():
         print("DEBUG_CHECK: missing binary", file=sys.stderr)
@@ -1362,9 +2747,14 @@ def main():
         agent_channel_action_leg()
         agent_channel_edges_leg()
         agent_boot_tests_capability_leg()
+        socket_result = agent_socket_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
+    if socket_result == "skip":
+        socket_note = "unix-socket channel skipped (non-POSIX)"
+    else:
+        socket_note = "unix-socket channel"
     print(f"DEBUG_CHECK: PASS crash trace ({frames} frames, registers, "
           f"symbols, recipe) + variable trace ({samples} increasing samples) "
           f"+ on-demand backtrace + allocator accounting (live {live}/"
@@ -1372,7 +2762,8 @@ def main():
           f"macro (message, error slot, fatal abort) + frame watchdog "
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
           f"module levels, trace sub-levels, JSON, runtime diagnostics, "
-          f"agent protocol, stdio channel/actions/edges/boot-tests)")
+          f"agent protocol, stdio channel/actions/edges/boot-tests, "
+          f"{socket_note})")
     return 0
 
 if __name__ == "__main__":

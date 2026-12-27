@@ -1094,7 +1094,8 @@ if(WIN32)
     target_link_options(${PROJECT_NAME} PRIVATE -static
         -Wl,--export-all-symbols
         -Wl,--out-implib=${CMAKE_BINARY_DIR}/libgX_build.dll.a)
-    target_link_libraries(${PROJECT_NAME} Threads::Threads opengl32 gdi32 winmm)
+    #ai: GX-I338 — Windows named-pipe owner-only DACL needs advapi32.
+    target_link_libraries(${PROJECT_NAME} Threads::Threads opengl32 gdi32 winmm advapi32)
 elseif(APPLE)
     target_link_libraries(${PROJECT_NAME} Threads::Threads
         "-framework Cocoa" "-framework IOKit" "-framework CoreVideo"
