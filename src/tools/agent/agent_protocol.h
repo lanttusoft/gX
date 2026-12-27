@@ -28,6 +28,8 @@
 
 #include "../../common/types.h"
 
+#ifndef GX_LEAN_RELEASE
+
 #define GX_AGENT_PROTOCOL_SCHEMA 1
 //[ai: idea=GX-I338] returned when a command needs loaded runtime state.
 #define GX_AGENT_DEFER 2
@@ -55,10 +57,13 @@ gX_I32 gX_Agent_SetCapability(const gX_I8 *name);
 //   before unload.
 gX_I32 gX_Agent_ChannelStart(gX_I0);
 gX_I0 gX_Agent_ChannelUpdate(gX_I0);
-gX_I0 gX_Agent_ChannelStop(gX_I0);
+//[ai: idea=GX-I338] returns nonzero when a channel stdout write failed.
+gX_I32 gX_Agent_ChannelStop(gX_I0);
 
 #ifdef __cplusplus
 }
 #endif
+
+#endif //GX_LEAN_RELEASE
 
 #endif //GX_AGENT_PROTOCOL_H

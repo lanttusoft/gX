@@ -1087,12 +1087,17 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
         }
         if (logTypePrint >= gX_LOG_NOTICE && logTypePrint < gX_LOG_NONE) {
             gX_Msg_Output_Push_Type(formattedMsg, logTypePrint);
-            if (gX_LogState.historyCount < MAX_HISTORY) {
-                snprintf((char *)gX_LogState.history[gX_LogState.historyCount],
-                    256, "%.*s", 255, (const char *)formattedMsg);
-                gX_LogState.history[gX_LogState.historyCount][255] = '\0';
+            gX_U32 historyIndex = gX_LogState.historyCount;
+            if (historyIndex < MAX_HISTORY) {
                 gX_LogState.historyCount++;
+            } else {
+                memmove(gX_LogState.history[0], gX_LogState.history[1],
+                    sizeof(gX_LogState.history[0]) * (MAX_HISTORY - 1));
+                historyIndex = MAX_HISTORY - 1;
             }
+            snprintf((char *)gX_LogState.history[historyIndex],
+                256, "%.*s", 255, (const char *)formattedMsg);
+            gX_LogState.history[historyIndex][255] = '\0';
         }
         if (logTypePrint == gX_LOG_ERROR) {
 #ifndef GX_LEAN_RELEASE

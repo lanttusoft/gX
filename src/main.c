@@ -71,6 +71,13 @@ static gX_I0 gX_Main_AgentFreePaths(gX_I0)
         arguments.agentOutputPath = NULL;
     }
 }
+
+static gX_I0 gX_Main_AgentApplyCapability(gX_I0)
+{
+    if (arguments.hasAgentCapability)
+        gX_Agent_SetCapability((const gX_I8 *)(
+            arguments.agentCapabilityAuthor ? "author" : "observe"));
+}
 #endif
 
 //ai: make the executable relocatable when launched outside the repository root.
@@ -168,9 +175,7 @@ int main(int argc, char **argv) {
 #endif
 
 #ifndef GX_LEAN_RELEASE
-    if (arguments.hasAgentCapability)
-        gX_Agent_SetCapability((const gX_I8 *)(
-            arguments.agentCapabilityAuthor ? "author" : "observe"));
+    gX_Main_AgentApplyCapability();
     gX_I1 agentPending = 0;
     if (arguments.hasAgentQuery || arguments.hasAgentFile)
     {
@@ -275,7 +280,14 @@ int main(int argc, char **argv) {
 
 #ifndef GX_LEAN_RELEASE
     if (arguments.hasAgentStdio)
-        gX_Log_SetConsoleStream(stderr);
+    {
+        FILE *console = stderr;
+        gX_Log_SetConsoleStream(console);
+#if !defined(_WIN32)
+        signal(SIGPIPE, SIG_IGN);
+#endif
+    }
+    gX_Main_AgentApplyCapability();
 #endif
 
     errors = gX_Load();
@@ -323,10 +335,6 @@ int main(int argc, char **argv) {
 
     errors = gX_Loop();
 
-#ifndef GX_LEAN_RELEASE
-    if (arguments.hasAgentStdio) gX_Agent_ChannelStop();
-#endif
-
     //opencode: module harness — a shell script's Quit() code (or any failed
     //   assert) drives the process exit code so gate scripts read pass/fail
     //   from the return.
@@ -341,14 +349,18 @@ int main(int argc, char **argv) {
 
 error:
     {
-#ifndef GX_LEAN_RELEASE
-        if (arguments.hasAgentStdio) gX_Agent_ChannelStop();
-        gX_Main_AgentFreePaths();
-#endif
         //opencode: keep the boot/loop failure code — the unload result only
         //   surfaces when nothing else failed (was: unload overwrote every
         //   boot error, so a failed load still exited 0).
         gX_I32 earlierErrors = errors;
+#ifndef GX_LEAN_RELEASE
+        if (arguments.hasAgentStdio)
+        {
+            if (gX_Agent_ChannelStop() != 0 && earlierErrors == 0)
+                earlierErrors = 1;
+        }
+        gX_Main_AgentFreePaths();
+#endif
         //ai: GX-I116 K2 — a boot that never started must not run full
         //   teardown or persist settings.
         gX_I32 unloadErrors = maindata.loadStarted ? gX_Unload() : 0;

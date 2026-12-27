@@ -202,3 +202,33 @@ gX_I0 gX_Scene_Draw_Overlay(gX_I0) {
     //ai: physics HUD joins the overlay so it draws over the renderer frame.
     if (scene.state.DRAW_PHYSICS) gX_ScenePhysics_Draw(&(scene.physicsScene));
 }
+
+gX_I1 gX_Scene_IsSupported(gX_I32 masterIndex) {
+    switch (masterIndex) {
+        case gX_SCENE_TITLE:
+        case gX_SCENE_BATTLE:
+        case gX_SCENE_PHYSICS:
+        case gX_SCENE_SYNTHVIS:
+        case gX_SCENE_MODULE:
+        case gX_SCENE_RENDERER_ANALOG:
+        case gX_SCENE_RENDERER_BACKGROUND:
+        case gX_SCENE_RENDERER_CLOCK:
+        case gX_SCENE_RENDERER_DEMOSCRIPT:
+        case gX_SCENE_RENDERER_FRACTAL:
+        case gX_SCENE_RENDERER_GENERATE:
+        case gX_SCENE_RENDERER_GFX:
+        case gX_SCENE_RENDERER_GLOBE:
+        case gX_SCENE_RENDERER_LED:
+        case gX_SCENE_RENDERER_PP:
+        case gX_SCENE_RENDERER_RAYMARCH:
+        case gX_SCENE_RENDERER_SKY:
+        case gX_SCENE_RENDERER_TELETEXT:
+        case gX_SCENE_RENDERER_TEXTWRITER:
+        case gX_SCENE_RENDERER_STAGE:
+        case gX_SCENE_RENDERER_WATER:
+        case gX_SCENE_RENDERER_WIREFRAME:
+            return true;
+        default:
+            return false;
+    }
+}

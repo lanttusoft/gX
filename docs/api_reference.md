@@ -92,7 +92,8 @@ this source beta.
   id, bounded counters/summary and opt-in error report (see
   `docs/debugging.md`); legacy wrappers remain source-less and unchanged.
   Dev-only `gX_Log_SetEventTap`/`gX_Log_SetConsoleStream` support the live
-  agent channel event stream and stderr console routing (GX-I338).
+  agent channel event stream and stderr console routing (GX-I338). The legacy
+  bounded history is rolling (newest records retained).
 - `gX_Log_LevelParse(text)` — shared named/numeric log threshold parser used
   by CLI options and log sink environment settings
 - `gX_Path_Basename` / `gX_Path_Extension` / `gX_Path_WithinRoot` /
@@ -897,7 +898,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 
 ## scene
 
-- `gX_Scene_Load/Unload/Update/Draw` — dispatcher
+- `gX_Scene_Load/Unload/Update/Draw` — dispatcher; `gX_Scene_IsSupported`
+  reports whether `masterIndex` has a dispatcher response (used by agent
+  `scene.switch` validation)
 - `gX_SceneTitle_*` — title demo (gradient + gX text)
   classification and the 32×48 teletext page builder
 - `gX_SceneBattle_*` — native tactical battle arena + HUD; bounded grid,
@@ -1077,7 +1080,11 @@ the not-in-slice list live in `docs/scripting.md`.
   responses/events, channel subscriptions and typed channel-only author actions
   (`scene.switch`, `settings.set`; `--agent-file`, `--agent-out`,
   `--agent-stdio`, `--agent-capability`; `GX_AGENT_DEFER` marks runtime
-  deferral); see [`agent_protocol.md`](agent_protocol.md). Compiled out of
+  deferral). Request validation rejects raw/escaped NULs and explicit null
+  arguments, effective `capabilities` report transport-aware
+  `read_only`/`writable`, `ChannelStop` returns `1` after a failed stdout write,
+  and agent modes never auto-save Settings on unload; see
+  [`agent_protocol.md`](agent_protocol.md). Compiled out of
   `GX_LEAN_RELEASE`.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
   `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and

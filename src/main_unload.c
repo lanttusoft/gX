@@ -91,7 +91,15 @@ gX_I32 gX_Unload(gX_I0) {
     gX_Module_PreUnload();
     gX_Module_Unload();
     
-    if (maindata.loadCommitted) //opencode: gX — persist settings on exit
+    gX_I1 persistSettings = 1;
+#ifndef GX_LEAN_RELEASE
+    //[ai: idea=GX-I338] agent query/file/channel runs never auto-persist
+    //   transient UI/settings changes on unload.
+    if (arguments.hasAgentQuery || arguments.hasAgentFile
+        || arguments.hasAgentStdio)
+        persistSettings = 0;
+#endif
+    if (maindata.loadCommitted && persistSettings)
         GX_UNLOAD_NOTE(gX_Settings_Save());
     GX_UNLOAD_NOTE(gX_Audio_Unload());
     

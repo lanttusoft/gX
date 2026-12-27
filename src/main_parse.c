@@ -1081,7 +1081,15 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
             "PARSE: --agent-capability requires an agent mode\n");
         errors = 1;
     }
+    if ((arguments.hasAgentQuery || arguments.hasAgentFile
+            || arguments.hasAgentStdio) && arguments.hasColorCode) {
+        fprintf(stderr,
+            "PARSE: agent mode cannot be combined with color-code presentation\n");
+        errors = 1;
+    }
     if (errors) goto parse_ret;
+    if (arguments.hasAgentStdio)
+        gX_Log_SetConsoleStream(stderr);
 #endif
 
     //opencode: v0.3.8 — aesthetic presets: --theme <path> wins, GX_THEME env

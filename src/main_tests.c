@@ -13940,6 +13940,30 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
     return errors;
 }
 
+static gX_I32 gX_Tests_AgentBatchError(const gX_I8 *fileBuf,
+    const gX_I8 *outBuf, const char *content, const char *expectedCode)
+{
+    remove((const char *)fileBuf);
+    remove((const char *)outBuf);
+    FILE *f = fopen((const char *)fileBuf, "wb");
+    if (!f) return 1;
+    fputs(content, f);
+    fclose(f);
+    gX_I32 rc = gX_Agent_RunEarly(NULL, fileBuf, outBuf);
+    struct json_object *doc = json_object_from_file((const char *)outBuf);
+    struct json_object *err = doc
+        ? json_object_object_get(doc, "error") : NULL;
+    const char *code = err
+        ? json_object_get_string(json_object_object_get(err, "code")) : NULL;
+    int good = rc == 1 && doc && code
+        && strcmp(code, expectedCode) == 0
+        && !json_object_get_boolean(json_object_object_get(doc, "ok"));
+    if (doc) json_object_put(doc);
+    remove((const char *)fileBuf);
+    remove((const char *)outBuf);
+    return good ? 0 : 1;
+}
+
 static gX_I32 gX_Tests_AgentProtocol(void)
 {
     gX_I32 errors = 0;
@@ -14064,6 +14088,87 @@ static gX_I32 gX_Tests_AgentProtocol(void)
         errors++;
     if (doc) json_object_put(doc);
     remove((const char *)outBuf);
+
+    errors += gX_Tests_AgentBatchError(fileBuf, outBuf,
+        "{\"schema\":1,\"commands\":[{\"command\":\"hello\","
+        "\"args\":null}]}", "invalid_schema");
+    errors += gX_Tests_AgentBatchError(fileBuf, outBuf,
+        "{\"schema\":null,\"commands\":[{\"command\":\"hello\"}]}",
+        "invalid_schema");
+    errors += gX_Tests_AgentBatchError(fileBuf, outBuf,
+        "{\"schema\":1,\"commands\":[{\"command\":"
+        "\"hello\\u0000x\"}]}", "invalid_json");
+
+    {
+        gX_U32 savedCount = gX_LogState.historyCount;
+        gX_I8 savedHistory[MAX_HISTORY][256];
+        memcpy(savedHistory, gX_LogState.history, sizeof(savedHistory));
+        for (gX_I32 i = 1; i <= 20; i++)
+            gX_TraceLog(gX_LOG_WARNING, "AGENT_HISTORY_%03d", i);
+        gX_I1 historyCaptured = 0;
+        {
+            gX_U32 count = gX_LogState.historyCount;
+            if (count > MAX_HISTORY) count = MAX_HISTORY;
+            if (count > 0 && strstr((const char *)
+                    gX_LogState.history[count - 1],
+                    "AGENT_HISTORY_020") != NULL)
+                historyCaptured = 1;
+        }
+        if (gX_Agent_RunRuntime((const gX_I8 *)"logs.recent", NULL,
+                (const gX_I8 *)outBuf) != 0)
+            errors++;
+        doc = json_object_from_file((const char *)outBuf);
+        struct json_object *result = doc
+            ? json_object_object_get(doc, "result") : NULL;
+        struct json_object *lines = result
+            ? json_object_object_get(result, "lines") : NULL;
+        if (historyCaptured) {
+            if (!lines || json_object_array_length(lines) != MAX_HISTORY
+                || json_object_get_int(json_object_object_get(result, "count"))
+                    != (gX_I32)MAX_HISTORY) {
+                errors++;
+            } else {
+                const char *oldest = json_object_get_string(
+                    json_object_array_get_idx(lines, 0));
+                const char *newest = json_object_get_string(
+                    json_object_array_get_idx(lines, MAX_HISTORY - 1));
+                char expectedOldest[32];
+                snprintf(expectedOldest, sizeof(expectedOldest),
+                    "AGENT_HISTORY_%03d", 20 - MAX_HISTORY + 1);
+                if (!oldest || !newest
+                    || strstr(oldest, expectedOldest) == NULL
+                    || strstr(newest, "AGENT_HISTORY_020") == NULL)
+                    errors++;
+            }
+        } else if (!result || !lines) {
+            errors++;
+        }
+        if (doc) json_object_put(doc);
+        remove((const char *)outBuf);
+        gX_LogState.historyCount = savedCount;
+        memcpy(gX_LogState.history, savedHistory, sizeof(savedHistory));
+    }
+
+    {
+        static const char *volumeKeys[] = {
+            "musicVolume", "sfxVolume", "synthVolume"
+        };
+        for (size_t k = 0; k < sizeof(volumeKeys) / sizeof(volumeKeys[0]);
+             k++) {
+            gX_I1 found = 0;
+            for (gX_U32 i = 0; i < gX_Settings_FieldCount(); i++) {
+                const gX_Settings_FieldInfo *field = gX_Settings_FieldAt(i);
+                if (field
+                    && strcmp((const char *)field->key,
+                        volumeKeys[k]) == 0) {
+                    found = 1;
+                    if (field->minimum != 0.0f || field->maximum != 1.0f)
+                        errors++;
+                }
+            }
+            if (!found) errors++;
+        }
+    }
 
     if (gX_Agent_SetCapability((const gX_I8 *)"bogus") == 0)
         errors++;

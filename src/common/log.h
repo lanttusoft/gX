@@ -168,6 +168,7 @@ gX_I0 gX_Log_ScopeBegin(const gX_I8 *section, const gX_I8 *event,
 gX_I0 gX_Log_ScopeEnd(gX_I0);
 //[ai: idea=GX-I338] dev-only runtime channel hooks: route console logs to a
 //   separate stream and tap emitted records for structured event subscribers.
+#ifndef GX_LEAN_RELEASE
 typedef gX_I0 (*gX_Log_EventTapFn)(gX_I32 module, gX_I32 logType,
     const gX_I8 *levelName, const gX_I8 *section, const gX_I8 *event,
     const gX_I8 *fields, const gX_I8 *message, const gX_I8 *sourceFile,
@@ -175,6 +176,7 @@ typedef gX_I0 (*gX_Log_EventTapFn)(gX_I32 module, gX_I32 logType,
     gX_I1 truncated);
 gX_I0 gX_Log_SetEventTap(gX_Log_EventTapFn tap);
 gX_I0 gX_Log_SetConsoleStream(FILE *stream);
+#endif
 //[ai: idea=GX-I336] emit one structured event with call-site source and
 //   bounded section/event/fields context; plain output text is unchanged.
 #define GX_LOG_EVENT(module_, level_, section_, event_, fields_, ...) \

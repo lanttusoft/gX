@@ -70,6 +70,8 @@ gX_I32 gX_Scene_Unload(gX_I0);
 gX_I0  gX_Scene_Update(gX_I0);
 gX_I0  gX_Scene_Draw(gX_I0);
 gX_I0  gX_Scene_Draw_Overlay(gX_I0);
+//[ai: idea=GX-I338] whether the scene dispatcher answers this masterIndex.
+gX_I1  gX_Scene_IsSupported(gX_I32 masterIndex);
 
 #ifdef __cplusplus
 }

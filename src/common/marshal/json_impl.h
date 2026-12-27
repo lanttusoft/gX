@@ -78,6 +78,10 @@ int32_t json_object_get_int(const struct json_object *obj);
 int64_t json_object_get_int64(const struct json_object *obj);
 double json_object_get_double(const struct json_object *obj);
 const char *json_object_get_string(struct json_object *obj);
+//[ai: idea=GX-I338] explicit-key presence and byte length checks for strict
+//   runtime request validation (explicit JSON null and embedded NULs).
+int json_object_object_has_key(const struct json_object *obj, const char *key);
+int json_object_get_string_length(const struct json_object *obj);
 
 size_t json_object_array_length(const struct json_object *obj);
 struct json_object *json_object_array_get_idx(const struct json_object *obj, size_t idx);

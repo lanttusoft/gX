@@ -151,6 +151,41 @@ def main():
                 and len(scenes_docs[0].get("result", [])) >= 10,
                 "agent-query scenes response malformed")
 
+            caps_out = work / "capabilities.jsonl"
+            caps_run = run(["--logLevel", "none", "--agent-query",
+                "capabilities", "--agent-capability", "author",
+                "--agent-out", str(caps_out)])
+            require(caps_run.returncode == 0,
+                f"agent-query capabilities exited {caps_run.returncode}")
+            caps_docs = [json.loads(line) for line in
+                         caps_out.read_text(encoding="utf-8").splitlines()]
+            caps_result = caps_docs[0].get("result", {}) if caps_docs else {}
+            caps_limits = caps_result.get("limits", {})
+            require(caps_docs and caps_docs[0].get("ok") is True
+                and caps_result.get("read_only") is True
+                and caps_result.get("writable") is False
+                and caps_result.get("transport") == "cli-query"
+                and caps_limits.get("max_line_bytes") == 8192
+                and caps_limits.get("max_requests_per_frame") == 8,
+                "agent capability metadata did not reflect query transport")
+
+            commands_out = work / "commands.jsonl"
+            commands_run = run(["--logLevel", "none", "--agent-query",
+                "commands", "--agent-out", str(commands_out)])
+            require(commands_run.returncode == 0,
+                f"agent-query commands exited {commands_run.returncode}")
+            command_docs = [json.loads(line) for line in
+                            commands_out.read_text(encoding="utf-8").splitlines()]
+            commands = command_docs[0].get("result", []) \
+                if command_docs else []
+            by_name = {entry.get("name"): entry for entry in commands}
+            require(by_name.get("scene.switch", {}).get("channelOnly") is True
+                and by_name.get("scene.switch", {}).get("readOnly") is False
+                and by_name.get("scene.switch", {}).get("requiredCapability")
+                    == "author"
+                and by_name.get("hello", {}).get("readOnly") is True,
+                "agent command descriptors malformed")
+
             bad_out = work / "bad.jsonl"
             bad_run = run(["--logLevel", "none", "--agent-query", "bogus",
                 "--agent-out", str(bad_out)])
@@ -215,6 +250,13 @@ def main():
         missing_mode = run(["--agent-capability", "author"])
         require(missing_mode.returncode != 0,
             "agent capability without mode exited 0")
+        color_conflict = run(["--agent-query", "hello",
+            "--color-code", "test"])
+        require(color_conflict.returncode != 0,
+            "agent query with color-code presentation exited 0")
+        require("color-code" in audit.strip_ansi(
+            color_conflict.stdout or ""),
+            "agent/color-code conflict message unclear")
 
         page = audit.ROOT / "docs" / "getting_started.md"
         require(page.is_file(), "docs/getting_started.md is missing")
@@ -227,7 +269,7 @@ def main():
     print("CLI_CONTRACT: PASS help exits 0, unknown/missing "
         "options fail closed, named warning log level filters "
         "lower levels, first-run rule documented, offline agent "
-        "queries/command files structured")
+        "queries/command files structured; transport/capability metadata and color-code conflict checked")
     return 0
 
 

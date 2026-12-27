@@ -472,6 +472,19 @@ const char *json_object_get_string(struct json_object *obj) {
     return json_object_to_json_string(obj);
 }
 
+int json_object_get_string_length(const struct json_object *obj) {
+    if (!obj || obj->o_type != json_type_string) return 0;
+    return obj->o.c_string.len;
+}
+
+int json_object_object_has_key(const struct json_object *obj, const char *key) {
+    if (!obj || obj->o_type != json_type_object || !key) return 0;
+    for (size_t i = 0; i < obj->o.c_object.size; i++) {
+        if (strcmp(obj->o.c_object.entries[i].key, key) == 0) return 1;
+    }
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Parsing
 // ---------------------------------------------------------------------------
