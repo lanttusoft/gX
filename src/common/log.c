@@ -75,6 +75,10 @@ typedef struct gX_LogContext {
 static FILE *gX_LogFile;
 static gX_I1 gX_LogFileBuffered;
 static gX_I1 gX_LogConsoleOn = 1;
+#ifndef GX_LEAN_RELEASE
+static FILE *gX_LogConsoleStream;
+static gX_Log_EventTapFn gX_LogEventTap;
+#endif
 static gX_I8 gX_LogFilePath[512];
 static gX_U64 gX_LogFileBytes;
 static gX_U64 gX_LogFileMaxBytes;
@@ -243,6 +247,23 @@ gX_I0 gX_Log_ScopeEnd(gX_I0) {
 
 gX_I0 gX_Log_SetFrame(gX_U64 frame) {
     gX_LogFrame = frame;
+}
+
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Log_SetEventTap(gX_Log_EventTapFn tap) {
+    gX_LogEventTap = tap;
+}
+
+gX_I0 gX_Log_SetConsoleStream(FILE *stream) {
+    gX_LogConsoleStream = stream;
+}
+#endif
+
+static FILE *gX_Log_ConsoleOut(gX_I0) {
+#ifndef GX_LEAN_RELEASE
+    if (gX_LogConsoleStream) return gX_LogConsoleStream;
+#endif
+    return stdout;
 }
 
 gX_I0 gX_Log_GetStats(gX_LogStats *out) {
@@ -804,9 +825,10 @@ gX_I0 gX_Log_PrintSummary(gX_I0) {
         fflush(gX_LogFile);
     }
     if (gX_LogConsoleOn) {
-        fputs((const char *)line, stdout);
-        fputs("\n", stdout);
-        fflush(stdout);
+        FILE *console = gX_Log_ConsoleOut();
+        fputs((const char *)line, console);
+        fputs("\n", console);
+        fflush(console);
     }
 }
 
@@ -1049,9 +1071,10 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
                 gX_Log_FlushWarning(logTypePrint);
             }
             if (gX_LogConsoleOn && consoleAllowed) {
-                fputs((const char *)output, stdout);
-                if (jsonMode) fputs("\n", stdout);
-                fflush(stdout);
+                FILE *console = gX_Log_ConsoleOut();
+                fputs((const char *)output, console);
+                if (jsonMode) fputs("\n", console);
+                fflush(console);
             }
         }
         if (logTypePrint == gX_LOG_WARNING && gX_LogState.warningPlaysound
@@ -1090,6 +1113,21 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
 #endif
             gX_Log_ErrorWriteReport();
         }
+#ifndef GX_LEAN_RELEASE
+        if (gX_LogEventTap)
+        {
+            gX_LogEventTap(module, logTypePrint,
+                gX_Log_LevelName(logTypePrint),
+                context ? (const gX_I8 *)context->section
+                    : (const gX_I8 *)"",
+                context ? (const gX_I8 *)context->event
+                    : (const gX_I8 *)"",
+                context ? (const gX_I8 *)context->fields
+                    : (const gX_I8 *)"",
+                formattedMsg, siteFile, siteLine, siteFunction,
+                eventSeq, gX_LogFrame, anyTruncated);
+        }
+#endif
         if (logTypePrint == gX_LOG_FATAL) exit(EXIT_FAILURE);
     }
 }

@@ -91,6 +91,8 @@ int json_object_object_add(struct json_object *obj, const char *key, struct json
 int json_object_put(struct json_object *obj);
 
 struct json_object *json_object_from_file(const char *filename);
+//[ai: idea=GX-I338] parse one in-memory JSON document (runtime channel lines).
+struct json_object *json_object_from_string(const char *text);
 int json_object_to_file_ext(const char *filename, struct json_object *obj, int flags);
 const char *json_object_to_json_string(struct json_object *obj);
 const char *json_object_to_json_string_ext(struct json_object *obj, int flags);

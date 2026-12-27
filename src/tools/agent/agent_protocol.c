@@ -32,6 +32,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <io.h>
+#else
+#include <errno.h>
+#include <poll.h>
+#include <unistd.h>
+#endif
+
 #include "gx_build_info.h"
 #include "../../common/data.h"
 #include "../../common/enum.h"
@@ -92,6 +101,12 @@ static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
       (const gX_I8 *)"Recent bounded log history lines", 1 },
     { (const gX_I8 *)"error.last",
       (const gX_I8 *)"Last structured error slot", 1 },
+    { (const gX_I8 *)"subscribe",
+      (const gX_I8 *)"Enable structured log event stream (channel only)", 1 },
+    { (const gX_I8 *)"unsubscribe",
+      (const gX_I8 *)"Disable structured log event stream (channel only)", 1 },
+    { (const gX_I8 *)"shutdown",
+      (const gX_I8 *)"Request clean channel exit (channel only)", 1 },
 };
 
 static const gX_AgentCommandSpec *gX_Agent_FindCommand(const gX_I8 *name)
@@ -154,6 +169,7 @@ static struct json_object *gX_Agent_MakeResponse(const gX_I8 *id,
     }
     json_object_object_add(response, "schema",
         json_object_new_int(GX_AGENT_PROTOCOL_SCHEMA));
+    gX_Agent_AddString(response, "type", (const gX_I8 *)"response");
     gX_Agent_AddString(response, "id", id);
     gX_Agent_AddString(response, "command", command);
     if (errorCode) {
@@ -262,7 +278,10 @@ static struct json_object *gX_Agent_ResultCapabilities(void)
         json_object_new_string("cli-query"));
     json_object_array_add(transports,
         json_object_new_string("cli-command-file"));
+    json_object_array_add(transports,
+        json_object_new_string("stdio-jsonl"));
     json_object_object_add(result, "transports", transports);
+    json_object_object_add(result, "events", json_object_new_boolean(1));
     struct json_object *commands = json_object_new_array();
     size_t count = sizeof(gX_Agent_CommandSpecs)
         / sizeof(gX_Agent_CommandSpecs[0]);
@@ -560,6 +579,15 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             (const char *)item->command);
         return NULL;
     }
+    if (strcmp((const char *)item->command, "subscribe") == 0
+        || strcmp((const char *)item->command, "unsubscribe") == 0
+        || strcmp((const char *)item->command, "shutdown") == 0) {
+        *errorCode = (const gX_I8 *)"channel_required";
+        snprintf((char *)errorMessage, errorMessageSize,
+            "command '%s' requires --agent-stdio channel",
+            (const char *)item->command);
+        return NULL;
+    }
     if (strcmp((const char *)item->command, "hello") == 0)
         return gX_Agent_ResultHello();
     if (strcmp((const char *)item->command, "capabilities") == 0)
@@ -786,6 +814,436 @@ gX_I32 gX_Agent_RunRuntime(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath)
 {
     return gX_Agent_ExecuteQuery(query, filePath, outputPath, 1);
+}
+
+#define GX_AGENT_CHANNEL_LINES_PER_UPDATE 8
+
+typedef struct gX_AgentChannel {
+    gX_I1 active;
+    gX_I1 subscribed;
+    gX_I32 minLevel;
+    gX_I1 exitRequested;
+    gX_I1 eof;
+    gX_I1 writeFailed;
+    gX_I1 discarding;
+    gX_U64 requestSeq;
+    gX_I8 *input;
+    size_t inputLength;
+    size_t inputCapacity;
+} gX_AgentChannel;
+
+static gX_AgentChannel gX_AgentChannelState;
+
+static gX_I0 gX_Agent_ChannelEmit(struct json_object *object);
+
+static const gX_I8 *gX_Agent_LevelName(gX_I32 level)
+{
+    static const struct {
+        gX_I32 value;
+        const gX_I8 *name;
+    } names[] = {
+        { gX_LOG_ALL, (const gX_I8 *)"ALL" },
+        { gX_LOG_TRACE5, (const gX_I8 *)"TRACE5" },
+        { gX_LOG_TRACE4, (const gX_I8 *)"TRACE4" },
+        { gX_LOG_TRACE3, (const gX_I8 *)"TRACE3" },
+        { gX_LOG_TRACE2, (const gX_I8 *)"TRACE2" },
+        { gX_LOG_TRACE, (const gX_I8 *)"TRACE" },
+        { gX_LOG_DEBUG, (const gX_I8 *)"DEBUG" },
+        { gX_LOG_INFO, (const gX_I8 *)"INFO" },
+        { gX_LOG_NOTICE, (const gX_I8 *)"NOTICE" },
+        { gX_LOG_WARNING, (const gX_I8 *)"WARNING" },
+        { gX_LOG_ERROR, (const gX_I8 *)"ERROR" },
+        { gX_LOG_ALERT, (const gX_I8 *)"ALERT" },
+        { gX_LOG_FATAL, (const gX_I8 *)"FATAL" },
+        { gX_LOG_NONE, (const gX_I8 *)"NONE" },
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (names[i].value == level) return names[i].name;
+    }
+    return (const gX_I8 *)"INFO";
+}
+
+static gX_I0 gX_Agent_ChannelEmit(struct json_object *object)
+{
+    gX_AgentChannel *channel = &gX_AgentChannelState;
+    if (!object) return;
+    if (channel->writeFailed) {
+        json_object_put(object);
+        return;
+    }
+    const char *text = json_object_to_json_string_ext(object,
+        JSON_C_TO_STRING_PLAIN);
+    if (!text || fputs(text, stdout) == EOF || fputc('\n', stdout) == EOF
+        || fflush(stdout) != 0) {
+        channel->writeFailed = 1;
+        maindata.loop = false;
+    }
+    json_object_put(object);
+}
+
+static gX_I0 gX_Agent_ChannelLogTap(gX_I32 module, gX_I32 logType,
+    const gX_I8 *levelName, const gX_I8 *section, const gX_I8 *event,
+    const gX_I8 *fields, const gX_I8 *message, const gX_I8 *sourceFile,
+    gX_I32 sourceLine, const gX_I8 *function, gX_U64 seq, gX_U64 frame,
+    gX_I1 truncated)
+{
+    gX_AgentChannel *channel = &gX_AgentChannelState;
+    if (!channel->active || !channel->subscribed) return;
+    gX_I32 severity = logType;
+    if (severity < gX_LOG_ALL || severity > gX_LOG_FATAL) {
+        if (levelName
+            && strcmp((const char *)levelName, "WARNING") == 0)
+            severity = gX_LOG_WARNING;
+        else if (levelName
+            && strcmp((const char *)levelName, "ERROR") == 0)
+            severity = gX_LOG_ERROR;
+        else
+            severity = gX_LOG_INFO;
+    }
+    if (severity < channel->minLevel) return;
+    struct json_object *root = json_object_new_object();
+    json_object_object_add(root, "schema",
+        json_object_new_int(GX_AGENT_PROTOCOL_SCHEMA));
+    gX_Agent_AddString(root, "type", (const gX_I8 *)"event");
+    struct json_object *entry = json_object_new_object();
+    json_object_object_add(entry, "seq",
+        json_object_new_int64((int64_t)seq));
+    json_object_object_add(entry, "frame",
+        json_object_new_int64((int64_t)frame));
+    gX_Agent_AddString(entry, "level",
+        levelName ? levelName : (const gX_I8 *)"INFO");
+    gX_Agent_AddString(entry, "module", gX_Log_GetModuleName(module));
+    gX_Agent_AddString(entry, "section", section);
+    gX_Agent_AddString(entry, "event", event);
+    gX_Agent_AddString(entry, "fields", fields);
+    gX_Agent_AddString(entry, "source",
+        sourceFile ? gX_Path_Basename(sourceFile) : (const gX_I8 *)"");
+    json_object_object_add(entry, "line", json_object_new_int(sourceLine));
+    gX_Agent_AddString(entry, "func", function);
+    json_object_object_add(entry, "truncated",
+        json_object_new_boolean(truncated ? 1 : 0));
+    gX_Agent_AddString(entry, "msg", message);
+    json_object_object_add(root, "event", entry);
+    gX_Agent_ChannelEmit(root);
+}
+
+static gX_I0 gX_Agent_ChannelReject(const gX_I8 *id, const gX_I8 *command,
+    const gX_I8 *code, const gX_I8 *message)
+{
+    gX_Agent_ChannelEmit(gX_Agent_MakeResponse(id, command, NULL, code,
+        message));
+}
+
+static gX_I0 gX_Agent_ChannelProcessLine(gX_AgentChannel *channel,
+    const gX_I8 *line, size_t length)
+{
+    while (length > 0 && (line[length - 1] == '\n'
+            || line[length - 1] == '\r'))
+        length--;
+    if (length == 0) return;
+    gX_I8 *copy = (gX_I8 *)malloc(length + 1);
+    if (!copy) {
+        gX_Agent_ChannelReject((const gX_I8 *)"input",
+            (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"internal_error",
+            (const gX_I8 *)"request allocation failed");
+        return;
+    }
+    memcpy(copy, line, length);
+    copy[length] = '\0';
+    channel->requestSeq++;
+    gX_I8 defaultId[64];
+    snprintf((char *)defaultId, sizeof(defaultId), "req-%llu",
+        (unsigned long long)channel->requestSeq);
+    struct json_object *root = json_object_from_string((const char *)copy);
+    free(copy);
+    if (!root) {
+        gX_Agent_ChannelReject(defaultId, (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_json",
+            (const gX_I8 *)"request line is not valid JSON");
+        return;
+    }
+    if (json_object_get_type(root) != json_type_object) {
+        gX_Agent_ChannelReject(defaultId, (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_schema",
+            (const gX_I8 *)"request root must be an object");
+        json_object_put(root);
+        return;
+    }
+    struct json_object *schema = NULL;
+    if (!json_object_object_get_ex(root, "schema", &schema)
+        || json_object_get_type(schema) != json_type_int
+        || json_object_get_int(schema) != GX_AGENT_PROTOCOL_SCHEMA) {
+        gX_Agent_ChannelReject(defaultId, (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_schema",
+            (const gX_I8 *)"unsupported schema; expected 1");
+        json_object_put(root);
+        return;
+    }
+    struct json_object *command = NULL;
+    if (!json_object_object_get_ex(root, "command", &command)
+        || json_object_get_type(command) != json_type_string
+        || json_object_get_string(command)[0] == '\0') {
+        gX_Agent_ChannelReject(defaultId, (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_schema",
+            (const gX_I8 *)"command must be a non-empty string");
+        json_object_put(root);
+        return;
+    }
+    gX_AgentItem item;
+    memset(&item, 0, sizeof(item));
+    if (!gX_Agent_CopyText(item.command, sizeof(item.command),
+            (const gX_I8 *)json_object_get_string(command))) {
+        gX_Agent_ChannelReject(defaultId, (const gX_I8 *)"agent.channel",
+            (const gX_I8 *)"invalid_schema",
+            (const gX_I8 *)"command name is too long");
+        json_object_put(root);
+        return;
+    }
+    struct json_object *id = NULL;
+    if (json_object_object_get_ex(root, "id", &id)) {
+        if (json_object_get_type(id) != json_type_string
+            || !gX_Agent_CopyText(item.id, sizeof(item.id),
+                (const gX_I8 *)json_object_get_string(id))) {
+            gX_Agent_ChannelReject(defaultId,
+                (const gX_I8 *)"agent.channel",
+                (const gX_I8 *)"invalid_schema",
+                (const gX_I8 *)"id must be a short string");
+            json_object_put(root);
+            return;
+        }
+    } else {
+        snprintf((char *)item.id, sizeof(item.id), "%s", defaultId);
+    }
+    struct json_object *args = NULL;
+    if (json_object_object_get_ex(root, "args", &args))
+        item.args = args;
+
+    if (strcmp((const char *)item.command, "subscribe") == 0) {
+        gX_I32 level = gX_LOG_NOTICE;
+        if (item.args) {
+            if (json_object_get_type(item.args) != json_type_object) {
+                gX_Agent_ChannelReject(item.id, item.command,
+                    (const gX_I8 *)"invalid_argument",
+                    (const gX_I8 *)"subscribe args must be an object");
+                json_object_put(root);
+                return;
+            }
+            struct json_object *levelValue = NULL;
+            if (json_object_object_get_ex(item.args, "level",
+                    &levelValue)) {
+                if (json_object_get_type(levelValue) != json_type_string) {
+                    gX_Agent_ChannelReject(item.id, item.command,
+                        (const gX_I8 *)"invalid_argument",
+                        (const gX_I8 *)"subscribe level must be a string");
+                    json_object_put(root);
+                    return;
+                }
+                level = gX_Log_LevelParse(
+                    (const gX_I8 *)json_object_get_string(levelValue));
+                if (level < gX_LOG_ALL || level > gX_LOG_NONE) {
+                    gX_Agent_ChannelReject(item.id, item.command,
+                        (const gX_I8 *)"invalid_argument",
+                        (const gX_I8 *)"subscribe level is not a known log level");
+                    json_object_put(root);
+                    return;
+                }
+            }
+        }
+        channel->subscribed = 1;
+        channel->minLevel = level;
+        struct json_object *result = json_object_new_object();
+        json_object_object_add(result, "subscribed",
+            json_object_new_boolean(1));
+        gX_Agent_AddString(result, "level", gX_Agent_LevelName(level));
+        json_object_object_add(result, "levelNumber",
+            json_object_new_int(level));
+        gX_Agent_ChannelEmit(gX_Agent_MakeResponse(item.id, item.command,
+            result, NULL, NULL));
+        json_object_put(root);
+        return;
+    }
+    if (strcmp((const char *)item.command, "unsubscribe") == 0) {
+        channel->subscribed = 0;
+        struct json_object *result = json_object_new_object();
+        json_object_object_add(result, "subscribed",
+            json_object_new_boolean(0));
+        gX_Agent_ChannelEmit(gX_Agent_MakeResponse(item.id, item.command,
+            result, NULL, NULL));
+        json_object_put(root);
+        return;
+    }
+    if (strcmp((const char *)item.command, "shutdown") == 0) {
+        struct json_object *result = json_object_new_object();
+        json_object_object_add(result, "shutdown",
+            json_object_new_boolean(1));
+        json_object_object_add(result, "frame",
+            json_object_new_int64((int64_t)maindata.frameCount));
+        gX_Agent_ChannelEmit(gX_Agent_MakeResponse(item.id, item.command,
+            result, NULL, NULL));
+        channel->exitRequested = 1;
+        maindata.loop = false;
+        json_object_put(root);
+        return;
+    }
+
+    const gX_I8 *errorCode = NULL;
+    gX_I8 errorMessage[192];
+    struct json_object *result = gX_Agent_Execute(&item, 1, &errorCode,
+        errorMessage, sizeof(errorMessage));
+    gX_Agent_ChannelEmit(gX_Agent_MakeResponse(item.id, item.command, result,
+        errorCode, errorCode ? errorMessage : NULL));
+    json_object_put(root);
+}
+
+static gX_I32 gX_Agent_ChannelReadRaw(gX_I8 *buffer, size_t capacity,
+    gX_I1 *eof)
+{
+    if (!buffer || capacity == 0) return 0;
+#if defined(_WIN32)
+    HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+    if (handle == INVALID_HANDLE_VALUE || handle == NULL) {
+        *eof = 1;
+        return 0;
+    }
+    DWORD available = 0;
+    if (!PeekNamedPipe(handle, NULL, 0, NULL, &available, NULL)) return 0;
+    if (available == 0) return 0;
+    size_t want = available < capacity ? available : capacity;
+    int count = _read(_fileno(stdin), buffer, (unsigned int)want);
+    if (count > 0) return count;
+    if (count == 0) *eof = 1;
+    return 0;
+#else
+    struct pollfd descriptor;
+    descriptor.fd = STDIN_FILENO;
+    descriptor.events = POLLIN;
+    descriptor.revents = 0;
+    int ready = poll(&descriptor, 1, 0);
+    if (ready < 0) {
+        if (errno != EINTR) *eof = 1;
+        return 0;
+    }
+    if (ready == 0) return 0;
+    if (!(descriptor.revents & (POLLIN | POLLHUP | POLLERR))) return 0;
+    ssize_t count = read(STDIN_FILENO, buffer, capacity);
+    if (count > 0) return (gX_I32)count;
+    if (count == 0) *eof = 1;
+    else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
+        *eof = 1;
+    return 0;
+#endif
+}
+
+static gX_I0 gX_Agent_ChannelProcessBuffered(gX_AgentChannel *channel)
+{
+    gX_I32 processed = 0;
+    while (processed < GX_AGENT_CHANNEL_LINES_PER_UPDATE
+        && !channel->exitRequested && !channel->writeFailed) {
+        gX_I8 *newline = NULL;
+        for (size_t i = 0; i < channel->inputLength; i++) {
+            if (channel->input[i] == '\n') {
+                newline = &channel->input[i];
+                break;
+            }
+        }
+        if (!newline) {
+            if (channel->discarding) {
+                channel->inputLength = 0;
+                break;
+            }
+            if (channel->eof && channel->inputLength > 0) {
+                gX_Agent_ChannelProcessLine(channel, channel->input,
+                    channel->inputLength);
+                channel->inputLength = 0;
+                processed++;
+                break;
+            }
+            if (channel->inputLength >= channel->inputCapacity - 1) {
+                channel->discarding = 1;
+                channel->inputLength = 0;
+                gX_Agent_ChannelReject((const gX_I8 *)"input",
+                    (const gX_I8 *)"agent.channel",
+                    (const gX_I8 *)"line_too_long",
+                    (const gX_I8 *)"request line exceeds limit");
+            }
+            break;
+        }
+        size_t lineLength = (size_t)(newline - channel->input);
+        if (channel->discarding) {
+            channel->discarding = 0;
+        } else {
+            gX_Agent_ChannelProcessLine(channel, channel->input, lineLength);
+            processed++;
+        }
+        size_t remaining = channel->inputLength - (lineLength + 1);
+        if (remaining > 0)
+            memmove(channel->input, newline + 1, remaining);
+        channel->inputLength = remaining;
+    }
+}
+
+gX_I32 gX_Agent_ChannelStart(gX_I0)
+{
+    gX_AgentChannel *channel = &gX_AgentChannelState;
+    memset(channel, 0, sizeof(*channel));
+    channel->inputCapacity = GX_AGENT_CHANNEL_MAX_LINE;
+    channel->input = (gX_I8 *)malloc(channel->inputCapacity);
+    if (!channel->input) return 1;
+    channel->active = 1;
+    channel->minLevel = gX_LOG_NOTICE;
+    gX_Log_SetEventTap(gX_Agent_ChannelLogTap);
+    struct json_object *ready = json_object_new_object();
+    json_object_object_add(ready, "schema",
+        json_object_new_int(GX_AGENT_PROTOCOL_SCHEMA));
+    gX_Agent_AddString(ready, "type", (const gX_I8 *)"ready");
+    json_object_object_add(ready, "result", gX_Agent_ResultHello());
+    json_object_object_add(ready, "subscribed", json_object_new_boolean(0));
+    json_object_object_add(ready, "events", json_object_new_boolean(1));
+    gX_Agent_ChannelEmit(ready);
+    if (channel->writeFailed) {
+        gX_Agent_ChannelStop();
+        return 1;
+    }
+    return 0;
+}
+
+gX_I0 gX_Agent_ChannelUpdate(gX_I0)
+{
+    gX_AgentChannel *channel = &gX_AgentChannelState;
+    if (!channel->active || channel->writeFailed) return;
+    gX_Agent_ChannelProcessBuffered(channel);
+    if (channel->exitRequested || channel->writeFailed) {
+        maindata.loop = false;
+        return;
+    }
+    if (!channel->eof) {
+        if (channel->inputLength < channel->inputCapacity - 1) {
+            gX_I1 eof = 0;
+            gX_I32 got = gX_Agent_ChannelReadRaw(
+                channel->input + channel->inputLength,
+                channel->inputCapacity - 1 - channel->inputLength, &eof);
+            if (got > 0) channel->inputLength += (size_t)got;
+            if (eof) channel->eof = 1;
+        }
+        if (channel->inputLength > 0) gX_Agent_ChannelProcessBuffered(channel);
+    }
+    if (channel->exitRequested || channel->writeFailed) {
+        maindata.loop = false;
+        return;
+    }
+    if (channel->eof && channel->inputLength == 0) {
+        channel->discarding = 0;
+        maindata.loop = false;
+    }
+}
+
+gX_I0 gX_Agent_ChannelStop(gX_I0)
+{
+    gX_AgentChannel *channel = &gX_AgentChannelState;
+    gX_Log_SetEventTap(NULL);
+    free(channel->input);
+    memset(channel, 0, sizeof(*channel));
 }
 
 #endif //GX_LEAN_RELEASE

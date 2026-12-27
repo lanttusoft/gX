@@ -270,10 +270,20 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+#ifndef GX_LEAN_RELEASE
+    if (arguments.hasAgentStdio)
+        gX_Log_SetConsoleStream(stderr);
+#endif
+
     errors = gX_Load();
     if (errors > 0) goto error;
 
 #ifndef GX_LEAN_RELEASE
+    if (arguments.hasAgentStdio && gX_Agent_ChannelStart() != 0)
+    {
+        errors = 1;
+        goto error;
+    }
     if (agentPending)
     {
         errors = gX_Agent_RunRuntime(
@@ -309,6 +319,10 @@ int main(int argc, char **argv) {
 #endif
 
     errors = gX_Loop();
+
+#ifndef GX_LEAN_RELEASE
+    if (arguments.hasAgentStdio) gX_Agent_ChannelStop();
+#endif
 
     //opencode: module harness — a shell script's Quit() code (or any failed
     //   assert) drives the process exit code so gate scripts read pass/fail

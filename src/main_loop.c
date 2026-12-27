@@ -54,6 +54,9 @@
 #endif
 
 #include "module/module.h"
+#ifndef GX_LEAN_RELEASE
+#include "tools/agent/agent_protocol.h"
+#endif
 
 #include "resource/resource.h"
 
@@ -272,6 +275,9 @@ gX_I32 gX_Loop(gX_I0) {
                 tools_editor_system_tick(maindata.frameCount);
             }
             errors = gX_Loop_Update();
+#ifndef GX_LEAN_RELEASE
+            gX_Agent_ChannelUpdate();
+#endif
             errors = gX_Loop_Draw();
             gX_RHI_Debug_BudgetEndFrame();
             if (benchmarkFile) {

@@ -90,7 +90,9 @@ this source beta.
   `gX_Log_ErrorWriteReport` — structured logging call sites, a
   section/event/fields + call-site source event macro, scoped context, frame
   id, bounded counters/summary and opt-in error report (see
-  `docs/debugging.md`); legacy wrappers remain source-less and unchanged
+  `docs/debugging.md`); legacy wrappers remain source-less and unchanged.
+  Dev-only `gX_Log_SetEventTap`/`gX_Log_SetConsoleStream` support the live
+  agent channel event stream and stderr console routing (GX-I338).
 - `gX_Log_LevelParse(text)` — shared named/numeric log threshold parser used
   by CLI options and log sink environment settings
 - `gX_Path_Basename` / `gX_Path_Extension` / `gX_Path_WithinRoot` /
@@ -1068,10 +1070,12 @@ the not-in-slice list live in `docs/scripting.md`.
 
 ## tools (ImGui suite, deterministic editor chrome)
 
-- `gX_Agent_*` — dev-only headless agent protocol (`RunEarly` / `RunRuntime`)
-  implementing schema-1 JSON command files and read-only `--agent-query`
-  queries (`--agent-file`, `--agent-out`; `GX_AGENT_DEFER` marks runtime
-  deferral); see [`agent_protocol.md`](agent_protocol.md). Compiled out of
+- `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
+  `ChannelStart` / `ChannelUpdate` / `ChannelStop` for the live `--agent-stdio`
+  channel) implementing schema-1 JSON command files, read-only `--agent-query`
+  queries, JSONL responses/events and channel subscriptions (`--agent-file`,
+  `--agent-out`, `--agent-stdio`; `GX_AGENT_DEFER` marks runtime deferral);
+  see [`agent_protocol.md`](agent_protocol.md). Compiled out of
   `GX_LEAN_RELEASE`.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
   `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and

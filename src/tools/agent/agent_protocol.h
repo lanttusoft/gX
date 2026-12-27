@@ -33,6 +33,7 @@
 #define GX_AGENT_DEFER 2
 #define GX_AGENT_MAX_COMMANDS 64
 #define GX_AGENT_MAX_OUTPUT_BYTES (8u * 1024u * 1024u)
+#define GX_AGENT_CHANNEL_MAX_LINE 8192
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,6 +46,13 @@ gX_I32 gX_Agent_RunEarly(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath);
 gX_I32 gX_Agent_RunRuntime(const gX_I8 *query, const gX_I8 *filePath,
     const gX_I8 *outputPath);
+//[ai: idea=GX-I338] Live stdio JSONL runtime channel (--agent-stdio): reads
+//   requests from stdin, writes ready/responses/events to stdout on the main
+//   thread at frame boundaries. Start after gX_Load, update per frame, stop
+//   before unload.
+gX_I32 gX_Agent_ChannelStart(gX_I0);
+gX_I0 gX_Agent_ChannelUpdate(gX_I0);
+gX_I0 gX_Agent_ChannelStop(gX_I0);
 
 #ifdef __cplusplus
 }

@@ -759,6 +759,20 @@ struct json_object *json_object_from_file(const char *filename) {
     return root;
 }
 
+struct json_object *json_object_from_string(const char *text) {
+    if (!text) return NULL;
+    size_t len = strlen(text);
+    if (len > GX_JSON_MAX_FILE_BYTES) return NULL;
+    parser ps = { text, text + len, 0 };
+    struct json_object *root = parse_value(&ps);
+    skip_ws(&ps);
+    if (ps.p != ps.end) {
+        json_object_put(root);
+        root = NULL;
+    }
+    return root;
+}
+
 //ai: GX-I178 — an identical save is a no-op, not a temp write plus rename.
 static int json_file_equals(const char *filename, const char *text, size_t len) {
     FILE *f = fopen(filename, "rb");

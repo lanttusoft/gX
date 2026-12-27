@@ -11,8 +11,11 @@
 #      and report strictly increasing frameCount changes.
 
 import json
+import os
 import re
+import select
 import tempfile
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -710,6 +713,107 @@ def agent_protocol_leg():
     return True
 
 
+def agent_channel_leg():
+    #ai: GX-I338 slice 2 — live stdio channel: ready line, JSONL requests,
+    #   subscribe event stream from the log tap, unsubscribe and shutdown.
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_LOG_CONSOLE": "0",
+        "GX_LOG_TEST_EVENT": "1",
+    }, clean=True)
+    proc = subprocess.Popen([str(BIN), "--gfx", "--agent-stdio"],
+        cwd=ROOT, env=environment, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    buffer = b""
+
+    def read_line(timeout):
+        nonlocal buffer
+        deadline = time.monotonic() + timeout
+        fd = proc.stdout.fileno()
+        while True:
+            if b"\n" in buffer:
+                raw, buffer = buffer.split(b"\n", 1)
+                if raw.strip():
+                    return json.loads(raw.decode("utf-8"))
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("agent channel read timeout")
+            ready, _, _ = select.select([fd], [], [], remaining)
+            if not ready:
+                raise RuntimeError("agent channel read timeout")
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                raise RuntimeError("agent channel closed stdout")
+            buffer += chunk
+
+    def send(document):
+        proc.stdin.write((json.dumps(document) + "\n").encode("utf-8"))
+        proc.stdin.flush()
+
+    try:
+        ready = read_line(20)
+        if ready.get("type") != "ready" or ready.get("schema") != 1 \
+                or ready.get("events") is not True:
+            raise RuntimeError(f"agent channel ready line wrong: {ready}")
+        send({"schema": 1, "id": "sub", "command": "subscribe",
+              "args": {"level": "error"}})
+        send({"schema": 1, "id": "state", "command": "state"})
+        send({"schema": 1, "id": "bad", "command": "missing"})
+        responses = {}
+        event = None
+        deadline = time.monotonic() + 20
+        while (not {"sub", "state", "bad"}.issubset(responses)
+               or event is None) and time.monotonic() < deadline:
+            doc = read_line(max(0.1, deadline - time.monotonic()))
+            if doc.get("type") == "response":
+                responses[doc.get("id")] = doc
+            elif doc.get("type") == "event":
+                inner = doc.get("event", {})
+                if inner.get("section") == "test" \
+                        and inner.get("event") == "error":
+                    event = inner
+        if not responses.get("sub", {}).get("ok") \
+                or responses["sub"].get("result", {}).get("subscribed") is not True:
+            raise RuntimeError("agent channel subscribe response wrong")
+        if not responses.get("state", {}).get("ok") \
+                or responses["state"].get("result", {}).get("scene", {}).get(
+                    "index") != 13:
+            raise RuntimeError("agent channel state response wrong")
+        if responses.get("bad", {}).get("ok") is not False \
+                or responses["bad"].get("error", {}).get("code") \
+                    != "unknown_command":
+            raise RuntimeError("agent channel unknown command response wrong")
+        if not event or event.get("level") != "ERROR" \
+                or event.get("fields") != "kind=failure" \
+                or "GX_LOG_TEST_ERROR" not in event.get("msg", ""):
+            raise RuntimeError(f"agent channel log event wrong: {event}")
+        send({"schema": 1, "id": "unsub", "command": "unsubscribe"})
+        send({"schema": 1, "id": "bye", "command": "shutdown"})
+        seen = set()
+        deadline = time.monotonic() + 10
+        while "bye" not in seen and time.monotonic() < deadline:
+            doc = read_line(max(0.1, deadline - time.monotonic()))
+            if doc.get("type") == "response":
+                seen.add(doc.get("id"))
+        if "unsub" not in seen or "bye" not in seen:
+            raise RuntimeError("agent channel unsubscribe/shutdown missing")
+        returncode = proc.wait(timeout=10)
+        if returncode != 0:
+            raise RuntimeError(
+                f"agent channel exited {returncode} on shutdown")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return True
+
+
 def main():
     if not BIN.is_file():
         print("DEBUG_CHECK: missing binary", file=sys.stderr)
@@ -724,6 +828,7 @@ def main():
         log_leg()
         runtime_diagnostics_leg()
         agent_protocol_leg()
+        agent_channel_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
@@ -734,7 +839,7 @@ def main():
           f"macro (message, error slot, fatal abort) + frame watchdog "
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
           f"module levels, trace sub-levels, JSON, runtime diagnostics, "
-          f"agent protocol)")
+          f"agent protocol, stdio channel)")
     return 0
 
 

@@ -83,6 +83,7 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --agent-query <name>   Run one read-only agent query and exit (dev)\n"
         "      --agent-file <path>    Run a JSON agent command file (dev)\n"
         "      --agent-out <path>     Write agent JSONL responses to file (default stdout)\n"
+        "      --agent-stdio          Live JSONL runtime channel on stdin/stdout (dev; logs to stderr)\n"
 #endif
         "      --color-code <text>    Show a screen color code; SPACE fit/1:1,\n"
         "                             F fullscreen, ESC close\n"
@@ -276,6 +277,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"agent-query", required_argument,  NULL, 0},
         {"agent-file",  required_argument,  NULL, 0},
         {"agent-out",   required_argument,  NULL, 0},
+        {"agent-stdio", no_argument,        NULL, 0},
 #endif
         {"color-code",  required_argument,  NULL, 0},
         {"color-code-tv", required_argument, NULL, 0},
@@ -441,6 +443,9 @@ gX_I32 gX_Parse(int argc, char **argv) {
                         errors = 1;
                         goto parse_ret;
                     }
+                }
+                if (!strcmp(long_options[option_index].name,"agent-stdio")) {
+                    arguments.hasAgentStdio = true;
                 }
 #endif
 #ifdef GX_PROFILE_CORE
@@ -1034,7 +1039,14 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
             "PARSE: --agent-query and --agent-file are mutually exclusive\n");
         errors = 1;
     }
-    if ((arguments.hasAgentQuery || arguments.hasAgentFile)
+    if (arguments.hasAgentStdio && (arguments.hasAgentQuery
+            || arguments.hasAgentFile || arguments.agentOutputPath)) {
+        fprintf(stderr,
+            "PARSE: --agent-stdio cannot be combined with --agent-query, --agent-file or --agent-out\n");
+        errors = 1;
+    }
+    if ((arguments.hasAgentQuery || arguments.hasAgentFile
+            || arguments.hasAgentStdio)
         && (arguments.hasTestOnly || arguments.hasEsDumpShader
             || arguments.hasVkDumpShader)) {
         fprintf(stderr,

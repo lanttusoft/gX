@@ -55,7 +55,8 @@ def main():
         require("--logLevel" in help_text and "warning" in help_text
             and "--log-level" in help_text,
             "--help did not document named warning log levels")
-        require("--agent-query" in help_text and "--agent-file" in help_text,
+        require("--agent-query" in help_text and "--agent-file" in help_text
+            and "--agent-stdio" in help_text,
             "--help did not document the dev-only agent protocol flags")
         for line in DEBUG_LINES:
             require(line not in help_text,
@@ -197,6 +198,12 @@ def main():
         require("mutually exclusive" in audit.strip_ansi(
             conflict.stdout or ""),
             "conflicting agent flags did not fail with a clear message")
+        stdio_conflict = run(["--agent-stdio", "--agent-query", "hello"])
+        require(stdio_conflict.returncode != 0,
+            "conflicting agent stdio/query flags exited 0")
+        require("--agent-stdio" in audit.strip_ansi(
+            stdio_conflict.stdout or ""),
+            "agent stdio conflict did not name the flag")
 
         page = audit.ROOT / "docs" / "getting_started.md"
         require(page.is_file(), "docs/getting_started.md is missing")
