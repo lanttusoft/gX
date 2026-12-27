@@ -15,6 +15,7 @@ import json
 import os
 import re
 import select
+import shutil
 import socket
 import stat
 import tempfile
@@ -33,6 +34,37 @@ SIGABRT_EXIT = 128 + 6
 RIP_RE = re.compile(r"RIP=([0-9a-f]{8,})")
 STACK_RE = re.compile(r"STACK \((\d+) frames\)")
 WATCH_RE = re.compile(r"GX_WATCH: frameCount=(\d+) changed")
+#[ai: idea=GX-I341] minimal module fixture registering complement callback bits.
+GX341_MODULE_FLAGS = ("update", "draw", "sceneEnter", "sceneExit",
+                      "shutdown", "exitCode", "markupClick", "markupEnsure",
+                      "toolsDraw", "overlayOpen", "overlayDraw",
+                      "agentProvider")
+GX341_FIXTURE_SOURCE = '''\
+#include "module/module.h"
+static gX_I32 fixture_exit_code(gX_I0) { return 0; }
+static gX_I0 fixture_markup_click(const gX_I8 *a, const gX_I8 *b)
+{
+    (void)a;
+    (void)b;
+}
+static gX_I0 fixture_markup_ensure(const gX_I8 *a) { (void)a; }
+static gX_I0 fixture_tools_draw(gX_I0) { }
+static gX_I1 fixture_overlay_open(gX_I0) { return 0; }
+static gX_I0 fixture_overlay_draw(gX_I0) { }
+gX_U32 gX_Module_ABI(gX_I0) { return GX_MODULE_ABI_VERSION; }
+gX_I32 gX_Module_Entry(const gX_Module_Host *host)
+{
+    if (!host || host->abiVersion != GX_MODULE_ABI_VERSION
+        || host->structSize < sizeof(gX_Module_Host)) return 1;
+    if (host->RegisterExitCode(fixture_exit_code) != 0) return 1;
+    if (host->RegisterMarkupClick(fixture_markup_click) != 0) return 1;
+    if (host->RegisterMarkupEnsure(fixture_markup_ensure) != 0) return 1;
+    if (host->RegisterToolsDraw(fixture_tools_draw) != 0) return 1;
+    if (host->RegisterOverlayOpen(fixture_overlay_open) != 0) return 1;
+    if (host->RegisterOverlayDraw(fixture_overlay_draw) != 0) return 1;
+    return 0;
+}
+'''
 
 
 class _AgentChannel:
@@ -1277,8 +1309,38 @@ def _agent_check_editor_state(result, label, active_id="", active_index=None,
     return True
 
 
+#[ai: idea=GX-I341] validates exact module snapshot names, ordinals and flags.
+def _agent_check_module_snapshot(result, label, expected,
+                                tools_available=False,
+                                provider_available=False):
+    top_keys = {"loaded", "max", "toolsAvailable", "providerAvailable",
+                "modules"}
+    if not isinstance(result, dict) or set(result) != top_keys \
+            or result.get("max") != 8:
+        raise RuntimeError(f"{label} modules metadata wrong: {result}")
+    entries = result.get("modules")
+    expected_keys = {"index", "name"} | set(GX341_MODULE_FLAGS)
+    if not isinstance(entries, list) \
+            or result.get("loaded") != len(entries) \
+            or result.get("toolsAvailable") is not tools_available \
+            or result.get("providerAvailable") is not provider_available \
+            or len(entries) != len(expected):
+        raise RuntimeError(f"{label} modules snapshot wrong: {result}")
+    for index, (name, true_flags) in enumerate(expected):
+        entry = entries[index]
+        if not isinstance(entry, dict) or set(entry) != expected_keys \
+                or entry.get("index") != index or entry.get("name") != name:
+            raise RuntimeError(f"{label} module entry malformed: {entry}")
+        for flag in GX341_MODULE_FLAGS:
+            want = flag in true_flags
+            if entry.get(flag) is not want:
+                raise RuntimeError(
+                    f"{label} module flag {flag} wrong: {entry}")
+
+
 #[ai: idea=GX-I339] extends runtime response leg with resources/editor state.
 #[ai: idea=GX-I340] adds file-batch command audit and hidden-args coverage.
+#[ai: idea=GX-I341] adds runtime modules snapshot coverage.
 def agent_protocol_leg():
     #ai: GX-I338 — runtime agent command file executes read-only state
     #   queries after load and returns one JSONL response per command.
@@ -1298,6 +1360,7 @@ def agent_protocol_leg():
                 {"id": "error", "command": "error.last"},
                 {"id": "resources", "command": "resources"},
                 {"id": "editor", "command": "editor.state"},
+                {"id": "modules", "command": "modules"},
                 {"id": "audit", "command": "audit.recent"},
             ],
         }), encoding="utf-8")
@@ -1307,6 +1370,7 @@ def agent_protocol_leg():
             "GX_EDITOR_HOST": "0",
             "GX_EDITOR_WORKSPACE": "",
             "GX_TOOLS_OPEN": "",
+            "GX_MODULE": "",
         }, clean=True)
         audit.run_scene("--gfx", environment, width=None, height=None,
             fps=None, frames=5, timeout=120, check=True,
@@ -1316,7 +1380,7 @@ def agent_protocol_leg():
                 output.read_text(encoding="utf-8").splitlines()]
         ids = [doc.get("id") for doc in docs]
         if ids != ["hello", "state", "settings", "logs", "error",
-                   "resources", "editor", "audit"]:
+                   "resources", "editor", "modules", "audit"]:
             raise RuntimeError(f"agent protocol response ids wrong: {ids}")
         if not all(doc.get("schema") == 1 and doc.get("ok") is True
                    for doc in docs):
@@ -1338,19 +1402,21 @@ def agent_protocol_leg():
             require_pending=True, require_model=False)
         _agent_check_editor_state(
             docs[6].get("result", {}), "agent protocol")
-        audit_result = docs[7].get("result", {})
+        _agent_check_module_snapshot(
+            docs[7].get("result", {}), "agent protocol", [])
+        audit_result = docs[8].get("result", {})
         audit_entries = audit_result.get("entries", [])
         expected_commands = ["hello", "state", "settings.values",
                              "logs.recent", "error.last", "resources",
-                             "editor.state"]
+                             "editor.state", "modules"]
         if audit_result.get("capacity") != 32 \
-                or audit_result.get("count") != 7 \
-                or len(audit_entries) != 7 \
+                or audit_result.get("count") != 8 \
+                or len(audit_entries) != 8 \
                 or [entry.get("command") for entry in audit_entries] \
                     != expected_commands \
                 or [entry.get("id") for entry in audit_entries] \
                     != ["hello", "state", "settings", "logs", "error",
-                        "resources", "editor"] \
+                        "resources", "editor", "modules"] \
                 or any(entry.get("transport") != "cli-command-file"
                        or entry.get("client") != 0
                        or entry.get("capability") != "observe"
@@ -1420,6 +1486,111 @@ def agent_protocol_leg():
             "agent wavetable editor", active_id="wavetable",
             active_index=4, active_name="Wavetable Editor",
             expect_host_open=False)
+
+        module_output = work / "modules_devcube.jsonl"
+        module_environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_CONSOLE": "0",
+            "GX_EDITOR_HOST": "0",
+            "GX_EDITOR_WORKSPACE": "",
+            "GX_TOOLS_OPEN": "",
+            "GX_MODULE": "",
+        }, clean=True)
+        devcube_path = ROOT / "build" / "labs" / "gx_devcube.so"
+        audit.run_scene("--gfx", module_environment, width=None,
+            height=None, fps=None, frames=5, timeout=120, check=True,
+            extra_args=("--module", str(devcube_path),
+                        "--agent-query", "modules", "--agent-out",
+                        str(module_output), "--logLevel", "none"))
+        module_docs = [json.loads(line) for line in
+                       module_output.read_text(
+                           encoding="utf-8").splitlines()]
+        if len(module_docs) != 1 \
+                or module_docs[0].get("id") != "query" \
+                or module_docs[0].get("command") != "modules" \
+                or module_docs[0].get("schema") != 1 \
+                or module_docs[0].get("ok") is not True:
+            raise RuntimeError(
+                f"agent devcube module response wrong: {module_docs}")
+        devcube_true = {"update", "draw", "sceneEnter", "sceneExit",
+                        "shutdown"}
+        _agent_check_module_snapshot(
+            module_docs[0].get("result", {}), "agent devcube",
+            [("gx_devcube.so", devcube_true)])
+
+        if os.name == "posix":
+            fixture_source = work / "module_flag_fixture.c"
+            fixture_dir = work / ("d" * 110) / ("e" * 110)
+            fixture_dir.mkdir(parents=True)
+            fixture_path = fixture_dir / "module_flag_fixture.so"
+            fixture_source.write_text(GX341_FIXTURE_SOURCE, encoding="utf-8")
+            compiler = shutil.which("cc") or shutil.which("gcc")
+            if not compiler:
+                raise RuntimeError("GX-I341 fixture compile needs cc/gcc")
+            compile_result = subprocess.run(
+                [compiler, "-shared", "-fPIC", "-I", str(ROOT / "src"),
+                 str(fixture_source), "-o", str(fixture_path)],
+                cwd=str(ROOT), text=True, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=60, check=False)
+            if compile_result.returncode != 0 \
+                    or not fixture_path.is_file():
+                raise RuntimeError(
+                    "GX-I341 fixture module compile failed: "
+                    f"{compile_result.stdout.strip()}")
+            fixture_true = {"exitCode", "markupClick", "markupEnsure",
+                            "toolsDraw", "overlayOpen", "overlayDraw"}
+            fixture_output = work / "modules_fixture.jsonl"
+            fixture_environment = audit.scene_env({
+                "GX_FIXED_DT": "0.0166666667",
+                "GX_LOG_CONSOLE": "0",
+                "GX_EDITOR_HOST": "0",
+                "GX_EDITOR_WORKSPACE": "",
+                "GX_TOOLS_OPEN": "",
+                "GX_MODULE": str(fixture_path),
+            }, clean=True)
+            audit.run_scene("--gfx", fixture_environment, width=None,
+                height=None, fps=None, frames=5, timeout=120, check=True,
+                extra_args=("--agent-query", "modules", "--agent-out",
+                            str(fixture_output), "--logLevel", "none"))
+            fixture_docs = [json.loads(line) for line in
+                            fixture_output.read_text(
+                                encoding="utf-8").splitlines()]
+            if len(fixture_docs) != 1 \
+                    or fixture_docs[0].get("command") != "modules" \
+                    or fixture_docs[0].get("ok") is not True:
+                raise RuntimeError(
+                    f"agent fixture module response wrong: {fixture_docs}")
+            _agent_check_module_snapshot(
+                fixture_docs[0].get("result", {}), "agent fixture",
+                [("module_flag_fixture.so", fixture_true)],
+                tools_available=True)
+
+            combined_environment = audit.scene_env({
+                "GX_FIXED_DT": "0.0166666667",
+                "GX_LOG_CONSOLE": "0",
+                "GX_EDITOR_HOST": "0",
+                "GX_EDITOR_WORKSPACE": "",
+                "GX_TOOLS_OPEN": "",
+                "GX_MODULE": f"{devcube_path}:{fixture_path}",
+            }, clean=True)
+            combined_output = work / "modules_combined.jsonl"
+            audit.run_scene("--gfx", combined_environment, width=None,
+                height=None, fps=None, frames=5, timeout=120, check=True,
+                extra_args=("--agent-query", "modules", "--agent-out",
+                            str(combined_output), "--logLevel", "none"))
+            combined_docs = [json.loads(line) for line in
+                             combined_output.read_text(
+                                 encoding="utf-8").splitlines()]
+            if len(combined_docs) != 1 \
+                    or combined_docs[0].get("command") != "modules" \
+                    or combined_docs[0].get("ok") is not True:
+                raise RuntimeError(
+                    f"agent combined modules response wrong: {combined_docs}")
+            _agent_check_module_snapshot(
+                combined_docs[0].get("result", {}), "agent combined",
+                [("gx_devcube.so", devcube_true),
+                 ("module_flag_fixture.so", fixture_true)],
+                tools_available=True)
     return True
 
 
@@ -1435,6 +1606,7 @@ def agent_channel_leg():
         "GX_EDITOR_HOST": "0",
         "GX_EDITOR_WORKSPACE": "",
         "GX_TOOLS_OPEN": "",
+        "GX_MODULE": "",
     }, clean=True)
     proc = subprocess.Popen([str(BIN), "--gfx", "--agent-stdio"],
         cwd=ROOT, env=environment, stdin=subprocess.PIPE,
@@ -1482,6 +1654,7 @@ def agent_channel_leg():
         send({"schema": 1, "id": "state", "command": "state"})
         send({"schema": 1, "id": "resources", "command": "resources"})
         send({"schema": 1, "id": "editor", "command": "editor.state"})
+        send({"schema": 1, "id": "modules", "command": "modules"})
         send({"schema": 1, "id": "bad", "command": "missing"})
         send({"schema": 1, "id": "deny", "command": "settings.set",
               "args": {"key": "uiLevel", "value": 1}})
@@ -1489,7 +1662,8 @@ def agent_channel_leg():
         responses = {}
         event = None
         initial_ids = {"sub", "badsubtype", "badsubrange", "state",
-                       "resources", "editor", "bad", "deny", "audit"}
+                       "resources", "editor", "modules", "bad", "deny",
+                       "audit"}
         deadline = time.monotonic() + 20
         while (not initial_ids.issubset(responses)
                or event is None) and time.monotonic() < deadline:
@@ -1524,6 +1698,12 @@ def agent_channel_leg():
             raise RuntimeError("agent channel editor response wrong")
         _agent_check_editor_state(
             responses["editor"].get("result", {}), "agent channel")
+        if responses.get("modules", {}).get("ok") is not True:
+            raise RuntimeError(
+                f"agent channel modules response wrong: "
+                f"{responses.get('modules')}")
+        _agent_check_module_snapshot(
+            responses["modules"].get("result", {}), "agent channel", [])
         if responses.get("bad", {}).get("ok") is not False \
                 or responses["bad"].get("error", {}).get("code") \
                     != "unknown_command":
@@ -1537,22 +1717,24 @@ def agent_channel_leg():
                 f"agent channel audit response wrong: "
                 f"{responses.get('audit')}")
         audit_entries = responses["audit"].get("result", {}).get("entries", [])
-        if responses["audit"].get("result", {}).get("count") != 8 \
+        if responses["audit"].get("result", {}).get("count") != 9 \
                 or responses["audit"].get("result", {}).get("capacity") != 32 \
                 or [entry.get("id") for entry in audit_entries] \
                     != ["sub", "badsubtype", "badsubrange", "state",
-                        "resources", "editor", "bad", "deny"] \
+                        "resources", "editor", "modules", "bad", "deny"] \
                 or [entry.get("command") for entry in audit_entries] \
                     != ["subscribe", "subscribe", "subscribe", "state",
-                        "resources", "editor.state", "missing",
+                        "resources", "editor.state", "modules", "missing",
                         "settings.set"] \
                 or [entry.get("ok") for entry in audit_entries] \
-                    != [True, False, False, True, True, True, False, False] \
+                    != [True, False, False, True, True, True, True, False,
+                        False] \
                 or [entry.get("error") for entry in audit_entries] \
                     != ["", "invalid_argument", "invalid_argument", "",
-                        "", "", "unknown_command", "capability_denied"] \
+                        "", "", "", "unknown_command", "capability_denied"] \
                 or [entry.get("readOnly") for entry in audit_entries] \
-                    != [True, True, True, True, True, True, False, False] \
+                    != [True, True, True, True, True, True, True, False,
+                        False] \
                 or any(entry.get("transport") != "stdio-jsonl"
                        or entry.get("client") != 0
                        or entry.get("capability") != "observe"
@@ -1583,7 +1765,7 @@ def agent_channel_leg():
         post_result = post["audit_after"].get("result", {})
         post_entries = post_result.get("entries", [])
         last_entry = post_entries[-1] if post_entries else {}
-        if post_result.get("count") != 10 \
+        if post_result.get("count") != 11 \
                 or post_result.get("capacity") != 32 \
                 or last_entry.get("id") != "unsub" \
                 or last_entry.get("command") != "unsubscribe" \

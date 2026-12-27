@@ -55,6 +55,7 @@
 #include "gxmath/matrix.h"
 #include "common/types/3d.h"
 #include "resource/resource.h"
+#include "module/module.h"
 #include "module/devcube_phase.h"
 #include "common/marshal/json_impl.h"
 #include "gui/element/textinput.h"
@@ -14024,10 +14025,48 @@ static gX_I32 gX_Tests_AgentLocalReject(gX_I0)
 }
 
 //[ai: idea=GX-I339] read-only editor/resource snapshots and safe path names.
+//[ai: idea=GX-I341] modules snapshot and module-info failed-load/invalid checks.
 static gX_I32 gX_Tests_AgentObserveQueries(const gX_I8 *outBuf)
 {
     gX_I32 errors = 0;
     struct json_object *doc = NULL;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"modules", NULL,
+            outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    struct json_object *moduleResult = doc
+        ? json_object_object_get(doc, "result") : NULL;
+    struct json_object *moduleList = moduleResult
+        ? json_object_object_get(moduleResult, "modules") : NULL;
+    gX_I32 moduleCount = gX_Module_InfoCount();
+    if (!doc || !moduleResult || !moduleList
+        || json_object_get_type(moduleList) != json_type_array
+        || !json_object_object_has_key(moduleResult, "loaded")
+        || !json_object_object_has_key(moduleResult, "max")
+        || !json_object_object_has_key(moduleResult, "toolsAvailable")
+        || !json_object_object_has_key(moduleResult, "providerAvailable")
+        || json_object_get_int(json_object_object_get(moduleResult,
+            "loaded")) != moduleCount
+        || json_object_get_int(json_object_object_get(moduleResult,
+            "max")) != GX_MODULE_MAX
+        || json_object_array_length(moduleList) != (size_t)moduleCount
+        || json_object_get_boolean(json_object_object_get(moduleResult,
+            "toolsAvailable")) != (gX_Module_ToolsAvailable() ? 1 : 0)
+        || json_object_get_boolean(json_object_object_get(moduleResult,
+            "providerAvailable"))
+            != (gX_Module_GetAgentProvider() ? 1 : 0)
+        || moduleCount != 0
+        || gX_Module_Load(NULL) == 0
+        || gX_Module_Load((const gX_I8 *)"missing_agent_module_probe.so") == 0
+        || gX_Module_InfoCount() != moduleCount
+        || gX_Module_InfoName(0) != NULL
+        || gX_Module_InfoFlags(0) != 0
+        || gX_Module_InfoName(-1) != NULL
+        || gX_Module_InfoFlags(-1) != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
     if (gX_Agent_RunRuntime((const gX_I8 *)"editor.state", NULL,
             outBuf) != 0)
         errors++;
@@ -14486,6 +14525,7 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
     return errors;
 }
 
+//[ai: idea=GX-I341] adds runtime modules early-defer coverage.
 static gX_I32 gX_Tests_AgentProtocol(void)
 {
     gX_I32 errors = 0;
@@ -14531,6 +14571,9 @@ static gX_I32 gX_Tests_AgentProtocol(void)
             (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
         errors++;
     if (gX_Agent_RunEarly((const gX_I8 *)"editor.state", NULL,
+            (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
+        errors++;
+    if (gX_Agent_RunEarly((const gX_I8 *)"modules", NULL,
             (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
         errors++;
     FILE *deferredFile = fopen((const char *)outBuf, "rb");

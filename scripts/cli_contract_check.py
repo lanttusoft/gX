@@ -56,6 +56,7 @@ def require_parse_failure(args, label, needles=(), alternatives=()):
 
 #[ai: idea=GX-I339] read-only query descriptors and tools availability coverage.
 #[ai: idea=GX-I340] command audit descriptor, fresh query and batch audit checks.
+#[ai: idea=GX-I341] module query descriptor coverage.
 def main():
     if not audit.BIN.is_file():
         print("CLI_CONTRACT: missing binary", file=sys.stderr)
@@ -205,8 +206,9 @@ def main():
             caps_commands = caps_result.get("commands", [])
             require("resources" in caps_commands
                 and "editor.state" in caps_commands
+                and "modules" in caps_commands
                 and "audit.recent" in caps_commands,
-                "read-only resource/editor/audit queries missing from "
+                "read-only resource/editor/module/audit queries missing from "
                 f"capabilities: {caps_commands}")
             require("script.load" not in caps_commands
                 and not any(str(name).startswith("script.")
@@ -251,7 +253,7 @@ def main():
                             and entry.get("name") != "script.load"
                             for entry in commands),
                 "builtin/dynamic command provider metadata malformed")
-            for name in ("resources", "editor.state"):
+            for name in ("resources", "editor.state", "modules"):
                 descriptor = by_name.get(name, {})
                 require(
                     descriptor.get("requiresRuntime") is True

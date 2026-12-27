@@ -1,7 +1,8 @@
 <!-- [ai: idea=GX-I338] gX agent communication protocol slices 1–5 and Astra hardening: headless queries/command files, live stdio JSONL channel, local Unix-domain socket / Windows named-pipe transport, typed capability-gated actions and the optional gx_shell AngelScript script provider. -->
 <!-- [ai: idea=GX-I339] read-only runtime resources and editor.state observe queries and tools availability metadata. -->
 <!-- [ai: idea=GX-I340] bounded structured command audit ring and audit.recent query. -->
-# gX agent protocol (slices 1–5, GX-I339, GX-I340)
+<!-- [ai: idea=GX-I341] read-only runtime modules query and module slot introspection. -->
+# gX agent protocol (slices 1–5, GX-I339, GX-I340, GX-I341)
 
 A small, harness-neutral JSON data/control boundary for tools and agents to
 query gX. Slices 1–5 are **local**: they cover offline and runtime queries, a
@@ -11,9 +12,10 @@ channel-only mutation actions gated behind an explicit `author` capability, and
 an optional script provider exported by the `gx_shell` module. GX-I339 adds
 two read-only observe runtime queries (`resources`, `editor.state`) and an
 additive `available` field in the static `tools` catalog; GX-I340 adds the
-bounded in-memory structured command audit ring exposed by `audit.recent`.
-They do not start a network/TCP server, act as a daemon, expose credentials or
-provide an arbitrary OS shell. Script loading/invocation exists only when the
+bounded in-memory structured command audit ring exposed by `audit.recent`;
+GX-I341 adds the read-only runtime `modules` snapshot of loaded dynamic module
+slots and registered hook flags. They do not start a network/TCP server, act as
+a daemon, expose credentials or provide an arbitrary OS shell. Script loading/invocation exists only when the
 optional `gx_shell` module (built with `GX_USE_ANGELSCRIPT=ON`) is loaded and a
 live channel client holds the `author` capability.
 
@@ -750,6 +752,7 @@ unload/clear, and script-module hooks are removed before module discard.
 | `error.last` | yes | `{present, code, name, message, file, line}` from the structured last-error slot; `present:false` when empty. |
 | `resources` | yes | Read-only resource-manager snapshot: `{defaultsLoadAsap, defaultsLoaded, defaultsReload, state, maxSlots, activeSlots, slots}` with active slot metadata and used entry names; absolute resource paths are never echoed (see below). |
 | `editor.state` | yes | Read-only editor/tool snapshot: `{runtimeActive, activeEditor, hostOpen, hostActive, modal, sessionValid, escapeAvailable, flags}`; `activeEditor.index` is `-1` with empty `id`/`name` when no tool is active. |
+| `modules` | yes | Read-only dynamic-module snapshot: `{loaded, max, toolsAvailable, providerAvailable, modules}`; entries carry basename `name`, load-order `index` and registered hook flags (see below). |
 | `audit.recent` | no | `{capacity, count, entries}` from the bounded in-memory command audit ring (capacity 32, oldest-to-newest); each entry is `{seq, frame, client, transport, id, command, capability, readOnly, provider, ok, error}` with no args or error messages (see below). |
 | `subscribe` | yes, channel-only | Enable structured log events for this channel/client with optional `args.level` string or integer (default `notice`); returns `{subscribed:true, level, levelNumber}`. |
 | `unsubscribe` | yes, channel-only | Disable structured log events for this channel/client; returns `{subscribed:false}`. |
@@ -808,6 +811,29 @@ The static `tools` catalog adds an additive boolean `available` from
 `gX_Tools_ToolAvailable`: module-dependent Rail and Script entries report
 `false` until a loaded module provides `toolsDraw` (for example `gx_shell`);
 other entries report `true`.
+
+### Module snapshot (GX-I341)
+
+`modules` is a read-only `observe` runtime query listing the active dynamic
+module slots loaded during `gX_Load` (it defers in offline query mode and is
+empty when no module is loaded). It calls no module callback and exposes no
+module directory path:
+
+- Top-level fields: `loaded` (active module count), `max` (`GX_MODULE_MAX`, 8),
+  `toolsAvailable` (`gX_Module_ToolsAvailable`), `providerAvailable`
+  (`gX_Module_GetAgentProvider` valid) and `modules`.
+- `modules` entries are in module load order: `{index, name, update, draw,
+  sceneEnter, sceneExit, shutdown, exitCode, markupClick, markupEnsure,
+  toolsDraw, overlayOpen, overlayDraw, agentProvider}`. `index` is the
+  0-based active-slot ordinal, `name` is the loaded path basename only, and
+  each boolean reports whether the slot registered that callback (or, for
+  `agentProvider`, a structurally valid optional agent provider declaration).
+
+The module host exposes the same read-only metadata to dev/tooling code via
+`gX_Module_InfoCount`, `gX_Module_InfoName` and `gX_Module_InfoFlags` (plus
+`GX_MODULE_FLAG_*` bits), declared under `#ifndef GX_LEAN_RELEASE`; these are
+pointer checks only and do not alter module ABI, host layout or the module
+export list.
 
 ### Structured command audit (GX-I340)
 
@@ -897,7 +923,7 @@ is not persisted to disk.
   compiled out of `GX_LEAN_RELEASE`; default builds compile no scripting or
   provider code.
 
-## Slices 1–5 and follow-ups (GX-I339, GX-I340)
+## Slices 1–5 and follow-ups (GX-I339, GX-I340, GX-I341)
 
 Slices 1–5 are implemented. Slice 5 adds the optional `gx_shell` AngelScript
 script provider (`script.load` plus dynamic `script.<suffix>` commands), still
@@ -907,7 +933,8 @@ deferral and quarantine, unique module names, transactional reload/hook removal,
 strict JSON and canonical result caps, path containment and host-path
 redaction. GX-I339 adds the read-only `resources` and `editor.state` observe
 queries and the additive `tools[].available` field; GX-I340 adds the bounded
-in-memory structured command audit ring and `audit.recent` query. They change
-no capability, provider, gate, default or persistence rule. Network/TCP
+in-memory structured command audit ring and `audit.recent` query; GX-I341 adds
+the read-only `modules` snapshot and dev-only module-info accessors. They
+change no capability, provider, gate, default or persistence rule. Network/TCP
 transports, daemons, credentials and arbitrary OS shell surfaces remain out of
 scope.

@@ -72,11 +72,12 @@ HOOK_PREFIXES = ("GX_T_", "GX_CAM_", "GX_FOG_", "GX_SNOW_", "GX_SNOWFALL_",
                  "GX_CONSOLE_", "GX_RESIZE_", "GX_GUI_", "GX_CARTRIDGE_",
                  "GX_RT_", "GX_GFX_PRESET_", "GX_BENCHMARK_",
                  "GX_TRANSITION_", "GX_GFX_", "GX_PP_", "GX_DRAW_")
+#ai: idea=GX-I341 — GX_MODULE is an ambient module selection hook.
 HOOK_KEYS = ("GX_SCREENSHOT_DIR", "GX_SHOT_FRAME", "GX_SHOT_FORCE", "GX_FRAMES",
               "GX_FIXED_DT", "GX_SKY_CHECK", "GX_GFX_RAYMARCH_DEPTH",
               "GX_REDUCE_MOTION", "GX_GFX_BUFFER_AUDIT", "GX_AI_INPUT",
               "GX_SHOT_READY_FRAMES", "GX_NO_SHADER_CACHE",
-              "GX_LOW_GPU_PREVIEW", "GX_LOW_SAMPLER_FRAG")
+              "GX_LOW_GPU_PREVIEW", "GX_LOW_SAMPLER_FRAG", "GX_MODULE")
 
 
 def display():

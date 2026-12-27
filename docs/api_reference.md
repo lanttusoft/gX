@@ -1027,9 +1027,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   refresh; new-provider refresh failure leaves no stale commands; same-provider
   failure keeps the previous valid snapshot; absent/unloaded clears it). This
   adds no `gX_Module_Host` field, no `GX_MODULE_ABI_VERSION` bump and no
-  export-list entry. The export list (`modules/module_exports.txt`,
-  `make module-exports`) is the ABI — append-only within
-  `GX_MODULE_ABI_VERSION`.
+  export-list entry. `GX_MODULE_MAX` is `8`; dev-only read-only introspection
+  `InfoCount`, `InfoName` (path basename) and `InfoFlags` (`GX_MODULE_FLAG_*`
+  registered-callback bits) inspect active slots in load order via pointer
+  checks only (GX-I341, `#ifndef GX_LEAN_RELEASE`). The export list
+  (`modules/module_exports.txt`, `make module-exports`) is the ABI —
+  append-only within `GX_MODULE_ABI_VERSION`.
 - `gX_DevCube_*` — module-local 60 Hz phase helper (`PhaseTicks`,
   `PhaseSeconds`) shared by `gx_devcube` and its headless test; see
   `docs/dynamic_modules.md`.
@@ -1135,6 +1138,7 @@ the not-in-slice list live in `docs/scripting.md`.
 <!-- [ai: idea=GX-I338] agent protocol slices 1–5 add local socket/named-pipe transport and optional script provider. -->
 <!-- [ai: idea=GX-I339] read-only resources and editor.state observe queries and tools availability metadata. -->
 <!-- [ai: idea=GX-I340] bounded command audit ring and audit.recent query. -->
+<!-- [ai: idea=GX-I341] runtime modules query and module slot introspection accessors. -->
 - `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
   `ChannelStart` / `ChannelStartLocal` / `ChannelUpdate` / `ChannelStop` for
   the live `--agent-stdio` and `--agent-socket` transports and
@@ -1142,8 +1146,9 @@ the not-in-slice list live in `docs/scripting.md`.
   command files, read-only `--agent-query` queries (including runtime
   `resources` resource-manager slots/entries and `editor.state` tool, editor,
   host and modal snapshots with safe relative-or-basename resource names,
-  additive `tools[].available`, and bounded in-memory structured command audit
-  via `audit.recent`/`GX_AGENT_AUDIT_CAPACITY` 32), JSONL responses/events,
+  additive `tools[].available`, bounded in-memory structured command audit via
+  `audit.recent`/`GX_AGENT_AUDIT_CAPACITY` 32, and runtime `modules` loaded-slot
+  hook-flag snapshots), JSONL responses/events,
   channel subscriptions and typed channel-only author actions (`scene.switch`,
   `settings.set`, plus optional provider `script.load` / dynamic
   `script.<suffix>`; `--agent-file`, `--agent-out`, `--agent-stdio`,

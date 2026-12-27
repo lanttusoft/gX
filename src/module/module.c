@@ -73,10 +73,11 @@
 #include "../tools/agent/agent_protocol.h"
 #endif
 
-#define GX_MODULE_MAX 8
-
 typedef struct gX_Module_Slot {
     gX_I1 used;
+#ifndef GX_LEAN_RELEASE
+    gX_I8 name[256];
+#endif
     gX_I8 path[256];
     gX_Module_Handle handle;
 
@@ -254,6 +255,10 @@ gX_I32 gX_Module_Load(const gX_I8 *path) {
 
     memset(&s_slots[s_slotCount], 0, sizeof(gX_Module_Slot));
     s_slots[s_slotCount].handle = handle;
+#ifndef GX_LEAN_RELEASE
+    snprintf(s_slots[s_slotCount].name, sizeof(s_slots[s_slotCount].name),
+        "%s", gX_Path_Basename(path));
+#endif
     snprintf(s_slots[s_slotCount].path, sizeof(s_slots[s_slotCount].path), "%s", path);
 
     s_loadSlot = (gX_I32)s_slotCount;
@@ -496,5 +501,55 @@ const struct gX_AgentProvider *gX_Module_GetAgentProvider(gX_I0) {
             return s_slots[i].agentProvider;
     }
     return NULL;
+}
+
+//[ai: idea=GX-I341] read-only accessors over active module slots in load order.
+static gX_Module_Slot *gX_Module_InfoSlot(gX_I32 index)
+{
+    if (index < 0) return NULL;
+    gX_I32 current = 0;
+    for (gX_U32 i = 0; i < s_slotCount && i < GX_MODULE_MAX; i++) {
+        if (!s_slots[i].used) continue;
+        if (current == index) return &s_slots[i];
+        current++;
+    }
+    return NULL;
+}
+
+gX_I32 gX_Module_InfoCount(gX_I0)
+{
+    gX_I32 count = 0;
+    for (gX_U32 i = 0; i < s_slotCount && i < GX_MODULE_MAX; i++) {
+        if (s_slots[i].used) count++;
+    }
+    return count;
+}
+
+const gX_I8 *gX_Module_InfoName(gX_I32 index)
+{
+    gX_Module_Slot *slot = gX_Module_InfoSlot(index);
+    if (!slot) return NULL;
+    return slot->name;
+}
+
+gX_U32 gX_Module_InfoFlags(gX_I32 index)
+{
+    gX_Module_Slot *slot = gX_Module_InfoSlot(index);
+    if (!slot) return 0;
+    gX_U32 flags = 0;
+    if (slot->update) flags |= GX_MODULE_FLAG_UPDATE;
+    if (slot->draw) flags |= GX_MODULE_FLAG_DRAW;
+    if (slot->sceneEnter) flags |= GX_MODULE_FLAG_SCENE_ENTER;
+    if (slot->sceneExit) flags |= GX_MODULE_FLAG_SCENE_EXIT;
+    if (slot->shutdown) flags |= GX_MODULE_FLAG_SHUTDOWN;
+    if (slot->exitCode) flags |= GX_MODULE_FLAG_EXIT_CODE;
+    if (slot->markupClick) flags |= GX_MODULE_FLAG_MARKUP_CLICK;
+    if (slot->markupEnsure) flags |= GX_MODULE_FLAG_MARKUP_ENSURE;
+    if (slot->toolsDraw) flags |= GX_MODULE_FLAG_TOOLS_DRAW;
+    if (slot->overlayOpen) flags |= GX_MODULE_FLAG_OVERLAY_OPEN;
+    if (slot->overlayDraw) flags |= GX_MODULE_FLAG_OVERLAY_DRAW;
+    if (gX_Module_AgentProviderValid(slot->agentProvider))
+        flags |= GX_MODULE_FLAG_AGENT_PROVIDER;
+    return flags;
 }
 #endif

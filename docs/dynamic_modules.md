@@ -154,6 +154,10 @@ Route A + the shell as the first client is built:
   `-DGX_PROFILE=development -DGX_MODULE_AUTOLOAD=ON` build opt-in (default
   OFF). Explicit missing/incompatible modules fail the boot; when automatic
   discovery is compiled in, an unloadable discovered module only warns.
+  Dev-only read-only introspection (`gX_Module_InfoCount`/`InfoName`/`InfoFlags`
+  and the agent `modules` query, GX-I341) reports active slots, path basenames
+  and registered callback bits without invoking module code or changing the
+  host ABI/export list.
 - **Client** (`gx_shell.so`, `GX_USE_ANGELSCRIPT=ON`): SDK + `src/scripting*`
   + `src/console` + the tour APIs + the debugger panel + the new
   `src/module/gx_shell.c` entry. Measured Release: payload **1,262,231**,

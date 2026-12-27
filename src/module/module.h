@@ -43,6 +43,7 @@ extern "C" {
 //ai: 2 — gX_Raymarch_Clouds.scale/speed grew to vec3, shifting the shared
 //   renderer layout; ABI 1 modules must rebuild rather than write stale offsets.
 #define GX_MODULE_ABI_VERSION 2
+#define GX_MODULE_MAX 8
 
 typedef gX_I0 (*gX_Module_FrameFn)(gX_I0);
 typedef gX_I0 (*gX_Module_ShutdownFn)(gX_I0);
@@ -119,6 +120,22 @@ gX_I1 gX_Module_ToolsAvailable(gX_I0);
 #ifndef GX_LEAN_RELEASE
 struct gX_AgentProvider;
 const struct gX_AgentProvider *gX_Module_GetAgentProvider(gX_I0);
+//[ai: idea=GX-I341] read-only loaded-module introspection for agents/tooling.
+#define GX_MODULE_FLAG_UPDATE          (1u << 0)
+#define GX_MODULE_FLAG_DRAW            (1u << 1)
+#define GX_MODULE_FLAG_SCENE_ENTER     (1u << 2)
+#define GX_MODULE_FLAG_SCENE_EXIT      (1u << 3)
+#define GX_MODULE_FLAG_SHUTDOWN        (1u << 4)
+#define GX_MODULE_FLAG_EXIT_CODE       (1u << 5)
+#define GX_MODULE_FLAG_MARKUP_CLICK    (1u << 6)
+#define GX_MODULE_FLAG_MARKUP_ENSURE   (1u << 7)
+#define GX_MODULE_FLAG_TOOLS_DRAW      (1u << 8)
+#define GX_MODULE_FLAG_OVERLAY_OPEN    (1u << 9)
+#define GX_MODULE_FLAG_OVERLAY_DRAW    (1u << 10)
+#define GX_MODULE_FLAG_AGENT_PROVIDER  (1u << 11)
+gX_I32 gX_Module_InfoCount(gX_I0);
+const gX_I8 *gX_Module_InfoName(gX_I32 index);
+gX_U32 gX_Module_InfoFlags(gX_I32 index);
 #endif
 
 #ifdef __cplusplus

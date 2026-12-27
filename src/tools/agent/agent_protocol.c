@@ -193,6 +193,9 @@ static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
     { (const gX_I8 *)"editor.state",
       (const gX_I8 *)"Runtime editor/tool flags, active editor, host and modal state",
       1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
+    { (const gX_I8 *)"modules",
+      (const gX_I8 *)"Loaded dynamic module slots and registered hook flags",
+      1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"audit.recent",
       (const gX_I8 *)"Recent bounded structured command audit entries",
       0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
@@ -1502,6 +1505,63 @@ static struct json_object *gX_Agent_ResultErrorLast(void)
     return result;
 }
 
+//[ai: idea=GX-I341] read-only loaded-module slot and hook-flag snapshot.
+static gX_I0 gX_Agent_AddModuleFlag(struct json_object *item,
+    const char *key, gX_U32 flags, gX_U32 mask)
+{
+    json_object_object_add(item, key,
+        json_object_new_boolean((flags & mask) ? 1 : 0));
+}
+
+static struct json_object *gX_Agent_ResultModules(void)
+{
+    struct json_object *result = json_object_new_object();
+    gX_I32 loaded = gX_Module_InfoCount();
+    json_object_object_add(result, "loaded", json_object_new_int(loaded));
+    json_object_object_add(result, "max",
+        json_object_new_int(GX_MODULE_MAX));
+    json_object_object_add(result, "toolsAvailable",
+        json_object_new_boolean(gX_Module_ToolsAvailable() ? 1 : 0));
+    json_object_object_add(result, "providerAvailable",
+        json_object_new_boolean(gX_Module_GetAgentProvider() ? 1 : 0));
+    struct json_object *modules = json_object_new_array();
+    for (gX_I32 i = 0; i < loaded; i++) {
+        const gX_I8 *name = gX_Module_InfoName(i);
+        gX_U32 flags = gX_Module_InfoFlags(i);
+        struct json_object *item = json_object_new_object();
+        json_object_object_add(item, "index", json_object_new_int(i));
+        gX_Agent_AddString(item, "name",
+            name ? name : (const gX_I8 *)"");
+        gX_Agent_AddModuleFlag(item, "update", flags,
+            GX_MODULE_FLAG_UPDATE);
+        gX_Agent_AddModuleFlag(item, "draw", flags,
+            GX_MODULE_FLAG_DRAW);
+        gX_Agent_AddModuleFlag(item, "sceneEnter", flags,
+            GX_MODULE_FLAG_SCENE_ENTER);
+        gX_Agent_AddModuleFlag(item, "sceneExit", flags,
+            GX_MODULE_FLAG_SCENE_EXIT);
+        gX_Agent_AddModuleFlag(item, "shutdown", flags,
+            GX_MODULE_FLAG_SHUTDOWN);
+        gX_Agent_AddModuleFlag(item, "exitCode", flags,
+            GX_MODULE_FLAG_EXIT_CODE);
+        gX_Agent_AddModuleFlag(item, "markupClick", flags,
+            GX_MODULE_FLAG_MARKUP_CLICK);
+        gX_Agent_AddModuleFlag(item, "markupEnsure", flags,
+            GX_MODULE_FLAG_MARKUP_ENSURE);
+        gX_Agent_AddModuleFlag(item, "toolsDraw", flags,
+            GX_MODULE_FLAG_TOOLS_DRAW);
+        gX_Agent_AddModuleFlag(item, "overlayOpen", flags,
+            GX_MODULE_FLAG_OVERLAY_OPEN);
+        gX_Agent_AddModuleFlag(item, "overlayDraw", flags,
+            GX_MODULE_FLAG_OVERLAY_DRAW);
+        gX_Agent_AddModuleFlag(item, "agentProvider", flags,
+            GX_MODULE_FLAG_AGENT_PROVIDER);
+        json_object_array_add(modules, item);
+    }
+    json_object_object_add(result, "modules", modules);
+    return result;
+}
+
 //[ai: idea=GX-I340] expose the bounded structured command audit chronologically.
 static struct json_object *gX_Agent_ResultAuditRecent(void)
 {
@@ -1634,6 +1694,8 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             return gX_Agent_ResultResources();
         if (strcmp((const char *)item->command, "editor.state") == 0)
             return gX_Agent_ResultEditorState();
+        if (strcmp((const char *)item->command, "modules") == 0)
+            return gX_Agent_ResultModules();
         if (strcmp((const char *)item->command, "audit.recent") == 0)
             return gX_Agent_ResultAuditRecent();
         if (strcmp((const char *)item->command, "scene.switch") == 0)

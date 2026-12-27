@@ -179,6 +179,7 @@ class SceneEnvironmentTests(unittest.TestCase):
             "GX_BENCHMARK_UNCAPPED": "1",
             "GX_LOW_GPU_PREVIEW": "1",
             "GX_LOW_SAMPLER_FRAG": "1",
+            "GX_MODULE": "/tmp/ambient_module.so",
             "KEEP": "1",
         }
         self.assertEqual(audit_common.strip_hooks(environment), {"KEEP": "1"})

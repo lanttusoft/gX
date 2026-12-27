@@ -1965,6 +1965,7 @@ def probe_markup_bridge(workdir, failures):
 #   Quit/Fail isolation, observe denial, liveness and no settings/state save.
 #[ai: idea=GX-I339] asserts loaded-module tools availability metadata.
 #[ai: idea=GX-I340] checks command audit records for provider scripts.
+#[ai: idea=GX-I341] checks loaded gx_shell module metadata in modules query.
 def probe_agent_provider(workdir, failures):
     root = workdir / "provider_root"
     root.mkdir()
@@ -2193,6 +2194,31 @@ def probe_agent_provider(workdir, failures):
               and tool_entries.get("script", {}).get("available") is True
               and tool_entries.get("editor", {}).get("available") is True,
               f"tools={tool_entries}", failures)
+
+        response = author.request("modules")
+        modules_result = response.get("result") or {}
+        module_entries = modules_result.get("modules") or []
+        shell_modules = [entry for entry in module_entries
+                         if entry.get("name") == MODULE.name]
+        check("provider: modules reports loaded gx_shell capabilities",
+              response.get("ok") is True
+              and modules_result.get("loaded", 0) >= 1
+              and modules_result.get("max") == 8
+              and len(module_entries) == modules_result.get("loaded")
+              and modules_result.get("toolsAvailable") is True
+              and modules_result.get("providerAvailable") is True
+              and len(shell_modules) == 1
+              and shell_modules[0].get("index", -1) >= 0
+              and all(shell_modules[0].get(key) is True
+                      for key in ("update", "draw", "sceneEnter",
+                                  "sceneExit", "shutdown", "exitCode",
+                                  "markupClick", "markupEnsure",
+                                  "toolsDraw", "overlayOpen", "overlayDraw",
+                                  "agentProvider"))
+              and all("/" not in (entry.get("name") or "")
+                      and "\\" not in (entry.get("name") or "")
+                      for entry in module_entries),
+              f"modules={response}", failures)
 
         response = author.request("commands")
         entries = response.get("result") or []
