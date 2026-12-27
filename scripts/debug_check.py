@@ -1475,6 +1475,10 @@ def agent_channel_leg():
             raise RuntimeError(f"agent channel ready line wrong: {ready}")
         send({"schema": 1, "id": "sub", "command": "subscribe",
               "args": {"level": "error"}})
+        send({"schema": 1, "id": "badsubtype", "command": "subscribe",
+              "args": {"level": True}})
+        send({"schema": 1, "id": "badsubrange", "command": "subscribe",
+              "args": {"level": 999}})
         send({"schema": 1, "id": "state", "command": "state"})
         send({"schema": 1, "id": "resources", "command": "resources"})
         send({"schema": 1, "id": "editor", "command": "editor.state"})
@@ -1484,9 +1488,10 @@ def agent_channel_leg():
         send({"schema": 1, "id": "audit", "command": "audit.recent"})
         responses = {}
         event = None
+        initial_ids = {"sub", "badsubtype", "badsubrange", "state",
+                       "resources", "editor", "bad", "deny", "audit"}
         deadline = time.monotonic() + 20
-        while (not {"sub", "state", "resources", "editor", "bad",
-                    "deny", "audit"}.issubset(responses)
+        while (not initial_ids.issubset(responses)
                or event is None) and time.monotonic() < deadline:
             doc = read_line(max(0.1, deadline - time.monotonic()))
             if doc.get("type") == "response":
@@ -1499,6 +1504,13 @@ def agent_channel_leg():
         if not responses.get("sub", {}).get("ok") \
                 or responses["sub"].get("result", {}).get("subscribed") is not True:
             raise RuntimeError("agent channel subscribe response wrong")
+        for bad_id in ("badsubtype", "badsubrange"):
+            if responses.get(bad_id, {}).get("ok") is not False \
+                    or responses[bad_id].get("error", {}).get("code") \
+                        != "invalid_argument":
+                raise RuntimeError(
+                    f"agent channel invalid subscribe response wrong: "
+                    f"{responses.get(bad_id)}")
         if not responses.get("state", {}).get("ok") \
                 or responses["state"].get("result", {}).get("scene", {}).get(
                     "index") != 13:
@@ -1525,20 +1537,22 @@ def agent_channel_leg():
                 f"agent channel audit response wrong: "
                 f"{responses.get('audit')}")
         audit_entries = responses["audit"].get("result", {}).get("entries", [])
-        if responses["audit"].get("result", {}).get("count") != 6 \
+        if responses["audit"].get("result", {}).get("count") != 8 \
                 or responses["audit"].get("result", {}).get("capacity") != 32 \
                 or [entry.get("id") for entry in audit_entries] \
-                    != ["sub", "state", "resources", "editor", "bad",
-                        "deny"] \
+                    != ["sub", "badsubtype", "badsubrange", "state",
+                        "resources", "editor", "bad", "deny"] \
                 or [entry.get("command") for entry in audit_entries] \
-                    != ["subscribe", "state", "resources", "editor.state",
-                        "missing", "settings.set"] \
+                    != ["subscribe", "subscribe", "subscribe", "state",
+                        "resources", "editor.state", "missing",
+                        "settings.set"] \
                 or [entry.get("ok") for entry in audit_entries] \
-                    != [True, True, True, True, False, False] \
+                    != [True, False, False, True, True, True, False, False] \
                 or [entry.get("error") for entry in audit_entries] \
-                    != ["", "", "", "", "unknown_command", "capability_denied"] \
+                    != ["", "invalid_argument", "invalid_argument", "",
+                        "", "", "unknown_command", "capability_denied"] \
                 or [entry.get("readOnly") for entry in audit_entries] \
-                    != [True, True, True, True, False, False] \
+                    != [True, True, True, True, True, True, False, False] \
                 or any(entry.get("transport") != "stdio-jsonl"
                        or entry.get("client") != 0
                        or entry.get("capability") != "observe"
@@ -1554,15 +1568,43 @@ def agent_channel_leg():
                 or "GX_LOG_TEST_ERROR" not in event.get("msg", ""):
             raise RuntimeError(f"agent channel log event wrong: {event}")
         send({"schema": 1, "id": "unsub", "command": "unsubscribe"})
-        send({"schema": 1, "id": "bye", "command": "shutdown"})
-        seen = set()
+        send({"schema": 1, "id": "audit_after", "command": "audit.recent"})
+        post = {}
         deadline = time.monotonic() + 10
-        while "bye" not in seen and time.monotonic() < deadline:
+        while (not {"unsub", "audit_after"}.issubset(post)
+               and time.monotonic() < deadline):
             doc = read_line(max(0.1, deadline - time.monotonic()))
             if doc.get("type") == "response":
-                seen.add(doc.get("id"))
-        if "unsub" not in seen or "bye" not in seen:
-            raise RuntimeError("agent channel unsubscribe/shutdown missing")
+                post[doc.get("id")] = doc
+        if not post.get("unsub", {}).get("ok") \
+                or not post.get("audit_after", {}).get("ok"):
+            raise RuntimeError(
+                f"agent channel unsubscribe/audit missing: {post}")
+        post_result = post["audit_after"].get("result", {})
+        post_entries = post_result.get("entries", [])
+        last_entry = post_entries[-1] if post_entries else {}
+        if post_result.get("count") != 10 \
+                or post_result.get("capacity") != 32 \
+                or last_entry.get("id") != "unsub" \
+                or last_entry.get("command") != "unsubscribe" \
+                or last_entry.get("ok") is not True \
+                or last_entry.get("error") != "" \
+                or last_entry.get("readOnly") is not True \
+                or last_entry.get("transport") != "stdio-jsonl" \
+                or last_entry.get("client") != 0:
+            raise RuntimeError(
+                f"agent channel unsubscribe audit wrong: "
+                f"{post.get('audit_after')}")
+        send({"schema": 1, "id": "bye", "command": "shutdown"})
+        bye = None
+        deadline = time.monotonic() + 10
+        while bye is None and time.monotonic() < deadline:
+            doc = read_line(max(0.1, deadline - time.monotonic()))
+            if doc.get("type") == "response" and doc.get("id") == "bye":
+                bye = doc
+        if bye is None or bye.get("ok") is not True:
+            raise RuntimeError(
+                f"agent channel shutdown response missing: {bye}")
         returncode = proc.wait(timeout=10)
         if returncode != 0:
             raise RuntimeError(

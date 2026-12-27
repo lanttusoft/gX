@@ -14268,10 +14268,16 @@ static gX_I1 gX_Tests_AgentAuditEntry(struct json_object *entry,
         "seq", "frame", "client", "transport", "id", "command",
         "capability", "readOnly", "provider", "ok", "error"
     };
+    static const char *forbidden[] = {
+        "args", "message", "detail", "result", "path", "params"
+    };
     if (!entry || json_object_get_type(entry) != json_type_object)
         return 0;
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         if (!json_object_object_has_key(entry, keys[i])) return 0;
+    }
+    for (size_t i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); i++) {
+        if (json_object_object_has_key(entry, forbidden[i])) return 0;
     }
     const char *gotId = json_object_get_string(
         json_object_object_get(entry, "id"));
@@ -14363,10 +14369,13 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
     } else {
         fputs("{\"schema\":1,\"commands\":[{\"id\":\"a\","
             "\"command\":\"hello\",\"args\":{"
-            "\"token\":\"AUDIT_ARGS_SECRET_7719\"}}]}", file);
+            "\"token\":\"AUDIT_ARGS_SECRET_7719\"}},"
+            "{\"id\":\"deny\",\"command\":\"missing\",\"args\":{"
+            "\"token\":\"AUDIT_ARGS_SECRET_7719\","
+            "\"path\":\"AUDIT_PATH_SECRET_7719\"}}]}", file);
         fclose(file);
         remove((const char *)outBuf);
-        if (gX_Agent_RunEarly(NULL, fileBuf, outBuf) != 0)
+        if (gX_Agent_RunEarly(NULL, fileBuf, outBuf) != 1)
             errors++;
         remove((const char *)outBuf);
         if (gX_Agent_RunEarly((const gX_I8 *)"audit.recent", NULL,
@@ -14375,12 +14384,17 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
         doc = json_object_from_file((const char *)outBuf);
         result = doc ? json_object_object_get(doc, "result") : NULL;
         entries = result ? json_object_object_get(result, "entries") : NULL;
-        if (!entries || json_object_array_length(entries) == 0
+        if (!entries || json_object_array_length(entries) < 2
+            || !gX_Tests_AgentAuditEntry(
+                json_object_array_get_idx(entries,
+                    json_object_array_length(entries) - 2),
+                "a", "hello", "cli-command-file", "observe", "builtin",
+                1, 1, "", 0)
             || !gX_Tests_AgentAuditEntry(
                 json_object_array_get_idx(entries,
                     json_object_array_length(entries) - 1),
-                "a", "hello", "cli-command-file", "observe", "builtin",
-                1, 1, "", 0))
+                "deny", "missing", "cli-command-file", "observe",
+                "builtin", 0, 0, "unknown_command", 0))
             errors++;
         FILE *auditFile = fopen((const char *)outBuf, "rb");
         if (auditFile) {
@@ -14389,7 +14403,8 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
             fclose(auditFile);
             text[got] = '\0';
             if (got >= sizeof(text) - 1
-                || strstr(text, "AUDIT_ARGS_SECRET_7719") != NULL)
+                || strstr(text, "AUDIT_ARGS_SECRET_7719") != NULL
+                || strstr(text, "AUDIT_PATH_SECRET_7719") != NULL)
                 errors++;
         } else {
             errors++;
@@ -14403,8 +14418,9 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
     if (!file) {
         errors++;
     } else {
+        gX_I32 batchCount = GX_AGENT_AUDIT_CAPACITY + 8;
         fputs("{\"schema\":1,\"commands\":[", file);
-        for (gX_I32 i = 0; i < 40; i++) {
+        for (gX_I32 i = 0; i < batchCount; i++) {
             if (i > 0) fputc(',', file);
             fprintf(file, "{\"id\":\"w%02d\",\"command\":\"hello\"}", i + 1);
         }
@@ -14438,12 +14454,15 @@ static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
             gX_I64 lastSeq = json_object_get_int64(
                 json_object_object_get(last, "seq"));
             char firstId[16];
-            snprintf(firstId, sizeof(firstId), "w%02d", 40 - 32 + 1);
+            char lastId[16];
+            snprintf(firstId, sizeof(firstId), "w%02d",
+                batchCount - GX_AGENT_AUDIT_CAPACITY + 1);
+            snprintf(lastId, sizeof(lastId), "w%02d", batchCount);
             if (lastSeq - firstSeq != GX_AGENT_AUDIT_CAPACITY - 1
                 || !gX_Tests_AgentAuditEntry(first, firstId, "hello",
                     "cli-command-file", "observe", "builtin",
                     1, 1, "", 0)
-                || !gX_Tests_AgentAuditEntry(last, "w40", "hello",
+                || !gX_Tests_AgentAuditEntry(last, lastId, "hello",
                     "cli-command-file", "observe", "builtin",
                     1, 1, "", 0))
                 errors++;

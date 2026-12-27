@@ -826,8 +826,10 @@ carry monotonically increasing `seq` values. Each entry has:
 - `capability` (effective tier `observe`/`author` at execution),
   `readOnly` (true only for a recognized static read-only command; mutating
   static commands, dynamic script commands and unknown commands are false),
-  `provider` (`builtin` or `script`), `ok` and `error` (empty on success, else
-  the stable error code).
+  `provider` (namespace owner: `script` for `script.load`, dynamic
+  `script.<suffix>` commands and unresolved names in the `script.` namespace
+  even when the provider is unavailable; `builtin` otherwise), `ok` and
+  `error` (empty on success, else the stable error code).
 
 A command is recorded after it reaches dispatch: static/dynamic commands,
 channel-only `subscribe`/`unsubscribe`/`shutdown` (including `subscribe`
@@ -839,8 +841,10 @@ stored or echoed; only the bounded identifiers, command name,
 transport/classification fields and error code are kept. One-shot query/file
 modes, stdio and local
 transports share the same ring; for a batch, later commands observe earlier
-entries, and a query does not include itself in its own result. The ring is
-reset only with process state and is not persisted to disk.
+entries, and a query does not include itself in its own result. A `shutdown`
+command is recorded before the channel exits, so a later `audit.recent` on that
+channel cannot observe its entry. The ring is reset only with process state and
+is not persisted to disk.
 
 ## Output and safety
 
