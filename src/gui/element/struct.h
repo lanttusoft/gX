@@ -480,6 +480,33 @@ typedef struct gX_GUI_Element_Function {
     gX_U8   PADDING             : 3;
 } gX_GUI_Element_Function;
 
+//[ai: idea=GX-I343, reason="restore authored element fields before each CSS resolve so removed declarations cannot stick"]
+typedef struct gX_GUI_Element_CSS_State {
+    gX_Color color;
+    gX_Color textColor;
+    gX_Color textColorOriginal;
+    gX_F32   textFontSize;
+    gX_F32   textLineSpacing;
+    gX_F32   rectWidth;
+    gX_F32   rectHeight;
+    gX_F32   margin[4];
+    gX_F32   padding[4];
+    gX_F32   gap;
+    gX_F32   angle;
+    gX_I32   display;
+    gX_I32   justify;
+    gX_I32   align;
+    gX_U32   visible;
+    gX_U32   layer;
+    gX_U32   textCenterX;
+    gX_U32   textCenterY;
+    gX_U32   textureShaderIndex;
+    gX_U32   shapeShaderIndex;
+    gX_U32   touched;
+    gX_U8    textureUseShader;
+    gX_U8    shapeUseShader;
+} gX_GUI_Element_CSS_State;
+
 typedef struct gX_GUI_Element {
     gX_I8   name[gX_GUI_ELEMENT_NAMEBFR_SIZE];
     gX_I8   description[gX_GUI_ELEMENT_DESCBFR_SIZE];
@@ -536,6 +563,8 @@ typedef struct gX_GUI_Element {
     gX_Heap         timers;
     gX_Heap         textinputs;
     
+    gX_GUI_Element_CSS_State cssState;
+
 } gX_GUI_Element;
 
 #ifdef __cplusplus

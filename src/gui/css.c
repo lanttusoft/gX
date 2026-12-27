@@ -251,6 +251,16 @@ gX_I0 gX_GUI_CSS_CheckReload(gX_I0) {
     }
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I343, reason="headless CSS reload control without waiting for the 30-frame mtime poll"]
+gX_I0 gX_GUI_CSS_TestForceReloadCheck(gX_I0) {
+    g_cssReloadCounter = 29;
+    for (gX_U32 i = 0; i < g_cssSheetCount; i++)
+        g_cssSheets[i].mtime = -1;
+    gX_GUI_CSS_CheckReload();
+}
+#endif
+
 //=============================================================================
 // parser
 //=============================================================================
@@ -806,6 +816,203 @@ gX_I0 gX_GUI_CSS_ApplyDecl(gX_GUI_Element *element, gX_GUI_Canvas *canvas, const
 // canvas resolve
 //=============================================================================
 
+//[ai: idea=GX-I343, reason="track which authored element fields the CSS cascade changed so each resolve starts from authored values"]
+#define GX_GUI_CSS_TOUCH_COLOR         (1u << 0)
+#define GX_GUI_CSS_TOUCH_TEXT_COLOR    (1u << 1)
+#define GX_GUI_CSS_TOUCH_FONT_SIZE     (1u << 2)
+#define GX_GUI_CSS_TOUCH_LINE_HEIGHT   (1u << 3)
+#define GX_GUI_CSS_TOUCH_TEXT_ALIGN    (1u << 4)
+#define GX_GUI_CSS_TOUCH_WIDTH         (1u << 5)
+#define GX_GUI_CSS_TOUCH_HEIGHT        (1u << 6)
+#define GX_GUI_CSS_TOUCH_MARGIN        (1u << 7)
+#define GX_GUI_CSS_TOUCH_PADDING       (1u << 8)
+#define GX_GUI_CSS_TOUCH_DISPLAY       (1u << 9)
+#define GX_GUI_CSS_TOUCH_JUSTIFY       (1u << 10)
+#define GX_GUI_CSS_TOUCH_ALIGN         (1u << 11)
+#define GX_GUI_CSS_TOUCH_GAP           (1u << 12)
+#define GX_GUI_CSS_TOUCH_LAYER         (1u << 13)
+#define GX_GUI_CSS_TOUCH_VISIBLE       (1u << 14)
+#define GX_GUI_CSS_TOUCH_ANGLE         (1u << 15)
+#define GX_GUI_CSS_TOUCH_SHADER_INDEX  (1u << 16)
+
+static gX_U32 gX_GUI_CSS_TouchMask(const gX_CSS_Decl *decl) {
+    switch (decl->prop) {
+    case gX_CSS_PROP_BACKGROUND_COLOR:
+    case gX_CSS_PROP_OPACITY:
+        return GX_GUI_CSS_TOUCH_COLOR;
+    case gX_CSS_PROP_COLOR:
+        return GX_GUI_CSS_TOUCH_TEXT_COLOR;
+    case gX_CSS_PROP_FONT_SIZE:
+        return GX_GUI_CSS_TOUCH_FONT_SIZE;
+    case gX_CSS_PROP_LINE_HEIGHT:
+        return GX_GUI_CSS_TOUCH_LINE_HEIGHT;
+    case gX_CSS_PROP_TEXT_ALIGN:
+        return GX_GUI_CSS_TOUCH_TEXT_ALIGN;
+    case gX_CSS_PROP_WIDTH:
+        return GX_GUI_CSS_TOUCH_WIDTH;
+    case gX_CSS_PROP_HEIGHT:
+        return GX_GUI_CSS_TOUCH_HEIGHT;
+    case gX_CSS_PROP_MARGIN:
+    case gX_CSS_PROP_MARGIN_TOP:
+    case gX_CSS_PROP_MARGIN_RIGHT:
+    case gX_CSS_PROP_MARGIN_BOTTOM:
+    case gX_CSS_PROP_MARGIN_LEFT:
+        return GX_GUI_CSS_TOUCH_MARGIN;
+    case gX_CSS_PROP_PADDING:
+    case gX_CSS_PROP_PADDING_TOP:
+    case gX_CSS_PROP_PADDING_RIGHT:
+    case gX_CSS_PROP_PADDING_BOTTOM:
+    case gX_CSS_PROP_PADDING_LEFT:
+        return GX_GUI_CSS_TOUCH_PADDING;
+    case gX_CSS_PROP_DISPLAY:
+        if (decl->value.type == gX_CSS_VALUE_KEYWORD
+            && strcmp(decl->value.str, "none") == 0)
+            return GX_GUI_CSS_TOUCH_VISIBLE;
+        return GX_GUI_CSS_TOUCH_DISPLAY;
+    case gX_CSS_PROP_FLEX_DIRECTION:
+        return GX_GUI_CSS_TOUCH_DISPLAY;
+    case gX_CSS_PROP_JUSTIFY_CONTENT:
+        return GX_GUI_CSS_TOUCH_JUSTIFY;
+    case gX_CSS_PROP_ALIGN_ITEMS:
+        return GX_GUI_CSS_TOUCH_ALIGN;
+    case gX_CSS_PROP_GAP:
+        return GX_GUI_CSS_TOUCH_GAP;
+    case gX_CSS_PROP_LAYER:
+    case gX_CSS_PROP_Z_INDEX:
+        return GX_GUI_CSS_TOUCH_LAYER;
+    case gX_CSS_PROP_VISIBLE:
+        return GX_GUI_CSS_TOUCH_VISIBLE;
+    case gX_CSS_PROP_ANGLE:
+        return GX_GUI_CSS_TOUCH_ANGLE;
+    case gX_CSS_PROP_SHADER_INDEX:
+        return GX_GUI_CSS_TOUCH_SHADER_INDEX;
+    default:
+        return 0;
+    }
+}
+
+static gX_I0 gX_GUI_CSS_CaptureBase(gX_GUI_Element *element, gX_U32 mask) {
+    gX_GUI_Element_CSS_State *base = &element->cssState;
+    if (!mask || (base->touched & mask)) return;
+    base->touched |= mask;
+    if (mask & GX_GUI_CSS_TOUCH_COLOR)
+        base->color = element->color;
+    if (mask & (GX_GUI_CSS_TOUCH_TEXT_COLOR | GX_GUI_CSS_TOUCH_FONT_SIZE
+            | GX_GUI_CSS_TOUCH_LINE_HEIGHT | GX_GUI_CSS_TOUCH_TEXT_ALIGN)) {
+        if (element->texts.amount > 0 && element->texts.data) {
+            gX_GUI_Element_Text *text = &((gX_GUI_Element_Text*)element->texts.data)[0];
+            if (mask & GX_GUI_CSS_TOUCH_TEXT_COLOR) {
+                base->textColor = text->color;
+                base->textColorOriginal = text->colorOriginal;
+            }
+            if (mask & GX_GUI_CSS_TOUCH_FONT_SIZE) base->textFontSize = text->fontSize;
+            if (mask & GX_GUI_CSS_TOUCH_LINE_HEIGHT) base->textLineSpacing = text->lineSpacing;
+        }
+        if (mask & GX_GUI_CSS_TOUCH_TEXT_ALIGN) {
+            base->textCenterX = element->stateRendering.TEXT_CENTER_X ? 1u : 0u;
+            base->textCenterY = element->stateRendering.TEXT_CENTER_Y ? 1u : 0u;
+        }
+    }
+    if (mask & GX_GUI_CSS_TOUCH_WIDTH) base->rectWidth = element->rect.width;
+    if (mask & GX_GUI_CSS_TOUCH_HEIGHT) base->rectHeight = element->rect.height;
+    if (mask & GX_GUI_CSS_TOUCH_MARGIN) {
+        for (gX_U32 i = 0; i < 4; i++) base->margin[i] = element->margin[i];
+    }
+    if (mask & (GX_GUI_CSS_TOUCH_PADDING | GX_GUI_CSS_TOUCH_DISPLAY
+            | GX_GUI_CSS_TOUCH_JUSTIFY | GX_GUI_CSS_TOUCH_ALIGN
+            | GX_GUI_CSS_TOUCH_GAP)) {
+        if (element->layouts.amount > 0 && element->layouts.data) {
+            gX_GUI_Element_Layout *layout = &((gX_GUI_Element_Layout*)element->layouts.data)[0];
+            if (mask & GX_GUI_CSS_TOUCH_PADDING) {
+                for (gX_U32 i = 0; i < 4; i++) base->padding[i] = layout->padding[i];
+            }
+            if (mask & GX_GUI_CSS_TOUCH_DISPLAY) base->display = layout->display;
+            if (mask & GX_GUI_CSS_TOUCH_JUSTIFY) base->justify = layout->justify;
+            if (mask & GX_GUI_CSS_TOUCH_ALIGN) base->align = layout->align;
+            if (mask & GX_GUI_CSS_TOUCH_GAP) base->gap = layout->gap;
+        }
+    }
+    if (mask & GX_GUI_CSS_TOUCH_LAYER) base->layer = element->layer;
+    if (mask & GX_GUI_CSS_TOUCH_VISIBLE) base->visible = element->visible;
+    if (mask & GX_GUI_CSS_TOUCH_ANGLE) base->angle = element->params.angle;
+    if (mask & GX_GUI_CSS_TOUCH_SHADER_INDEX) {
+        if (element->textures.amount > 0 && element->textures.data) {
+            gX_GUI_Element_Texture *texture = &((gX_GUI_Element_Texture*)element->textures.data)[0];
+            base->textureUseShader = texture->useShader ? 1u : 0u;
+            base->textureShaderIndex = texture->shaderIndex;
+        }
+        if (element->shapes.amount > 0 && element->shapes.data) {
+            gX_GUI_Element_Shape *shape = &((gX_GUI_Element_Shape*)element->shapes.data)[0];
+            base->shapeUseShader = shape->useShader ? 1u : 0u;
+            base->shapeShaderIndex = shape->shaderIndex;
+        }
+    }
+}
+
+static gX_I0 gX_GUI_CSS_RestoreBase(gX_GUI_Element *element) {
+    gX_GUI_Element_CSS_State *base = &element->cssState;
+    gX_U32 mask = base->touched;
+    if (!mask) return;
+    base->touched = 0;
+    if (mask & GX_GUI_CSS_TOUCH_COLOR) element->color = base->color;
+    if (mask & (GX_GUI_CSS_TOUCH_TEXT_COLOR | GX_GUI_CSS_TOUCH_FONT_SIZE
+            | GX_GUI_CSS_TOUCH_LINE_HEIGHT | GX_GUI_CSS_TOUCH_TEXT_ALIGN)) {
+        if (element->texts.amount > 0 && element->texts.data) {
+            gX_GUI_Element_Text *text = &((gX_GUI_Element_Text*)element->texts.data)[0];
+            if (mask & GX_GUI_CSS_TOUCH_TEXT_COLOR) {
+                text->color = base->textColor;
+                text->colorOriginal = base->textColorOriginal;
+            }
+            if (mask & GX_GUI_CSS_TOUCH_FONT_SIZE) text->fontSize = base->textFontSize;
+            if (mask & GX_GUI_CSS_TOUCH_LINE_HEIGHT) text->lineSpacing = base->textLineSpacing;
+        }
+        if (mask & GX_GUI_CSS_TOUCH_TEXT_ALIGN) {
+            element->stateRendering.TEXT_CENTER_X = base->textCenterX != 0u;
+            element->stateRendering.TEXT_CENTER_Y = base->textCenterY != 0u;
+        }
+    }
+    if (mask & GX_GUI_CSS_TOUCH_WIDTH) element->rect.width = base->rectWidth;
+    if (mask & GX_GUI_CSS_TOUCH_HEIGHT) element->rect.height = base->rectHeight;
+    if (mask & GX_GUI_CSS_TOUCH_MARGIN) {
+        for (gX_U32 i = 0; i < 4; i++) element->margin[i] = base->margin[i];
+    }
+    if (mask & (GX_GUI_CSS_TOUCH_PADDING | GX_GUI_CSS_TOUCH_DISPLAY
+            | GX_GUI_CSS_TOUCH_JUSTIFY | GX_GUI_CSS_TOUCH_ALIGN
+            | GX_GUI_CSS_TOUCH_GAP)) {
+        if (element->layouts.amount > 0 && element->layouts.data) {
+            gX_GUI_Element_Layout *layout = &((gX_GUI_Element_Layout*)element->layouts.data)[0];
+            if (mask & GX_GUI_CSS_TOUCH_PADDING) {
+                for (gX_U32 i = 0; i < 4; i++) layout->padding[i] = base->padding[i];
+            }
+            if (mask & GX_GUI_CSS_TOUCH_DISPLAY) layout->display = base->display;
+            if (mask & GX_GUI_CSS_TOUCH_JUSTIFY) layout->justify = base->justify;
+            if (mask & GX_GUI_CSS_TOUCH_ALIGN) layout->align = base->align;
+            if (mask & GX_GUI_CSS_TOUCH_GAP) layout->gap = base->gap;
+        }
+    }
+    if (mask & GX_GUI_CSS_TOUCH_LAYER) element->layer = (gX_U8)base->layer;
+    if (mask & GX_GUI_CSS_TOUCH_VISIBLE) element->visible = base->visible;
+    if (mask & GX_GUI_CSS_TOUCH_ANGLE) element->params.angle = base->angle;
+    if (mask & GX_GUI_CSS_TOUCH_SHADER_INDEX) {
+        if (element->textures.amount > 0 && element->textures.data) {
+            gX_GUI_Element_Texture *texture = &((gX_GUI_Element_Texture*)element->textures.data)[0];
+            texture->useShader = base->textureUseShader != 0u;
+            texture->shaderIndex = base->textureShaderIndex;
+        }
+        if (element->shapes.amount > 0 && element->shapes.data) {
+            gX_GUI_Element_Shape *shape = &((gX_GUI_Element_Shape*)element->shapes.data)[0];
+            shape->useShader = base->shapeUseShader != 0u;
+            shape->shaderIndex = base->shapeShaderIndex;
+        }
+    }
+}
+
+static gX_I0 gX_GUI_CSS_ApplyTracked(gX_GUI_Element *element, gX_GUI_Canvas *canvas,
+                                     const gX_CSS_Decl *decl) {
+    gX_GUI_CSS_CaptureBase(element, gX_GUI_CSS_TouchMask(decl));
+    gX_GUI_CSS_ApplyDecl(element, canvas, decl);
+}
+
 //opencode: cascade sort — later wins. Lexicographic key over the cascade
 //   fields in precedence order: origin, importance, specificity, source
 //   order. The old weighted key (origin*64 + important*2 + specificity*3)
@@ -872,13 +1079,14 @@ gX_I0 gX_GUI_CSS_ResolveCanvas(gX_GUI_Canvas *canvas) {
             for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
                 if (!canvas->elements.meta || !canvas->elements.meta[i].USED) continue;
                 gX_GUI_Element *el = &elems[i];
+                gX_GUI_CSS_RestoreBase(el);
                 if (el->cssStyle[0]) {
                     gX_CSS_StyleSheet tmp;
                     memset(&tmp, 0, sizeof(tmp));
                     gX_GUI_CSS_ParseSheet(el->cssStyle, &tmp);
                     for (gX_U32 d = 0; d < tmp.ruleCount; d++) {
                         for (gX_U32 di = 0; di < tmp.rules[d].declCount; di++) {
-                            gX_GUI_CSS_ApplyDecl(el, canvas, &tmp.rules[d].decls[di]);
+                            gX_GUI_CSS_ApplyTracked(el, canvas, &tmp.rules[d].decls[di]);
                         }
                     }
                 }
@@ -891,6 +1099,7 @@ gX_I0 gX_GUI_CSS_ResolveCanvas(gX_GUI_Canvas *canvas) {
     for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
         gX_GUI_Element *el = &elems[i];
         if (!canvas->elements.meta[i].USED) continue;
+        gX_GUI_CSS_RestoreBase(el);
         
         //opencode: collect matching declarations — built-in gui.style sheet
         //   first (origin 0, sorts lowest), then sheets attached to the canvas.
@@ -923,7 +1132,7 @@ gX_I0 gX_GUI_CSS_ResolveCanvas(gX_GUI_Canvas *canvas) {
                 candRules[b] = keyR;
             }
             for (gX_U32 d = 0; d < candCount; d++) {
-                gX_GUI_CSS_ApplyDecl(el, canvas, &candidates[d]);
+                gX_GUI_CSS_ApplyTracked(el, canvas, &candidates[d]);
             }
             free(candidates);
             free(candRules);
@@ -936,7 +1145,7 @@ gX_I0 gX_GUI_CSS_ResolveCanvas(gX_GUI_Canvas *canvas) {
             gX_GUI_CSS_ParseSheet(el->cssStyle, &tmp);
             for (gX_U32 r = 0; r < tmp.ruleCount; r++) {
                 for (gX_U32 d = 0; d < tmp.rules[r].declCount; d++) {
-                    gX_GUI_CSS_ApplyDecl(el, canvas, &tmp.rules[r].decls[d]);
+                    gX_GUI_CSS_ApplyTracked(el, canvas, &tmp.rules[r].decls[d]);
                 }
             }
         }

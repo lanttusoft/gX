@@ -98,6 +98,8 @@ static gX_I0 gX_GUI_Element_DefaultValues(gX_GUI_Element *element) {
     //opencode: gameCSS fields — zeroed (never assume zeroed heap blocks)
     element->cssClass[0]    = '\0';
     element->cssStyle[0] = '\0';
+    //[ai: idea=GX-I343, reason="reused element slots must not restore a previous element's CSS base"]
+    element->cssState.touched = 0;
 
     //opencode: flex sizing defaults — no growth, no min/max clamps
     element->flexGrow = 0.0f;

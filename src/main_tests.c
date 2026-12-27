@@ -158,6 +158,8 @@ extern gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0);
 //[ai: idea=GX-I294] headless theme reload/transaction regression hooks.
 extern gX_I0 gX_GUI_Style_TestForceReloadCheck(gX_I0);
+//[ai: idea=GX-I343] headless CSS reload regression hook.
+extern gX_I0 gX_GUI_CSS_TestForceReloadCheck(gX_I0);
 extern gX_I0 gX_Tools_Theme_Open(const gX_I8 *themePath);
 extern gX_I32 gX_Tools_Theme_TestReload(const gX_I8 *path);
 extern gX_I32 gX_Tools_Theme_TestDirty(gX_I0);
@@ -4964,6 +4966,217 @@ static gX_I32 gX_Tests_GUIReloadIsolation(gX_I0) {
     if (hadThemeEnv) setenv("GX_GUI_THEME", (const char *)themeEnvCopy, 1);
     else unsetenv("GX_GUI_THEME");
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI RELOAD ISOLATION tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I343, reason="LL-12 reload hidden -> block -> declaration removed restores visibility, picking, layer and width"]
+static gX_I32 gX_Tests_CSS_Reload(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 pathBuf[160];
+    gX_Tests_TempPath("css_reload_restore.css", pathBuf, sizeof(pathBuf));
+    const gX_I8 *path = pathBuf;
+    remove((char *)path);
+    const gX_I8 *phaseOne = (const gX_I8 *)
+        "#css_reload_target { display: none; width: 4; height: 3; layer: 9; "
+        "background-color: rgb(255, 0, 0); opacity: 0.5; "
+        "color: rgb(10, 20, 30); font-size: 31; line-height: 1.5; "
+        "margin: 2; padding: 1; justify-content: center; align-items: end; "
+        "gap: 3; flex-direction: row; angle: 45; }\n"
+        "#css_reload_target { text-align: center; }";
+    const gX_I8 *phaseTwo = (const gX_I8 *)
+        "#css_reload_target { display: block; width: 2; layer: 4; }";
+    const gX_I8 *phaseThree = (const gX_I8 *)
+        "/* reloaded with no matching declarations */";
+    if (!gX_Tests_WriteFile(path, phaseOne)) {
+        gX_TraceLog(gX_LOG_INFO, "CSS RELOAD FAIL: cannot write fixture");
+        return 1;
+    }
+    gX_Heap savedCanvases = gui.canvases;
+    gX_GUI_OcclusionCheck savedOcclusion = gui.occlusion;
+    gX_F32v2 savedMouse = input.mouse.coord;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I1 savedPtrActive = gui.pointerCaptureActive;
+    gX_I32 savedPtrCanvas = gui.pointerCaptureCanvasID;
+    gX_I32 savedPtrElement = gui.pointerCaptureElementID;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+    gX_I32 sheet = -1;
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "CSS RELOAD FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(0);
+        canvas->canvasBox = (gX_Rectangle){0, 0, 800, 600};
+        canvas->buffer.loadingState.loaded = false;
+        gui.pointerCaptureActive = false;
+        gui.pointerCaptureCanvasID = -1;
+        gui.pointerCaptureElementID = -1;
+        gui.modalCanvasID = -1;
+        if (gX_GUI_Canvas_Add_Element(canvas) != 0) {
+            errors++;
+        } else {
+            gX_GUI_Element *el = (gX_GUI_Element *)canvas->elements.data;
+            errors += gX_GUI_Element_Add_Layout(el);
+            errors += gX_GUI_Element_Add_Text(el);
+            gX_GUI_Element_Layout *layout = gX_GUI_Element_Layout_Get(el, 0);
+            gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(el, 0);
+            sheet = gX_GUI_CSS_LoadSheet(path);
+            if (sheet < 0 || !layout || !text) {
+                gX_TraceLog(gX_LOG_INFO, "CSS RELOAD FAIL: fixture setup sheet=%d layout=%d text=%d",
+                    (gX_I32)sheet, layout != NULL, text != NULL);
+                errors++;
+            } else {
+                strcpy((char *)el->name, "css_reload_target");
+                el->visible = 1;
+                el->layer = 2;
+                el->rect = (gX_Rectangle){10, 10, 100, 40};
+                el->color = (gX_Color){11, 22, 33, 255};
+                for (gX_U32 i = 0; i < 4; i++) el->margin[i] = 0.5f;
+                layout->display = gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL;
+                layout->justify = gX_GUI_ELEMENT_LAYOUT_JUSTIFY_START;
+                layout->align = gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH;
+                layout->gap = 0.25f;
+                for (gX_U32 i = 0; i < 4; i++) layout->padding[i] = 0.25f;
+                text->color = (gX_Color){200, 190, 180, 255};
+                text->colorOriginal = text->color;
+                text->fontSize = 12.0f;
+                text->lineSpacing = 0.0f;
+                el->stateRendering.TEXT_CENTER_X = false;
+                el->stateRendering.TEXT_CENTER_Y = false;
+                el->params.angle = 7.0f;
+                canvas->cssSheetCount = 1;
+                canvas->cssSheets[0] = sheet;
+                input.mouse.coord = (gX_F32v2){50.0f, 30.0f};
+                gX_GUI_Test_ResolveAndPick();
+                if (el->visible != 0 || el->layer != 9
+                    || gX_Test_F32_Delta(el->rect.width, 400.0f) > 0.01f
+                    || gX_Test_F32_Delta(el->rect.height, 225.0f) > 0.01f
+                    || el->color.r != 255 || el->color.g != 0 || el->color.b != 0
+                    || gX_GUI_Canvas_Element_Eligible(canvas, 0)
+                    || gui.occlusion.canvasID != -1) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "CSS RELOAD FAIL: hidden phase visible=%u layer=%u width=%.1f hit=%d",
+                        el->visible, (gX_U32)el->layer, (double)el->rect.width,
+                        gui.occlusion.canvasID);
+                    errors++;
+                }
+                if (layout->display != gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_ROW
+                    || layout->justify != gX_GUI_ELEMENT_LAYOUT_JUSTIFY_CENTER
+                    || layout->align != gX_GUI_ELEMENT_LAYOUT_ALIGN_END
+                    || gX_Test_F32_Delta(layout->gap, 3.0f) > 0.01f
+                    || gX_Test_F32_Delta(layout->padding[0], 1.0f) > 0.01f
+                    || gX_Test_F32_Delta(el->margin[0], 2.0f) > 0.01f
+                    || text->color.r != 10 || text->color.g != 20 || text->color.b != 30
+                    || gX_Test_F32_Delta(text->fontSize, 31.0f) > 0.01f
+                    || gX_Test_F32_Delta(text->lineSpacing, 0.5f) > 0.01f
+                    || !el->stateRendering.TEXT_CENTER_X
+                    || !el->stateRendering.TEXT_CENTER_Y
+                    || gX_Test_F32_Delta(el->params.angle, 45.0f) > 0.01f) {
+                    gX_TraceLog(gX_LOG_INFO, "CSS RELOAD FAIL: phase-one declaration apply");
+                    errors++;
+                }
+                if (!gX_Tests_WriteFile(path, phaseTwo)) {
+                    errors++;
+                } else {
+                    gX_GUI_CSS_TestForceReloadCheck();
+                    gX_GUI_Test_ResolveAndPick();
+                    if (el->visible != 1 || el->layer != 4
+                        || gX_Test_F32_Delta(el->rect.width, 200.0f) > 0.01f
+                        || gX_Test_F32_Delta(el->rect.height, 40.0f) > 0.01f
+                        || layout->display != gX_GUI_ELEMENT_LAYOUT_DISPLAY_BLOCK
+                        || layout->justify != gX_GUI_ELEMENT_LAYOUT_JUSTIFY_START
+                        || layout->align != gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH
+                        || gX_Test_F32_Delta(layout->gap, 0.25f) > 0.01f
+                        || gX_Test_F32_Delta(layout->padding[0], 0.25f) > 0.01f
+                        || gX_Test_F32_Delta(el->margin[0], 0.5f) > 0.01f
+                        || el->color.r != 11 || el->color.g != 22 || el->color.b != 33
+                        || text->color.r != 200 || text->color.g != 190
+                        || text->color.b != 180
+                        || gX_Test_F32_Delta(text->fontSize, 12.0f) > 0.01f
+                        || gX_Test_F32_Delta(text->lineSpacing, 0.0f) > 0.01f
+                        || el->stateRendering.TEXT_CENTER_X
+                        || el->stateRendering.TEXT_CENTER_Y
+                        || gX_Test_F32_Delta(el->params.angle, 7.0f) > 0.01f
+                        || !gX_GUI_Canvas_Element_Eligible(canvas, 0)
+                        || gui.occlusion.canvasID != 0
+                        || gui.occlusion.elementID != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "CSS RELOAD FAIL: block phase visible=%u layer=%u width=%.1f display=%d hit=%d/%d",
+                            el->visible, (gX_U32)el->layer, (double)el->rect.width,
+                            layout->display, gui.occlusion.canvasID,
+                            gui.occlusion.elementID);
+                        errors++;
+                    }
+                }
+                if (!gX_Tests_WriteFile(path, phaseThree)) {
+                    errors++;
+                } else {
+                    gX_GUI_CSS_TestForceReloadCheck();
+                    gX_GUI_Test_ResolveAndPick();
+                    if (el->visible != 1 || el->layer != 2
+                        || gX_Test_F32_Delta(el->rect.width, 100.0f) > 0.01f
+                        || gX_Test_F32_Delta(el->rect.height, 40.0f) > 0.01f
+                        || layout->display != gX_GUI_ELEMENT_LAYOUT_DISPLAY_FLEX_COL
+                        || layout->justify != gX_GUI_ELEMENT_LAYOUT_JUSTIFY_START
+                        || layout->align != gX_GUI_ELEMENT_LAYOUT_ALIGN_STRETCH
+                        || gX_Test_F32_Delta(layout->gap, 0.25f) > 0.01f
+                        || el->color.r != 11 || el->color.g != 22 || el->color.b != 33
+                        || text->color.r != 200 || text->color.g != 190
+                        || text->color.b != 180
+                        || gX_Test_F32_Delta(text->fontSize, 12.0f) > 0.01f
+                        || gX_Test_F32_Delta(text->lineSpacing, 0.0f) > 0.01f
+                        || gX_Test_F32_Delta(el->params.angle, 7.0f) > 0.01f
+                        || gui.occlusion.canvasID != 0
+                        || gui.occlusion.elementID != 0) {
+                        gX_TraceLog(gX_LOG_INFO,
+                            "CSS RELOAD FAIL: removed phase visible=%u layer=%u width=%.1f display=%d hit=%d/%d",
+                            el->visible, (gX_U32)el->layer, (double)el->rect.width,
+                            layout->display, gui.occlusion.canvasID,
+                            gui.occlusion.elementID);
+                        errors++;
+                    }
+                }
+                snprintf((char *)el->cssStyle, sizeof(el->cssStyle),
+                    "%s", "layer: 12; width: 0.5;");
+                gX_GUI_Test_ResolveAndPick();
+                if (el->layer != 12
+                    || gX_Test_F32_Delta(el->rect.width, 50.0f) > 0.01f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "CSS RELOAD FAIL: inline apply layer=%u width=%.1f",
+                        (gX_U32)el->layer, (double)el->rect.width);
+                    errors++;
+                }
+                el->cssStyle[0] = '\0';
+                gX_GUI_Test_ResolveAndPick();
+                if (el->layer != 2
+                    || gX_Test_F32_Delta(el->rect.width, 100.0f) > 0.01f) {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "CSS RELOAD FAIL: inline removal layer=%u width=%.1f",
+                        (gX_U32)el->layer, (double)el->rect.width);
+                    errors++;
+                }
+            }
+        }
+        gX_GUI_Canvas_Unload(canvas);
+    }
+    if (sheet >= 0) gX_GUI_CSS_UnloadSheet(path);
+    remove((char *)path);
+    gX_Heap_DeInit(&gui.canvases);
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.occlusion = savedOcclusion;
+    input.mouse.coord = savedMouse;
+    gui.modalCanvasID = savedModal;
+    gui.pointerCaptureActive = savedPtrActive;
+    gui.pointerCaptureCanvasID = savedPtrCanvas;
+    gui.pointerCaptureElementID = savedPtrElement;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    if (errors == 0) gX_TraceLog(gX_LOG_INFO, "CSS RELOAD tests: all passed");
     return errors;
 }
 
@@ -14879,6 +15092,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_StyleReload();
     errors += gX_Tests_StyleRoundTrip();
     errors += gX_Tests_GUIReloadIsolation();
+    errors += gX_Tests_CSS_Reload();
     errors += gX_Tests_ThemeSaveBaseline();
     errors += gX_Tests_ThemeOpenIdentity();
     errors += gX_Tests_GUI_CoreAudit();

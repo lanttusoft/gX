@@ -130,6 +130,11 @@ field and keyboard-slider edits marking `dirtyFlag`; `GUI CORE SCROLL tests`
 verify scrollbar drag capture survives clear/reseed rebuild and is cancelled by
 release and unload (LL-05/LL-06/LL-09, GX-I335).
 <!-- [ai: idea=GX-I335, reason="document LL-05/LL-06/LL-09 interaction tests"] -->
+Headless `CSS RELOAD tests` rewrite a temporary stylesheet through
+hidden → block → declaration removed, force the mtime reload path and assert
+visibility, picking, layer, width, layout/text fields and inline-style removal
+return to authored values (LL-12, GX-I343).
+<!-- [ai: idea=GX-I343, reason="document LL-12 CSS reload base-restore tests"] -->
 
 ## Snapshot and theme round-trips
 
@@ -196,7 +201,7 @@ Headless regressions pin persistence and failure behavior:
   only a successful load commits the new baseline and CSS.
 
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
-`STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`,
+`STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`, `CSS RELOAD tests`,
 `GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
 `GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,

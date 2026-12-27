@@ -15,7 +15,12 @@ scroll-registry invalidation on canvas unload plus GUI-unload reset, and safe
 ScrollableList construction when element allocation fails. Low LL-15 is fixed
 on stacked branch `fix/gui-audit-polish` (GX-I327, pending publish) with
 tolerance-aware three-row ScrollableList sizing plus headless and live tests.
-Medium LL-12 remains open in the GX-I325 queue. LL-07, LL-08 and LL-10
+Medium LL-12 is fixed on stacked branch `fix/gui-css-reload` (GX-I343, pending
+publish): each CSS resolve restores authored base fields before reapplying the
+cascade, so reloaded sheets, removed declarations and cleared inline styles
+cannot leave stale visibility, layer, geometry, layout, text, angle or shader
+index values; headless `CSS RELOAD tests` cover hidden → block → removed with
+picking and inline removal. LL-07, LL-08 and LL-10
 are fixed on stacked branch `fix/gui-low-level-mediums` (GX-I328, pending
 publish): UTF-8 backward navigation returns the lead-byte index, commit
 callbacks run after external-buffer sync, and slider/list key navigation
@@ -36,7 +41,10 @@ follow-ups. Medium LL-05/LL-06/LL-09 are fixed on stacked branch
 pointer coordinates into the owning buffered canvas and read current track
 bounds, Settings compares persisted fields with the saved baseline so direct
 edits mark dirty, and scrollbar drag identity survives geometry rebuilds while
-release/unload cancel it. Medium LL-12 remains open in the GX-I325 queue.
+release/unload cancel it. Medium LL-12 is fixed on stacked branch
+`fix/gui-css-reload` (GX-I343, pending publish): CSS resolves restore authored
+base fields before reapplying the cascade and removing declarations, with
+headless reload/picking regression coverage.
 <!-- [ai: idea=GX-I326, reason="record LL-01..LL-04 High remediation status on branch"] -->
 <!-- [ai: idea=GX-I327, reason="record LL-15 three-row list remediation on branch"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation on branch"] -->
@@ -44,6 +52,7 @@ release/unload cancel it. Medium LL-12 remains open in the GX-I325 queue.
 <!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation on branch"] -->
 <!-- [ai: idea=GX-I334, reason="record LL-11 and review follow-ups remediation on branch"] -->
 <!-- [ai: idea=GX-I335, reason="record LL-05/LL-06/LL-09 remediation on branch"] -->
+<!-- [ai: idea=GX-I343, reason="record LL-12 CSS base-restore remediation on branch"] -->
 
 **Scope:** `src/gui/` core and element modules, shared builders and widgets,
 rendering/order/matrix boundaries, ownership and heap lifetime across partial
@@ -196,7 +205,7 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
 - **Test idea:** Direct glass fixture followed by a sentinel primitive; assert
   target depth, framebuffer, viewport and sentinel pixels.
 
-### LL-12 — CSS reload leaves removed declarations active
+### LL-12 — CSS reload leaves removed declarations active (fixed GX-I343)
 
 - **Evidence:** `src/gui/css.c:239–248,722–732,891–943`
 - **Mechanism:** The cascade mutates live element fields without restoring
@@ -207,6 +216,13 @@ markup/CSS reloads, editor/ImGui boundaries and test/gate blind spots.
   transactionally rebuild affected canvases.
 - **Test idea:** Reload hidden → block → declaration removed and check
   visibility, picking, layer and width.
+- **Fix (GX-I343):** `gX_GUI_CSS_ResolveCanvas` restores the per-element fields
+  touched by the previous cascade from an authored base snapshot before
+  applying declarations again. Removed declarations, reloaded sheets and
+  cleared inline styles therefore revert to authored values. Headless
+  `CSS RELOAD tests` drive the mtime reload path through hidden → block →
+  declaration removed and check visibility, picking, layer, width, layout/text
+  restoration and inline-style removal.
 
 ### LL-13 — SDF shader can be recreated during GUI shutdown (fixed GX-I332)
 

@@ -365,8 +365,10 @@ live `gui_interaction_check` rows) for every invariant they claim.
    pending publish), and Medium LL-11 plus LL-14/GX-I330/GX-I331 review
    follow-ups are fixed on `fix/gui-review-followups` (GX-I334, pending
    publish); Medium LL-05/LL-06/LL-09 are fixed on
-   `fix/gui-low-level-interaction` (GX-I335, pending publish); Medium LL-12
-   remains open and needs its focused test.
+   `fix/gui-low-level-interaction` (GX-I335, pending publish); Medium LL-12 is
+   fixed on `fix/gui-css-reload` (GX-I343, pending publish), restoring authored
+   base fields before each CSS resolve so reloaded/removed declarations cannot
+   stick, with headless reload/picking tests.
 <!-- [ai: idea=GX-I326, reason="record High LL-01..LL-04 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I327, reason="record R1/R3/R4/R8/R9 and LL-15 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I328, reason="record LL-07/LL-08/LL-10 remediation in canon gaps"] -->
@@ -374,6 +376,7 @@ live `gui_interaction_check` rows) for every invariant they claim.
 <!-- [ai: idea=GX-I333, reason="record LL-14 EscapeMenu fade-out remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I334, reason="record LL-11 glass scope and review follow-ups in canon gaps"] -->
 <!-- [ai: idea=GX-I335, reason="record LL-05/LL-06/LL-09 remediation in canon gaps"] -->
+<!-- [ai: idea=GX-I343, reason="record LL-12 CSS base-restore remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme
