@@ -1,6 +1,7 @@
 <!-- [ai: idea=GX-I338] gX agent communication protocol slices 1–5 and Astra hardening: headless queries/command files, live stdio JSONL channel, local Unix-domain socket / Windows named-pipe transport, typed capability-gated actions and the optional gx_shell AngelScript script provider. -->
 <!-- [ai: idea=GX-I339] read-only runtime resources and editor.state observe queries and tools availability metadata. -->
-# gX agent protocol (slices 1–5 + GX-I339)
+<!-- [ai: idea=GX-I340] bounded structured command audit ring and audit.recent query. -->
+# gX agent protocol (slices 1–5, GX-I339, GX-I340)
 
 A small, harness-neutral JSON data/control boundary for tools and agents to
 query gX. Slices 1–5 are **local**: they cover offline and runtime queries, a
@@ -9,11 +10,12 @@ Windows named-pipe transport with structured log event subscriptions, typed
 channel-only mutation actions gated behind an explicit `author` capability, and
 an optional script provider exported by the `gx_shell` module. GX-I339 adds
 two read-only observe runtime queries (`resources`, `editor.state`) and an
-additive `available` field in the static `tools` catalog. They do not start a
-network/TCP server, act as a daemon, expose credentials or provide an
-arbitrary OS shell. Script loading/invocation exists only when the optional
-`gx_shell` module (built with `GX_USE_ANGELSCRIPT=ON`) is loaded and a live
-channel client holds the `author` capability.
+additive `available` field in the static `tools` catalog; GX-I340 adds the
+bounded in-memory structured command audit ring exposed by `audit.recent`.
+They do not start a network/TCP server, act as a daemon, expose credentials or
+provide an arbitrary OS shell. Script loading/invocation exists only when the
+optional `gx_shell` module (built with `GX_USE_ANGELSCRIPT=ON`) is loaded and a
+live channel client holds the `author` capability.
 
 Status: development/tooling feature. The implementation is compiled out of
 `GX_LEAN_RELEASE` (`GX_LEAN_RELEASE` builds keep no agent code or payload) and
@@ -311,10 +313,10 @@ script provider section). The `ready` line carries the same effective
 `capability`/`writable` pair plus a matching `transport` field and an additive
 `providerAvailable` boolean (existing fields are kept). `limits` keeps
 `max_line_bytes` (8192) and `max_requests_per_frame` (8), adds `max_clients`
-(4) for the local transport cap, and (slice 5) adds
-`max_provider_commands` (16), `max_provider_scripts` (8) and
-`max_provider_result_bytes` (32768). `ready` is emitted once per accepted local
-connection.
+(4) for the local transport cap, `max_audit_entries` (32) for the GX-I340
+command audit ring, and (slice 5) adds `max_provider_commands` (16),
+`max_provider_scripts` (8) and `max_provider_result_bytes` (32768). `ready` is
+emitted once per accepted local connection.
 
 `settings.set` writes one manifest field with strict JSON type and manifest
 range checks, marks Settings dirty, and returns the stored value. It is
@@ -736,7 +738,7 @@ unload/clear, and script-module hooks are removed before module discard.
 | Command | Runtime | Result |
 | --- | --- | --- |
 | `hello` | no | Protocol name/schema and engine identity: name, version, revision, build date, profile, license. |
-| `capabilities` | no | Protocol metadata, effective `read_only`/`writable` plus active `capability` and `transport` (`cli-query`, `cli-command-file`, `stdio-jsonl`, `unix-socket`, `windows-pipe` or `none`), all transports available in this build (including the platform local name), event-stream flag, capability tier list, currently available command-name list, `provider` object (`name`, `available`, `commands`, `maxCommands`, `maxScripts`, `maxResultBytes`) and limits (`max_commands`, `max_output_bytes`, `max_line_bytes`, `max_requests_per_frame`, `max_clients`, `max_provider_commands`, `max_provider_scripts`, `max_provider_result_bytes`). |
+| `capabilities` | no | Protocol metadata, effective `read_only`/`writable` plus active `capability` and `transport` (`cli-query`, `cli-command-file`, `stdio-jsonl`, `unix-socket`, `windows-pipe` or `none`), all transports available in this build (including the platform local name), event-stream flag, capability tier list, currently available command-name list, `provider` object (`name`, `available`, `commands`, `maxCommands`, `maxScripts`, `maxResultBytes`) and limits (`max_commands`, `max_output_bytes`, `max_line_bytes`, `max_requests_per_frame`, `max_clients`, `max_audit_entries`, `max_provider_commands`, `max_provider_scripts`, `max_provider_result_bytes`). |
 | `commands` | no | Array of `{name, description, requiresRuntime, channelOnly, readOnly, requiredCapability, provider, available}` descriptors; static descriptors stay in catalog order and validated provider `script.<suffix>` descriptors are appended when the provider is available. |
 | `scenes` | no | Array of `{index, name}` for every registered scene index. |
 | `tools` | no | Array of static tool catalog entries: `{index, id, name, description, tier, available}`; `available` reflects `gX_Tools_ToolAvailable` (module-dependent Rail/Script entries are `false` until a loaded module provides `toolsDraw`, e.g. `gx_shell`). |
@@ -748,6 +750,7 @@ unload/clear, and script-module hooks are removed before module discard.
 | `error.last` | yes | `{present, code, name, message, file, line}` from the structured last-error slot; `present:false` when empty. |
 | `resources` | yes | Read-only resource-manager snapshot: `{defaultsLoadAsap, defaultsLoaded, defaultsReload, state, maxSlots, activeSlots, slots}` with active slot metadata and used entry names; absolute resource paths are never echoed (see below). |
 | `editor.state` | yes | Read-only editor/tool snapshot: `{runtimeActive, activeEditor, hostOpen, hostActive, modal, sessionValid, escapeAvailable, flags}`; `activeEditor.index` is `-1` with empty `id`/`name` when no tool is active. |
+| `audit.recent` | no | `{capacity, count, entries}` from the bounded in-memory command audit ring (capacity 32, oldest-to-newest); each entry is `{seq, frame, client, transport, id, command, capability, readOnly, provider, ok, error}` with no args or error messages (see below). |
 | `subscribe` | yes, channel-only | Enable structured log events for this channel/client with optional `args.level` string or integer (default `notice`); returns `{subscribed:true, level, levelNumber}`. |
 | `unsubscribe` | yes, channel-only | Disable structured log events for this channel/client; returns `{subscribed:false}`. |
 | `shutdown` | yes, channel-only | Request clean channel/loop exit; returns `{shutdown:true, frame}`. On the local transport it exits the loop, closes all clients and removes the owned endpoint. |
@@ -806,6 +809,39 @@ The static `tools` catalog adds an additive boolean `available` from
 `false` until a loaded module provides `toolsDraw` (for example `gx_shell`);
 other entries report `true`.
 
+### Structured command audit (GX-I340)
+
+The agent process keeps a bounded in-memory ring of `GX_AGENT_AUDIT_CAPACITY`
+(32) structured command audit entries. `audit.recent` is an offline-capable,
+read-only `observe` query returning `{capacity, count, entries}` in
+oldest-to-newest order; `count` is the current ring occupancy and entries
+carry monotonically increasing `seq` values. Each entry has:
+
+- `seq`, `frame` (current `maindata.frameCount`, 0 before the loop), `client`
+  (0 for `cli-query`, `cli-command-file` and `--agent-stdio`; 1-based local
+  client slot `1..4` for `--agent-socket`).
+- `transport` (`cli-query`, `cli-command-file`, `stdio-jsonl`,
+  `unix-socket` or `windows-pipe`), `id` and `command` (bounded to the normal
+  request lengths).
+- `capability` (effective tier `observe`/`author` at execution),
+  `readOnly` (true only for a recognized static read-only command; mutating
+  static commands, dynamic script commands and unknown commands are false),
+  `provider` (`builtin` or `script`), `ok` and `error` (empty on success, else
+  the stable error code).
+
+A command is recorded after it reaches dispatch: static/dynamic commands,
+channel-only `subscribe`/`unsubscribe`/`shutdown` (including `subscribe`
+argument errors), and policy/runtime/provider failures returned by dispatch.
+Request framing/schema validation failures that reject a request before
+dispatch (invalid JSON, NUL/UTF-8, schema, parse-time batch errors, channel
+args-shape rejection) are not audit entries. Args and error messages are never
+stored or echoed; only the bounded identifiers, command name,
+transport/classification fields and error code are kept. One-shot query/file
+modes, stdio and local
+transports share the same ring; for a batch, later commands observe earlier
+entries, and a query does not include itself in its own result. The ring is
+reset only with process state and is not persisted to disk.
+
 ## Output and safety
 
 - Response files are written through `gX_Platform_WriteFileAtomic` (temporary
@@ -857,7 +893,7 @@ other entries report `true`.
   compiled out of `GX_LEAN_RELEASE`; default builds compile no scripting or
   provider code.
 
-## Slices 1–5 and GX-I339 follow-up
+## Slices 1–5 and follow-ups (GX-I339, GX-I340)
 
 Slices 1–5 are implemented. Slice 5 adds the optional `gx_shell` AngelScript
 script provider (`script.load` plus dynamic `script.<suffix>` commands), still
@@ -866,6 +902,8 @@ covers fail-closed provider selection/snapshot identity, compile-only global
 deferral and quarantine, unique module names, transactional reload/hook removal,
 strict JSON and canonical result caps, path containment and host-path
 redaction. GX-I339 adds the read-only `resources` and `editor.state` observe
-queries and the additive `tools[].available` field; it changes no capability,
-provider, gate, default or persistence rule. Network/TCP transports, daemons,
-credentials and arbitrary OS shell surfaces remain out of scope.
+queries and the additive `tools[].available` field; GX-I340 adds the bounded
+in-memory structured command audit ring and `audit.recent` query. They change
+no capability, provider, gate, default or persistence rule. Network/TCP
+transports, daemons, credentials and arbitrary OS shell surfaces remain out of
+scope.

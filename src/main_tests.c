@@ -14258,6 +14258,215 @@ static gX_I32 gX_Tests_AgentObserveQueries(const gX_I8 *outBuf)
     return errors;
 }
 
+//[ai: idea=GX-I340] bounded structured command audit ring tests.
+static gX_I1 gX_Tests_AgentAuditEntry(struct json_object *entry,
+    const char *id, const char *command, const char *transport,
+    const char *capability, const char *provider, gX_I1 readOnly,
+    gX_I1 ok, const char *error, gX_I32 client)
+{
+    static const char *keys[] = {
+        "seq", "frame", "client", "transport", "id", "command",
+        "capability", "readOnly", "provider", "ok", "error"
+    };
+    if (!entry || json_object_get_type(entry) != json_type_object)
+        return 0;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (!json_object_object_has_key(entry, keys[i])) return 0;
+    }
+    const char *gotId = json_object_get_string(
+        json_object_object_get(entry, "id"));
+    const char *gotCommand = json_object_get_string(
+        json_object_object_get(entry, "command"));
+    const char *gotTransport = json_object_get_string(
+        json_object_object_get(entry, "transport"));
+    const char *gotCapability = json_object_get_string(
+        json_object_object_get(entry, "capability"));
+    const char *gotProvider = json_object_get_string(
+        json_object_object_get(entry, "provider"));
+    const char *gotError = json_object_get_string(
+        json_object_object_get(entry, "error"));
+    if (!gotId || !gotCommand || !gotTransport || !gotCapability
+        || !gotProvider || !gotError) return 0;
+    return json_object_get_int64(json_object_object_get(entry, "seq")) > 0
+        && json_object_get_int64(json_object_object_get(entry, "frame")) >= 0
+        && json_object_get_int(json_object_object_get(entry, "client"))
+            == client
+        && strcmp(gotId, id) == 0
+        && strcmp(gotCommand, command) == 0
+        && strcmp(gotTransport, transport) == 0
+        && strcmp(gotCapability, capability) == 0
+        && strcmp(gotProvider, provider) == 0
+        && json_object_get_boolean(json_object_object_get(entry, "readOnly"))
+            == (readOnly ? 1 : 0)
+        && json_object_get_boolean(json_object_object_get(entry, "ok"))
+            == (ok ? 1 : 0)
+        && strcmp(gotError, error) == 0;
+}
+
+static gX_I32 gX_Tests_AgentAudit(const gX_I8 *outBuf,
+    const gX_I8 *fileBuf)
+{
+    gX_I32 errors = 0;
+    struct json_object *doc = NULL;
+    if (gX_Agent_SetCapability((const gX_I8 *)"observe") != 0)
+        errors++;
+    if (gX_Agent_RunRuntime((const gX_I8 *)"hello", NULL, outBuf) != 0)
+        errors++;
+    remove((const char *)outBuf);
+    if (gX_Agent_RunRuntime((const gX_I8 *)"audit.recent", NULL,
+            outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    struct json_object *result = doc
+        ? json_object_object_get(doc, "result") : NULL;
+    struct json_object *entries = result
+        ? json_object_object_get(result, "entries") : NULL;
+    if (!doc || !result || !entries
+        || json_object_get_int(json_object_object_get(result, "capacity"))
+            != GX_AGENT_AUDIT_CAPACITY
+        || json_object_get_int(json_object_object_get(result, "count"))
+            != (gX_I32)json_object_array_length(entries)) {
+        errors++;
+    } else {
+        size_t count = json_object_array_length(entries);
+        if (count == 0 || !gX_Tests_AgentAuditEntry(
+                json_object_array_get_idx(entries, count - 1),
+                "query", "hello", "cli-query", "observe", "builtin",
+                1, 1, "", 0))
+            errors++;
+    }
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (gX_Agent_RunRuntime((const gX_I8 *)"bogus", NULL, outBuf) != 1)
+        errors++;
+    remove((const char *)outBuf);
+    if (gX_Agent_RunRuntime((const gX_I8 *)"audit.recent", NULL,
+            outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    result = doc ? json_object_object_get(doc, "result") : NULL;
+    entries = result ? json_object_object_get(result, "entries") : NULL;
+    if (!entries || json_object_array_length(entries) == 0
+        || !gX_Tests_AgentAuditEntry(
+            json_object_array_get_idx(entries,
+                json_object_array_length(entries) - 1),
+            "query", "bogus", "cli-query", "observe", "builtin",
+            0, 0, "unknown_command", 0))
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    FILE *file = fopen((const char *)fileBuf, "wb");
+    if (!file) {
+        errors++;
+    } else {
+        fputs("{\"schema\":1,\"commands\":[{\"id\":\"a\","
+            "\"command\":\"hello\",\"args\":{"
+            "\"token\":\"AUDIT_ARGS_SECRET_7719\"}}]}", file);
+        fclose(file);
+        remove((const char *)outBuf);
+        if (gX_Agent_RunEarly(NULL, fileBuf, outBuf) != 0)
+            errors++;
+        remove((const char *)outBuf);
+        if (gX_Agent_RunEarly((const gX_I8 *)"audit.recent", NULL,
+                outBuf) != 0)
+            errors++;
+        doc = json_object_from_file((const char *)outBuf);
+        result = doc ? json_object_object_get(doc, "result") : NULL;
+        entries = result ? json_object_object_get(result, "entries") : NULL;
+        if (!entries || json_object_array_length(entries) == 0
+            || !gX_Tests_AgentAuditEntry(
+                json_object_array_get_idx(entries,
+                    json_object_array_length(entries) - 1),
+                "a", "hello", "cli-command-file", "observe", "builtin",
+                1, 1, "", 0))
+            errors++;
+        FILE *auditFile = fopen((const char *)outBuf, "rb");
+        if (auditFile) {
+            char text[32768];
+            size_t got = fread(text, 1, sizeof(text) - 1, auditFile);
+            fclose(auditFile);
+            text[got] = '\0';
+            if (got >= sizeof(text) - 1
+                || strstr(text, "AUDIT_ARGS_SECRET_7719") != NULL)
+                errors++;
+        } else {
+            errors++;
+        }
+        if (doc) json_object_put(doc);
+        remove((const char *)outBuf);
+    }
+    remove((const char *)fileBuf);
+
+    file = fopen((const char *)fileBuf, "wb");
+    if (!file) {
+        errors++;
+    } else {
+        fputs("{\"schema\":1,\"commands\":[", file);
+        for (gX_I32 i = 0; i < 40; i++) {
+            if (i > 0) fputc(',', file);
+            fprintf(file, "{\"id\":\"w%02d\",\"command\":\"hello\"}", i + 1);
+        }
+        fputs("]}", file);
+        fclose(file);
+        remove((const char *)outBuf);
+        if (gX_Agent_RunEarly(NULL, fileBuf, outBuf) != 0)
+            errors++;
+        remove((const char *)outBuf);
+        if (gX_Agent_RunEarly((const gX_I8 *)"audit.recent", NULL,
+                outBuf) != 0)
+            errors++;
+        doc = json_object_from_file((const char *)outBuf);
+        result = doc ? json_object_object_get(doc, "result") : NULL;
+        entries = result ? json_object_object_get(result, "entries") : NULL;
+        if (!doc || !result || !entries
+            || json_object_get_int(json_object_object_get(result,
+                "capacity")) != GX_AGENT_AUDIT_CAPACITY
+            || json_object_get_int(json_object_object_get(result,
+                "count")) != GX_AGENT_AUDIT_CAPACITY
+            || json_object_array_length(entries) != GX_AGENT_AUDIT_CAPACITY) {
+            errors++;
+        } else {
+            struct json_object *first =
+                json_object_array_get_idx(entries, 0);
+            struct json_object *last =
+                json_object_array_get_idx(entries,
+                    GX_AGENT_AUDIT_CAPACITY - 1);
+            gX_I64 firstSeq = json_object_get_int64(
+                json_object_object_get(first, "seq"));
+            gX_I64 lastSeq = json_object_get_int64(
+                json_object_object_get(last, "seq"));
+            char firstId[16];
+            snprintf(firstId, sizeof(firstId), "w%02d", 40 - 32 + 1);
+            if (lastSeq - firstSeq != GX_AGENT_AUDIT_CAPACITY - 1
+                || !gX_Tests_AgentAuditEntry(first, firstId, "hello",
+                    "cli-command-file", "observe", "builtin",
+                    1, 1, "", 0)
+                || !gX_Tests_AgentAuditEntry(last, "w40", "hello",
+                    "cli-command-file", "observe", "builtin",
+                    1, 1, "", 0))
+                errors++;
+            for (gX_U32 i = 1; i < GX_AGENT_AUDIT_CAPACITY; i++) {
+                gX_I64 prevSeq = json_object_get_int64(
+                    json_object_object_get(
+                        json_object_array_get_idx(entries, i - 1), "seq"));
+                gX_I64 seq = json_object_get_int64(
+                    json_object_object_get(
+                        json_object_array_get_idx(entries, i), "seq"));
+                if (seq != prevSeq + 1) {
+                    errors++;
+                    break;
+                }
+            }
+        }
+        if (doc) json_object_put(doc);
+        remove((const char *)outBuf);
+    }
+    remove((const char *)fileBuf);
+    return errors;
+}
+
 static gX_I32 gX_Tests_AgentProtocol(void)
 {
     gX_I32 errors = 0;
@@ -14500,6 +14709,7 @@ static gX_I32 gX_Tests_AgentProtocol(void)
     if (doc) json_object_put(doc);
     remove((const char *)outBuf);
 
+    errors += gX_Tests_AgentAudit(outBuf, fileBuf);
     errors += gX_Tests_AgentLocalReject();
 
     if (errors == 0)

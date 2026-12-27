@@ -1134,14 +1134,16 @@ the not-in-slice list live in `docs/scripting.md`.
 
 <!-- [ai: idea=GX-I338] agent protocol slices 1–5 add local socket/named-pipe transport and optional script provider. -->
 <!-- [ai: idea=GX-I339] read-only resources and editor.state observe queries and tools availability metadata. -->
+<!-- [ai: idea=GX-I340] bounded command audit ring and audit.recent query. -->
 - `gX_Agent_*` — dev-only agent protocol (`RunEarly` / `RunRuntime`, plus
   `ChannelStart` / `ChannelStartLocal` / `ChannelUpdate` / `ChannelStop` for
   the live `--agent-stdio` and `--agent-socket` transports and
   `SetCapability` for `observe`/`author` tiers) implementing schema-1 JSON
   command files, read-only `--agent-query` queries (including runtime
   `resources` resource-manager slots/entries and `editor.state` tool, editor,
-  host and modal snapshots with safe relative-or-basename resource names, plus
-  additive `tools[].available`), JSONL responses/events,
+  host and modal snapshots with safe relative-or-basename resource names,
+  additive `tools[].available`, and bounded in-memory structured command audit
+  via `audit.recent`/`GX_AGENT_AUDIT_CAPACITY` 32), JSONL responses/events,
   channel subscriptions and typed channel-only author actions (`scene.switch`,
   `settings.set`, plus optional provider `script.load` / dynamic
   `script.<suffix>`; `--agent-file`, `--agent-out`, `--agent-stdio`,

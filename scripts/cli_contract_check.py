@@ -55,6 +55,7 @@ def require_parse_failure(args, label, needles=(), alternatives=()):
 
 
 #[ai: idea=GX-I339] read-only query descriptors and tools availability coverage.
+#[ai: idea=GX-I340] command audit descriptor, fresh query and batch audit checks.
 def main():
     if not audit.BIN.is_file():
         print("CLI_CONTRACT: missing binary", file=sys.stderr)
@@ -187,7 +188,8 @@ def main():
                 and caps_result.get("writable") is False
                 and caps_result.get("transport") == "cli-query"
                 and caps_limits.get("max_line_bytes") == 8192
-                and caps_limits.get("max_requests_per_frame") == 8,
+                and caps_limits.get("max_requests_per_frame") == 8
+                and caps_limits.get("max_audit_entries") == 32,
                 "agent capability metadata did not reflect query transport")
             require(caps_provider.get("name") == "script"
                 and caps_provider.get("available") is False
@@ -202,8 +204,9 @@ def main():
                 f"agent provider limits malformed: {caps_limits}")
             caps_commands = caps_result.get("commands", [])
             require("resources" in caps_commands
-                and "editor.state" in caps_commands,
-                "read-only resource/editor queries missing from "
+                and "editor.state" in caps_commands
+                and "audit.recent" in caps_commands,
+                "read-only resource/editor/audit queries missing from "
                 f"capabilities: {caps_commands}")
             require("script.load" not in caps_commands
                 and not any(str(name).startswith("script.")
@@ -258,6 +261,30 @@ def main():
                     and descriptor.get("provider") == "builtin"
                     and descriptor.get("available") is True,
                     f"{name} descriptor malformed: {descriptor}")
+            audit_descriptor = by_name.get("audit.recent", {})
+            require(
+                audit_descriptor.get("requiresRuntime") is False
+                and audit_descriptor.get("channelOnly") is False
+                and audit_descriptor.get("readOnly") is True
+                and audit_descriptor.get("requiredCapability") == "observe"
+                and audit_descriptor.get("provider") == "builtin"
+                and audit_descriptor.get("available") is True,
+                f"audit.recent descriptor malformed: {audit_descriptor}")
+
+            audit_out = work / "audit.jsonl"
+            audit_run = run(["--logLevel", "none", "--agent-query",
+                "audit.recent", "--agent-out", str(audit_out)])
+            require(audit_run.returncode == 0,
+                f"agent-query audit.recent exited {audit_run.returncode}")
+            audit_docs = [json.loads(line) for line in
+                          audit_out.read_text(encoding="utf-8").splitlines()]
+            audit_result = audit_docs[0].get("result", {}) \
+                if audit_docs else {}
+            require(audit_docs and audit_docs[0].get("ok") is True
+                and audit_result.get("capacity") == 32
+                and audit_result.get("count") == 0
+                and audit_result.get("entries") == [],
+                f"fresh agent audit.recent malformed: {audit_result}")
 
             tools_out = work / "tools.jsonl"
             tools_run = run(["--logLevel", "none", "--agent-query", "tools",
@@ -292,6 +319,7 @@ def main():
             batch.write_text(json.dumps({"schema": 1, "commands": [
                 {"id": "a", "command": "hello"},
                 {"id": "b", "command": "settings.schema"},
+                {"id": "c", "command": "audit.recent"},
             ]}), encoding="utf-8")
             batch_out = work / "batch.jsonl"
             batch_run = run(["--logLevel", "none", "--agent-file", str(batch),
@@ -300,11 +328,29 @@ def main():
                 f"agent-file batch exited {batch_run.returncode}")
             batch_docs = [json.loads(line) for line in
                           batch_out.read_text(encoding="utf-8").splitlines()]
-            require([doc.get("id") for doc in batch_docs] == ["a", "b"]
+            batch_audit = batch_docs[2].get("result", {}) \
+                if len(batch_docs) > 2 else {}
+            batch_entries = batch_audit.get("entries", [])
+            require([doc.get("id") for doc in batch_docs]
+                    == ["a", "b", "c"]
                 and all(doc.get("ok") is True for doc in batch_docs)
                 and isinstance(batch_docs[1].get("result"), list)
-                and len(batch_docs[1]["result"]) >= 20,
-                "agent-file batch responses malformed")
+                and len(batch_docs[1]["result"]) >= 20
+                and batch_audit.get("capacity") == 32
+                and batch_audit.get("count") == 2
+                and [entry.get("command") for entry in batch_entries]
+                    == ["hello", "settings.schema"]
+                and [entry.get("id") for entry in batch_entries]
+                    == ["a", "b"]
+                and all(entry.get("transport") == "cli-command-file"
+                        and entry.get("client") == 0
+                        and entry.get("capability") == "observe"
+                        and entry.get("provider") == "builtin"
+                        and entry.get("readOnly") is True
+                        and entry.get("ok") is True
+                        and entry.get("error") == ""
+                        for entry in batch_entries),
+                "agent-file batch responses or audit malformed")
 
             missing_out = work / "missing.jsonl"
             missing_run = run(["--logLevel", "none", "--agent-file",

@@ -36,6 +36,8 @@
 #define GX_AGENT_MAX_COMMANDS 64
 #define GX_AGENT_MAX_OUTPUT_BYTES (8u * 1024u * 1024u)
 #define GX_AGENT_CHANNEL_MAX_LINE 8192
+//[ai: idea=GX-I340] bounded in-memory structured command audit ring.
+#define GX_AGENT_AUDIT_CAPACITY 32
 //[ai: idea=GX-I338] local channel bounds (dev-only).
 #define GX_AGENT_LOCAL_MAX_CLIENTS 4
 #define GX_AGENT_LOCAL_OUTBOX_BYTES (64u * 1024u)

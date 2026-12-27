@@ -1278,6 +1278,7 @@ def _agent_check_editor_state(result, label, active_id="", active_index=None,
 
 
 #[ai: idea=GX-I339] extends runtime response leg with resources/editor state.
+#[ai: idea=GX-I340] adds file-batch command audit and hidden-args coverage.
 def agent_protocol_leg():
     #ai: GX-I338 — runtime agent command file executes read-only state
     #   queries after load and returns one JSONL response per command.
@@ -1289,13 +1290,15 @@ def agent_protocol_leg():
         commands.write_text(json.dumps({
             "schema": 1,
             "commands": [
-                {"id": "hello", "command": "hello"},
+                {"id": "hello", "command": "hello",
+                 "args": {"token": "AUDIT_ARGS_SECRET_MUST_NOT_APPEAR"}},
                 {"id": "state", "command": "state"},
                 {"id": "settings", "command": "settings.values"},
                 {"id": "logs", "command": "logs.recent"},
                 {"id": "error", "command": "error.last"},
                 {"id": "resources", "command": "resources"},
                 {"id": "editor", "command": "editor.state"},
+                {"id": "audit", "command": "audit.recent"},
             ],
         }), encoding="utf-8")
         environment = audit.scene_env({
@@ -1313,7 +1316,7 @@ def agent_protocol_leg():
                 output.read_text(encoding="utf-8").splitlines()]
         ids = [doc.get("id") for doc in docs]
         if ids != ["hello", "state", "settings", "logs", "error",
-                   "resources", "editor"]:
+                   "resources", "editor", "audit"]:
             raise RuntimeError(f"agent protocol response ids wrong: {ids}")
         if not all(doc.get("schema") == 1 and doc.get("ok") is True
                    for doc in docs):
@@ -1335,6 +1338,33 @@ def agent_protocol_leg():
             require_pending=True, require_model=False)
         _agent_check_editor_state(
             docs[6].get("result", {}), "agent protocol")
+        audit_result = docs[7].get("result", {})
+        audit_entries = audit_result.get("entries", [])
+        expected_commands = ["hello", "state", "settings.values",
+                             "logs.recent", "error.last", "resources",
+                             "editor.state"]
+        if audit_result.get("capacity") != 32 \
+                or audit_result.get("count") != 7 \
+                or len(audit_entries) != 7 \
+                or [entry.get("command") for entry in audit_entries] \
+                    != expected_commands \
+                or [entry.get("id") for entry in audit_entries] \
+                    != ["hello", "state", "settings", "logs", "error",
+                        "resources", "editor"] \
+                or any(entry.get("transport") != "cli-command-file"
+                       or entry.get("client") != 0
+                       or entry.get("capability") != "observe"
+                       or entry.get("provider") != "builtin"
+                       or entry.get("readOnly") is not True
+                       or entry.get("ok") is not True
+                       or entry.get("error") != ""
+                       or not isinstance(entry.get("seq"), int)
+                       or not isinstance(entry.get("frame"), int)
+                       for entry in audit_entries) \
+                or "AUDIT_ARGS_SECRET_MUST_NOT_APPEAR" in output.read_text(
+                    encoding="utf-8"):
+            raise RuntimeError(
+                f"agent protocol audit response wrong: {audit_result}")
 
         active_output = work / "editor_active.jsonl"
         active_environment = audit.scene_env({
@@ -1394,6 +1424,7 @@ def agent_protocol_leg():
 
 
 #[ai: idea=GX-I339] adds live resource/editor state checks to stdio leg.
+#[ai: idea=GX-I340] adds stdio channel control/error audit assertions.
 def agent_channel_leg():
     #ai: GX-I338 slice 2 — live stdio channel: ready line, JSONL requests,
     #   subscribe event stream from the log tap, unsubscribe and shutdown.
@@ -1450,11 +1481,12 @@ def agent_channel_leg():
         send({"schema": 1, "id": "bad", "command": "missing"})
         send({"schema": 1, "id": "deny", "command": "settings.set",
               "args": {"key": "uiLevel", "value": 1}})
+        send({"schema": 1, "id": "audit", "command": "audit.recent"})
         responses = {}
         event = None
         deadline = time.monotonic() + 20
         while (not {"sub", "state", "resources", "editor", "bad",
-                    "deny"}.issubset(responses)
+                    "deny", "audit"}.issubset(responses)
                or event is None) and time.monotonic() < deadline:
             doc = read_line(max(0.1, deadline - time.monotonic()))
             if doc.get("type") == "response":
@@ -1488,6 +1520,35 @@ def agent_channel_leg():
                 or responses["deny"].get("error", {}).get("code") \
                     != "capability_denied":
             raise RuntimeError("agent channel observe capability gate wrong")
+        if responses.get("audit", {}).get("ok") is not True:
+            raise RuntimeError(
+                f"agent channel audit response wrong: "
+                f"{responses.get('audit')}")
+        audit_entries = responses["audit"].get("result", {}).get("entries", [])
+        if responses["audit"].get("result", {}).get("count") != 6 \
+                or responses["audit"].get("result", {}).get("capacity") != 32 \
+                or [entry.get("id") for entry in audit_entries] \
+                    != ["sub", "state", "resources", "editor", "bad",
+                        "deny"] \
+                or [entry.get("command") for entry in audit_entries] \
+                    != ["subscribe", "state", "resources", "editor.state",
+                        "missing", "settings.set"] \
+                or [entry.get("ok") for entry in audit_entries] \
+                    != [True, True, True, True, False, False] \
+                or [entry.get("error") for entry in audit_entries] \
+                    != ["", "", "", "", "unknown_command", "capability_denied"] \
+                or [entry.get("readOnly") for entry in audit_entries] \
+                    != [True, True, True, True, False, False] \
+                or any(entry.get("transport") != "stdio-jsonl"
+                       or entry.get("client") != 0
+                       or entry.get("capability") != "observe"
+                       or entry.get("provider") != "builtin"
+                       or not isinstance(entry.get("frame"), int)
+                       or entry.get("frame") < 1
+                       for entry in audit_entries):
+            raise RuntimeError(
+                f"agent channel audit entries wrong: "
+                f"{responses.get('audit')}")
         if not event or event.get("level") != "ERROR" \
                 or event.get("fields") != "kind=failure" \
                 or "GX_LOG_TEST_ERROR" not in event.get("msg", ""):
@@ -2226,6 +2287,7 @@ def agent_script_provider_absent_leg():
     return True
 
 
+#[ai: idea=GX-I340] adds multi-client command audit assertion to socket leg.
 def agent_socket_leg():
     #ai: GX-I338 slice 4 — POSIX Unix-socket channel: stale/live endpoint
     #   lifecycle, strict JSONL correlation, per-client framing/subscriptions,
@@ -2463,6 +2525,34 @@ def agent_socket_leg():
             if vals_doc.get("result", {}).get("uiLevel") != 1:
                 raise RuntimeError(
                     f"agent socket settings.values wrong: {vals_doc}")
+
+            client_a.send({"schema": 1, "id": "audit_mid",
+                           "command": "audit.recent"})
+            audit_mid = client_a.wait_ids(
+                ["audit_mid"], 20)["audit_mid"]
+            _agent_socket_require_ok(
+                audit_mid, "audit_mid", "audit.recent")
+            audit_result = audit_mid.get("result", {})
+            audit_entries = audit_result.get("entries", [])
+            audit_by_id = {}
+            for entry in audit_entries:
+                audit_by_id.setdefault(entry.get("id"), entry)
+            if audit_result.get("capacity") != 32 \
+                    or audit_result.get("count") != len(audit_entries) \
+                    or not audit_entries \
+                    or [entry.get("id") for entry in audit_entries[-2:]] \
+                        != ["set", "vals"] \
+                    or any(entry.get("transport") != "unix-socket"
+                           for entry in audit_entries) \
+                    or audit_by_id.get("sub_a", {}).get("client") != 1 \
+                    or audit_by_id.get("sub_b", {}).get("client") != 2 \
+                    or audit_by_id.get("set", {}).get("capability") \
+                        != "author" \
+                    or audit_by_id.get("set", {}).get("readOnly") is not False \
+                    or audit_by_id.get("set", {}).get("ok") is not True \
+                    or audit_by_id.get("vals", {}).get("readOnly") is not True:
+                raise RuntimeError(
+                    f"agent socket audit response wrong: {audit_mid}")
 
             mark_a = len(client_a.events)
             mark_b = len(client_b.events)

@@ -105,6 +105,8 @@ typedef struct gX_AgentRequestContext {
     gX_I32 capability;
     gX_I1 channelActive;
     const gX_I8 *transport;
+    //[ai: idea=GX-I340] 1-based local client slot (0 for direct/stdio).
+    gX_I32 client;
 } gX_AgentRequestContext;
 
 static const gX_I8 *gX_AgentCapabilityName(gX_I32 capability)
@@ -128,6 +130,26 @@ typedef struct gX_AgentOutput {
     size_t capacity;
     gX_I1 failed;
 } gX_AgentOutput;
+
+//[ai: idea=GX-I340] bounded structured command audit entries (no args/messages).
+typedef struct gX_AgentAuditEntry {
+    gX_U64 seq;
+    gX_U64 frame;
+    gX_I32 client;
+    gX_I32 capability;
+    gX_I1 readOnly;
+    gX_I1 ok;
+    gX_I8 id[64];
+    gX_I8 command[64];
+    gX_I8 error[32];
+    gX_I8 transport[24];
+    gX_I8 provider[16];
+} gX_AgentAuditEntry;
+
+static gX_AgentAuditEntry gX_AgentAuditEntries[GX_AGENT_AUDIT_CAPACITY];
+static gX_U64 gX_AgentAuditSeq = 0;
+static gX_U32 gX_AgentAuditCount = 0;
+static gX_U32 gX_AgentAuditNext = 0;
 
 //[ai: idea=GX-I338] read-only command catalog; slice 1 has no mutation or
 //   script execution. Runtime commands defer until gX_Load completes.
@@ -171,6 +193,9 @@ static const gX_AgentCommandSpec gX_Agent_CommandSpecs[] = {
     { (const gX_I8 *)"editor.state",
       (const gX_I8 *)"Runtime editor/tool flags, active editor, host and modal state",
       1, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
+    { (const gX_I8 *)"audit.recent",
+      (const gX_I8 *)"Recent bounded structured command audit entries",
+      0, 0, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
     { (const gX_I8 *)"subscribe",
       (const gX_I8 *)"Enable structured log event stream (channel only)",
       1, 1, 1, GX_AGENT_CAP_OBSERVE, 0, (const gX_I8 *)"builtin" },
@@ -202,6 +227,63 @@ static const gX_AgentCommandSpec *gX_Agent_FindCommand(const gX_I8 *name)
             return &gX_Agent_CommandSpecs[i];
     }
     return NULL;
+}
+
+//[ai: idea=GX-I340] bounded structured command audit ring (no args/messages).
+static gX_I0 gX_Agent_AuditCopy(gX_I8 *destination, size_t capacity,
+    const gX_I8 *source)
+{
+    if (!destination || capacity == 0) return;
+    if (!source) {
+        destination[0] = '\0';
+        return;
+    }
+    size_t length = strlen((const char *)source);
+    if (length >= capacity) length = capacity - 1;
+    memcpy(destination, source, length);
+    destination[length] = '\0';
+}
+
+static gX_I0 gX_Agent_AuditRecord(const gX_AgentRequestContext *context,
+    const gX_AgentItem *item, gX_I1 ok, const gX_I8 *errorCode)
+{
+    if (!item) return;
+    const gX_AgentCommandSpec *spec =
+        gX_Agent_FindCommand(item->command);
+    gX_AgentAuditEntry *entry =
+        &gX_AgentAuditEntries[gX_AgentAuditNext];
+    memset(entry, 0, sizeof(*entry));
+    entry->seq = ++gX_AgentAuditSeq;
+    entry->frame = maindata.frameCount;
+    entry->client = context ? context->client : 0;
+    entry->capability = context ? context->capability
+        : gX_AgentCapabilityLevel;
+    gX_Agent_AuditCopy(entry->id, sizeof(entry->id), item->id);
+    gX_Agent_AuditCopy(entry->command, sizeof(entry->command),
+        item->command);
+    gX_Agent_AuditCopy(entry->transport, sizeof(entry->transport),
+        context && context->transport
+            ? context->transport : (const gX_I8 *)"none");
+    if (spec) {
+        entry->readOnly = spec->readOnly ? 1 : 0;
+        gX_Agent_AuditCopy(entry->provider, sizeof(entry->provider),
+            spec->provider ? spec->provider
+                : (const gX_I8 *)"builtin");
+    } else {
+        entry->readOnly = 0;
+        gX_Agent_AuditCopy(entry->provider, sizeof(entry->provider),
+            strncmp((const char *)item->command, "script.", 7) == 0
+                ? (const gX_I8 *)"script"
+                : (const gX_I8 *)"builtin");
+    }
+    entry->ok = (ok && !errorCode) ? 1 : 0;
+    if (!entry->ok)
+        gX_Agent_AuditCopy(entry->error, sizeof(entry->error),
+            errorCode ? errorCode : (const gX_I8 *)"internal_error");
+    gX_AgentAuditNext = (gX_AgentAuditNext + 1)
+        % GX_AGENT_AUDIT_CAPACITY;
+    if (gX_AgentAuditCount < GX_AGENT_AUDIT_CAPACITY)
+        gX_AgentAuditCount++;
 }
 
 static gX_I32 gX_Agent_Utf8CharLen(const gX_I8 *text, size_t remaining)
@@ -932,6 +1014,8 @@ static struct json_object *gX_Agent_ResultCapabilities(
         json_object_new_int(8));
     json_object_object_add(limits, "max_clients",
         json_object_new_int(GX_AGENT_LOCAL_MAX_CLIENTS));
+    json_object_object_add(limits, "max_audit_entries",
+        json_object_new_int(GX_AGENT_AUDIT_CAPACITY));
     json_object_object_add(limits, "max_provider_commands",
         json_object_new_int(GX_AGENT_PROVIDER_MAX_COMMANDS));
     json_object_object_add(limits, "max_provider_scripts",
@@ -1418,6 +1502,44 @@ static struct json_object *gX_Agent_ResultErrorLast(void)
     return result;
 }
 
+//[ai: idea=GX-I340] expose the bounded structured command audit chronologically.
+static struct json_object *gX_Agent_ResultAuditRecent(void)
+{
+    struct json_object *result = json_object_new_object();
+    json_object_object_add(result, "capacity",
+        json_object_new_int(GX_AGENT_AUDIT_CAPACITY));
+    json_object_object_add(result, "count",
+        json_object_new_int((gX_I32)gX_AgentAuditCount));
+    struct json_object *entries = json_object_new_array();
+    gX_U32 start = gX_AgentAuditCount < GX_AGENT_AUDIT_CAPACITY
+        ? 0 : gX_AgentAuditNext;
+    for (gX_U32 i = 0; i < gX_AgentAuditCount; i++) {
+        const gX_AgentAuditEntry *entry =
+            &gX_AgentAuditEntries[(start + i) % GX_AGENT_AUDIT_CAPACITY];
+        struct json_object *item = json_object_new_object();
+        json_object_object_add(item, "seq",
+            json_object_new_int64((int64_t)entry->seq));
+        json_object_object_add(item, "frame",
+            json_object_new_int64((int64_t)entry->frame));
+        json_object_object_add(item, "client",
+            json_object_new_int(entry->client));
+        gX_Agent_AddString(item, "transport", entry->transport);
+        gX_Agent_AddString(item, "id", entry->id);
+        gX_Agent_AddString(item, "command", entry->command);
+        gX_Agent_AddString(item, "capability",
+            gX_AgentCapabilityName(entry->capability));
+        json_object_object_add(item, "readOnly",
+            json_object_new_boolean(entry->readOnly));
+        gX_Agent_AddString(item, "provider", entry->provider);
+        json_object_object_add(item, "ok",
+            json_object_new_boolean(entry->ok));
+        gX_Agent_AddString(item, "error", entry->error);
+        json_object_array_add(entries, item);
+    }
+    json_object_object_add(result, "entries", entries);
+    return result;
+}
+
 static struct json_object *gX_Agent_ActionSceneSwitch(
     const gX_AgentItem *item, const gX_I8 **errorCode,
     gX_I8 *errorMessage, size_t errorMessageSize);
@@ -1512,6 +1634,8 @@ static struct json_object *gX_Agent_Execute(const gX_AgentItem *item,
             return gX_Agent_ResultResources();
         if (strcmp((const char *)item->command, "editor.state") == 0)
             return gX_Agent_ResultEditorState();
+        if (strcmp((const char *)item->command, "audit.recent") == 0)
+            return gX_Agent_ResultAuditRecent();
         if (strcmp((const char *)item->command, "scene.switch") == 0)
             return gX_Agent_ActionSceneSwitch(item, errorCode,
                 errorMessage, errorMessageSize);
@@ -1680,6 +1804,7 @@ static gX_I32 gX_Agent_ExecuteQuery(const gX_I8 *query, const gX_I8 *filePath,
     context.channelActive = 0;
     context.transport = query ? (const gX_I8 *)"cli-query"
         : (const gX_I8 *)"cli-command-file";
+    context.client = 0;
     if (query) {
         gX_AgentItem item;
         memset(&item, 0, sizeof(item));
@@ -1702,6 +1827,8 @@ static gX_I32 gX_Agent_ExecuteQuery(const gX_I8 *query, const gX_I8 *filePath,
                 runtimeAvailable, &context, &errorCode, errorMessage,
                 sizeof(errorMessage));
             if (!result) anyError = 1;
+            gX_Agent_AuditRecord(&context, &item,
+                result != NULL && errorCode == NULL, errorCode);
             gX_Agent_AppendResponse(&out, item.id, item.command, result,
                 errorCode, errorCode ? errorMessage : NULL);
         }
@@ -1782,6 +1909,8 @@ static gX_I32 gX_Agent_ExecuteQuery(const gX_I8 *query, const gX_I8 *filePath,
             runtimeAvailable, &context, &errorCode, errorMessage,
             sizeof(errorMessage));
         if (!result) anyError = 1;
+        gX_Agent_AuditRecord(&context, &items[i],
+            result != NULL && errorCode == NULL, errorCode);
         gX_Agent_AppendResponse(&out, items[i].id, items[i].command, result,
             errorCode, errorCode ? errorMessage : NULL);
         if (out.failed) {
@@ -2365,6 +2494,8 @@ typedef struct gX_AgentEmitter {
     gX_I0 *context;
     gX_I1 channelActive;
     const gX_I8 *transport;
+    //[ai: idea=GX-I340] 1-based local client slot (0 for stdio).
+    gX_I32 client;
 } gX_AgentEmitter;
 
 typedef struct gX_AgentChannel {
@@ -2380,6 +2511,7 @@ typedef struct gX_AgentChannel {
 
 typedef struct gX_AgentLocalClient {
     gX_I1 used;
+    gX_I32 slot;
     gX_I1 dead;
     gX_I1 writeFailed;
     gX_I1 readEof;
@@ -2658,6 +2790,11 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
             return;
         }
     }
+    gX_AgentRequestContext context;
+    context.capability = session->capability;
+    context.channelActive = emitter ? emitter->channelActive : 0;
+    context.transport = emitter ? emitter->transport : NULL;
+    context.client = emitter ? emitter->client : 0;
 
     if (strcmp((const char *)item.command, "subscribe") == 0) {
         gX_I32 level = gX_LOG_NOTICE;
@@ -2671,6 +2808,8 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
                         == json_type_int) {
                     level = json_object_get_int(levelValue);
                 } else {
+                    gX_Agent_AuditRecord(&context, &item, 0,
+                        (const gX_I8 *)"invalid_argument");
                     gX_Agent_SessionReject(emitter, item.id, item.command,
                         (const gX_I8 *)"invalid_argument",
                         (const gX_I8 *)"subscribe level must be a string or integer");
@@ -2678,6 +2817,8 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
                     return;
                 }
                 if (level < gX_LOG_ALL || level > gX_LOG_NONE) {
+                    gX_Agent_AuditRecord(&context, &item, 0,
+                        (const gX_I8 *)"invalid_argument");
                     gX_Agent_SessionReject(emitter, item.id, item.command,
                         (const gX_I8 *)"invalid_argument",
                         (const gX_I8 *)"subscribe level is not a known log level");
@@ -2694,6 +2835,7 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
         gX_Agent_AddString(result, "level", gX_Agent_LevelName(level));
         json_object_object_add(result, "levelNumber",
             json_object_new_int(level));
+        gX_Agent_AuditRecord(&context, &item, 1, NULL);
         gX_Agent_SessionEmitResult(emitter, item.id, item.command, result,
             NULL, NULL);
         json_object_put(root);
@@ -2704,6 +2846,7 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
         struct json_object *result = json_object_new_object();
         json_object_object_add(result, "subscribed",
             json_object_new_boolean(0));
+        gX_Agent_AuditRecord(&context, &item, 1, NULL);
         gX_Agent_SessionEmitResult(emitter, item.id, item.command, result,
             NULL, NULL);
         json_object_put(root);
@@ -2715,6 +2858,7 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
             json_object_new_boolean(1));
         json_object_object_add(result, "frame",
             json_object_new_int64((int64_t)maindata.frameCount));
+        gX_Agent_AuditRecord(&context, &item, 1, NULL);
         gX_Agent_SessionEmitResult(emitter, item.id, item.command, result,
             NULL, NULL);
         session->exitRequested = 1;
@@ -2725,12 +2869,10 @@ static gX_I0 gX_Agent_SessionProcessLine(gX_AgentSession *session,
 
     const gX_I8 *errorCode = NULL;
     gX_I8 errorMessage[192];
-    gX_AgentRequestContext context;
-    context.capability = session->capability;
-    context.channelActive = emitter ? emitter->channelActive : 0;
-    context.transport = emitter ? emitter->transport : NULL;
     struct json_object *result = gX_Agent_Execute(&item, 1, &context,
         &errorCode, errorMessage, sizeof(errorMessage));
+    gX_Agent_AuditRecord(&context, &item,
+        result != NULL && errorCode == NULL, errorCode);
     gX_Agent_SessionEmitResult(emitter, item.id, item.command, result,
         errorCode, errorCode ? errorMessage : NULL);
     json_object_put(root);
@@ -2761,6 +2903,7 @@ static gX_I0 gX_Agent_LocalResetClient(gX_AgentLocalState *local,
     client->fd = -1;
 #endif
     client->used = 1;
+    client->slot = (gX_I32)(client - local->clients);
     client->session.minLevel = gX_LOG_NOTICE;
     client->session.capability = local->capability;
 }
@@ -3272,6 +3415,7 @@ static gX_I32 gX_Agent_LocalProcessOne(gX_AgentLocalClient *client)
     emitter.context = (gX_I0 *)client;
     emitter.channelActive = 1;
     emitter.transport = gX_Agent_LocalTransportName();
+    emitter.client = client->slot + 1;
     gX_I8 *newline = NULL;
     for (size_t i = 0; i < client->inputLength; i++) {
         if (client->input[i] == '\n') {
@@ -3567,6 +3711,7 @@ static gX_I0 gX_Agent_ChannelProcessBuffered(gX_AgentChannel *channel,
     emitter.context = NULL;
     emitter.channelActive = 1;
     emitter.transport = (const gX_I8 *)"stdio-jsonl";
+    emitter.client = 0;
     while (*budget > 0 && !channel->session.exitRequested
         && !channel->writeFailed) {
         gX_I8 *newline = NULL;

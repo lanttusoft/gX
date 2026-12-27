@@ -1964,6 +1964,7 @@ def probe_markup_bridge(workdir, failures):
 #   metadata/forced policy, invalid result, watchdog/Sleep/Yield timeout,
 #   Quit/Fail isolation, observe denial, liveness and no settings/state save.
 #[ai: idea=GX-I339] asserts loaded-module tools availability metadata.
+#[ai: idea=GX-I340] checks command audit records for provider scripts.
 def probe_agent_provider(workdir, failures):
     root = workdir / "provider_root"
     root.mkdir()
@@ -2220,7 +2221,6 @@ def probe_agent_provider(workdir, failures):
                   for entry in entries),
               f"names={[entry.get('name') for entry in entries]}",
               failures)
-
         _provider_error_check(
             author, failures,
             "provider: dynamic command unknown before load",
@@ -2245,6 +2245,19 @@ def probe_agent_provider(workdir, failures):
               and result.get("path") == "provider.as"
               and result.get("provider") == "script",
               f"response={response}", failures)
+        response = author.request("audit.recent")
+        audit_entries = (response.get("result") or {}).get("entries") or []
+        load_audit = [entry for entry in audit_entries
+                      if entry.get("command") == "script.load"]
+        check("provider: audit records script.load provider entry",
+              response.get("ok") is True
+              and bool(load_audit)
+              and load_audit[-1].get("provider") == "script"
+              and load_audit[-1].get("readOnly") is False
+              and load_audit[-1].get("capability") == "author"
+              and load_audit[-1].get("ok") is True
+              and load_audit[-1].get("error") == "",
+              f"audit={response}", failures)
         time.sleep(0.15)
         response = author.request("script.is_main", {})
         check("provider: main() did not run on load",
@@ -2266,6 +2279,17 @@ def probe_agent_provider(workdir, failures):
               response.get("ok") is True
               and response.get("result") == echo_args,
               f"response={response}", failures)
+        response = author.request("audit.recent")
+        audit_entries = (response.get("result") or {}).get("entries") or []
+        echo_audit = [entry for entry in audit_entries
+                      if entry.get("command") == "script.echo"]
+        check("provider: audit records dynamic script command",
+              response.get("ok") is True
+              and bool(echo_audit)
+              and echo_audit[-1].get("provider") == "script"
+              and echo_audit[-1].get("readOnly") is False
+              and echo_audit[-1].get("ok") is True,
+              f"audit={response}", failures)
         response = author.request("script.echo")
         check("provider: echo omitted args reaches script as {}",
               response.get("ok") is True
