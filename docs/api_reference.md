@@ -1068,6 +1068,11 @@ the not-in-slice list live in `docs/scripting.md`.
 
 ## tools (ImGui suite, deterministic editor chrome)
 
+- `gX_Agent_*` — dev-only headless agent protocol (`RunEarly` / `RunRuntime`)
+  implementing schema-1 JSON command files and read-only `--agent-query`
+  queries (`--agent-file`, `--agent-out`; `GX_AGENT_DEFER` marks runtime
+  deferral); see [`agent_protocol.md`](agent_protocol.md). Compiled out of
+  `GX_LEAN_RELEASE`.
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
   `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and
   `WriteFileAtomic` (Win32 and POSIX implementations in

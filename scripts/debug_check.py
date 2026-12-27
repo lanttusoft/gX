@@ -661,6 +661,55 @@ def runtime_diagnostics_leg():
     return True
 
 
+def agent_protocol_leg():
+    #ai: GX-I338 — runtime agent command file executes read-only state
+    #   queries after load and returns one JSONL response per command.
+    with tempfile.TemporaryDirectory(prefix="agent_protocol_",
+                                     dir="/tmp/opencode") as temporary:
+        work = Path(temporary)
+        output = work / "responses.jsonl"
+        commands = work / "commands.json"
+        commands.write_text(json.dumps({
+            "schema": 1,
+            "commands": [
+                {"id": "hello", "command": "hello"},
+                {"id": "state", "command": "state"},
+                {"id": "settings", "command": "settings.values"},
+                {"id": "logs", "command": "logs.recent"},
+                {"id": "error", "command": "error.last"},
+            ],
+        }), encoding="utf-8")
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_LOG_CONSOLE": "0",
+        }, clean=True)
+        audit.run_scene("--gfx", environment, width=None, height=None,
+            fps=None, frames=5, timeout=120, check=True,
+            extra_args=("--agent-file", str(commands), "--agent-out",
+                        str(output), "--logLevel", "none"))
+        docs = [json.loads(line) for line in
+                output.read_text(encoding="utf-8").splitlines()]
+        ids = [doc.get("id") for doc in docs]
+        if ids != ["hello", "state", "settings", "logs", "error"]:
+            raise RuntimeError(f"agent protocol response ids wrong: {ids}")
+        if not all(doc.get("schema") == 1 and doc.get("ok") is True
+                   for doc in docs):
+            raise RuntimeError("agent protocol response envelope wrong")
+        state = docs[1].get("result", {})
+        if state.get("scene", {}).get("index") != 13 \
+                or "window" not in state:
+            raise RuntimeError("agent protocol state snapshot wrong")
+        settings_values = docs[2].get("result", {})
+        if "uiLevel" not in settings_values \
+                or "masterVolume" not in settings_values:
+            raise RuntimeError("agent protocol settings.values missing")
+        if not isinstance(docs[3].get("result", {}).get("lines"), list):
+            raise RuntimeError("agent protocol logs.recent missing")
+        if "present" not in docs[4].get("result", {}):
+            raise RuntimeError("agent protocol error.last missing")
+    return True
+
+
 def main():
     if not BIN.is_file():
         print("DEBUG_CHECK: missing binary", file=sys.stderr)
@@ -674,6 +723,7 @@ def main():
         watchdog_leg()
         log_leg()
         runtime_diagnostics_leg()
+        agent_protocol_leg()
     except (OSError, RuntimeError, ValueError) as error:
         print(f"DEBUG_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
@@ -683,7 +733,8 @@ def main():
           f"{live_bytes} B, leaks {leaks}/{leak_bytes} B) + assert "
           f"macro (message, error slot, fatal abort) + frame watchdog "
           f"(overrun, zone dump, abort) + log system (file sink, dedup, "
-          f"module levels, trace sub-levels, JSON, runtime diagnostics)")
+          f"module levels, trace sub-levels, JSON, runtime diagnostics, "
+          f"agent protocol)")
     return 0
 
 

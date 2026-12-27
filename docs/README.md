@@ -10,6 +10,9 @@ Start here:
 - [Agent guide](../AGENTS.md) — harness-neutral workflow for AI coding
   agents; [AI-assisted contributions](../AI_CONTRIBUTING.md) — the short
   review and provenance checklist.
+- [Agent protocol](agent_protocol.md) — dev-only headless JSON query and
+  command-file interface (GX-I338 slice 1): offline capabilities, runtime
+  state/settings/logs and atomic JSONL responses.
 - [Changelog](../CHANGELOG.md) — released versions and current changes.
 <!-- [ai: idea=GX-I269] feature lookup entry and missing workflow/audit index links. -->
 - [Feature owner index](feature_owner_index.md) — curated feature → source,

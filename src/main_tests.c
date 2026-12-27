@@ -71,6 +71,7 @@
 #include "tools/editor/editor_commands.h"
 #include "tools/editor/editor_documents.h"
 #include "tools/tools.h"
+#include "tools/agent/agent_protocol.h"
 #include "gui/style.h"
 #include "gui/binding.h"
 #include "gui/builder.h"
@@ -13939,6 +13940,136 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
     return errors;
 }
 
+static gX_I32 gX_Tests_AgentProtocol(void)
+{
+    gX_I32 errors = 0;
+    gX_I8 outBuf[160], fileBuf[160], missingBuf[160];
+    gX_Tests_TempPath("agent_protocol.out.jsonl", outBuf, sizeof(outBuf));
+    gX_Tests_TempPath("agent_protocol.json", fileBuf, sizeof(fileBuf));
+    gX_Tests_TempPath("agent_protocol_missing.json", missingBuf,
+        sizeof(missingBuf));
+    remove((const char *)outBuf);
+    remove((const char *)fileBuf);
+    remove((const char *)missingBuf);
+
+    if (gX_Agent_RunEarly((const gX_I8 *)"hello", NULL,
+            (const gX_I8 *)outBuf) != 0)
+        errors++;
+    struct json_object *doc = json_object_from_file((const char *)outBuf);
+    if (!doc || json_object_get_int(json_object_object_get(doc, "schema")) != 1
+        || strcmp(json_object_get_string(json_object_object_get(doc, "id")),
+            "query") != 0
+        || !json_object_get_boolean(
+            json_object_object_get(doc, "ok"))) {
+        errors++;
+    } else {
+        struct json_object *result = json_object_object_get(doc, "result");
+        struct json_object *engine = result
+            ? json_object_object_get(result, "engine") : NULL;
+        const char *version = engine
+            ? json_object_get_string(json_object_object_get(engine,
+                "version")) : NULL;
+        const char *revision = engine
+            ? json_object_get_string(json_object_object_get(engine,
+                "revision")) : NULL;
+        if (!version || !version[0] || !revision || !revision[0])
+            errors++;
+    }
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (gX_Agent_RunEarly((const gX_I8 *)"state", NULL,
+            (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
+        errors++;
+    FILE *deferredFile = fopen((const char *)outBuf, "rb");
+    if (deferredFile) {
+        errors++;
+        fclose(deferredFile);
+    }
+    if (gX_Agent_RunEarly((const gX_I8 *)"bogus", NULL,
+            (const gX_I8 *)outBuf) != 1)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    struct json_object *err = doc
+        ? json_object_object_get(doc, "error") : NULL;
+    if (!doc || json_object_get_boolean(
+            json_object_object_get(doc, "ok"))
+        || !err || strcmp(json_object_get_string(
+            json_object_object_get(err, "code")), "unknown_command") != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (gX_Agent_RunEarly(NULL, (const gX_I8 *)missingBuf,
+            (const gX_I8 *)outBuf) != 1)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    err = doc ? json_object_object_get(doc, "error") : NULL;
+    if (!doc || !err || strcmp(json_object_get_string(
+            json_object_object_get(err, "code")), "invalid_file") != 0)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    FILE *f = fopen((const char *)fileBuf, "wb");
+    if (!f) {
+        errors++;
+    } else {
+        fputs("{\"schema\":1,\"commands\":[{\"id\":\"one\","
+            "\"command\":\"hello\"},{\"id\":\"two\","
+            "\"command\":\"state\"}]}", f);
+        fclose(f);
+        if (gX_Agent_RunEarly(NULL, (const gX_I8 *)fileBuf,
+                (const gX_I8 *)outBuf) != GX_AGENT_DEFER)
+            errors++;
+    }
+    remove((const char *)fileBuf);
+
+    f = fopen((const char *)fileBuf, "wb");
+    if (!f) {
+        errors++;
+    } else {
+        fputs("{\"schema\":1,\"commands\":[{\"id\":\"one\","
+            "\"command\":\"hello\"},{\"id\":\"bad\","
+            "\"command\":\"missing\"}]}", f);
+        fclose(f);
+        if (gX_Agent_RunEarly(NULL, (const gX_I8 *)fileBuf,
+                (const gX_I8 *)outBuf) != 1)
+            errors++;
+        f = fopen((const char *)outBuf, "rb");
+        if (!f) {
+            errors++;
+        } else {
+            char text[2048];
+            size_t got = fread(text, 1, sizeof(text) - 1, f);
+            fclose(f);
+            text[got] = '\0';
+            if (strstr(text, "\"id\":\"one\"") == NULL
+                || strstr(text, "\"id\":\"bad\"") == NULL
+                || strstr(text, "unknown_command") == NULL
+                || strchr(text, '\n') == NULL)
+                errors++;
+        }
+    }
+    remove((const char *)fileBuf);
+    remove((const char *)outBuf);
+
+    if (gX_Agent_RunRuntime((const gX_I8 *)"state", NULL,
+            (const gX_I8 *)outBuf) != 0)
+        errors++;
+    doc = json_object_from_file((const char *)outBuf);
+    if (!doc || !json_object_get_boolean(
+            json_object_object_get(doc, "ok"))
+        || json_object_object_get(doc, "result") == NULL)
+        errors++;
+    if (doc) json_object_put(doc);
+    remove((const char *)outBuf);
+
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "AGENT PROTOCOL tests: all passed");
+    return errors;
+}
+
 //[ai: idea=GX-I269] Normal C test registration: keep subsystem suites beside
 //    their owners where possible, declare them above and accumulate their
 //    results in gX_Tests below; the Lean branch above is only a stub.
@@ -13950,6 +14081,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Alloc_Tests();
     errors += gX_Tests_PlatformRealPath();
     errors += gX_Tests_CommonReuse();
+    errors += gX_Tests_AgentProtocol();
     errors += gX_Tests_ScreenshotPath();
 #if gX_ENABLE_RENDERER == 1
     errors += gX_Tests_RHIErrorCodes();

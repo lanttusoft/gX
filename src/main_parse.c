@@ -79,6 +79,11 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --disableAudio         Disable audio module\n"
         "      --disableGUI           Disable GUI module\n"
         "      --test-only            Run unit tests and exit (no window)\n"
+#ifndef GX_LEAN_RELEASE
+        "      --agent-query <name>   Run one read-only agent query and exit (dev)\n"
+        "      --agent-file <path>    Run a JSON agent command file (dev)\n"
+        "      --agent-out <path>     Write agent JSONL responses to file (default stdout)\n"
+#endif
         "      --color-code <text>    Show a screen color code; SPACE fit/1:1,\n"
         "                             F fullscreen, ESC close\n"
         "      --color-code-tv <text> Same, displayed through a simulated CRT/TV\n"
@@ -216,6 +221,21 @@ static gX_I1 color_code_payload_set(const char *payload)
     return 1;
 }
 
+#ifndef GX_LEAN_RELEASE
+static gX_I1 agent_path_set(gX_I8 **destination, const char *value)
+{
+    if (!destination || !value || !value[0]) return 0;
+    size_t length = strlen(value);
+    if (length > 4095) return 0;
+    gX_I8 *copy = (gX_I8 *)gX_Calloc((gX_U32)(length + 1));
+    if (!copy) return 0;
+    memcpy(copy, value, length + 1);
+    if (*destination) gX_Free((gX_I0 *)*destination);
+    *destination = copy;
+    return 1;
+}
+#endif
+
 gX_I32 gX_Parse(int argc, char **argv);
 gX_I32 gX_Parse(int argc, char **argv) {
     gX_I32 errors = 0;
@@ -252,6 +272,11 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"minimized",   no_argument,        NULL, 0},    //opencode: interactive iconified start (NOT for captures: backbuffer reads)
         {"disableAudio",no_argument,        NULL, 0},
         {"test-only",   no_argument,        NULL, 0},
+#ifndef GX_LEAN_RELEASE
+        {"agent-query", required_argument,  NULL, 0},
+        {"agent-file",  required_argument,  NULL, 0},
+        {"agent-out",   required_argument,  NULL, 0},
+#endif
         {"color-code",  required_argument,  NULL, 0},
         {"color-code-tv", required_argument, NULL, 0},
         {"color-code-ecc", required_argument, NULL, 0},
@@ -382,6 +407,42 @@ gX_I32 gX_Parse(int argc, char **argv) {
                 if (!strcmp(long_options[option_index].name,"test-only")) {
                     arguments.hasTestOnly = true;
                 }
+#ifndef GX_LEAN_RELEASE
+                if (!strcmp(long_options[option_index].name,"agent-query")) {
+                    if (!optarg || !optarg[0]
+                        || (optarg[0] == '-' && optarg[1] == '-')
+                        || strlen(optarg) >= sizeof(arguments.agentQuery)) {
+                        fprintf(stderr,
+                            "PARSE: --agent-query requires a query name; run --help for usage\n");
+                        errors = 1;
+                        goto parse_ret;
+                    }
+                    snprintf((char *)arguments.agentQuery,
+                        sizeof(arguments.agentQuery), "%s", optarg);
+                    arguments.hasAgentQuery = true;
+                }
+                if (!strcmp(long_options[option_index].name,"agent-file")) {
+                    if (!optarg || !optarg[0]
+                        || (optarg[0] == '-' && optarg[1] == '-')
+                        || !agent_path_set(&arguments.agentFilePath, optarg)) {
+                        fprintf(stderr,
+                            "PARSE: --agent-file requires a path; run --help for usage\n");
+                        errors = 1;
+                        goto parse_ret;
+                    }
+                    arguments.hasAgentFile = true;
+                }
+                if (!strcmp(long_options[option_index].name,"agent-out")) {
+                    if (!optarg || !optarg[0]
+                        || (optarg[0] == '-' && optarg[1] == '-')
+                        || !agent_path_set(&arguments.agentOutputPath, optarg)) {
+                        fprintf(stderr,
+                            "PARSE: --agent-out requires a path; run --help for usage\n");
+                        errors = 1;
+                        goto parse_ret;
+                    }
+                }
+#endif
 #ifdef GX_PROFILE_CORE
                 //ai: GX-I204 — Core excludes the screen-code presenter; reject
                 //    the family before allocation or backend init.
@@ -966,6 +1027,28 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
             default: break;
         }
     }
+
+#ifndef GX_LEAN_RELEASE
+    if (arguments.hasAgentQuery && arguments.hasAgentFile) {
+        fprintf(stderr,
+            "PARSE: --agent-query and --agent-file are mutually exclusive\n");
+        errors = 1;
+    }
+    if ((arguments.hasAgentQuery || arguments.hasAgentFile)
+        && (arguments.hasTestOnly || arguments.hasEsDumpShader
+            || arguments.hasVkDumpShader)) {
+        fprintf(stderr,
+            "PARSE: agent mode cannot be combined with test-only or shader dump modes\n");
+        errors = 1;
+    }
+    if (arguments.agentOutputPath && !arguments.hasAgentQuery
+        && !arguments.hasAgentFile) {
+        fprintf(stderr,
+            "PARSE: --agent-out requires --agent-query or --agent-file\n");
+        errors = 1;
+    }
+    if (errors) goto parse_ret;
+#endif
 
     //opencode: v0.3.8 — aesthetic presets: --theme <path> wins, GX_THEME env
     //   falls back (consumed before gX_GUI_Load via gX_GUI_Style_SetThemePath)

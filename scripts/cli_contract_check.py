@@ -7,9 +7,12 @@
 #   closed, and the fresh-install rule is discoverable in help and the
 #   getting-started page. Display-free; the failures happen before boot.
 
+import json
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import audit_common as audit
 
@@ -52,6 +55,8 @@ def main():
         require("--logLevel" in help_text and "warning" in help_text
             and "--log-level" in help_text,
             "--help did not document named warning log levels")
+        require("--agent-query" in help_text and "--agent-file" in help_text,
+            "--help did not document the dev-only agent protocol flags")
         for line in DEBUG_LINES:
             require(line not in help_text,
                 f"--help leaked parser debug line: {line!r}")
@@ -112,6 +117,87 @@ def main():
         require("[ WARN " in warning_text or "[ERROR!" in warning_text,
             "warning level suppressed its own warning/error output")
 
+        with tempfile.TemporaryDirectory(prefix="gx_cli_agent_",
+                                         dir="/tmp/opencode") as temporary:
+            work = Path(temporary)
+            hello_out = work / "hello.jsonl"
+            hello_run = run(["--logLevel", "none", "--agent-query", "hello",
+                "--agent-out", str(hello_out)])
+            require(hello_run.returncode == 0,
+                f"agent-query hello exited {hello_run.returncode}")
+            hello_docs = [json.loads(line) for line in
+                          hello_out.read_text(encoding="utf-8").splitlines()]
+            require(len(hello_docs) == 1
+                and hello_docs[0].get("schema") == 1
+                and hello_docs[0].get("id") == "query"
+                and hello_docs[0].get("command") == "hello"
+                and hello_docs[0].get("ok") is True
+                and hello_docs[0].get("result", {}).get("protocol")
+                    == "gX-agent"
+                and hello_docs[0].get("result", {}).get("engine", {}).get(
+                    "version"),
+                "agent-query hello response malformed")
+
+            scenes_out = work / "scenes.jsonl"
+            scenes_run = run(["--logLevel", "none", "--agent-query", "scenes",
+                "--agent-out", str(scenes_out)])
+            require(scenes_run.returncode == 0,
+                f"agent-query scenes exited {scenes_run.returncode}")
+            scenes_docs = [json.loads(line) for line in
+                           scenes_out.read_text(encoding="utf-8").splitlines()]
+            require(scenes_docs and scenes_docs[0].get("ok") is True
+                and len(scenes_docs[0].get("result", [])) >= 10,
+                "agent-query scenes response malformed")
+
+            bad_out = work / "bad.jsonl"
+            bad_run = run(["--logLevel", "none", "--agent-query", "bogus",
+                "--agent-out", str(bad_out)])
+            require(bad_run.returncode != 0,
+                "agent-query bogus exited 0")
+            bad_docs = [json.loads(line) for line in
+                        bad_out.read_text(encoding="utf-8").splitlines()]
+            require(bad_docs and bad_docs[0].get("ok") is False
+                and bad_docs[0].get("error", {}).get("code")
+                    == "unknown_command",
+                "agent-query unknown command response malformed")
+
+            batch = work / "commands.json"
+            batch.write_text(json.dumps({"schema": 1, "commands": [
+                {"id": "a", "command": "hello"},
+                {"id": "b", "command": "settings.schema"},
+            ]}), encoding="utf-8")
+            batch_out = work / "batch.jsonl"
+            batch_run = run(["--logLevel", "none", "--agent-file", str(batch),
+                "--agent-out", str(batch_out)])
+            require(batch_run.returncode == 0,
+                f"agent-file batch exited {batch_run.returncode}")
+            batch_docs = [json.loads(line) for line in
+                          batch_out.read_text(encoding="utf-8").splitlines()]
+            require([doc.get("id") for doc in batch_docs] == ["a", "b"]
+                and all(doc.get("ok") is True for doc in batch_docs)
+                and isinstance(batch_docs[1].get("result"), list)
+                and len(batch_docs[1]["result"]) >= 20,
+                "agent-file batch responses malformed")
+
+            missing_out = work / "missing.jsonl"
+            missing_run = run(["--logLevel", "none", "--agent-file",
+                str(work / "missing.json"), "--agent-out", str(missing_out)])
+            require(missing_run.returncode != 0,
+                "missing agent command file exited 0")
+            missing_docs = [json.loads(line) for line in
+                            missing_out.read_text(encoding="utf-8").splitlines()]
+            require(missing_docs
+                and missing_docs[0].get("error", {}).get("code")
+                    == "invalid_file",
+                "missing agent file response malformed")
+
+        conflict = run(["--agent-query", "hello", "--agent-file", "x.json"])
+        require(conflict.returncode != 0,
+            "conflicting agent query/file flags exited 0")
+        require("mutually exclusive" in audit.strip_ansi(
+            conflict.stdout or ""),
+            "conflicting agent flags did not fail with a clear message")
+
         page = audit.ROOT / "docs" / "getting_started.md"
         require(page.is_file(), "docs/getting_started.md is missing")
         page_text = page.read_text(encoding="utf-8")
@@ -122,7 +208,8 @@ def main():
         return 1
     print("CLI_CONTRACT: PASS help exits 0, unknown/missing "
         "options fail closed, named warning log level filters "
-        "lower levels, first-run rule documented")
+        "lower levels, first-run rule documented, offline agent "
+        "queries/command files structured")
     return 0
 
 

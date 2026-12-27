@@ -37,6 +37,9 @@
 #include "common/platform.h"
 
 #include "module/module.h"
+#ifndef GX_LEAN_RELEASE
+#include "tools/agent/agent_protocol.h"
+#endif
 
 #include <stdio.h>
 #include "common/log.h"
@@ -53,6 +56,22 @@ gX_MainData maindata;
 
 #if gX_ENABLE_RENDERER == 1
 #endif //gX_ENABLE_RENDERER
+
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gX_Main_AgentFreePaths(gX_I0)
+{
+    if (arguments.agentFilePath)
+    {
+        gX_Free((gX_I0 *)arguments.agentFilePath);
+        arguments.agentFilePath = NULL;
+    }
+    if (arguments.agentOutputPath)
+    {
+        gX_Free((gX_I0 *)arguments.agentOutputPath);
+        arguments.agentOutputPath = NULL;
+    }
+}
+#endif
 
 //ai: make the executable relocatable when launched outside the repository root.
 //   Paths such as resources/ are intentionally relative to the project root;
@@ -148,6 +167,26 @@ int main(int argc, char **argv) {
     }
 #endif
 
+#ifndef GX_LEAN_RELEASE
+    gX_I1 agentPending = 0;
+    if (arguments.hasAgentQuery || arguments.hasAgentFile)
+    {
+        gX_I32 agentResult = gX_Agent_RunEarly(
+            arguments.hasAgentQuery ? arguments.agentQuery : NULL,
+            arguments.hasAgentFile ? arguments.agentFilePath : NULL,
+            arguments.agentOutputPath);
+        if (agentResult == GX_AGENT_DEFER)
+        {
+            agentPending = 1;
+        }
+        else
+        {
+            gX_Main_AgentFreePaths();
+            return agentResult;
+        }
+    }
+#endif
+
     //opencode: the unit suite is opt-in. Scene launches used to run it
     //   implicitly, so its negative-test diagnostics (shipped-path refusals,
     //   missing scratch files) read as errors on every boot and cost ~2 s.
@@ -234,6 +273,17 @@ int main(int argc, char **argv) {
     errors = gX_Load();
     if (errors > 0) goto error;
 
+#ifndef GX_LEAN_RELEASE
+    if (agentPending)
+    {
+        errors = gX_Agent_RunRuntime(
+            arguments.hasAgentQuery ? arguments.agentQuery : NULL,
+            arguments.hasAgentFile ? arguments.agentFilePath : NULL,
+            arguments.agentOutputPath);
+        goto error;
+    }
+#endif
+
 #if gX_ENABLE_RENDERER == 1
 #ifndef GX_PROFILE_CORE
     //ai: GX-I204 — Core rejects the screen-code family before boot and drops
@@ -274,6 +324,9 @@ int main(int argc, char **argv) {
 
 error:
     {
+#ifndef GX_LEAN_RELEASE
+        gX_Main_AgentFreePaths();
+#endif
         //opencode: keep the boot/loop failure code — the unload result only
         //   surfaces when nothing else failed (was: unload overwrote every
         //   boot error, so a failed load still exited 0).

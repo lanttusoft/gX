@@ -364,6 +364,8 @@ set(GX_SOURCES
     src/tools/gfx/glass_panel.cpp
     src/tools/editor_host.cpp
     src/tools/tools.c
+    #ai: GX-I338 — dev-only headless agent protocol query/command-file runner.
+    src/tools/agent/agent_protocol.c
     #ai: standalone screen-code presentation mode.
     ${GX_COLOR_CODE_PRESENT_SRC}
     #ai: shared crosshair/tool mode (GMod-style toolgun) for editors.

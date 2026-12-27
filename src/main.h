@@ -110,6 +110,12 @@ typedef struct gX_MainArguments {
     gX_I1   hasMasterIndex;
     gX_I1   hasMasterVolume;
     gX_I1   hasTestOnly;
+    //[ai: idea=GX-I338] dev-only agent protocol command/query CLI inputs.
+    gX_I1   hasAgentQuery;
+    gX_I1   hasAgentFile;
+    gX_I8   agentQuery[64];
+    gX_I8  *agentFilePath;
+    gX_I8  *agentOutputPath;
     //ai: --color-code <payload> — standalone screen-code presentation mode.
     gX_I1   hasColorCode;
     gX_I1   colorCodeTv;
