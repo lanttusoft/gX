@@ -121,6 +121,15 @@ def find_element(elements, text, canvas=None, clickable=True):
     return None
 
 
+def find_named(elements, name, canvas=None):
+    for element in elements:
+        if canvas is not None and element["canvas"] != canvas:
+            continue
+        if element["name"] == name:
+            return element
+    return None
+
+
 def find_prefix(elements, prefix, canvas=None):
     for element in elements:
         if canvas is not None and element["canvas"] != canvas:
@@ -511,6 +520,59 @@ def row_direct_glass_scope(rows):
     return ok, (
         f"direct glass target stack balanced on={on_begins}/{on_ends} "
         f"off={off_begins}/{off_ends}")
+
+
+#ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
+def row_native_text_dispatch(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
+    if code != 0:
+        return False, f"guitester text discovery exited {code}"
+    elements = parse_elements(log)
+    field = find_named(elements, "tiText", canvas=2)
+    header = next((item for item in elements
+                   if item["canvas"] == 2 and item["visible"]
+                   and item["text"].strip() == "GUI Test Suite"), None)
+    if not field or not header:
+        return False, "guitester text field/header target missing"
+    if not field["clickable"] or not field["focusable"]:
+        return False, "guitester text field is not clickable/focusable"
+    x, y = center(field)
+
+    def text_commits(run_log):
+        return [event["detail"] for event in parse_events(run_log)
+                if event["type"] == "text-commit"
+                and event["canvas"] == 2
+                and event["element"] == field["element"]]
+
+    # Ordinary insertion, commit, Ctrl+A selection, replacement, commit.
+    script = (click_actions((1.0, field))
+              + ";1.8 key 33;2.0 key 32;2.2 key 72 1;2.4 key 73 1"
+              + ";2.9 key 257;3.4 key 65 0 1;3.6 key 88 1;4.0 key 257")
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "GUITESTER", "GX_AI_INPUT": script},
+        frames_for(4.3))
+    if code != 0:
+        return False, f"native text edit run exited {code}"
+    commits = text_commits(log)
+    if commits != ["Hello! HI", "X"]:
+        return False, f"native text commits {commits!r}, expected ['Hello! HI', 'X']"
+
+    # Unfocused printable input must be dropped, not replayed after refocus.
+    script = (click_actions((0.8, header))
+              + ";1.6 key 33;2.4 move %d %d 200;2.7 click %d %d;3.4 key 257"
+              % (x, y, x, y))
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "GUITESTER", "GX_AI_INPUT": script},
+        frames_for(3.7))
+    if code != 0:
+        return False, f"unfocused text discard run exited {code}"
+    commits = text_commits(log)
+    if commits != ["Hello"]:
+        return False, f"unfocused input replayed: commits {commits!r}, expected ['Hello']"
+    return True, "native typing commits 'Hello! HI', Ctrl+A replaces with 'X', unfocused input dropped"
 
 
 def row_guitester_checkbox(rows):
@@ -1490,6 +1552,7 @@ ROWS = [
     ("escape-resume", row_escape_resume),
     ("renderer-direct-dialog", row_renderer_direct_dialog),
     ("direct-glass-scope", row_direct_glass_scope),
+    ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),

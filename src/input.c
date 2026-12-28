@@ -1037,6 +1037,43 @@ static gX_I0 gX_AI_Input_Parse(const gX_I8 *src) {
     g_aiInput.parsed = 1;
 }
 
+//[ai: idea=GX-I345, reason="one queued virtual key carries Shift and Ctrl modifiers to the same action frame"]
+static gX_I0 gX_Input_Virtual_QueueKey(gX_I32 keyCode, gX_I1 shift, gX_I1 ctrl) {
+    input.virtInput.keyCode = keyCode;
+    input.virtInput.keyShift = shift;
+    input.virtInput.keyCtrl = ctrl;
+    input.virtInput.keyPending = true;
+    input.virtInput.active = true;
+}
+
+static gX_I0 gX_Input_Apply_VirtualKey(gX_I0) {
+    if (!input.virtInput.active || !input.virtInput.keyPending) return;
+    gX_I32 kc = input.virtInput.keyCode;
+    if (kc >= 0 && kc < gX_INPUT_KEYBOARD_KEYS) {
+        input.keyboard.keys[kc].state.PRESSED = true;
+        input.keyboard.keys[kc].state.DOWN = true;
+        input.keyboard.keys[kc].state.UP = false;
+        input.keyboard.keys[kc].state.RELEASED = false;
+        if (input.virtInput.keyShift && gX_KEY_LEFT_SHIFT < gX_INPUT_KEYBOARD_KEYS) {
+            input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN = true;
+            input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.UP = false;
+            input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.RELEASED = false;
+        }
+        if (input.virtInput.keyCtrl && gX_KEY_LEFT_CONTROL < gX_INPUT_KEYBOARD_KEYS) {
+            input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.DOWN = true;
+            input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.UP = false;
+            input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.RELEASED = false;
+        }
+    }
+    input.virtInput.keyPending = false;
+}
+
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Input_Test_ApplyVirtualKey(gX_I0) {
+    gX_Input_Apply_VirtualKey();
+}
+#endif
+
 static gX_I0 gX_AI_Input_Apply(gX_I0) {
     const gX_I8 *script = getenv("GX_AI_INPUT");
     if (!script || !script[0]) return;
@@ -1094,7 +1131,8 @@ static gX_I0 gX_AI_Input_Apply(gX_I0) {
             g_aiInput.lastKeyDown = 1;
             g_aiInput.lastKeyShift = a->keyShift;
             g_aiInput.lastKeyCtrl = a->keyCtrl;
-            if (idx != prevKeyAction) gX_Input_Virtual_SetKey(a->keyCode, a->keyShift);
+            if (idx != prevKeyAction) gX_Input_Virtual_QueueKey(a->keyCode,
+                a->keyShift, a->keyCtrl);
             prevKeyAction = idx;
         } else if (a->isPad) {
             prevKeyAction = -1;
@@ -1392,24 +1430,16 @@ gX_I0 gX_Input_Update(gX_I0) {
     //   (scripting.cpp) resets active=0 every frame even when no scripts run,
     //   but the held bitmap is persistent state that must still take effect.
     if (input.virtInput.active) {
-        input.mouse.coord.x = (gX_F32)input.virtInput.mouseX;
-        input.mouse.coord.y = (gX_F32)input.virtInput.mouseY;
+        if (input.virtInput.mouseOverride) {
+            input.mouse.coord.x = (gX_F32)input.virtInput.mouseX;
+            input.mouse.coord.y = (gX_F32)input.virtInput.mouseY;
+        }
         if (input.virtInput.clickPending) {
             input.mouse.leftButton.DOWN = true;
             input.mouse.leftButton.PRESSED = true;
             input.virtInput.clickPending = false;
         }
-        if (input.virtInput.keyPending) {
-            gX_I32 kc = input.virtInput.keyCode;
-            if (kc >= 0 && kc < gX_INPUT_KEYBOARD_KEYS) {
-                input.keyboard.keys[kc].state.PRESSED = true;
-                input.keyboard.keys[kc].state.DOWN = true;
-                if (input.virtInput.keyShift && gX_KEY_LEFT_SHIFT < gX_INPUT_KEYBOARD_KEYS) {
-                    input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN = true;
-                }
-            }
-            input.virtInput.keyPending = false;
-        }
+        gX_Input_Apply_VirtualKey();
     }
     //opencode: held keys — persistent DOWN, independent of the active flag
     for (gX_I32 kc = 0; kc < gX_INPUT_KEYBOARD_KEYS; kc++) {
@@ -1569,21 +1599,20 @@ gX_I0 gX_Input_Update(gX_I0) {
 gX_I0 gX_Input_Virtual_SetMouse(gX_I32 x, gX_I32 y) {
     input.virtInput.mouseX = x;
     input.virtInput.mouseY = y;
+    input.virtInput.mouseOverride = true;
     input.virtInput.active = true;
 }
 
 gX_I0 gX_Input_Virtual_Click(gX_I32 x, gX_I32 y) {
     input.virtInput.mouseX = x;
     input.virtInput.mouseY = y;
+    input.virtInput.mouseOverride = true;
     input.virtInput.clickPending = true;
     input.virtInput.active = true;
 }
 
 gX_I0 gX_Input_Virtual_SetKey(gX_I32 keyCode, gX_I1 shift) {
-    input.virtInput.keyCode = keyCode;
-    input.virtInput.keyShift = shift;
-    input.virtInput.keyPending = true;
-    input.virtInput.active = true;
+    gX_Input_Virtual_QueueKey(keyCode, shift, false);
 }
 
 //opencode: persistent key hold — keeps the key DOWN across frames until
@@ -1595,7 +1624,13 @@ gX_I0 gX_Input_Virtual_SetKeyHeld(gX_I32 keyCode, gX_I1 shift, gX_I1 held) {
     input.virtInput.active = true;
 }
 
-//opencode: deactivate virtual input — returns control to real raylib mouse
+//opencode: deactivate virtual input — drops pending transient events and
+//   returns control to the real device; held-key bitmap stays explicit.
 gX_I0 gX_Input_Virtual_Deactivate(gX_I0) {
     input.virtInput.active = false;
+    input.virtInput.mouseOverride = false;
+    input.virtInput.clickPending = false;
+    input.virtInput.keyPending = false;
+    input.virtInput.keyShift = false;
+    input.virtInput.keyCtrl = false;
 }

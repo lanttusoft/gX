@@ -894,6 +894,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   (up to 16 actions; `t` = wall-clock seconds, coords = window px, key uses
   the gX_Keys enum value; shift/ctrl are optional 0/1 modifiers).
   `move` parks button-up (pre-position: clicks route by last-frame hover).
+- Native input parity: scripted key Shift/Ctrl modifiers reach the native
+  keyboard state for that action frame without leaking into the next action;
+  key-only virtual input does not replace the native mouse position with stale
+  virtual mouse fields.
 - Engine mouse owns game coords (`Update_Mouse` maps once via the live
   viewport); scripts author window px (mapped on write). While a script
   runs it owns the cursor (idle frames park at last script pos).

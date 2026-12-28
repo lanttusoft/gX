@@ -382,9 +382,18 @@ live `gui_interaction_check` rows) for every invariant they claim.
    saturation/overlap capture tests and model/shape draw-order/picking metadata
    coverage on `test/gui-audit-coverage`; the slice also restores interrupted
    transition visuals and keeps one topmost scroll thumb capture. Docked direct
-   SDF coordinates, real text dispatch and editor capture across scene reloads
-   remain runtime verification gaps.
+   SDF coordinates, live framebuffer/state witnesses and editor capture across
+   scene reloads remain runtime verification gaps.
 <!-- [ai: idea=GX-I344, reason="record low-level audit coverage-gap slice in canon gaps"] -->
+7. **Native text dispatch follow-up:** GX-I345 adds the live
+   `native-text-dispatch` interaction row on `fix/gui-native-text-dispatch`
+   covering typed `GX_AI_INPUT` keys through click focus, commit sync, scripted
+   Ctrl+A replacement and unfocused-input discard; production input fixes
+   propagate scripted Ctrl to native key state for the action frame and stop
+   key-only virtual input from clobbering mouse coordinates. Docked direct SDF
+   coordinates, live framebuffer/state witnesses and editor capture across
+   scene reloads remain runtime verification gaps.
+<!-- [ai: idea=GX-I345, reason="record native text dispatch follow-up in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

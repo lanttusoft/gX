@@ -41,6 +41,9 @@ static gX_I32 g_textInputCommitCount = 0;
 static gX_I0 g_textInput_OnCommit(gX_I0 *userData) {
     (void)userData;
     g_textInputCommitCount++;
+    //[ai: idea=GX-I345, reason="trace the committed GuiTester text value for native dispatch witness"]
+    gX_GUI_Trace_Event("text-commit", gui.focusCanvasID,
+        gui.focusElementID, g_textInputBuf);
 }
 
 //opencode: reset widget state on scene entry — slider positions/checkbox

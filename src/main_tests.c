@@ -187,6 +187,7 @@ extern gX_U32 gX_GUI_Test_ScrollListCountForCanvas(const gX_GUI_Canvas *canvas);
 extern gX_I1 gX_GUI_Test_ScrollListDragging(const gX_GUI_Canvas *canvas,
     const gX_I32 *scrollPtr);
 //[ai: idea=GX-I344] construction-capacity and registration-field witnesses.
+extern gX_I0 gX_Input_Test_ApplyVirtualKey(gX_I0);
 extern gX_U32 gX_GUI_Test_ScrollListCapacity(gX_I0);
 extern gX_U32 gX_GUI_Test_ScrollListRegistryCount(gX_I0);
 extern gX_I32 gX_GUI_Test_ScrollListTotalItems(const gX_GUI_Canvas *canvas,
@@ -1100,6 +1101,103 @@ static gX_I32 gX_Tests_Input(gX_I0) {
         }
         camera = savedCamera;
         maindata.masterIndexSwitched = savedSwitch;
+    }
+
+    //ai: GX-I345 — key-only virtual input must not take over mouse position,
+    //   and deactivation must retire pending transient events; held keys stay.
+    {
+        gX_Input_Virtual savedVirtual = input.virtInput;
+        input.virtInput = (gX_Input_Virtual){0};
+        gX_Input_Virtual_SetKey(gX_KEY_A, true);
+        if (!input.virtInput.active || !input.virtInput.keyPending
+            || !input.virtInput.keyShift || input.virtInput.keyCtrl
+            || input.virtInput.mouseOverride) {
+            gX_TraceLog(gX_LOG_INFO,
+                "INPUT 16 FAIL: key-only virtual input set mouse/modifier state");
+            errors++;
+        }
+        gX_Input_Virtual_SetMouse(11, 22);
+        if (!input.virtInput.mouseOverride
+            || input.virtInput.mouseX != 11 || input.virtInput.mouseY != 22) {
+            gX_TraceLog(gX_LOG_INFO, "INPUT 17 FAIL: virtual mouse override");
+            errors++;
+        }
+        input.virtInput.active = true;
+        input.virtInput.keyPending = true;
+        input.virtInput.keyCode = gX_KEY_A;
+        input.virtInput.keyShift = true;
+        input.virtInput.keyCtrl = true;
+        input.keyboard.keys[gX_KEY_A].state.UP = true;
+        input.keyboard.keys[gX_KEY_A].state.RELEASED = true;
+        input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.UP = true;
+        input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.RELEASED = true;
+        input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.UP = true;
+        input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.RELEASED = true;
+        gX_Input_Test_ApplyVirtualKey();
+        if (!input.keyboard.keys[gX_KEY_A].state.PRESSED
+            || !input.keyboard.keys[gX_KEY_A].state.DOWN
+            || input.keyboard.keys[gX_KEY_A].state.UP
+            || input.keyboard.keys[gX_KEY_A].state.RELEASED
+            || !input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.UP
+            || input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.RELEASED
+            || !input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.UP
+            || input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.RELEASED
+            || input.virtInput.keyPending) {
+            gX_TraceLog(gX_LOG_INFO, "INPUT 18 FAIL: virtual key modifiers not applied");
+            errors++;
+        }
+        input.keyboard.keys[gX_KEY_A].state = (gX_Input_State){0};
+        input.keyboard.keys[gX_KEY_LEFT_SHIFT].state = (gX_Input_State){0};
+        input.keyboard.keys[gX_KEY_LEFT_CONTROL].state = (gX_Input_State){0};
+        gX_Input_Test_ApplyVirtualKey();
+        if (input.keyboard.keys[gX_KEY_A].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.DOWN) {
+            gX_TraceLog(gX_LOG_INFO, "INPUT 19 FAIL: virtual modifiers leaked a frame");
+            errors++;
+        }
+        gX_Input_Virtual_Click(33, 44);
+        if (!input.virtInput.clickPending || !input.virtInput.mouseOverride
+            || input.virtInput.mouseX != 33 || input.virtInput.mouseY != 44) {
+            gX_TraceLog(gX_LOG_INFO, "INPUT 20 FAIL: virtual click target");
+            errors++;
+        }
+        input.virtInput.held[gX_KEY_W] = true;
+        input.virtInput.heldShift[gX_KEY_W] = true;
+        gX_Input_Virtual_Deactivate();
+        if (input.virtInput.active || input.virtInput.clickPending
+            || input.virtInput.keyPending || input.virtInput.keyShift
+            || input.virtInput.keyCtrl || input.virtInput.mouseOverride) {
+            gX_TraceLog(gX_LOG_INFO,
+                "INPUT 21 FAIL: deactivate left transient virtual state");
+            errors++;
+        }
+        if (!input.virtInput.held[gX_KEY_W]
+            || !input.virtInput.heldShift[gX_KEY_W]) {
+            gX_TraceLog(gX_LOG_INFO, "INPUT 22 FAIL: deactivate dropped held keys");
+            errors++;
+        }
+        gX_Input_Virtual_Click(55, 66);
+        gX_Input_Virtual_Deactivate();
+        gX_Input_Virtual_SetKey(gX_KEY_B, false);
+        if (input.virtInput.clickPending || input.virtInput.mouseOverride) {
+            gX_TraceLog(gX_LOG_INFO,
+                "INPUT 23 FAIL: deactivated click revived by key");
+            errors++;
+        }
+        gX_Input_Virtual_Deactivate();
+        gX_Input_Virtual_SetKey(gX_KEY_C, true);
+        gX_Input_Virtual_Deactivate();
+        gX_Input_Virtual_SetMouse(77, 88);
+        if (input.virtInput.keyPending || input.virtInput.keyShift
+            || input.virtInput.keyCtrl) {
+            gX_TraceLog(gX_LOG_INFO,
+                "INPUT 24 FAIL: deactivated key revived by mouse");
+            errors++;
+        }
+        input.virtInput = savedVirtual;
     }
 
     input = savedInput;

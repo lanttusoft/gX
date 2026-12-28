@@ -353,9 +353,11 @@ gX_Input_Virtual *gX_Scripting_GetActiveVirt(void) {
 //   only contributes when it has pending state.
 static gX_I0 gX_Scripting_MergeVirtualInput(void) {
     input.virtInput.active = 0;
+    input.virtInput.mouseOverride = 0;
     input.virtInput.clickPending = 0;
     input.virtInput.keyPending = 0;
     input.virtInput.keyShift = 0;
+    input.virtInput.keyCtrl = 0;
 
     gX_Script *scripts = (gX_Script*)g_scripting.scripts.data;
     for (gX_U32 i = 0; i < g_scripting.scripts.amount; i++) {
@@ -370,6 +372,7 @@ static gX_I0 gX_Scripting_MergeVirtualInput(void) {
         if (s->virt.clickPending) {
             input.virtInput.mouseX = s->virt.mouseX;
             input.virtInput.mouseY = s->virt.mouseY;
+            input.virtInput.mouseOverride = 1;
             input.virtInput.clickPending = 1;
             s->virt.clickPending = 0;
         }
@@ -377,6 +380,7 @@ static gX_I0 gX_Scripting_MergeVirtualInput(void) {
             input.virtInput.keyPending = 1;
             input.virtInput.keyCode = s->virt.keyCode;
             input.virtInput.keyShift = s->virt.keyShift;
+            input.virtInput.keyCtrl = s->virt.keyCtrl;
             s->virt.keyPending = 0;
         }
     }

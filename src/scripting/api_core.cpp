@@ -148,6 +148,7 @@ static void Script_GUIClick(gX_I32 x, gX_I32 y) {
     virt->mouseX = x;
     virt->mouseY = y;
     virt->clickPending = 1;
+    virt->mouseOverride = 1;
     virt->active = 1;
 }
 
@@ -155,6 +156,8 @@ static void Script_GUIKey(gX_I32 keyCode) {
     gX_Input_Virtual *virt = gX_Scripting_GetActiveVirt();
     virt->keyCode = keyCode;
     virt->keyShift = 0;
+    virt->keyCtrl = 0;
+    if (!virt->clickPending) virt->mouseOverride = 0;
     virt->keyPending = 1;
     virt->active = 1;
 }
@@ -166,6 +169,9 @@ static void Script_GUIDeactivateVirtualInput(void) {
     virt->active = 0;
     virt->clickPending = 0;
     virt->keyPending = 0;
+    virt->mouseOverride = 0;
+    virt->keyShift = 0;
+    virt->keyCtrl = 0;
 }
 
 // ===========================================================================

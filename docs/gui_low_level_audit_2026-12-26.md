@@ -301,6 +301,27 @@ canvas stacking then registration with hidden-upper fallback and active-capture
 cancellation),
 and model/shape element-type draw order, slot identity and reverse picking with
 hidden/disabled fallback (ordering/picking metadata path, not rendered module
-output). Docked direct SDF coordinates, real text dispatch, live
-framebuffer/state witnesses and editor capture across scene reloads remain
-runtime coverage gaps.
+output). Docked direct SDF coordinates, live framebuffer/state witnesses and
+editor capture across scene reloads remain runtime coverage gaps.
+
+<!-- [ai: idea=GX-I345, reason="record native text dispatch and scripted input parity coverage"] -->
+**GX-I345 native text dispatch follow-up (branch `fix/gui-native-text-dispatch`):**
+the live `native-text-dispatch` row drives `GX_AI_INPUT` through the real input
+char queue, click-to-focus and GUI update path into GuiTester's `tiText` field:
+ordinary typed characters commit `Hello! HI`, scripted Ctrl+A selects all and
+the next printable key replaces the buffer with `X` (committing once with the
+synced external buffer), and a printable key sent before focus is dropped
+rather than replayed when the field is clicked later. `src/input.c` now
+propagates the scripted Ctrl modifier to native key state for the action frame
+without leaking it into the following printable action, and key-only virtual
+input no longer lets stale virtual mouse coordinates overwrite native/scripted
+mouse positions; the scripting virtual-input merge resets and copies the new
+fields, callback-slot `GUIClick` writes carry their override through shared
+slots, `GUIKey` clears stale mouse/ctrl flags when no click is pending, and
+`Deactivate` drops pending clicks/keys while preserving the explicit held-key
+bitmap. `INPUT tests` pin those transient virtual-input state transitions,
+held-key preservation and next-frame modifier release; `scripting_check`
+covers a state-isolated markup callback clicking a second spatially distinct
+control then queuing `GUIKey`. Docked direct SDF
+coordinates, live framebuffer/state witnesses and editor capture across scene
+reloads remain runtime coverage gaps.

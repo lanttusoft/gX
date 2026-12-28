@@ -155,6 +155,10 @@ typedef struct gX_Input_Virtual {
     gX_I1   keyPending;
     gX_I32  keyCode;
     gX_I1   keyShift;
+    //[ai: idea=GX-I345, reason="scripted key Ctrl modifier reaches native key state for the action frame"]
+    gX_I1   keyCtrl;
+    //opencode: only mouse-producing virtual APIs override native mouse coordinates
+    gX_I1   mouseOverride;
     //opencode: persistent held-key bitmap — a key held via SetKeyHeld stays
     //   DOWN across frames until released (movement binds read state.DOWN).
     gX_I1   held[gX_INPUT_KEYBOARD_KEYS];

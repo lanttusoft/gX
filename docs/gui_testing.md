@@ -19,7 +19,10 @@ The GUI has four complementary test paths:
   development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
   probes, and direct-canvas glass target-scope balance through
   `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2` (default off,
-  compiled out of `GX_LEAN_RELEASE`).
+  compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
+  (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
+  asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
+  and unfocused-input discard.
 - `make gui-layout-check` is the layout pass: every template's text must fit
   its element box (draw-truth bounds from the engine's prepared text path).
 - `make gui-shadow-check` forces the themed text shadow on every label
@@ -142,6 +145,19 @@ registry saturation/shared-registration/reclamation and stacking/registration
 scroll thumb/wheel capture with hidden-upper fallback, and model/shape
 element-type draw-order metadata with reverse picking/fallback (GX-I344).
 <!-- [ai: idea=GX-I344, reason="document low-level audit coverage-gap tests"] -->
+The `native-text-dispatch` row clicks GuiTester's `tiText` field under
+`GX_AI_INPUT`, types through the real char queue and GUI update, and requires
+`text-commit` trace values `Hello! HI` then `X` after scripted Ctrl+A
+replacement; a separate unfocused printable key must not replay after refocus.
+It pins scripted Ctrl propagation on the shortcut frame and release before
+the next printable action, plus the key-only virtual-input path preserving
+subsequent native click targeting; headless `INPUT tests` also pin transient
+`SetMouse`/`Click`/`SetKey`/`Deactivate` flags, held-key preservation and a
+next-frame modifier release, while `scripting_check` covers a callback-slot
+click reaching a second spatially distinct control while a queued `GUIKey`
+press is also delivered. Same-frame printable-before-commit synchronization remains covered by
+the headless `GUI low-level Medium` text fixture (GX-I345).
+<!-- [ai: idea=GX-I345, reason="document native text dispatch and scripted input parity row"] -->
 
 ## Snapshot and theme round-trips
 

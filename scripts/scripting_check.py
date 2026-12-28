@@ -641,7 +641,16 @@ def probe_dom_click(workdir, failures):
     handler.write_text(
         "void OnClick()\n"
         "{\n"
-        "    ScriptSetInt(\"onclick_fired\", 1);\n"
+        "    ScriptSetInt(\"onclick_fired\", ScriptGetInt(\"onclick_fired\", 0) + 1);\n"
+        "    int target = GUIFindElement(2, \"target\");\n"
+        "    AssertTrue(target >= 0, \"callback target found\");\n"
+        "    GUIClickElement(2, target);\n"
+        "    GUIKey(65);\n"
+        "}\n"
+        "void OnTarget()\n"
+        "{\n"
+        "    ScriptSetInt(\"target_fired\", ScriptGetInt(\"target_fired\", 0) + 1);\n"
+        "    if (IsKeyPressed(65)) ScriptSetInt(\"key_fired\", ScriptGetInt(\"key_fired\", 0) + 1);\n"
         "}\n")
     script = workdir / "dom_click.as"
     script.write_text(
@@ -657,9 +666,14 @@ def probe_dom_click(workdir, failures):
         "    }\n"
         "    AssertTrue(elem >= 0, \"markup element found\");\n"
         "    AssertTrue(GUIGetElementText(2, elem) == \"SCRIPT SMOKE\", \"element text\");\n"
+        "    ScriptSetInt(\"onclick_fired\", 0);\n"
+        "    ScriptSetInt(\"target_fired\", 0);\n"
+        "    ScriptSetInt(\"key_fired\", 0);\n"
         "    GUIClickElement(2, elem);\n"
         "    Sleep(300.0f);\n"
         "    AssertEqual(ScriptGetInt(\"onclick_fired\", 0), 1, \"onclick handler ran\");\n"
+        "    AssertEqual(ScriptGetInt(\"target_fired\", 0), 1, \"callback click landed\");\n"
+        "    AssertEqual(ScriptGetInt(\"key_fired\", 0), 1, \"callback key landed\");\n"
         "    Quit(0);\n"
         "}\n")
     markup = workdir / "dom_markup.json"
@@ -683,17 +697,34 @@ def probe_dom_click(workdir, failures):
         "      \"centerX\": false, \"centerY\": false,\n"
         "      \"onclick\": \"OnClick\",\n"
         "      \"children\": []\n"
+        "    },\n"
+        "    {\n"
+        "      \"type\": \"button\",\n"
+        "      \"name\": \"target\",\n"
+        "      \"class\": \"\", \"style\": \"\",\n"
+        "      \"gx\": 2.8, \"gy\": 4.5, \"gw\": 2.4, \"gh\": 0.5,\n"
+        "      \"color\": [40, 80, 60, 180],\n"
+        "      \"text\": \"CALLBACK TARGET\",\n"
+        "      \"fontSize\": 0, \"texture\": \"\", \"shader\": \"\",\n"
+        "      \"display\": \"block\", \"layer\": 0, \"visible\": true,\n"
+        "      \"centerX\": false, \"centerY\": false,\n"
+        "      \"onclick\": \"OnTarget\",\n"
+        "      \"children\": []\n"
         "    }\n"
         "  ]\n"
         "}\n")
     result = subprocess.run(
         [str(BIN), "--script", str(script)],
         cwd=str(ROOT),
-        env=clean_env(GX_FRAMES="300", GX_GUI_MARKUP=str(markup)),
+        env=clean_env(GX_FRAMES="300", GX_GUI_MARKUP=str(markup),
+                      GX_SCRIPT_STATE="0"),
         capture_output=True, text=True, timeout=TIMEOUT)
     log = audit.strip_ansi(result.stdout + result.stderr)
-    check("dom: click reaches markup onclick", result.returncode == 0
-          and "onclick handler ran (1 == 1)" in log,
+    check("dom: click reaches markup onclick and callback click",
+          result.returncode == 0
+          and "onclick handler ran (1 == 1)" in log
+          and "callback click landed (1 == 1)" in log
+          and "callback key landed (1 == 1)" in log,
           f"exit {result.returncode}", failures)
 
 
