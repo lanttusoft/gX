@@ -336,6 +336,17 @@ control within mean RGB delta `2.0`, frame-70 direct glass adds one balanced
 target scope returning `stack=0`, and frame-70 buffered glass adds one ordered
 nested target restore with matching bind/viewport/matrix fields. This pins the
 model-glass pass-zero scissor save/restore in `src/gui/element/model.c`.
+<!-- [ai: idea=GX-I352, reason="document multipass shader loop target-scope witness"] -->
+The `shader-loop-scope` row uses the development-only
+`GX_GUI_TEST_SHADER_LOOPS` probe on GuiTester's green shader row (accepting
+only exact `1`/`2`; invalid input keeps the one-loop default) to compare
+buffered one- and two-loop captures at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`), plus an invalid `3` control: both keep the green
+shader centre and following blue/green CSS swatches, whole-frame mean delta
+`0.000`, balanced target scopes with no overflow or failed restore fields, and
+frame-30 buffered targets show exactly one ordered extra nested scope with
+bind/viewport/matrix restore while top-level ends return `stack=0`; the
+invalid control matches the one-loop frame.
 
 ## Generic image review tools
 

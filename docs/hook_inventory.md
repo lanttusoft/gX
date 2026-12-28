@@ -24,7 +24,7 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 263 |
+| `documented` | 264 |
 | `failure-injection` | 70 |
 | `gate-only` | 165 |
 | `internal-unreferenced` | 23 |
@@ -269,7 +269,8 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:584` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
 | `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:597` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_DIRECT_CANVAS` | `documented` | `src/gui/gui.c:879` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
-| `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:315` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:328` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_GUI_TEST_SHADER_LOOPS` | `documented` | `src/gui/templates/guitester.c:285` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
 | `GX_GUI_TEST_TOP_INSET` | `documented` | `src/gui/gui.c:701` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/ideas.md` |
 | `GX_GUI_TEXTURE_FORCE_PLAIN` | `internal-unreferenced` | `src/gui/element/texture.c:139` | - | - |
 | `GX_GUI_TEXTURE_PROBE_RECT` | `internal-unreferenced` | `src/gui/element/texture.c:253` | - | - |
@@ -1038,4 +1039,4 @@ tests are excluded from references to avoid self-references.
 | `GX_WAVETABLE_TEST_SIBLING` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:192` | `scripts/editor_input_check.py` | - |
 | `GX_WINDOW_TRACE` | `diagnostic` | `src/main_load.c:199` | `scripts/cartridge_check.py`, `scripts/editor_host_check.py` (+2) | `docs/ideas.md`, `docs/rendering_backlog.md` |
 
-Total: 1004 literal hooks.
+Total: 1005 literal hooks.

@@ -248,6 +248,7 @@ static gX_I0 gX_GUI_Element_Shader_Draw_Shader(gX_GUI_Element_Shader *shader, gX
 //opencode: fixed uniform upload ordering — shader must be enabled before any SetValue calls.
 //   Moved all gX_Shader_SetValue* calls into Draw_Shader (which calls BeginShader first).
 //   Resolves lens (uniforms defaulting to 0) and blur (radius defaulting to 0) bugs.
+//[ai: idea=GX-I352, reason="nested EndTexture restores the enclosing canvas target; do not reopen and leak a scope"]
 static gX_I0 gX_GUI_Element_Shader_Draw(gX_GUI_Element_Shader *shader, gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
     
     //opencode: resolve before dereference — a resource-heap growth may have
@@ -302,11 +303,8 @@ static gX_I0 gX_GUI_Element_Shader_Draw(gX_GUI_Element_Shader *shader, gX_GUI_El
     gX_F32v2 scale = element->params.scale;
     gX_F32 ambientFactor = canvas->camera.ambientFactor;
     
-    //opencode: ping-pong loop — alternate writes with FBO save/restore for nesting
-    //opencode: restore canvas buffer state (FBO + viewport + ortho) after each
-    //   intermediate ping-pong write. A raw rlEnableFramebuffer alone leaves the
-    //   viewport and ortho from EndTexture's screen restore, causing subsequent
-    //   element draws to render at screen coordinates into the canvas buffer.
+    //opencode: ping-pong loop — alternate writes with nested target scopes;
+    //   EndTexture restores the enclosing canvas/screen target for the next pass.
     //opencode: guard — without ping/pong RTs the feedback loop can't run;
     //   fall back to a single pass drawing straight to the canvas/screen.
     gX_U32 loops = shader->loops;
@@ -327,13 +325,6 @@ static gX_I0 gX_GUI_Element_Shader_Draw(gX_GUI_Element_Shader *shader, gX_GUI_El
         
         if (k < loops - 1) {
             gX_Drawing_EndTexture();
-            //opencode: restore canvas buffer (FBO, viewport, ortho) via BeginTexture
-            //   instead of raw rlEnableFramebuffer. BeginTexture sets the correct
-            //   viewport and ortho projection for the canvas buffer dimensions,
-            //   which EndTexture's screen restore may have overwritten.
-            if (canvas->buffer.loadingState.loaded) {
-                gX_Drawing_BeginTexture(canvas->buffer.rt);
-            }
         }
         
         iterations++;

@@ -726,6 +726,178 @@ def row_glass_clip_restore(rows):
                   + "; " + ", ".join(notes))
 
 
+#ai: idea=GX-I352 — multipass shader loops must balance nested targets and preserve frame output.
+def row_shader_loop_scope(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_DRAW_TARGET_TRACE": "1",
+        "GX_SHOT_READY_FRAMES": "60",
+    }
+    frames, shot_frame = 40, 30
+    captures = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx352_shader_loop_") as tmp:
+            root = Path(tmp)
+            for loops in ("1", "2"):
+                captures[loops] = trace_run_shot(
+                    "--title",
+                    {**base, "GX_GUI_TEST_SHADER_LOOPS": loops},
+                    frames, shot_frame, root / f"loops-{loops}")
+            shape = captures["1"][0].shape
+            for loops, (image, log) in captures.items():
+                if image.shape != shape:
+                    return False, f"loops {loops}: screenshot extent mismatch"
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in log:
+                    return False, f"loops {loops}: capture frame not pinned to 30"
+                lines = [line for line in log.splitlines()
+                         if "DRAW_TARGET:" in line]
+                begins = sum("DRAW_TARGET: begin" in line for line in lines)
+                ends = sum("DRAW_TARGET: end" in line for line in lines)
+                if begins != ends:
+                    return False, (f"loops {loops}: target scopes unbalanced "
+                                   f"begin={begins} end={ends}")
+                if "DRAW: target scope stack full" in log:
+                    return False, f"loops {loops}: target scope stack overflowed"
+                if ("bindMatch=0" in log or "vpMatch=0" in log
+                        or "matrixMatch=0" in log):
+                    return False, f"loops {loops}: nested target restore mismatch"
+
+            one_img, one_log = captures["1"]
+            two_img, two_log = captures["2"]
+            elements = parse_elements(one_log)
+            plain = find_named(elements, "plain", canvas=2)
+            inlined = find_named(elements, "inlined", canvas=2)
+            if not plain or not inlined:
+                return False, "shader loop CSS swatch targets missing"
+            width, height = int(shape[1]), int(shape[0])
+            shader_point = (
+                int(round((0.5 + 1.5) * width / 8.0)),
+                int(round((6.6 + 0.15) * height / 8.0)))
+            def swatch_point(element):
+                sx, sy, sw, sh = element["rect"]
+                return (int(round(sx + sw * 0.5)),
+                        int(round(sy + sh * 0.25)))
+
+            blue_point = swatch_point(plain)
+            green_point = swatch_point(inlined)
+
+            def patch(image, point):
+                px, py = point
+                if not (px - 4 >= 0 and px + 4 < image.shape[1]
+                        and py - 4 >= 0 and py + 4 < image.shape[0]):
+                    raise ValueError(f"shader loop sample out of bounds {point}")
+                result = image[py - 4:py + 5, px - 4:px + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"shader loop patch shape {result.shape}")
+                return result
+
+            def color_ok(image, point, expected):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                return (all(abs(float(mean[i]) - float(expected[i])) < 4.0
+                            for i in range(3)), mean)
+
+            for loops, image in (("1", one_img), ("2", two_img)):
+                for label, point, expected in (
+                        ("green shader center", shader_point, (0, 255, 0)),
+                        ("following blue swatch", blue_point, (0, 150, 220)),
+                        ("following green swatch", green_point, (0, 255, 0))):
+                    ok_color, mean = color_ok(image, point, expected)
+                    if not ok_color:
+                        return False, (f"loops {loops}: {label} wrong "
+                                       f"({mean[0]:.1f},{mean[1]:.1f},{mean[2]:.1f})")
+            frame_delta = float(np.abs(
+                one_img.astype(np.float32)
+                - two_img.astype(np.float32)).mean())
+            if frame_delta > 0.75:
+                return False, (f"multipass shader altered frame output "
+                               f"(mean delta {frame_delta:.3f})")
+
+            def frame_targets(log):
+                return [line for line in log.splitlines()
+                        if "DRAW_TARGET:" in line
+                        and f"frame={shot_frame} " in line]
+
+            def frame_shape(log):
+                lines = frame_targets(log)
+                begins = sum("DRAW_TARGET: begin" in line for line in lines)
+                ends = sum("DRAW_TARGET: end" in line for line in lines)
+                if begins != ends or not lines:
+                    return None, (f"frame {shot_frame} target balance wrong "
+                                  f"begin={begins} end={ends}")
+                depth = 0
+                max_depth = 0
+                nested_begins = 0
+                for line in lines:
+                    match = re.search(r"stack=(\d+)", line)
+                    if not match:
+                        return None, f"frame {shot_frame} target stack missing"
+                    declared = int(match.group(1))
+                    if "DRAW_TARGET: begin" in line:
+                        if declared != depth + 1:
+                            return None, (f"frame {shot_frame} bad begin depth "
+                                          f"{declared} from {depth}")
+                        depth = declared
+                        max_depth = max(max_depth, depth)
+                        if depth == 2:
+                            nested_begins += 1
+                    elif "DRAW_TARGET: end" in line:
+                        if depth <= 0 or declared != depth - 1:
+                            return None, (f"frame {shot_frame} bad end depth "
+                                          f"{declared} from {depth}")
+                        if (depth == 2 and
+                                "bindMatch=1 vpMatch=1 matrixMatch=1"
+                                not in line):
+                            return None, (f"frame {shot_frame} nested restore "
+                                          f"fields wrong")
+                        depth = declared
+                    else:
+                        return None, f"frame {shot_frame} unknown target line"
+                if depth != 0:
+                    return None, f"frame {shot_frame} ended at depth {depth}"
+                return (begins, nested_begins, max_depth), None
+
+            one_frame, error = frame_shape(one_log)
+            if error:
+                return False, f"loops 1: {error}"
+            two_frame, error = frame_shape(two_log)
+            if error:
+                return False, f"loops 2: {error}"
+            if one_frame[1:] != (0, 1):
+                return False, f"loops 1 frame target shape wrong {one_frame}"
+            if not (two_frame[1] == 1 and two_frame[2] == 2
+                    and two_frame[0] == one_frame[0] + 1):
+                return False, (f"loops 2 frame {shot_frame} target shape wrong "
+                               f"one={one_frame} two={two_frame}")
+            invalid_img, invalid_log = trace_run_shot(
+                "--title",
+                {**base, "GX_GUI_TEST_SHADER_LOOPS": "3"},
+                frames, shot_frame, root / "loops-invalid")
+            if ("AI_SCREENSHOT: capturing at frame 30 (" not in invalid_log
+                    or "DRAW: target scope stack full" in invalid_log):
+                return False, "invalid loop probe did not settle by frame 30"
+            invalid_lines = [line for line in invalid_log.splitlines()
+                             if "DRAW_TARGET:" in line]
+            if (sum("DRAW_TARGET: begin" in line
+                    for line in invalid_lines)
+                    != sum("DRAW_TARGET: end" in line
+                           for line in invalid_lines)):
+                return False, "invalid loop probe unbalanced target scopes"
+            invalid_frame, error = frame_shape(invalid_log)
+            if error:
+                return False, f"invalid loop probe: {error}"
+            invalid_delta = float(np.abs(
+                one_img.astype(np.float32)
+                - invalid_img.astype(np.float32)).mean())
+            if invalid_frame != one_frame or invalid_delta > 0.75:
+                return False, (f"invalid loop probe changed default "
+                               f"shape={invalid_frame} delta={invalid_delta:.3f}")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("multipass shader loop keeps green/blue output and frame "
+                  "parity with one balanced nested target scope; "
+                  f"delta={frame_delta:.3f}")
+
+
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
 def row_native_text_dispatch(rows):
     code, log = trace_run("--title",
@@ -2180,6 +2352,7 @@ ROWS = [
     ("renderer-direct-dialog", row_renderer_direct_dialog),
     ("direct-glass-scope", row_direct_glass_scope),
     ("glass-clip-restore", row_glass_clip_restore),
+    ("shader-loop-scope", row_shader_loop_scope),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

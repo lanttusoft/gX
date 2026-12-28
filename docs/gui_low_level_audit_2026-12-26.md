@@ -510,3 +510,25 @@ restoring with `bindMatch=1 vpMatch=1 matrixMatch=1`. Pre-fix reproduction and
 a mutation removing the scissor-enable restore both fail `direct-clip-on` with
 leaked outside RGB `(0,150,220)`; after the fix both direct and buffered
 clipped runs keep outside `(92,17,112)` with outside delta `0.000` and pass.
+
+<!-- [ai: idea=GX-I352, reason="record multipass shader loop target-scope leak and live loop witness"] -->
+**GX-I352 multipass shader loop target scope (branch
+`fix/gui-shader-loop-scope`):** buffered multipass shader elements began the
+intermediate `gui.pong`/`gui.ping` target, ended it, then redundantly reopened
+`canvas->buffer.rt` before the final pass. Each iteration leaked an extra
+target scope, unbalancing begin/end counts, overflowing the scope stack and
+corrupting later frame drawing. `src/gui/element/shader.c` now relies on nested
+`EndTexture` target restoration and leaves the enclosing canvas/screen target
+active for the next pass and draw. `src/gui/templates/guitester.c` adds the
+development-only `GX_GUI_TEST_SHADER_LOOPS` probe on its pure-green shader row,
+accepting only exact `1`/`2` values and retaining the one-loop default for
+invalid input. The live `gui-interaction-check` `shader-loop-scope` row
+compares buffered one- and two-loop captures pinned at frame 30 with
+`GX_SHOT_READY_FRAMES=60` (plus an invalid `3` run that must match one-loop):
+both keep the green shader centre and following blue/green CSS swatches,
+whole-frame mean delta `0.000`, whole-run begin/end balance with no stack
+overflow or failed restore fields, and frame-30 buffered targets show exactly
+one ordered extra nested scope (`stack=2` begin to `stack=1` restore with
+`bindMatch=1 vpMatch=1 matrixMatch=1`) while top-level ends return `stack=0`.
+Pre-fix reproduction and a mutation restoring the redundant reopen fail `loops
+2: target scopes unbalanced begin=299 end=269`; the fixed row passes.

@@ -469,6 +469,17 @@ live `gui_interaction_check` rows) for every invariant they claim.
     nested restoration; the pre-fix reproduction and scissor-restore mutation
     leak the blue swatch outside the clip.
 <!-- [ai: idea=GX-I351, reason="record model-glass scissor restoration in canon gaps"] -->
+13. **Multipass shader target scopes:** GX-I352 removes the redundant
+    `canvas->buffer.rt` reopen after each intermediate shader ping/pong target
+    in `src/gui/element/shader.c`, relying on nested `EndTexture` restoration
+    instead of leaking a target scope per pass. The live
+    `gui-interaction-check` `shader-loop-scope` row uses the development-only
+    `GX_GUI_TEST_SHADER_LOOPS` probe (exact `1`/`2` only; invalid keeps the
+    default) to compare buffered one- and two-loop captures with matching
+    shader/CSS pixels, frame delta `0.000`, balanced target counts, no stack
+    overflow, and one ordered extra frame-30 nested restore scope returning
+    cleanly; an invalid `3` control matches one-loop.
+<!-- [ai: idea=GX-I352, reason="record multipass shader loop target-scope remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

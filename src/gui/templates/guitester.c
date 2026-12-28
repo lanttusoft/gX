@@ -279,6 +279,19 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
         gX_GUI_Builder_Color(&b, 128, 128, 128, 255);
         gX_GUI_Builder_Shader_Begin(&b);
             gX_GUI_Builder_Shader_Frag(&b, "guitester.frag");
+#ifndef GX_LEAN_RELEASE
+            //[ai: idea=GX-I352, reason="development-only multipass shader loop probe for target-scope witness"]
+            {
+                const gX_I8 *loopsEnv = getenv("GX_GUI_TEST_SHADER_LOOPS");
+                if (loopsEnv
+                    && (strcmp((const char *)loopsEnv, "1") == 0
+                        || strcmp((const char *)loopsEnv, "2") == 0))
+                {
+                    gX_GUI_Builder_Shader_Loops(&b,
+                        (gX_U32)atoi((const char *)loopsEnv));
+                }
+            }
+#endif
             gX_GUI_Builder_Shader_Draw(&b, true);
         gX_GUI_Builder_Shader_End(&b);
     gX_GUI_Builder_Element_End(&b);
