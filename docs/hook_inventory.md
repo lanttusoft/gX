@@ -453,7 +453,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SCRIPT_DIR` | `documented` | `src/scripting.cpp:187`, `src/scripting/provider.cpp:1214,1310`, (+1 files) | `scripts/scripting_check.py` | `docs/agent_protocol.md`, `docs/api_reference.md` (+4) |
 | `GX_SCRIPT_MOD_DIR` | `documented` | `src/scripting.cpp:195` | `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_SCAN` | `documented` | `src/scripting.cpp:185` | `scripts/debug_check.py`, `scripts/scripting_check.py` (+1) | `docs/agent_protocol.md`, `docs/api_reference.md` (+2) |
-| `GX_SCRIPT_STATE` | `documented` | `src/scripting/api_state.cpp:143` | `scripts/scripting_check.py` | `docs/feature_owner_index.md`, `docs/scripting.md` |
+| `GX_SCRIPT_STATE` | `documented` | `src/scripting/api_state.cpp:143` | `scripts/scripting_check.py` | `docs/feature_owner_index.md`, `docs/ideas.md` (+1) |
 | `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:1526,14246`, `src/settings.c:593` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+11) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
 | `GX_SETTINGS_SAVE_TEST` | `gate-only` | `src/settings.c:926` | `scripts/gfx_ui_domains_check.py` | - |
 | `GX_SHADER_CACHE_DIR` | `documented` | `src/wrappers/shader.c:149` | `scripts/audit_common.py`, `scripts/gfx_performance_audit.py` (+5) | `docs/disk_budget.md`, `docs/ideas.md` (+1) |
