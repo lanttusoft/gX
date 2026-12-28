@@ -52,7 +52,7 @@
 #include "../common/log.h"
 
 extern gX_I0 gX_GUI_Load_ImGui(gX_I0);
-extern gX_I0 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPath);
+extern gX_I1 gX_Tools_Editor_Open(gX_I32 canvasIndex, const gX_I8 *markupPath, gX_I1 authoredAttachment);
 
 //opencode: tool maturity table — index order is the EXTRAS card order
 //   (titlegx.c `tools[]` which 0..11), then the CLI-only script debugger.
@@ -137,6 +137,64 @@ static gX_I1 s_editorOpenPending = 0;
 static gX_I1 s_editorMarkupApplied = 0;
 static gX_I32 s_editorOpenWait = 0;
 static gX_I8 s_editorPendingPath[256] = {0};
+static gX_I1 s_editorMarkupBuildReady = 0;
+static gX_U32 s_editorMarkupBuildGeneration = 0;
+
+//[ai: idea=GX-I348, reason="terminal close or explicit open replacement cancels stale deferred startup requests"]
+static gX_I0 tools_cancel_deferred_editor_open(gX_I0) {
+    s_editorOpenPending = 0;
+    s_editorMarkupApplied = 0;
+    s_editorOpenWait = 0;
+    s_editorPendingPath[0] = '\0';
+    s_editorMarkupBuildReady = 0;
+    s_editorMarkupBuildGeneration = 0;
+}
+
+//[ai: idea=GX-I348, reason="deferred authored startup readiness is bound to the registered markup source path and generation"]
+gX_I0 gX_Tools_NotifyMarkupBuiltByPath(gX_I32 canvasIndex,
+    const gX_I8 *sourcePath, gX_U32 generation) {
+    if (!s_editorOpenPending || canvasIndex != 0) return;
+    if (!sourcePath || !s_editorPendingPath[0]
+        || strcmp((const char *)sourcePath,
+            (const char *)s_editorPendingPath) != 0) {
+        s_editorMarkupBuildReady = 0;
+        s_editorMarkupBuildGeneration = 0;
+        gX_TraceLog(gX_LOG_WARNING,
+            "MARKUP: deferred authored build ignored mismatched source canvas=0 path=%s",
+            sourcePath ? (const char *)sourcePath : "(null)");
+        return;
+    }
+    if (generation == 0) return;
+    s_editorMarkupBuildReady = 1;
+    s_editorMarkupBuildGeneration = generation;
+    gX_TraceLog(gX_LOG_INFO,
+        "MARKUP: deferred authored document ready canvas=0 generation=%u path=%s",
+        generation, s_editorPendingPath);
+}
+
+//[ai: idea=GX-I348, reason="competing or failed builds invalidate deferred authored readiness"]
+gX_I0 gX_Tools_NotifyMarkupBuild(gX_I32 canvasIndex, gX_I32 templateID,
+    gX_U32 currentGeneration, gX_I1 success) {
+    if (!s_editorOpenPending || canvasIndex != 0) return;
+    if (!success || templateID != GX_GUI_TEMPLATE_MARKUP
+        || currentGeneration == 0) {
+        s_editorMarkupBuildReady = 0;
+        s_editorMarkupBuildGeneration = 0;
+    }
+}
+
+gX_I0 gX_Tools_NotifyCanvasClear(gX_I32 canvasIndex) {
+    if (!s_editorOpenPending || canvasIndex != 0) return;
+    s_editorMarkupBuildReady = 0;
+    s_editorMarkupBuildGeneration = 0;
+}
+
+static gX_I1 tools_editor_canvas_live(gX_I32 index) {
+    if (index < 0 || (gX_U32)index >= gui.canvases.amount
+        || !gui.canvases.data || !gui.canvases.meta
+        || !gui.canvases.meta[index].USED) return 0;
+    return 1;
+}
 static gX_I1 s_runtimeTheme = 0;
 static gX_I1 s_runtimeGfx = 0;
 static gX_I1 s_runtimeWavetable = 0;
@@ -239,6 +297,7 @@ gX_I0 gX_Tools_Init(gX_I0) {
     //   the registered template after this init, so defer the open until the
     //   canvas owns the markup elements; otherwise the tree shows placeholders
     //   and the canvas renders empty.
+    tools_cancel_deferred_editor_open();
     snprintf((char *)s_editorPendingPath, sizeof(s_editorPendingPath), "%s",
         (const char *)path);
     s_editorOpenPending = 1;
@@ -248,54 +307,91 @@ gX_I0 gX_Tools_Init(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor open deferred (GUIPLAYGROUND)");
 }
 
-//ai: called by the editor draw chain; opens once the scene has built the
-//   markup canvas (or after a bounded wait for an intentionally empty file).
+//ai: called by the editor draw chain; opens only after the requested authored
+//   markup build succeeds (or an established intentionally empty build).
 gX_I0 gX_Tools_Editor_DeferredOpen(gX_I0) {
     if (!s_editorOpenPending) return;
-    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(0);
-    gX_U32 elements = canvas ? canvas->elements.amount : 0;
-    gX_U32 readable = 0;
-    if (canvas) {
-        gX_GUI_Element *rows = (gX_GUI_Element *)canvas->elements.data;
-        for (gX_U32 ei = 0; ei < elements; ei++) {
-            if (rows[ei].name[0]) {
-                readable++;
-                break;
-            }
-            if (rows[ei].texts.amount > 0 && rows[ei].texts.data) {
-                const gX_GUI_Element_Text *text =
-                    (const gX_GUI_Element_Text *)rows[ei].texts.data;
-                if (text->text[0]) {
-                    readable++;
-                    break;
-                }
-            }
-        }
-    }
-    //ai: on a clean first run the playground scene can build its default
-    //   canvas after the markup template; reapply the registered markup once
-    //   so the editor does not open on four placeholder rows.
-    if (elements > 0 && readable == 0 && !s_editorMarkupApplied) {
-        s_editorMarkupApplied = 1;
-        s_editorOpenWait = 0;
-        gX_Markup markup;
-        if (gX_GUI_Markup_Load(&markup, s_editorPendingPath) == 0) {
-            gX_GUI_Markup_Build(&markup, canvas);
-            gX_GUI_Markup_Clear(&markup);
-            gX_TraceLog(gX_LOG_INFO,
-                "MARKUP: reapplied '%s' for GUI editor canvas=0",
-                (const char *)s_editorPendingPath);
+    gX_GUI_Canvas *canvas = tools_editor_canvas_live(0)
+        ? &((gX_GUI_Canvas *)gui.canvases.data)[0] : NULL;
+    if (!canvas) {
+        s_editorMarkupBuildReady = 0;
+        s_editorMarkupBuildGeneration = 0;
+        if (++s_editorOpenWait == 120) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "Tools: GUI editor deferred open waiting — canvas 0 unavailable");
         }
         return;
     }
-    //ai: markup builds allocate the element slots before names/types land;
-    //   wait for a readable row so the tree does not open on placeholders.
-    if ((elements == 0 || readable == 0) && ++s_editorOpenWait < 120) return;
+    if (s_editorMarkupBuildReady
+        && (s_editorMarkupBuildGeneration == 0
+            || canvas->buildGeneration != s_editorMarkupBuildGeneration)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "MARKUP: deferred authored readiness discarded canvas=0 generation=%u expected=%u",
+            canvas->buildGeneration, s_editorMarkupBuildGeneration);
+        s_editorMarkupBuildReady = 0;
+        s_editorMarkupBuildGeneration = 0;
+        return;
+    }
+    if (!s_editorMarkupBuildReady) {
+        gX_U32 elements = canvas->elements.amount;
+        gX_U32 live = 0;
+        gX_U32 readable = 0;
+        gX_GUI_Element *rows = (gX_GUI_Element *)canvas->elements.data;
+        for (gX_U32 ei = 0; ei < elements; ei++) {
+            if (canvas->elements.meta && !canvas->elements.meta[ei].USED)
+                continue;
+            live++;
+            if (rows[ei].name[0]) {
+                readable++;
+            } else if (rows[ei].texts.amount > 0 && rows[ei].texts.data) {
+                const gX_GUI_Element_Text *text =
+                    (const gX_GUI_Element_Text *)rows[ei].texts.data;
+                if (text->text[0]) readable++;
+            }
+        }
+        //ai: on a clean first run the playground scene can build its default
+        //   canvas after the markup template; replace transactionally from the
+        //   expected registered source once instead of appending placeholders.
+        if (maindata.masterIndex == gX_SCENE_GUIPLAYGROUND
+            && live > 0 && readable == 0 && !s_editorMarkupApplied) {
+            s_editorMarkupApplied = 1;
+            s_editorOpenWait = 0;
+            if (!gX_GUI_Markup_ReplaceRegistered(0, s_editorPendingPath)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "MARKUP: transactional reapply failed '%s' for GUI editor canvas=0",
+                    (const char *)s_editorPendingPath);
+            }
+            return;
+        }
+        if (++s_editorOpenWait == 120) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "Tools: GUI editor deferred open waiting — authored markup build not ready");
+        }
+        return;
+    }
+    //[ai: idea=GX-I348, reason="deferred open retries an unavailable target and runtime rejection leaves the editor inactive"]
+    if (!gX_Tools_Editor_Open(0, s_editorPendingPath, 1)) {
+        if (s_editorOpenWait == 120) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "Tools: GUI editor deferred open waiting — canvas 0 unavailable");
+        }
+        s_editorOpenWait++;
+        return;
+    }
+    gX_U32 appliedElements = 0;
+    if (canvas->elements.meta) {
+        for (gX_U32 i = 0; i < canvas->elements.amount; i++)
+            if (canvas->elements.meta[i].USED) appliedElements++;
+    } else {
+        appliedElements = canvas->elements.amount;
+    }
     s_editorOpenPending = 0;
-    gX_Tools_Editor_Open(0, s_editorPendingPath);
+    s_editorMarkupBuildReady = 0;
+    s_editorMarkupBuildGeneration = 0;
+    s_editorOpenWait = 0;
     gX_TraceLog(gX_LOG_INFO,
         "Tools: GUI editor deferred open applied (canvas 0, %u elements)",
-        (unsigned)elements);
+        (unsigned)appliedElements);
 }
 
 //opencode: v0.4.0 — theme editor entry. The theme path is already active//   (set via gX_GUI_Style_SetThemePath before gX_GUI_Load), so the title
@@ -554,6 +650,13 @@ static gX_I0 tools_open_guarded(gX_I32 target, gX_I0 (*openRaw)(gX_I0)) {
 }
 
 static gX_I0 tools_open_editor_raw(gX_I0) {
+    tools_cancel_deferred_editor_open();
+    if (!tools_editor_canvas_live(0)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "Tools: GUI editor runtime open rejected (canvas 0 unavailable)");
+        return;
+    }
+    gX_I1 hadSession = gX_Tools_Session_Valid();
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
@@ -561,7 +664,15 @@ static gX_I0 tools_open_editor_raw(gX_I0) {
     //opencode: out-of-box target = canvas 0 (whatever scene is up; title by
     //   default). Save path prefills a scratch file so Save never clobbers
     //   shipped markups by accident.
-    gX_Tools_Editor_Open(0, "resources/tools/scratch.json");
+    //[ai: idea=GX-I348, reason="runtime open rejection must not activate editor flags or stale document identity"]
+    if (!gX_Tools_Editor_Open(0, "resources/tools/scratch.json", 0)) {
+        extern gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0);
+        gX_Tools_Editor_ClearEditLock();
+        if (!hadSession) gX_Tools_Session_End(0);
+        gX_TraceLog(gX_LOG_WARNING,
+            "Tools: GUI editor runtime open rejected (canvas 0 unavailable)");
+        return;
+    }
     gX_Tools_ClearRuntimeFlags();
     s_runtimeEditor = 1;
     gX_TraceLog(gX_LOG_INFO, "Tools: GUI editor opened at runtime (canvas 0)");
@@ -800,6 +911,7 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     if (gui.auditTemplateID >= gX_GUI_TEMPLATE_THEMLAB
         && gui.auditTemplateID <= gX_GUI_TEMPLATE_SHADERLAB)
         tools_lab_hide(gui.auditTemplateID);
+    tools_cancel_deferred_editor_open();
     gX_EditorModal_Close((const gX_I8 *)"gfx.close");
     gX_Tools_Editor_ClearEditLock();
     gX_Tools_Editor_SoloRestore();
@@ -850,6 +962,18 @@ GX_TOOLS_NOINLINE gX_I1 gX_Tools_RequestClose(gX_I0) {
     return 1;
 }
 
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Tools_Test_ScheduleDeferredEditorOpen(const gX_I8 *path) {
+    tools_cancel_deferred_editor_open();
+    if (!path || !path[0]) return;
+    snprintf((char *)s_editorPendingPath, sizeof(s_editorPendingPath), "%s",
+        (const char *)path);
+    s_editorOpenPending = 1;
+}
+gX_I1 gX_Tools_Test_DeferredEditorOpenPending(gX_I0) {
+    return s_editorOpenPending;
+}
+#endif
 gX_I1 *gX_Tools_RuntimeEditorFlag(gX_I0) { return &s_runtimeEditor; }
 gX_I1 *gX_Tools_RuntimeThemeFlag(gX_I0) { return &s_runtimeTheme; }
 gX_I1 *gX_Tools_RuntimeGfxFlag(gX_I0) { return &s_runtimeGfx; }

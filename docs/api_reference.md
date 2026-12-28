@@ -764,7 +764,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `wrap`) round-trip with default-skipped fields; canvas root `markupCss` and
   `markupScript` retain authored paths even when a stylesheet cannot load;
   `gX_GUI_Markup_OnClickInfo` recovers an authored handler/script from a live
-  markup callback; `gX_GUI_CSS_GetSheetPath` exposes a cached sheet path; and
+  markup callback; `gX_GUI_Markup_ReplaceRegistered` performs a transactional
+  rebuild only when the expected path matches the registered markup source and
+  the target canvas slot is live (`USED`); `gX_GUI_CSS_GetSheetPath` exposes a cached sheet path; and
   builder texture/shader path fields keep missing resource paths stable so
   editor saves can preserve them
 - `gX_GUI_Template_*` — registry (Example/Demo/Demo2/Scene/EscapeMenu/

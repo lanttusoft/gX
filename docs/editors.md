@@ -272,7 +272,49 @@ temporary target index so the dirty guard can reject invalid/dirty retargets.
 All eight resize masks match their handles with selected-handle priority;
 handle hit-testing uses the displayed screen-space squares, left/top resize
 clamps keep the opposite edge anchored and untouched dimensions stable, and a
-zero-movement click never snaps or clears redo. Unbuffered canvases use
+zero-movement click never snaps or clears redo. Canvas replacement is bound to
+a live `USED` target slot and its build generation: stale pan/drag/property
+gestures are canceled (fresh press/release required), old solo DRAW masks are
+discarded without touching replacement elements, preview zoom/pan resets to
+the replacement's own transform, selection/history/pending operations clear,
+edit locking is re-established, and unrelated save/overwrite authority is
+invalidated; missing or recycled slots clear authority immediately. A
+displaced dirty document reports a toast and clears its dirty/history state.
+Explicit File > Reload canvas preserves same-document save identity only when
+the GUI refresh pass confirms that build and, for authored documents, a MARKUP
+dispatch comes from the captured document path, matches the pre-refresh base
+generation, and confirms the resulting build generation; mismatched or
+non-markup dispatches revoke in-place authority, while runtime scene-template
+reloads keep separate semantics. A first save establishing authored identity
+also cancels pending deferred reload intent. Rejected reloads that leave the
+canvas unchanged keep prior selection/history/solo state and cancel pending
+authority; a successful foreign rebuild that fails ownership validation clears
+those states during synchronization while revoking authority. Deferred
+refreshes remain pending without a frame timeout and a document edit cancels
+the pending reload instead of later discarding that edit. Pending editor
+reload intent is separate from shared `canvas->refresh` producer state, so
+cancelling an editor reload preserves independent engine refreshes and
+close/retarget leaves no editor refresh behind. Opening an empty target locks
+in-place saving until an actual build notification confirms the expected
+markup template (runtime placeholders use explicit intent for the first
+successful template build, any template id); rejected builds and edits revoke
+the destination, while an intentionally empty authored file already built on
+the markup template establishes immediately for legitimate empty-document
+saving. Deferred-open requests bind authored attachment to a markup-template
+dispatch from the matching registered source path and validate its recorded
+generation against the live canvas before attaching; clear/competing
+notifications discard readiness. Fallback recovery is restricted to the
+playground target and uses transactional markup replacement instead of
+appending to placeholders, with inactive/removed target slots rejected before
+staging, and a waiting editor exposes only a waiting/close surface. Deferred startup cancels on terminal close or a new runtime opening.
+Failed runtime openings validate the canvas before session capture or roll
+back a newly captured session. Pending reload intent validates live slot
+ownership and the base generation before any refresh work. Save-path widgets are scoped by
+document epoch, active editor-panel text input and editor modals are reset
+while foreign active widgets are preserved, and overwrite confirmation binds
+to its captured destination. `EDITOR RELOAD CAPTURE tests`
+and `editor-input-check` `reload-pan`/`reload-solo` rows pin this lifecycle.
+Unbuffered canvases use
 identity mapping and refuse view gestures; saved base scale is immutable,
 degenerate transforms reject picks/handles, and the editor view transform is
 applied in `gX_Tools_Editor_PreDraw()` before native canvas compositing while

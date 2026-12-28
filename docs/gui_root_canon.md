@@ -410,10 +410,43 @@ live `gui_interaction_check` rows) for every invariant they claim.
    ORIGIN tests`, the live `asymmetric-viewport-gui` row (docked 80px top inset
    across direct/buffered flat+SDF swatches plus an undocked direct-flat
    horizontal clip/pick) and the fresh-capture hosted GFX native pause-panel
-   pixel witness cover the shared boundary. Editor capture across scene/canvas
-   replacement and broader live framebuffer/state witnesses remain runtime
-   verification gaps.
+   pixel witness cover the shared boundary.
 <!-- [ai: idea=GX-I347, reason="record viewport/input Y-origin remediation in canon gaps"] -->
+10. **Editor capture across canvas replacement:** GX-I348 binds editor
+    gesture, solo, selection, history and preview transform state to a live
+    `USED` target slot and its build generation. Replacement cancels stale
+    pan/drag/property gestures, drops old solo masks without writing
+    replacement DRAW flags, resets preview view and recaptures the new base
+    transform, clears selection/history/pending operations, re-establishes
+    edit locking, reports displaced dirty state, and invalidates unrelated
+    save/overwrite authority; missing/recycled slots and stale ImGui
+    text/overwrite modals are isolated by slot checks and document epochs.
+    File > Reload canvas preserves same-document save identity only after the
+    GUI refresh pass confirms the build; authored reloads require a MARKUP
+    dispatch from the captured document path, a matching pre-refresh base
+    generation, and source confirmation for the resulting build generation
+    (mismatch/non-markup revokes authority; runtime scene-template reloads
+    remain separate), and a first save establishing authored identity cancels
+    pending deferred reload intent. Rejected, deferred, edited-during-deferral and scene
+    clear/make cases are ordered without a frame timeout.
+    Initial attachment locks in-place saving until the expected build is
+    confirmed and revokes it on rejection/edits; intentionally empty authored
+    files built on the markup template save normally. Deferred authored
+    startup requires a markup build from the matching registered source path
+    and validates its recorded generation against the live canvas before
+    attachment; clear/competing notifications discard readiness, runtime
+    placeholders use explicit first-successful-template-build intent, fallback
+    recovery is a playground-only transactional swap that rejects removed
+    slots, and waiting frames gate editor controls behind a waiting/close
+    surface. Deferred-open requests
+    cancel on terminal close/new opening, failed runtime opens stay inactive
+    and session-free, and editor reload intent never clears an independent
+    engine refresh flag. Headless `EDITOR RELOAD CAPTURE tests` and live
+    `editor-input-check` `reload-pan`/`reload-solo` rows (including a
+    hidden-slot positive control within the 0.75 RGB mean tolerance) cover the
+    lifecycle. A runtime scene-response pixel witness remains a verification
+    gap.
+<!-- [ai: idea=GX-I348, reason="record editor capture and preview ownership remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

@@ -130,6 +130,9 @@ gX_I1 gX_GUI_Markup_OnClickInfo(const gX_GUI_Element *element,
 //   function (for scene/template dispatch) reloads the file each build.
 gX_I0 gX_GUI_Template_RegisterMarkup(const gX_I8 *path);
 
+//[ai: idea=GX-I348, reason="transactional fallback build only from the expected registered markup path"]
+gX_I1 gX_GUI_Markup_ReplaceRegistered(gX_I32 canvasIndex, const gX_I8 *expectedPath);
+
 //opencode: rate-limited mtime watch — triggers a canvas refresh when the
 //   registered markup file changes (live editing). Call per frame.
 gX_I0 gX_GUI_Markup_CheckReload(gX_I0);

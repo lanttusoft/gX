@@ -362,5 +362,104 @@ flat+SDF swatches at mapped centers, old displaced position misses, SDF edge
 witness and an undocked direct-flat horizontal top-half clip/pick; the
 `editor_host_check` hosted GFX menu check uses a fresh extent-checked capture
 and measures native pause-panel pixel bands against traced top-down viewport
-geometry. Remaining runtime coverage gaps: editor capture across scene/canvas
-replacement and broader live framebuffer/state witnesses.
+geometry. Remaining runtime coverage gaps: broader live framebuffer/state
+witnesses beyond the docked direct SDF and reload witnesses.
+
+<!-- [ai: idea=GX-I348, reason="record editor capture and preview ownership across canvas rebuilds"] -->
+**GX-I348 editor capture and preview ownership follow-up (branch
+`fix/gui-editor-reload-capture`):** `tools_sync_target_canvas` binds editor
+gesture, solo, selection, history and preview transform state to a live
+`USED` target canvas slot and its build generation. On replacement it cancels
+drag/resize/pan/property gestures, requires a fresh press/release for new
+gestures, clears selection, painted selection, pending operations and
+undo/redo history, drops solo stashes without writing their old DRAW mask into
+replacement slots, recaptures the replacement base transform, resets preview
+zoom/pan, re-establishes edit locking, and invalidates unrelated
+markup/save/overwrite authority. Loss of an established target (including
+`gX_GUI_Remove_Canvas` and reused slots) invalidates authority immediately;
+a displaced dirty document is reported with a toast and its dirty/history
+state is cleared with the discarded replacement policy. Solo stashes record
+their owner generation, restore requires a valid resolved owner, and
+retarget/close preview restoration requires a matching generation. Explicit
+File > Reload canvas is confirmed by the GUI refresh pass:
+`gX_Tools_Editor_NotifyCanvasRefresh` records the build that actually ran;
+preflight rejection and scene clear/make cancel the request immediately while
+a transition-deferred refresh keeps it without a frame timeout, and a document
+edit during that deferred interval cancels the pending reload instead of
+letting it later discard the edit. An explicit authored-document reload requires a MARKUP
+dispatch from the captured document path, a matching pre-refresh base
+generation, and source confirmation for the resulting build generation;
+mismatched or non-markup builds reject the reload and revoke the in-place
+destination, while runtime placeholder scene-template reloads keep their
+separate non-authored semantics. A first
+save that establishes authored identity cancels any pending deferred reload so
+its newly captured destination cannot inherit a source-unrestricted build. The editor keeps pending reload intent
+separate from `canvas->refresh`: the update pass checks
+`gX_Tools_Editor_RefreshRequested`, which requires a live `USED` slot whose
+current generation equals the reload base generation before admitting
+editor-generated work. Cancelling an editor reload (edit, close or retarget)
+never clears an independent engine refresh request, and a queued editor reload
+leaves no shared `canvas->refresh` bit behind (the global `gui.refresh` pass
+trigger may still schedule one harmless pass). Opening an empty target grants
+no unconditional write authority: an authored file locks in-place save
+(`CanSave`, `SaveRequest`, `SaveSnapshot`) until an actual build notification
+confirms the markup template, while runtime scene opening uses an explicit
+placeholder intent whose broader contract is the first successful template
+build (any template id, including markup/empty dispatch) independently of any
+suggested scratch file's existence. Rejected/mismatched builds and edits
+revoke the destination; intentionally empty authored files already built on
+the markup template establish immediately and remain the legitimate
+empty-document save control. Deferred authored startup binds readiness to a
+markup-template dispatch whose registered source path matches the pending
+path, validates the recorded generation against the live canvas before
+attachment, and retires readiness on clear or competing notifications, so
+unrelated readable content cannot adopt the authored path before or after
+notification. Fallback recovery is limited to the identified playground
+target and uses the transactional registered-markup replace path, removing
+placeholder rows instead of appending authored elements; the public replace
+helper rejects removed/inactive canvas slots before staging. Deferred startup
+requests cancel on terminal close or explicit new runtime opening, and
+runtime open validates the live canvas before capturing a tools session
+(rolling back a newly captured session on failure). While deferred startup is
+waiting, the editor renders only a waiting/close surface so panels,
+shortcuts and mutations remain unavailable. Deferred automation hooks wait for
+established document readiness, use live `USED` slot counts, and allow
+intentionally empty established markup saves. Save/overwrite authority is epoch-scoped: editor
+panel IDs include `s_documentEpoch`, active editor-panel text input is
+deactivated while foreign active widgets are preserved, editor modals are
+closed, and overwrite confirmation is bound to its captured destination and
+document epoch.
+Headless `EDITOR RELOAD CAPTURE tests` cover active pan/drag replacement,
+fresh pan and resize/drag/undo recovery, equal- and shorter-slot solo masks,
+replacement base transform, property/painted/pending invalidation, missing
+targets and recycled slots (including same-generation reattachment), rejected
+reload followed by replacement at +1/+2/+5 frames, deferred successful
+reloads beyond four frames and real transition-deferred refresh cancellation
+without discarding edits, refresh ownership (engine refresh pending before or
+during deferral survives editor cancellation; close/retarget leave no editor
+refresh behind), scene clear/make before refresh, an actual production
+refresh-pass invocation plus real registered-markup refresh success and
+preflight-rejection integration with template-state restore, delayed initial
+build/save-lock and revoked-authority cases, intentionally empty authored-file
+save positive control, displaced dirty documents, a valid authored-file
+positive save control, pre-sync generation checks, deferred-open cancellation
+on close/new open, runtime-open failure staying inactive/session-free,
+runtime placeholder scratch-state parity, unrelated readable deferred content
+rejection both before and after notification, source-path mismatch rejection,
+transactional fallback with two-element and empty-authored roundtrips,
+waiting-frame control gating with injected shortcut input and panel-absence
+checks, stale reload pre-validation against direct/recycled replacements,
+explicit reload source-mismatch and non-markup revocation, first-save
+deferred-reload cancellation, removed-slot replace rejection,
+deferred automation readiness, stale save-path InputText / foreign input /
+genuine overwrite modal epoch isolation, direct replacement before
+close/retarget, and exact restoration of viewport insets, transition state,
+editor settings and markup template registry membership. The development hooks
+`GX_TOOLS_TEST_REPLACE_FRAME` and `GX_TOOLS_TEST_REPLACE_HIDE` drive
+`editor-input-check`: `reload-pan` proves frame-ordered reset, cancellation
+and one fresh pan commit after a held pan; `reload-solo` uses a deliberately
+hidden replacement slot (`slot=0`, visible-region positive control), proves a
+pre-replacement solo pixel difference, and requires masked-vs-clean reload
+mean absolute RGB difference below the 0.75 gate tolerance after the stale
+solo stash is discarded. Runtime scene-response pixel witness remains a
+follow-up gap; headless coverage uses synthetic clear/make ordering.

@@ -58,6 +58,16 @@
 
 #include "../wrappers/wrappers.h"
 
+//[ai: idea=GX-I348, reason="reload and initial-build confirmation must bind to the build that actually executed"]
+extern gX_I0 gX_Tools_Editor_NotifyCanvasRefresh(gX_I32 canvasIndex,
+    gX_I32 templateID, gX_U32 previousGeneration,
+    gX_U32 currentGeneration, gX_I1 success);
+extern gX_I0 gX_Tools_Editor_NotifyCanvasMake(gX_I32 canvasIndex,
+    gX_I32 templateID, gX_U32 previousGeneration,
+    gX_U32 currentGeneration, gX_I1 success);
+extern gX_I0 gX_Tools_Editor_NotifyCanvasClear(gX_I32 canvasIndex);
+extern gX_I1 gX_Tools_Editor_RefreshRequested(gX_I32 canvasIndex);
+
 //opencode: file-scope toast auto-dismiss timer so gX_GUI_ShowToast can reset it
 //   when a new toast replaces an old one (was block-static — rapid toasts were
 //   auto-dismissed almost instantly when the previous toast was near its 3s cap).
@@ -98,7 +108,10 @@ static gX_I32 gX_GUI_Update_ClearAll(gX_I0) {
             continue;
         }
         //opencode: removed else — else only bound to last if, caused unintended clears
+        gX_U32 previousGeneration = canvas->buildGeneration;
         errors = gX_GUI_Canvas_Clear(canvas);
+        (void)previousGeneration;
+        gX_Tools_Editor_NotifyCanvasClear((gX_I32)i);
     }
     //opencode: a scene switch must never leave a confirm dialog behind —
     //   close it silently (no callback) so stale onOk pointers can't fire.
@@ -146,10 +159,13 @@ static gX_I32 gX_GUI_Update_Make(gX_I0) {
         gX_TraceLog_GUI(gX_LOG_TRACE,"canvastoken: %i",canvastoken);
         gX_GUI_Canvas *canvas = &(canvases[canvastoken]);
         //[ai: idea=GX-I295, reason="markup dispatch stages and swaps; keep old controls until valid build"]
+        gX_U32 previousGeneration = canvas->buildGeneration;
         gX_I1 markupMake = (gui.makeToken[i] == GX_GUI_TEMPLATE_MARKUP) ? 1 : 0;
         if (markupMake && !gX_GUI_Markup_Preflight()) {
             gX_TraceLog(gX_LOG_ERROR,
                 "MARKUP: canvas %i kept — make preflight rejected", canvastoken);
+            gX_Tools_Editor_NotifyCanvasMake(canvastoken, gui.makeToken[i],
+                previousGeneration, canvas->buildGeneration, 0);
             errors++;
             continue;
         }
@@ -164,7 +180,10 @@ static gX_I32 gX_GUI_Update_Make(gX_I0) {
         }
         
         gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
-        gX_GUI_Make(gui.makeToken[i],canvastoken);
+        gX_I32 makeErrors = gX_GUI_Make(gui.makeToken[i],canvastoken);
+        gX_Tools_Editor_NotifyCanvasMake(canvastoken, gui.makeToken[i],
+            previousGeneration, canvas->buildGeneration,
+            (makeErrors == 0 && canvas->buildGeneration != previousGeneration) ? 1 : 0);
         //opencode: rebuild invalidates element slots — clear focus if it pointed
         //   into this canvas so Enter/Space can't activate a different element
         //   that now occupies the stale slot.
@@ -196,12 +215,16 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
     for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
         gX_TraceLog_GUI(gX_LOG_TRACE,"i = %i",i);
         gX_GUI_Canvas *canvas = &(canvases[i]);
-        if (canvas->refresh) {
+        if (canvas->refresh || gX_Tools_Editor_RefreshRequested((gX_I32)i)) {
+            gX_U32 previousGeneration = canvas->buildGeneration;
             gX_I1 markupReload = (canvas->templateID == GX_GUI_TEMPLATE_MARKUP) ? 1 : 0;
             if (markupReload && !gX_GUI_Markup_Preflight()) {
                 gX_TraceLog(gX_LOG_ERROR,
                     "MARKUP: canvas %u kept — reload preflight rejected", i);
                 canvas->refresh = false;
+                gX_Tools_Editor_NotifyCanvasRefresh((gX_I32)i,
+                    canvas->templateID, previousGeneration,
+                    canvas->buildGeneration, 0);
                 errors++;
                 continue;
             }
@@ -217,7 +240,11 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
             }
             
             gX_TraceLog_GUI(gX_LOG_TRACE,"Making canvas");
-            gX_GUI_Make(canvas->templateID,(gX_I32)i);
+            gX_I32 makeErrors = gX_GUI_Make(canvas->templateID,(gX_I32)i);
+            if (makeErrors != 0) errors += makeErrors;
+            gX_Tools_Editor_NotifyCanvasRefresh((gX_I32)i, canvas->templateID,
+                previousGeneration, canvas->buildGeneration,
+                (makeErrors == 0 && canvas->buildGeneration != previousGeneration) ? 1 : 0);
             
             canvas->refresh = false;
             //opencode: rebuild invalidates element slots — clear stale focus.
@@ -236,6 +263,12 @@ static gX_I32 gX_GUI_Update_Refresh(gX_I0) {
     gui.transition.refreshNow = false; //opencode: reset so it doesn't leak into transitions
     return errors;
 }
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I348, reason="headless test entry exercises the real refresh attribution path"]
+gX_I0 gX_GUI_Test_RefreshPass(gX_I0) {
+    gX_GUI_Update_Refresh();
+}
+#endif
 
 //opencode: inverse-transform a screen-space point into canvas buffer space
 //   using the same transform the composite applies (offset, canvasScale,
@@ -1062,7 +1095,11 @@ gX_I0 gX_GUI_Update(gX_I0) {
         gX_GUI_Canvas *rcanvases = gui.canvases.data;
         if (rcanvases) {
             for (gX_U32 ri = 0; ri < gui.canvases.amount; ri++) {
-                if (rcanvases[ri].refresh) { anyCanvasRefresh = true; break; }
+                if (rcanvases[ri].refresh
+                    || gX_Tools_Editor_RefreshRequested((gX_I32)ri)) {
+                    anyCanvasRefresh = true;
+                    break;
+                }
             }
         }
         if (gui.refresh || anyCanvasRefresh) {

@@ -259,7 +259,8 @@ These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `GUI overlay composition tests`, `GUI slider transform tests`,
 `GUI Settings dirty tracking tests`, `EDITOR HISTORY ISOLATION tests`,
 `EDITOR SAVE ISOLATION tests`,
-`EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`) and feed the
+`EDITOR LIFECYCLE tests`, `EDITOR TRANSFORM ALIGNMENT tests`,
+`EDITOR RELOAD CAPTURE tests`) and feed the
 GUI scoreboard. `EDITOR LIFECYCLE tests` cover dense-heap duplicate growth and
 hole reuse with stable slot IDs, layer-order picking, Properties ImGui ID
 scope balance and header/field separation, painted-outline snapshot
@@ -280,6 +281,38 @@ pick and handle mapping, edge-anchored resize snapping, release-frame final
 deltas and resize origin clamps without clearing caller history. The input
 unit fixture covers MMB pan ownership across panel crossings, current-frame
 pointer ownership, press/drag routing and view-transform anchor invariants.
+`EDITOR RELOAD CAPTURE tests` pin live-slot and canvas-build ownership across
+replacement: active pan/drag cancellation, fresh pan/resize/drag recovery with
+one undo/dirty edit, equal- and shorter-slot solo masks not leaking onto
+replacement DRAW flags, replacement view-base recapture, property/painted/
+pending invalidation, missing canvas and recycled-slot authority/lock
+isolation, displaced-dirty reporting, rejected reload followed by replacement
+at +1/+2/+5 frames, transition-deferred successful reload beyond four frames,
+deferred-edit cancellation under real transition deferral, refresh-request
+ownership isolation, scene clear/make ordering, an actual refresh-pass
+attribution invocation plus registered-markup refresh/preflight integration
+with template-state restore, delayed initial build/save-lock/revocation vs
+intentionally empty authored-file save control, valid authored-file save
+control and pre-sync guards, deferred-open cancellation and runtime-open
+failure coherence, runtime-placeholder scratch parity, deferred authored
+startup rejecting unrelated readable content before and after build
+notification (including source-path mismatch), transactional fallback with
+two-element/empty roundtrips, waiting-frame control gating with injected shortcut/panel witnesses, stale
+reload pre-validation against direct/recycled replacement, explicit reload
+source-mismatch and non-markup revocation, first-save deferred-reload
+cancellation, removed-slot replace rejection, deferred
+automation readiness, stale save-path InputText / foreign active input /
+genuine overwrite modal epoch isolation, exact viewport/transition/settings
+and markup-template registry restoration, and explicit same-document reload
+save authority. `editor-input-check`
+adds live `reload-pan` and `reload-solo` rows via the development-only
+`GX_TOOLS_TEST_REPLACE_FRAME` / `GX_TOOLS_TEST_REPLACE_HIDE` rebuild hooks:
+`reload-pan` requires a frame-ordered reset after a positive pre-replacement
+pan cancellation and exactly one fresh pan acquisition/commit; `reload-solo`
+uses a deliberately hidden replacement slot as a positive visible-region
+control, proves a pre-replacement solo pixel difference, and requires the
+masked reload's mean absolute RGB pixel difference from the clean reload to
+stay below the 0.75 gate tolerance after the stale solo stash is dropped.
 
 ## Generic image review tools
 

@@ -47,6 +47,7 @@ extern "C" {
 #include "imgui_internal.h"
 
 #include <math.h>
+#include <string.h>
 
 extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0);
@@ -119,6 +120,45 @@ extern "C" gX_I1 gX_Tools_ImGui_PopupOpen(gX_I0) {
     return ImGui::IsPopupOpen((const char *)0, (ImGuiPopupFlags)(
         ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ? 1 : 0;
 }
+//[ai: idea=GX-I348, reason="cancel active text editing and stale document modals when the editor document changes"]
+extern "C" gX_I0 gX_Tools_ImGui_ResetDocumentInput(gX_I0) {
+    ImGuiContext *ctx = ImGui::GetCurrentContext();
+    if (!ctx) return;
+    if (ctx->ActiveId != 0 && ctx->ActiveIdWindow) {
+        const char *activeName = ctx->ActiveIdWindow->Name;
+        if (activeName
+            && (strstr(activeName, "###editor_elements")
+                || strstr(activeName, "###editor_properties")
+                || strstr(activeName, "Confirm overwrite")
+                || strstr(activeName, "Confirm remove")
+                || strstr(activeName, "Save failed")))
+            ImGui::ClearActiveID();
+    }
+    for (int i = ctx->OpenPopupStack.Size - 1; i >= 0; i--) {
+        ImGuiWindow *window = ctx->OpenPopupStack[i].Window;
+        const char *name = window ? window->Name : NULL;
+        if (!name) continue;
+        if (strstr(name, "Confirm overwrite")
+            || strstr(name, "Confirm remove")
+            || strstr(name, "Save failed")) {
+            ImGui::ClosePopupToLevel(i, true);
+        }
+    }
+}
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I348, reason="headless waiting-frame witness checks submitted ImGui windows"]
+extern "C" gX_I1 gX_Tools_ImGui_TestWindowSubmitted(const gX_I8 *needle) {
+    ImGuiContext *ctx = ImGui::GetCurrentContext();
+    if (!ctx || !needle || !needle[0]) return 0;
+    for (int i = 0; i < ctx->Windows.Size; i++) {
+        ImGuiWindow *window = ctx->Windows[i];
+        if (window && window->LastFrameActive == ctx->FrameCount
+            && strstr(window->Name, (const char *)needle))
+            return 1;
+    }
+    return 0;
+}
+#endif
 //[ai: idea=GX-I299, reason="current-frame pointer ownership for PreDraw view input before ImGui NewFrame"]
 extern "C" gX_I1 gX_Tools_ImGui_PointerOwnedAt(gX_F32 screenX, gX_F32 screenY) {
     ImGuiContext *ctx = ImGui::GetCurrentContext();

@@ -156,6 +156,7 @@ extern gX_I32 gX_Tools_Editor_TestSaveIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestElementLifecycle(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestRetargetIsolation(gX_I0);
 extern gX_I32 gX_Tools_Editor_TestTransformAlignment(gX_I0);
+extern gX_I32 gX_Tools_Editor_TestReloadCapture(gX_I0);
 //[ai: idea=GX-I294] headless theme reload/transaction regression hooks.
 extern gX_I0 gX_GUI_Style_TestForceReloadCheck(gX_I0);
 //[ai: idea=GX-I343] headless CSS reload regression hook.
@@ -16338,6 +16339,10 @@ gX_I32 gX_Tests(gX_I0) {
     if (transformErrors != 0)
         gX_TraceLog(gX_LOG_INFO, "EDITOR TRANSFORM ALIGNMENT tests: %d errors", transformErrors);
     errors += transformErrors;
+    gX_I32 reloadCaptureErrors = gX_Tools_Editor_TestReloadCapture();
+    if (reloadCaptureErrors != 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR RELOAD CAPTURE tests: %d errors", reloadCaptureErrors);
+    errors += reloadCaptureErrors;
     
     /*gX_Heap testHeap = { 0 };
     gX_Heap_Tests(&testHeap);*/

@@ -44,6 +44,11 @@
 #include "../main.h"
 #include "../module/module.h"
 
+extern gX_I0 gX_Tools_NotifyMarkupBuiltByPath(gX_I32 canvasIndex,
+    const gX_I8 *sourcePath, gX_U32 generation);
+extern gX_I0 gX_Tools_Editor_NotifyMarkupSourceBuilt(gX_I32 canvasIndex,
+    const gX_I8 *sourcePath, gX_U32 generation);
+
 //opencode: markup loader — schema-driven element tree → builder calls.
 
 #define GX_MARKUP_ELEMENT_MAX 128
@@ -739,15 +744,18 @@ gX_I0 gX_GUI_Markup_CheckReload(gX_I0) {
 }
 
 //[ai: idea=GX-I295, reason="stage markup replacement so rejected reloads preserve the live canvas"]
-static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
+static gX_I1 gX_Markup_DispatchRegistered(gX_I32 canvasIndex) {
+    if (canvasIndex < 0 || (gX_U32)canvasIndex >= gui.canvases.amount
+        || !gui.canvases.data || !gui.canvases.meta
+        || !gui.canvases.meta[canvasIndex].USED) return 0;
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasIndex);
-    if (!canvas || !gX_markupTemplatePath[0]) return;
+    if (!canvas || !gX_markupTemplatePath[0]) return 0;
     gX_Markup markup;
-    if (gX_GUI_Markup_Load(&markup, gX_markupTemplatePath) != 0) return;
+    if (gX_GUI_Markup_Load(&markup, gX_markupTemplatePath) != 0) return 0;
     gX_GUI_Canvas staged = {0};
     if (gX_GUI_Canvas_Load(&staged) != 0) {
         gX_GUI_Markup_Clear(&markup);
-        return;
+        return 0;
     }
     staged.canvasBox = canvas->canvasBox;
     staged.canvasID = canvas->canvasID;
@@ -759,7 +767,7 @@ static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
         gX_TraceLog(gX_LOG_ERROR,
             "MARKUP: build canvas=%d rejected — keeping previous controls",
             canvasIndex);
-        return;
+        return 0;
     }
     gX_Heap newElements = staged.elements;
     staged.elements = (gX_Heap){0};
@@ -785,6 +793,24 @@ static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
         canvasIndex, canvas->elements.amount,
         (canvas->elements.amount > 0 && rows[0].name[0])
             ? (const char *)rows[0].name : "(none)");
+    gX_Tools_NotifyMarkupBuiltByPath(canvasIndex, gX_markupTemplatePath,
+        canvas->buildGeneration);
+    gX_Tools_Editor_NotifyMarkupSourceBuilt(canvasIndex, gX_markupTemplatePath,
+        canvas->buildGeneration);
+    return 1;
+}
+
+//[ai: idea=GX-I295, reason="stage markup replacement so rejected reloads preserve the live canvas"]
+static gX_I0 gX_GUI_Template_MarkupDispatch(gX_I32 canvasIndex) {
+    gX_Markup_DispatchRegistered(canvasIndex);
+}
+
+//[ai: idea=GX-I348, reason="fallback recovery performs a transactional markup swap from the expected source only"]
+gX_I1 gX_GUI_Markup_ReplaceRegistered(gX_I32 canvasIndex, const gX_I8 *expectedPath) {
+    if (!expectedPath || !expectedPath[0]) return 0;
+    if (strcmp((const char *)gX_markupTemplatePath,
+            (const char *)expectedPath) != 0) return 0;
+    return gX_Markup_DispatchRegistered(canvasIndex);
 }
 
 gX_I0 gX_GUI_Template_RegisterMarkup(const gX_I8 *path) {
@@ -793,3 +819,51 @@ gX_I0 gX_GUI_Template_RegisterMarkup(const gX_I8 *path) {
     gX_GUI_Template_Register(GX_GUI_TEMPLATE_MARKUP, "MARKUP", gX_GUI_Template_MarkupDispatch);
     gX_TraceLog(gX_LOG_INFO, "MARKUP: registered markup template from '%s'", path);
 }
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I348, reason="headless markup refresh tests preserve the registered template state"]
+gX_I0 gX_GUI_Markup_TestSaveTemplateState(gX_I8 *path, gX_U32 capacity,
+    gX_I64 *mtime, gX_U32 *counter, gX_U32 *registryPresent) {
+    if (path && capacity > 0) {
+        gX_U32 i = 0;
+        for (; i + 1 < capacity && gX_markupTemplatePath[i]; i++)
+            path[i] = gX_markupTemplatePath[i];
+        path[i] = '\0';
+    }
+    if (mtime) *mtime = gX_markupTemplateMtime;
+    if (counter) *counter = gX_markupReloadCounter;
+    if (registryPresent) {
+        gX_U32 present = 0;
+        for (gX_U32 i = 0; i < gX_guiTemplateCount; i++) {
+            if (gX_guiTemplateRegistry[i].id == GX_GUI_TEMPLATE_MARKUP) {
+                present = 1;
+                break;
+            }
+        }
+        *registryPresent = present;
+    }
+}
+
+gX_I0 gX_GUI_Markup_TestRestoreTemplateState(const gX_I8 *path,
+    gX_I64 mtime, gX_U32 counter, gX_U32 registryPresent) {
+    if (path) {
+        gX_U32 i = 0;
+        for (; i + 1 < sizeof(gX_markupTemplatePath) && path[i]; i++)
+            gX_markupTemplatePath[i] = path[i];
+        gX_markupTemplatePath[i] = '\0';
+    }
+    gX_markupTemplateMtime = mtime;
+    gX_markupReloadCounter = counter;
+    if (!registryPresent) {
+        for (gX_U32 i = 0; i < gX_guiTemplateCount; i++) {
+            if (gX_guiTemplateRegistry[i].id != GX_GUI_TEMPLATE_MARKUP) continue;
+            for (gX_U32 j = i + 1; j < gX_guiTemplateCount; j++)
+                gX_guiTemplateRegistry[j - 1] = gX_guiTemplateRegistry[j];
+            gX_guiTemplateCount--;
+            if (gX_guiTemplateCount < GX_GUI_TEMPLATE_REGISTRY_MAX)
+                gX_guiTemplateRegistry[gX_guiTemplateCount] =
+                    (gX_GUI_TemplateEntry){0};
+            break;
+        }
+    }
+}
+#endif

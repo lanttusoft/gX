@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 import audit_common as audit
 
 
@@ -71,7 +73,8 @@ def run(environment, frames=None, shot_frame=180, screenshot=None,
     return audit.strip_ansi(result.stdout or "")
 
 
-def run_markup(markup, actions, extra=None, frames=240):
+def run_markup(markup, actions, extra=None, frames=240, screenshot=None,
+               shot_frame=None):
     environment = audit.scene_env({
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
@@ -87,10 +90,17 @@ def run_markup(markup, actions, extra=None, frames=240):
     }, clean=True)
     if extra:
         environment.update({key: str(value) for key, value in extra.items()})
+    command = [str(audit.BIN), "--tools", str(markup),
+               "--screenWidth", "1024", "--screenHeight", "768"]
+    if screenshot is not None:
+        Path(screenshot).mkdir(parents=True, exist_ok=True)
+        environment["GX_SCREENSHOT_DIR"] = str(screenshot)
+        if shot_frame is not None:
+            environment["GX_SHOT_FRAME"] = str(shot_frame)
+        command.append("--ai-screenshot-final")
     with audit.engine_default_settings():
         result = subprocess.run(
-            [str(audit.BIN), "--tools", str(markup),
-             "--screenWidth", "1024", "--screenHeight", "768"],
+            command,
             cwd=str(audit.ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if result.returncode != 0:
@@ -157,6 +167,140 @@ def main():
                   f"canvas pan={pan.group(1) + ',' + pan.group(2) if pan else 'missing'}")
             if not canvas_pan_ok:
                 failures.append("pan: the canvas middle-drag did not pan")
+
+            #ai: idea=GX-I348 — replacement must cancel a held pan, reset the view
+            #   and admit a fresh gesture only after release/press.
+            pan_markup = root / "reload-pan.json"
+            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                            pan_markup)
+            reload_pan = run_markup(
+                pan_markup,
+                "0.6 drag 470 380 560 440 1200 MMB; "
+                "2.4 drag 480 380 530 410 300 MMB",
+                {"GX_TOOLS_LAYOUT_TRACE": "1",
+                 "GX_TOOLS_TEST_REPLACE_FRAME": "75"},
+                frames=225)
+            forced_at = reload_pan.find(
+                "EDITOR_SYSTEM: canvas replacement forced canvas=0")
+            reset_search = reload_pan[forced_at:] if forced_at >= 0 else ""
+            reset_match = re.search(
+                r"EDITOR_SYSTEM: view reset pan=0,0 zoom=1\.00 canvas=0",
+                reset_search)
+            replaced_pan = re.search(
+                r"EDITOR_SYSTEM: canvas replaced canvas=0 generation=(\d+) "
+                r"gestures=cancelled pan=1 drag=0 solo=(\d) undo=\d+ "
+                r"reload=0 first=0 displaced=\d save=0", reload_pan)
+            pan_acquires = [match for match in re.finditer(
+                r"EDITOR_SYSTEM: view pan acquired canvas=0", reload_pan)]
+            pan_commits = [match for match in re.finditer(
+                r"EDITOR_SYSTEM: view pan=(-?\d+),(-?\d+)", reload_pan)]
+            replaced_at = replaced_pan.start() if replaced_pan else -1
+            reset_at = (forced_at + reset_match.start()) if reset_match else -1
+            acquires_before = [m for m in pan_acquires if m.start() < forced_at]
+            acquires_after = [m for m in pan_acquires if m.start() > replaced_at]
+            commits_after = [m for m in pan_commits if m.start() > replaced_at]
+            fresh_pan = (commits_after[0].groups()
+                         if commits_after else ("missing", "missing"))
+            frame_ordered = (
+                forced_at >= 0 and reset_at > forced_at
+                and replaced_at > reset_at
+                and len(acquires_before) == 1
+                and len(acquires_after) == 1
+                and len(commits_after) == 1
+                and replaced_at < acquires_after[0].start() < commits_after[0].start()
+                and fresh_pan != ("0", "0"))
+            reload_pan_ok = (
+                replaced_pan is not None and frame_ordered
+                and "reload=0 first=0" in replaced_pan.group(0))
+            print(f"{'reload-pan':<12} {'PASS' if reload_pan_ok else 'FAIL'}  "
+                  f"cancel={int(replaced_pan is not None)} "
+                  f"fresh_pan={fresh_pan[0] + ',' + fresh_pan[1] if commits_after else 'missing'} "
+                  f"acquires={len(acquires_after)} commits={len(commits_after)} "
+                  f"ordered={int(frame_ordered)}")
+            if not reload_pan_ok:
+                failures.append(
+                    "reload-pan: held pan survived replacement or fresh pan failed")
+
+            #ai: idea=GX-I348 — solo DRAW mask must die with its old build
+            #   generation, leaving replacement pixels equal to the clean
+            #   replacement while a deliberately hidden replacement region
+            #   proves the mask difference is observable.
+            solo_markup = root / "reload-solo.json"
+            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                            solo_markup)
+            pre_clean = run_markup(
+                solo_markup, "",
+                {}, frames=30, screenshot=root / "reload-solo-pre-clean",
+                shot_frame=20)
+            pre_solo = run_markup(
+                solo_markup, "",
+                {"GX_TOOLS_SOLO": "1"}, frames=30,
+                screenshot=root / "reload-solo-pre-solo", shot_frame=20)
+            pre_clean_shot = audit.newest_shot(root / "reload-solo-pre-clean")
+            pre_solo_shot = audit.newest_shot(root / "reload-solo-pre-solo")
+            clean_hidden = run_markup(
+                solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
+                 "GX_TOOLS_TEST_REPLACE_HIDE": "0"},
+                frames=120, screenshot=root / "reload-solo-clean-hidden",
+                shot_frame=100)
+            clean_shown = run_markup(
+                solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50"},
+                frames=120, screenshot=root / "reload-solo-clean-shown",
+                shot_frame=100)
+            solo_reload = run_markup(
+                solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
+                 "GX_TOOLS_TEST_REPLACE_HIDE": "0", "GX_TOOLS_SOLO": "1"},
+                frames=120, screenshot=root / "reload-solo-masked",
+                shot_frame=100)
+            clean_hidden_shot = audit.newest_shot(root / "reload-solo-clean-hidden")
+            clean_shown_shot = audit.newest_shot(root / "reload-solo-clean-shown")
+            solo_shot = audit.newest_shot(root / "reload-solo-masked")
+            if (pre_clean_shot is None or pre_solo_shot is None
+                    or clean_hidden_shot is None or clean_shown_shot is None
+                    or solo_shot is None):
+                raise RuntimeError("reload-solo screenshot missing")
+            pre_clean_img = audit.load_rgb(pre_clean_shot)
+            pre_solo_img = audit.load_rgb(pre_solo_shot)
+            hidden_img = audit.load_rgb(clean_hidden_shot)
+            shown_img = audit.load_rgb(clean_shown_shot)
+            solo_img = audit.load_rgb(solo_shot)
+            if not (pre_clean_img.shape == pre_solo_img.shape
+                    == hidden_img.shape == shown_img.shape == solo_img.shape):
+                raise RuntimeError("reload-solo screenshot extent mismatch")
+            pre_solo_diff = float(np.abs(pre_clean_img - pre_solo_img).mean())
+            hidden_control_diff = float(np.abs(hidden_img - shown_img).mean())
+            solo_diff = float(np.abs(hidden_img - solo_img).mean())
+            base_replaced = re.search(
+                r"EDITOR_SYSTEM: canvas replaced canvas=0 generation=\d+ "
+                r"gestures=cancelled pan=0 drag=0 solo=0", clean_hidden)
+            masked_replaced = re.search(
+                r"EDITOR_SYSTEM: canvas replaced canvas=0 generation=\d+ "
+                r"gestures=cancelled pan=0 drag=0 solo=1", solo_reload)
+            hide_applied = re.search(
+                r"EDITOR_SYSTEM: replacement authored mask hides slot=0",
+                solo_reload)
+            stash_dropped = (
+                "EDITOR_SYSTEM: solo stash dropped canvas=0 generation="
+                in solo_reload)
+            reload_solo_ok = (
+                "EDITOR_SYSTEM: canvas replacement forced canvas=0"
+                in solo_reload
+                and base_replaced is not None and masked_replaced is not None
+                and hide_applied is not None and stash_dropped
+                and pre_solo_diff > 1.0
+                and hidden_control_diff > 5.0
+                and solo_diff < 0.75)
+            print(f"{'reload-solo':<12} {'PASS' if reload_solo_ok else 'FAIL'}  "
+                  f"old_solo={int(masked_replaced is not None)} "
+                  f"pre_delta={pre_solo_diff:.3f} "
+                  f"hidden_control={hidden_control_diff:.3f} "
+                  f"pixel_delta={solo_diff:.3f}")
+            if not reload_solo_ok:
+                failures.append(
+                    "reload-solo: stale solo mask altered the replacement canvas")
 
             #ai: closing the GUI editor must not leave the host bar or an
             #   orphaned ImGui popup capturing native GUI clicks.
