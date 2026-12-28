@@ -24,9 +24,9 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 261 |
+| `documented` | 263 |
 | `failure-injection` | 70 |
-| `gate-only` | 166 |
+| `gate-only` | 165 |
 | `internal-unreferenced` | 23 |
 
 ## Hooks
@@ -134,7 +134,7 @@ tests are excluded from references to avoid self-references.
 | `GX_EDITOR_SUITE_SAVE` | `gate-only` | `src/tools/editor_host.cpp:1186` | `scripts/editor_system_check.py` | - |
 | `GX_EDITOR_SUITE_SWITCH` | `documented` | `src/tools/editor_host.cpp:1089` | `scripts/editor_input_check.py`, `scripts/gfx_editor_layout_check.py` | `docs/editors.md`, `docs/release_candidate.md` |
 | `GX_EDITOR_SWITCH_COMMAND` | `documented` | `src/tools/editor_host.cpp:1132` | `scripts/editor_input_check.py` | `docs/editors.md`, `docs/ideas.md` |
-| `GX_EDITOR_SWITCH_EDITOR` | `documented` | `src/tools/editor_host.cpp:1113` | `scripts/editor_input_check.py` | `docs/editors.md`, `docs/ideas.md` |
+| `GX_EDITOR_SWITCH_EDITOR` | `documented` | `src/tools/editor_host.cpp:1113` | `scripts/editor_input_check.py`, `scripts/test_audit_common.py` | `docs/editors.md`, `docs/ideas.md` |
 | `GX_EDITOR_WORKSPACE` | `documented` | `src/tools/editor_host.cpp:947` | `scripts/cursor_check.py`, `scripts/debug_check.py` (+2) | `docs/api_reference.md`, `docs/editors.md` |
 | `GX_EQUIRECT_WRAP_TRACE` | `diagnostic` | `src/renderer/gfx/texture.c:743` | `scripts/sky_fog_freshness_check.py` | - |
 | `GX_EXTRA_COOKIE_LIGHTS` | `internal-unreferenced` | `src/renderer/gfx/scene.c:2223` | - | - |
@@ -461,7 +461,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SHADER_TIME` | `documented` | `src/wrappers/shader.c:135` | `scripts/shader_cache_check.py` | `docs/shader_cache.md` |
 | `GX_SHOT_FORCE` | `documented` | `src/main_update.c:551` | `scripts/audit_common.py`, `scripts/gfx_buffer_audit.py` (+1) | `docs/guest_assets.md` |
 | `GX_SHOT_FRAME` | `documented` | `src/main_update.c:546` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+24) | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` (+1) |
-| `GX_SHOT_READY_FRAMES` | `documented` | `src/main_update.c:591` | `scripts/audit_common.py`, `scripts/gfx_raymarch_check.py` | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` |
+| `GX_SHOT_READY_FRAMES` | `documented` | `src/main_update.c:591` | `scripts/audit_common.py`, `scripts/editor_input_check.py` (+1) | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` (+3) |
 | `GX_SILENTHILL` | `gate-only` | `src/renderer/gfx/scene.c:1007,1085`, `src/renderer/gfx/showcase.c:467` | `scripts/fog_light_check.py` | - |
 | `GX_SKIN_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3424,3461` | `scripts/gfx_skin_bones_check.py` | - |
 | `GX_SKIPTITLE` | `documented` | `src/main_load.c:271` | `scripts/title_flow_check.py` | `docs/dogfooding.md`, `docs/getting_started.md` |
@@ -547,22 +547,23 @@ tests are excluded from references to avoid self-references.
 | `GX_TOOLS_ADD` | `documented` | `src/tools/editor/editor.cpp:8540` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` | `docs/editors.md` |
 | `GX_TOOLS_CANVAS_UNLOCK` | `gate-only` | `src/tools/editor/editor.cpp:8503` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+1) | - |
 | `GX_TOOLS_CLOSE` | `documented` | `src/gui/gui.c:1352` | - | `docs/api_reference.md`, `docs/theme_editor_tutorial.md` |
-| `GX_TOOLS_CLOSE_AT` | `documented` | `src/tools/tools.c:257` | `scripts/editor_system_check.py`, `scripts/gfx_capacity_benchmark.py` (+2) | `docs/rendering_backlog.md` |
+| `GX_TOOLS_CLOSE_AT` | `documented` | `src/tools/tools.c:292` | `scripts/editor_system_check.py`, `scripts/gfx_capacity_benchmark.py` (+2) | `docs/rendering_backlog.md` |
 | `GX_TOOLS_FILTER` | `documented` | `src/tools/editor/editor.cpp:8532` | `scripts/gui_editor_check.py` | `docs/editors.md` |
 | `GX_TOOLS_GRID` | `gate-only` | `src/tools/editor/editor.cpp:8505` | `scripts/editor_system_check.py` | - |
 | `GX_TOOLS_LAYOUT_TRACE` | `diagnostic` | `src/tools/editor/editor.cpp:1538,3766,8996`, `src/tools/editor_host.cpp:1531`, (+2 files) | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` | `docs/editor_framework.md` |
-| `GX_TOOLS_OPEN` | `documented` | `src/main_load.c:776`, `src/tools/tools.c:259` | `scripts/audit_common.py`, `scripts/background_editor_check.py` (+17) | `docs/api_reference.md`, `docs/audio.md` (+8) |
+| `GX_TOOLS_OPEN` | `documented` | `src/main_load.c:776`, `src/tools/tools.c:294` | `scripts/audit_common.py`, `scripts/background_editor_check.py` (+17) | `docs/api_reference.md`, `docs/audio.md` (+8) |
 | `GX_TOOLS_REDO` | `documented` | `src/tools/editor/editor.cpp:8548` | - | `docs/editors.md` |
 | `GX_TOOLS_REMOVE` | `documented` | `src/tools/editor/editor.cpp:8543` | `scripts/gui_editor_check.py` | `docs/editors.md` |
-| `GX_TOOLS_REOPEN_AT` | `gate-only` | `src/tools/tools.c:258` | `scripts/editor_system_check.py` | - |
+| `GX_TOOLS_REOPEN_AT` | `gate-only` | `src/tools/tools.c:293` | `scripts/editor_system_check.py` | - |
 | `GX_TOOLS_SAVE` | `documented` | `src/tools/editor/editor.cpp:8550` | `scripts/gui_editor_check.py` | `docs/editors.md`, `docs/ideas.md` |
 | `GX_TOOLS_SELECT` | `documented` | `src/tools/editor/editor.cpp:8524` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/api_reference.md`, `docs/editors.md` |
-| `GX_TOOLS_SOLO` | `documented` | `src/tools/editor/editor.cpp:8530` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` | `docs/editors.md` |
-| `GX_TOOLS_TEST_REPLACE_FRAME` | `documented` | `src/tools/editor/editor.cpp:1180` | `scripts/editor_input_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
+| `GX_TOOLS_SOLO` | `documented` | `src/tools/editor/editor.cpp:8530` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/editors.md`, `docs/ideas.md` |
+| `GX_TOOLS_TEST_REPLACE_FRAME` | `documented` | `src/tools/editor/editor.cpp:1180` | `scripts/editor_input_check.py`, `scripts/test_audit_common.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
 | `GX_TOOLS_TEST_REPLACE_HIDE` | `documented` | `src/tools/editor/editor.cpp:933` | `scripts/editor_input_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
+| `GX_TOOLS_TEST_SCENE_RESPONSE_FRAME` | `documented` | `src/tools/tools.c:263` | `scripts/editor_input_check.py` | `docs/editors.md`, `docs/gui_low_level_audit_2026-12-26.md` (+3) |
 | `GX_TOOLS_TOOLGUN` | `documented` | `src/tools/physics/physics_editor.cpp:374` | `scripts/physics_editor_check.py` | `docs/api_reference.md`, `docs/editors.md` (+1) |
 | `GX_TOOLS_UNDO` | `documented` | `src/tools/editor/editor.cpp:8546` | `scripts/gui_editor_check.py` | `docs/editors.md` |
-| `GX_TOOLS_VIEW_ZOOM` | `gate-only` | `src/tools/editor/editor.cpp:8507` | `scripts/editor_system_check.py` | - |
+| `GX_TOOLS_VIEW_ZOOM` | `documented` | `src/tools/editor/editor.cpp:8507` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` | `docs/ideas.md` |
 | `GX_TOUR` | `documented` | `src/tools/editor/editor.cpp:8567,9098,9098` | `scripts/editor_host_check.py`, `scripts/editor_input_check.py` (+5) | `docs/editors.md`, `docs/ideas.md` (+1) |
 | `GX_TRACE_SHADER_SRC` | `diagnostic` | `src/wrappers/shader.c:367,994` | - | - |
 | `GX_TRANSITION_FRAME` | `internal-unreferenced` | `src/main_update.c:435` | - | - |
@@ -1037,4 +1038,4 @@ tests are excluded from references to avoid self-references.
 | `GX_WAVETABLE_TEST_SIBLING` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:192` | `scripts/editor_input_check.py` | - |
 | `GX_WINDOW_TRACE` | `diagnostic` | `src/main_load.c:199` | `scripts/cartridge_check.py`, `scripts/editor_host_check.py` (+2) | `docs/ideas.md`, `docs/rendering_backlog.md` |
 
-Total: 1003 literal hooks.
+Total: 1004 literal hooks.

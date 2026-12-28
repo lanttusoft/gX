@@ -251,9 +251,44 @@ static gX_I0 tools_open_runtime_by_name(const gX_I8 *name) {
     else if (!strcmp((const char *)name, "sky")) gX_Tools_OpenSky_Runtime();
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I350, reason="dev-only frame hook drives the real scene response for the live editor replacement witness"]
+static gX_I0 tools_test_scene_response_tick(gX_U64 frame)
+{
+    static gX_I1 done = 0;
+    if (done || !s_runtimeEditor || s_editorOpenPending)
+    {
+        return;
+    }
+    const gX_I8 *at = getenv("GX_TOOLS_TEST_SCENE_RESPONSE_FRAME");
+    if (!at || !at[0] || at[0] < '0' || at[0] > '9')
+    {
+        return;
+    }
+    char *end = NULL;
+    gX_U64 target = (gX_U64)strtoull((const char *)at, &end, 10);
+    if (!end || end == (char *)at || *end != '\0')
+    {
+        return;
+    }
+    if (frame < target)
+    {
+        return;
+    }
+    done = 1;
+    gX_TraceLog(gX_LOG_INFO,
+        "EDITOR_SYSTEM: scene response requested frame=%llu target=%s",
+        (unsigned long long)frame, gX_Scenes_String(gX_SCENE_TITLE));
+    gX_MainData_Switch(gX_SCENE_TITLE);
+}
+#else
+#define tools_test_scene_response_tick(frame) ((void)0)
+#endif
+
 gX_I0 tools_editor_system_tick(gX_U64 frame) {
     static gX_U64 lastClosed = (gX_U64)-1;
     static gX_U64 lastReopened = (gX_U64)-1;
+    tools_test_scene_response_tick(frame);
     const gX_I8 *closeAt = getenv("GX_TOOLS_CLOSE_AT");
     const gX_I8 *reopenAt = getenv("GX_TOOLS_REOPEN_AT");
     const gX_I8 *openId = getenv("GX_TOOLS_OPEN");

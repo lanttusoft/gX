@@ -461,5 +461,30 @@ and one fresh pan commit after a held pan; `reload-solo` uses a deliberately
 hidden replacement slot (`slot=0`, visible-region positive control), proves a
 pre-replacement solo pixel difference, and requires masked-vs-clean reload
 mean absolute RGB difference below the 0.75 gate tolerance after the stale
-solo stash is discarded. Runtime scene-response pixel witness remains a
-follow-up gap; headless coverage uses synthetic clear/make ordering.
+solo stash is discarded. Headless coverage uses synthetic clear/make ordering;
+GX-I350 below adds the runtime scene-response pixel witness.
+
+<!-- [ai: idea=GX-I350, reason="record runtime scene-response editor replacement pixel witness"] -->
+**GX-I350 runtime scene-response pixel witness (branch
+`test/gui-scene-response-witness`):** the development-only
+`GX_TOOLS_TEST_SCENE_RESPONSE_FRAME` hook in `src/tools/tools.c` calls
+`gX_MainData_Switch(gX_SCENE_TITLE)` once at the requested frame while the GUI
+editor is active, so the live gate exercises the real main-loop scene response
+(`GUITRACE: respond`, `gX_GUI_Respond`, `clearAll`, and `make`) instead of
+synthetic editor notifications. The live `editor-input-check` `scene-response`
+row opens the editor on the playground markup, switches to TitleGX through that
+runtime path, pins its capture at frame 130 with `GX_SHOT_READY_FRAMES=160`,
+and compares the clean response, a hidden-slot visual positive control
+(`GX_TOOLS_TEST_REPLACE_HIDE=0`), and a stale run carrying pre-switch zoom
+`1.50`, solo masking, and a held middle-button pan across the switch. It
+requires a pre-request pan acquisition, an ordered response → TitleGX build →
+hidden mask → generation-mismatched stale stash drop → view reset → replaced
+canvas trace with `pan=1 drag=0 solo=1 reload=0 first=0 save=0`, matching
+dropped/replacement generations, no post-response pan acquisition or commit,
+and the stale-vs-clean mean absolute RGB difference staying below `0.75` while
+the hidden control is clearly visible. `run_markup` builds its environment
+inside the private settings context so the isolated settings path reaches the
+subprocess, and clean scene environments now strip ambient `GX_TOOLS_*` and
+`GX_EDITOR_*` hooks. A temporary mutation removing the solo owner-generation
+check fails both `scene-response` (`pixel_delta=17.723`, matching its hidden
+control) and `reload-solo`.

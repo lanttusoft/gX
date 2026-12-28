@@ -313,7 +313,7 @@ ownership and the base generation before any refresh work. Save-path widgets are
 document epoch, active editor-panel text input and editor modals are reset
 while foreign active widgets are preserved, and overwrite confirmation binds
 to its captured destination. `EDITOR RELOAD CAPTURE tests`
-and `editor-input-check` `reload-pan`/`reload-solo` rows pin this lifecycle.
+and `editor-input-check` `reload-pan`/`reload-solo`/`scene-response` rows pin this lifecycle (the last through a real `GX_TOOLS_TEST_SCENE_RESPONSE_FRAME` TitleGX scene response).
 Unbuffered canvases use
 identity mapping and refuse view gestures; saved base scale is immutable,
 degenerate transforms reject picks/handles, and the editor view transform is

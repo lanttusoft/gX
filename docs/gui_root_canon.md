@@ -444,9 +444,20 @@ live `gui_interaction_check` rows) for every invariant they claim.
     engine refresh flag. Headless `EDITOR RELOAD CAPTURE tests` and live
     `editor-input-check` `reload-pan`/`reload-solo` rows (including a
     hidden-slot positive control within the 0.75 RGB mean tolerance) cover the
-    lifecycle. A runtime scene-response pixel witness remains a verification
-    gap.
+    lifecycle. The runtime scene-response pixel witness is covered by GX-I350
+    below.
 <!-- [ai: idea=GX-I348, reason="record editor capture and preview ownership remediation in canon gaps"] -->
+11. **Runtime scene-response replacement witness:** GX-I350 adds the
+    development-only `GX_TOOLS_TEST_SCENE_RESPONSE_FRAME` hook, which switches
+    the live scene to TitleGX through `gX_MainData_Switch` while the editor is
+    open. The `editor-input-check` `scene-response` row compares the clean
+    response, a hidden-slot positive control, and a stale zoom/solo/held-pan
+    run at pinned capture frame 130, requiring ordered TitleGX response/build,
+    mask, generation-matched stash drop, view reset and replacement traces,
+    `save=0` destination clearing, no post-response pan acquisition or commit,
+    and stale-vs-clean RGB delta below `0.75`; removing the solo generation
+    guard makes it fail at the hidden-control delta.
+<!-- [ai: idea=GX-I350, reason="record runtime scene-response replacement witness in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

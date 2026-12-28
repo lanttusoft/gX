@@ -313,6 +313,19 @@ uses a deliberately hidden replacement slot as a positive visible-region
 control, proves a pre-replacement solo pixel difference, and requires the
 masked reload's mean absolute RGB pixel difference from the clean reload to
 stay below the 0.75 gate tolerance after the stale solo stash is dropped.
+<!-- [ai: idea=GX-I350, reason="document the live runtime scene-response editor replacement witness"] -->
+The `scene-response` row uses the development-only
+`GX_TOOLS_TEST_SCENE_RESPONSE_FRAME` hook to drive a real `gX_MainData_Switch`
+to TitleGX while the editor is open. It pins capture at frame 130 with
+`GX_SHOT_READY_FRAMES=160` and compares the normal response, the hidden-slot
+positive control (`GX_TOOLS_TEST_REPLACE_HIDE=0`), and a stale state run with
+zoom `1.50`, solo masking, and a held middle-button pan spanning the switch;
+it requires pre-request pan acquisition, ordered response → TitleGX build →
+mask → generation-mismatched stash drop → view reset → replacement traces,
+`save=0` destination clearing, no post-response pan acquisition or commit, and
+stale-vs-clean pixel delta below `0.75`. `run_markup` now passes the isolated
+settings path into the child environment, and clean scene environments strip
+ambient `GX_TOOLS_*`/`GX_EDITOR_*` hooks.
 
 ## Generic image review tools
 

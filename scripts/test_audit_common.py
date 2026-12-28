@@ -179,6 +179,9 @@ class SceneEnvironmentTests(unittest.TestCase):
             "GX_BENCHMARK_UNCAPPED": "1",
             "GX_LOW_GPU_PREVIEW": "1",
             "GX_LOW_SAMPLER_FRAG": "1",
+            "GX_TOOLS_SOLO": "1",
+            "GX_TOOLS_TEST_REPLACE_FRAME": "50",
+            "GX_EDITOR_SWITCH_EDITOR": "Theme",
             "GX_MODULE": "/tmp/ambient_module.so",
             "KEEP": "1",
         }

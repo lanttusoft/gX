@@ -69,36 +69,38 @@ def run(environment, frames=None, shot_frame=180, screenshot=None,
         result = audit.run_scene(
             scene, base, width=1024, height=768, fps=None,
             frames=frames, shot_frame=shot_frame,
-            screenshot_dir=screenshot, timeout=180)
+            screenshot_dir=screenshot, timeout=180, clean=True)
     return audit.strip_ansi(result.stdout or "")
 
 
 def run_markup(markup, actions, extra=None, frames=240, screenshot=None,
                shot_frame=None):
-    environment = audit.scene_env({
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": str(frames),
-        "GX_UI_SCALE": "1.00",
-        "GX_TOOLS_SELECT": "1",
-        "GX_TOOLS_CANVAS_UNLOCK": "1",
-        "GX_TOUR": "0",
-        "GX_DOCK_DISABLE": "1",
-        "GX_AI_INPUT": actions,
-    }, clean=True)
-    if extra:
-        environment.update({key: str(value) for key, value in extra.items()})
     command = [str(audit.BIN), "--tools", str(markup),
                "--screenWidth", "1024", "--screenHeight", "768"]
     if screenshot is not None:
         Path(screenshot).mkdir(parents=True, exist_ok=True)
-        environment["GX_SCREENSHOT_DIR"] = str(screenshot)
-        if shot_frame is not None:
-            environment["GX_SHOT_FRAME"] = str(shot_frame)
         command.append("--ai-screenshot-final")
     with audit.engine_default_settings():
+        environment = audit.scene_env({
+            "GX_NO_SETTINGS_SAVE": "1",
+            "GX_SKIP_TESTS": "1",
+            "GX_AUDIT_WINDOW": "hidden",
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": str(frames),
+            "GX_UI_SCALE": "1.00",
+            "GX_TOOLS_SELECT": "1",
+            "GX_TOOLS_CANVAS_UNLOCK": "1",
+            "GX_TOUR": "0",
+            "GX_DOCK_DISABLE": "1",
+            "GX_AI_INPUT": actions,
+        }, clean=True)
+        if extra:
+            environment.update({
+                key: str(value) for key, value in extra.items()})
+        if screenshot is not None:
+            environment["GX_SCREENSHOT_DIR"] = str(screenshot)
+            if shot_frame is not None:
+                environment["GX_SHOT_FRAME"] = str(shot_frame)
         result = subprocess.run(
             command,
             cwd=str(audit.ROOT), env=environment, text=True,
@@ -301,6 +303,147 @@ def main():
             if not reload_solo_ok:
                 failures.append(
                     "reload-solo: stale solo mask altered the replacement canvas")
+
+            #ai: idea=GX-I350 — a real runtime scene response (GUIPLAYGROUND ->
+            #   TITLE) must run the same replacement ownership and pixel reset
+            #   as a partial refresh, dropping stale solo/view state.
+            scene_markup = root / "scene-response.json"
+            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
+                            scene_markup)
+            scene_common = {
+                "GX_GUI_TRACE": "1",
+                "GX_SHOT_READY_FRAMES": "160",
+                "GX_TOOLS_TEST_SCENE_RESPONSE_FRAME": "50",
+            }
+            scene_shown = run_markup(
+                scene_markup, "", scene_common,
+                frames=160, screenshot=root / "scene-response-shown",
+                shot_frame=130)
+            scene_hidden = run_markup(
+                scene_markup, "",
+                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0"),
+                frames=160, screenshot=root / "scene-response-hidden",
+                shot_frame=130)
+            scene_stale = run_markup(
+                scene_markup, "0.6 drag 470 380 560 440 1200 MMB",
+                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0",
+                     GX_TOOLS_SOLO="1", GX_TOOLS_VIEW_ZOOM="1.50"),
+                frames=160, screenshot=root / "scene-response-stale",
+                shot_frame=130)
+            scene_shown_shot = audit.newest_shot(root / "scene-response-shown")
+            scene_hidden_shot = audit.newest_shot(root / "scene-response-hidden")
+            scene_stale_shot = audit.newest_shot(root / "scene-response-stale")
+            if (scene_shown_shot is None or scene_hidden_shot is None
+                    or scene_stale_shot is None):
+                raise RuntimeError("scene-response screenshot missing")
+            scene_shown_img = audit.load_rgb(scene_shown_shot)
+            scene_hidden_img = audit.load_rgb(scene_hidden_shot)
+            scene_stale_img = audit.load_rgb(scene_stale_shot)
+            if not (scene_shown_img.shape == scene_hidden_img.shape
+                    == scene_stale_img.shape):
+                raise RuntimeError("scene-response screenshot extent mismatch")
+            scene_hidden_control = float(np.abs(
+                scene_shown_img - scene_hidden_img).mean())
+            scene_stale_delta = float(np.abs(
+                scene_hidden_img - scene_stale_img).mean())
+            response_marker = (
+                "EDITOR_SYSTEM: scene response requested frame=50 target=TITLE")
+            respond_re = re.compile(
+                r'GUITRACE: respond canvas=1 element=-1 detail=""')
+            title_build_re = re.compile(
+                r'GUITRACE: canvas-build index=0 template=\d+ '
+                r'name="TitleGX" elements=\d+')
+            hide_re = re.compile(
+                r"EDITOR_SYSTEM: replacement authored mask hides slot=0")
+            shot_re = re.compile(
+                r"AI_SCREENSHOT: capturing at frame 130 \(")
+
+            def actual_title_response(log):
+                at = log.find(response_marker)
+                if at < 0:
+                    return False
+                tail = log[at:]
+                respond = respond_re.search(tail)
+                built = title_build_re.search(tail)
+                shot = shot_re.search(tail)
+                if not (respond and built and shot):
+                    return False
+                return respond.start() < built.start() < shot.start()
+
+            shown_title = actual_title_response(scene_shown)
+            hidden_title = actual_title_response(scene_hidden)
+            stale_title = actual_title_response(scene_stale)
+            hidden_at = scene_hidden.find(response_marker)
+            hidden_tail = scene_hidden[hidden_at:] if hidden_at >= 0 else ""
+            hidden_build = title_build_re.search(hidden_tail)
+            hidden_hide = hide_re.search(hidden_tail)
+            base_replaced = re.search(
+                r"EDITOR_SYSTEM: canvas replaced canvas=0 generation=\d+ "
+                r"gestures=cancelled pan=0 drag=0 solo=0 undo=0 reload=0 "
+                r"first=0 displaced=0 save=0", hidden_tail)
+            hidden_ordered = bool(
+                hidden_build and hidden_hide and base_replaced
+                and hidden_build.start() < hidden_hide.start()
+                < base_replaced.start())
+            stale_at = scene_stale.find(response_marker)
+            stale_tail = scene_stale[stale_at:] if stale_at >= 0 else ""
+            stale_pre = scene_stale[:stale_at] if stale_at >= 0 else ""
+            stale_respond = respond_re.search(stale_tail)
+            stale_build = title_build_re.search(stale_tail)
+            stale_hide = hide_re.search(stale_tail)
+            stale_stash = re.search(
+                r"EDITOR_SYSTEM: solo stash dropped canvas=0 generation=(\d+) "
+                r"ownerGeneration=(\d+)", stale_tail)
+            stale_reset = re.search(
+                r"EDITOR_SYSTEM: view reset pan=0,0 zoom=1\.00 canvas=0",
+                stale_tail)
+            stale_replaced = re.search(
+                r"EDITOR_SYSTEM: canvas replaced canvas=0 generation=(\d+) "
+                r"gestures=cancelled pan=1 drag=0 solo=1 undo=0 reload=0 "
+                r"first=0 displaced=0 save=0", stale_tail)
+            ordered = bool(
+                stale_respond and stale_build and stale_hide and stale_stash
+                and stale_reset and stale_replaced
+                and stale_respond.start() < stale_build.start()
+                < stale_hide.start() < stale_stash.start()
+                < stale_reset.start() < stale_replaced.start())
+            stash_generation = (
+                int(stale_stash.group(1)) if stale_stash else -1)
+            stash_owner = int(stale_stash.group(2)) if stale_stash else -1
+            replaced_generation = (
+                int(stale_replaced.group(1)) if stale_replaced else -2)
+            generation_ok = (
+                stale_stash is not None and stale_replaced is not None
+                and stash_generation == replaced_generation
+                and stash_owner != stash_generation)
+            pre_zoom = (
+                "EDITOR_SYSTEM: canvas locked=0 zoom=1.50" in stale_pre)
+            pre_pan = (
+                "EDITOR_SYSTEM: view pan acquired canvas=0" in stale_pre)
+            post_pan = True
+            if stale_respond:
+                post_tail = stale_tail[stale_respond.end():]
+                post_pan = (
+                    "EDITOR_SYSTEM: view pan=" in post_tail
+                    or "EDITOR_SYSTEM: view pan acquired canvas=0" in post_tail)
+            scene_ok = (
+                shown_title and hidden_title and stale_title
+                and hidden_ordered and base_replaced is not None
+                and stale_replaced is not None and ordered and generation_ok
+                and stale_hide is not None and stale_reset is not None
+                and pre_zoom and pre_pan and not post_pan
+                and scene_hidden_control > 5.0
+                and scene_stale_delta < 0.75)
+            print(f"{'scene-response':<14} "
+                  f"{'PASS' if scene_ok else 'FAIL'}  "
+                  f"title={int(hidden_title and stale_title)} "
+                  f"ordered={int(ordered)} "
+                  f"hidden_control={scene_hidden_control:.3f} "
+                  f"pixel_delta={scene_stale_delta:.3f} "
+                  f"stale={int(stale_replaced is not None)}")
+            if not scene_ok:
+                failures.append(
+                    "scene-response: runtime scene response kept stale editor state")
 
             #ai: closing the GUI editor must not leave the host bar or an
             #   orphaned ImGui popup capturing native GUI clicks.
