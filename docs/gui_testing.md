@@ -135,6 +135,11 @@ hidden → block → declaration removed, force the mtime reload path and assert
 visibility, picking, layer, width, layout/text fields and inline-style removal
 return to authored values (LL-12, GX-I343).
 <!-- [ai: idea=GX-I343, reason="document LL-12 CSS reload base-restore tests"] -->
+Headless `GUI AUDIT COVERAGE tests` pin transition interruption and
+reduced-motion completion, scroll geometry registry saturation/reclamation,
+and model/shape draw-order stability with reverse picking and hidden/disabled
+fallback (GX-I344).
+<!-- [ai: idea=GX-I344, reason="document low-level audit coverage-gap tests"] -->
 
 ## Snapshot and theme round-trips
 
@@ -202,7 +207,7 @@ Headless regressions pin persistence and failure behavior:
 
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`, `CSS RELOAD tests`,
-`GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
+`GUI AUDIT COVERAGE tests`, `GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
 `GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
 `SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,

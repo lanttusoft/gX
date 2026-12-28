@@ -377,6 +377,12 @@ live `gui_interaction_check` rows) for every invariant they claim.
 <!-- [ai: idea=GX-I334, reason="record LL-11 glass scope and review follow-ups in canon gaps"] -->
 <!-- [ai: idea=GX-I335, reason="record LL-05/LL-06/LL-09 remediation in canon gaps"] -->
 <!-- [ai: idea=GX-I343, reason="record LL-12 CSS base-restore remediation in canon gaps"] -->
+6. **Low-level coverage follow-up:** GX-I344 adds headless transition
+   interruption, scroll-registry saturation and model/shape draw-order/picking
+   coverage on `test/gui-audit-coverage`; docked direct SDF coordinates, real
+   text dispatch and editor capture across scene reloads remain runtime
+   verification gaps.
+<!-- [ai: idea=GX-I344, reason="record low-level audit coverage-gap slice in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

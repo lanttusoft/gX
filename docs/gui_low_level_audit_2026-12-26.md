@@ -287,3 +287,12 @@ real text dispatch, sanitizer-backed boundary tests and live framebuffer/state
 witnesses**. Docked direct SDF coordinates, model/shape ordering, transition
 interruption, registry exhaustion and editor capture across scene reloads still
 need runtime verification.
+
+<!-- [ai: idea=GX-I344, reason="record first low-level audit coverage-gap slice"] -->
+**GX-I344 coverage follow-up (branch `test/gui-audit-coverage`):** headless
+`GUI AUDIT COVERAGE tests` now pin transition interruption (replace/clear
+mid-out and mid-middle, callback once, reduced-motion snap, transform reset),
+scroll geometry registry saturation/reclamation, and model/shape draw order,
+slot identity and reverse picking with hidden/disabled fallback. Docked direct
+SDF coordinates, real text dispatch, live framebuffer/state witnesses and
+editor capture across scene reloads remain runtime coverage gaps.

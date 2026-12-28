@@ -203,6 +203,8 @@ extern gX_U32 gX_GUI_Test_WidgetSDFAttachCalls(gX_I0);
 extern gX_I1 gX_GUI_Test_WidgetSDFAttachSawLoaded(gX_I0);
 extern gX_I0 gX_FrameTime_SetSimulationOverride(gX_F64 dt);
 extern gX_I0 gX_FrameTime_ClearSimulationOverride(gX_I0);
+//[ai: idea=GX-I344] headless transition state-machine update host.
+extern gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra);
 extern gX_I1 gX_GUI_Test_FocusAdjustSlider(gX_GUI_Element *element,
     gX_I32 direction, gX_I1 coarse);
 //[ai: idea=GX-I309] headless reset hook for the ThemLab sample/clarity regression.
@@ -6150,6 +6152,280 @@ static gX_I32 gX_Tests_GUI_Transition(gX_I0)
         }
     }
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI TRANS tests: all passed");
+    return errors;
+}
+
+static gX_I0 gX_Test_TransitionMidCount(gX_I0 *arg) {
+    if (arg) (*(gX_I32*)arg)++;
+}
+
+//[ai: idea=GX-I344, reason="low-level audit coverage: transition interruption, registry saturation and model/shape order/picking"]
+static gX_I32 gX_Tests_GUI_AuditCoverage(gX_I0) {
+    gX_I32 errors = 0;
+    gX_GUI_Canvas_Transition savedTransition = gui.transition;
+    gX_Heap savedCanvases = gui.canvases;
+    gX_I1 savedSkip = gui.state.SKIP_TRANSITION;
+    gX_I1 savedReduced = gui.style.a11y.motionReduced;
+    gX_GUI_OcclusionCheck savedOcclusion = gui.occlusion;
+    gX_F32v2 savedMouse = input.mouse.coord;
+    gX_I32 savedModal = gui.modalCanvasID;
+    gX_I1 savedPtrActive = gui.pointerCaptureActive;
+    gX_I32 savedPtrCanvas = gui.pointerCaptureCanvasID;
+    gX_I32 savedPtrElement = gui.pointerCaptureElementID;
+    gX_I32 savedFocusCanvas = gui.focusCanvasID;
+    gX_I32 savedFocusElement = gui.focusElementID;
+
+    gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+    {
+        gX_GUI_Canvas canvas = {0};
+        gX_I32 scrolls[64] = {0};
+        gX_U32 capacity = 0;
+        for (gX_U32 i = 0; i < 64; i++) {
+            gX_U32 before = gX_GUI_Test_ScrollListCountForCanvas(&canvas);
+            gX_GUI_Test_ScrollListSeed(&canvas, &scrolls[i], 10, 2,
+                (gX_Rectangle){0, 0, 100, 100},
+                (gX_Rectangle){90, 0, 10, 20});
+            gX_U32 after = gX_GUI_Test_ScrollListCountForCanvas(&canvas);
+            if (after == before) {
+                capacity = before;
+                break;
+            }
+        }
+        if (capacity == 0 || capacity >= 64) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: scroll registry did not saturate (%u)",
+                capacity);
+            errors++;
+        } else {
+            gX_GUI_Test_ScrollListSeed(&canvas, &scrolls[63], 10, 2,
+                (gX_Rectangle){0, 0, 100, 100},
+                (gX_Rectangle){90, 0, 10, 20});
+            if (gX_GUI_Test_ScrollListCountForCanvas(&canvas) != capacity)
+                errors++;
+            gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(&canvas);
+            if (gX_GUI_Test_ScrollListCountForCanvas(&canvas) != 0)
+                errors++;
+            gX_GUI_Test_ScrollListSeed(&canvas, &scrolls[0], 10, 2,
+                (gX_Rectangle){0, 0, 100, 100},
+                (gX_Rectangle){90, 0, 10, 20});
+            if (gX_GUI_Test_ScrollListCountForCanvas(&canvas) != 1)
+                errors++;
+        }
+    }
+    gX_GUI_Builder_Widget_ScrollList_ResetRegistry();
+
+    gX_Heap_Zero(&gui.canvases);
+    gX_Heap_SetBlockSize(&gui.canvases, (gX_U32)sizeof(gX_GUI_Canvas));
+    gX_Heap_SetMax(&gui.canvases, 1);
+    gX_Heap_SetAmount(&gui.canvases, 0);
+    if (gX_Heap_Init(&gui.canvases) != 0 || gX_GUI_Add_Canvas() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "GUI COVERAGE FAIL: canvas setup");
+        errors++;
+    } else {
+        gX_GUI_Canvas *canvas = (gX_GUI_Canvas*)gui.canvases.data;
+        canvas->canvasBox = (gX_Rectangle){0, 0, 400, 200};
+        canvas->buffer.loadingState.loaded = false;
+        canvas->doTransition = true;
+        canvas->canvasHue = (gX_Color){255, 255, 255, 255};
+        gui.state.SKIP_TRANSITION = false;
+        gui.style.a11y.motionReduced = false;
+        gui.pointerCaptureActive = false;
+        gui.pointerCaptureCanvasID = -1;
+        gui.pointerCaptureElementID = -1;
+        gui.modalCanvasID = -1;
+
+        gX_FrameTime_SetSimulationOverride(0.05);
+        gX_I32 midA = 0;
+        gX_I32 midB = 0;
+        gX_GUI_Transition_Fade(0.20f, 0.10f, 0.20f,
+            gX_Test_TransitionMidCount, &midA);
+        if (!gX_GUI_Transition_Fade_IsActive()
+            || !gui.transition.enabled || !gui.transition.execute
+            || gui.transition.done || gui.transition.callbackRan) {
+            gX_TraceLog(gX_LOG_INFO, "GUI COVERAGE FAIL: fade start state");
+            errors++;
+        }
+        gX_GUI_Canvas_Transition_Update(&gui.transition);
+        gX_U8 firstR = canvas->canvasHue.r;
+        gX_GUI_Canvas_Transition_Update(&gui.transition);
+        gX_U8 secondR = canvas->canvasHue.r;
+        if (firstR >= 255 || firstR == 0 || secondR >= firstR
+            || midA != 0 || !gui.transition.out.execute) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: fade advance first=%u second=%u mid=%d",
+                firstR, secondR, midA);
+            errors++;
+        }
+        gX_GUI_Transition_Fade(0.10f, 0.0f, 0.10f,
+            gX_Test_TransitionMidCount, &midB);
+        if (!gX_GUI_Transition_Fade_IsActive()
+            || gui.transition.setup || gui.transition.out.T != 0.0f
+            || gui.transition.elapsed != 0.0f || midA != 0) {
+            gX_TraceLog(gX_LOG_INFO, "GUI COVERAGE FAIL: fade interruption reset");
+            errors++;
+        }
+        gX_I32 guard = 0;
+        while (gX_GUI_Transition_Fade_IsActive() && guard < 32) {
+            gX_GUI_Canvas_Transition_Update(&gui.transition);
+            guard++;
+        }
+        if (guard >= 32 || midA != 0 || midB != 1
+            || canvas->canvasHue.r != 255 || canvas->canvasHue.g != 255
+            || canvas->canvasHue.b != 255 || canvas->canvasHue.a != 255
+            || canvas->canvasScale.x != 1.0f || canvas->canvasScale.y != 1.0f
+            || canvas->canvasOffset.x != 0.0f || canvas->canvasOffset.y != 0.0f
+            || !gui.transition.done || gui.transition.executing
+            || gui.transition.overrideRefresh) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: fade completion guard=%d midA=%d midB=%d hue=%u,%u,%u,%u done=%d exec=%d",
+                guard, midA, midB, canvas->canvasHue.r, canvas->canvasHue.g,
+                canvas->canvasHue.b, canvas->canvasHue.a,
+                gui.transition.done, gui.transition.executing);
+            errors++;
+        }
+
+        canvas->canvasHue = (gX_Color){255, 255, 255, 255};
+        midA = 0;
+        midB = 0;
+        gX_GUI_Transition_Fade(0.06f, 0.06f, 0.06f,
+            gX_Test_TransitionMidCount, &midA);
+        guard = 0;
+        while (midA == 0 && guard < 32) {
+            gX_GUI_Canvas_Transition_Update(&gui.transition);
+            guard++;
+        }
+        if (midA != 1 || !gX_GUI_Transition_Fade_IsActive()) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: midpoint callback state mid=%d active=%d",
+                midA, gX_GUI_Transition_Fade_IsActive());
+            errors++;
+        }
+        gX_GUI_Transition_Fade(0.08f, 0.0f, 0.08f,
+            gX_Test_TransitionMidCount, &midB);
+        guard = 0;
+        while (gX_GUI_Transition_Fade_IsActive() && guard < 32) {
+            gX_GUI_Canvas_Transition_Update(&gui.transition);
+            guard++;
+        }
+        if (guard >= 32 || midA != 1 || midB != 1
+            || canvas->canvasHue.r != 255 || !gui.transition.done) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: post-midpoint interruption midA=%d midB=%d hue=%u",
+                midA, midB, canvas->canvasHue.r);
+            errors++;
+        }
+
+        canvas->canvasHue = (gX_Color){255, 255, 255, 255};
+        midA = 0;
+        gX_GUI_Transition_Fade(0.20f, 0.10f, 0.20f,
+            gX_Test_TransitionMidCount, &midA);
+        gX_GUI_Canvas_Transition_Update(&gui.transition);
+        gX_GUI_Transition_Clear();
+        if (gui.transition.enabled || gui.transition.execute
+            || gui.transition.setup || gui.transition.done
+            || gui.transition.out.T != 0.0f
+            || gui.transition.out.Tseconds != 0.0f
+            || gui.transition.elapsed != 0.0f
+            || gui.transition.callback != NULL
+            || gX_GUI_Transition_Fade_IsActive()) {
+            gX_TraceLog(gX_LOG_INFO, "GUI COVERAGE FAIL: transition clear reset");
+            errors++;
+        }
+
+        canvas->canvasHue = (gX_Color){255, 255, 255, 255};
+        midA = 0;
+        gui.style.a11y.motionReduced = true;
+        gX_GUI_Transition_Fade(0.20f, 0.10f, 0.20f,
+            gX_Test_TransitionMidCount, &midA);
+        gX_GUI_Canvas_Transition_Update(&gui.transition);
+        if (gX_GUI_Transition_Fade_IsActive() || !gui.transition.done
+            || gui.transition.execute || midA != 1
+            || canvas->canvasHue.r != 255) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: reduced-motion transition snap mid=%d hue=%u",
+                midA, canvas->canvasHue.r);
+            errors++;
+        }
+        gui.style.a11y.motionReduced = false;
+
+        for (gX_U32 i = 0; i < 4; i++) {
+            if (gX_GUI_Canvas_Add_Element(canvas) != (gX_I32)i) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI COVERAGE FAIL: model/shape element add %u", i);
+                errors++;
+            }
+        }
+        gX_GUI_Element *elems = (gX_GUI_Element*)canvas->elements.data;
+        gX_GUI_Element_Type types[4] = {
+            gX_GUI_ELEMENT_TYPE_RECT, gX_GUI_ELEMENT_TYPE_MODEL,
+            gX_GUI_ELEMENT_TYPE_SHAPE, gX_GUI_ELEMENT_TYPE_RECT };
+        gX_U32 layers[4] = {1, 5, 5, 2};
+        for (gX_U32 i = 0; i < 4; i++) {
+            elems[i].type = types[i];
+            elems[i].layer = (gX_U8)layers[i];
+            elems[i].visible = 1;
+            elems[i].rect = (gX_Rectangle){20, 10, 100, 60};
+        }
+        gX_U32 order[gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS];
+        gX_U32 count = 0;
+        gX_GUI_Canvas_BuildDrawOrder(canvas, order,
+            gX_GUI_CANVAS_DEFAULT_MAX_ELEMENTS, &count);
+        if (count != 4 || order[0] != 0 || order[1] != 3
+            || order[2] != 1 || order[3] != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: model/shape draw order %u: %u,%u,%u,%u",
+                count, count > 0 ? order[0] : 9, count > 1 ? order[1] : 9,
+                count > 2 ? order[2] : 9, count > 3 ? order[3] : 9);
+            errors++;
+        }
+        if (elems[0].id != 0 || elems[1].id != 1 || elems[2].id != 2
+            || elems[3].id != 3) {
+            gX_TraceLog(gX_LOG_INFO, "GUI COVERAGE FAIL: order permuted ids");
+            errors++;
+        }
+        input.mouse.coord = (gX_F32v2){60.0f, 30.0f};
+        gX_GUI_Test_ResolveAndPick();
+        if (gui.occlusion.canvasID != 0 || gui.occlusion.elementID != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: shape top pick %d/%d",
+                gui.occlusion.canvasID, gui.occlusion.elementID);
+            errors++;
+        }
+        elems[2].visible = 0;
+        gX_GUI_Test_ResolveAndPick();
+        if (gui.occlusion.canvasID != 0 || gui.occlusion.elementID != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: hidden shape fallback pick %d/%d",
+                gui.occlusion.canvasID, gui.occlusion.elementID);
+            errors++;
+        }
+        elems[1].state.DISABLED = true;
+        gX_GUI_Test_ResolveAndPick();
+        if (gui.occlusion.canvasID != 0 || gui.occlusion.elementID != 3) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI COVERAGE FAIL: disabled model fallback pick %d/%d",
+                gui.occlusion.canvasID, gui.occlusion.elementID);
+            errors++;
+        }
+        gX_GUI_Canvas_Unload(canvas);
+        gX_Heap_DeInit(&gui.canvases);
+    }
+    gX_FrameTime_ClearSimulationOverride();
+    gX_Heap_Zero(&gui.canvases);
+    gui.canvases = savedCanvases;
+    gui.transition = savedTransition;
+    gui.state.SKIP_TRANSITION = savedSkip;
+    gui.style.a11y.motionReduced = savedReduced;
+    gui.occlusion = savedOcclusion;
+    input.mouse.coord = savedMouse;
+    gui.modalCanvasID = savedModal;
+    gui.pointerCaptureActive = savedPtrActive;
+    gui.pointerCaptureCanvasID = savedPtrCanvas;
+    gui.pointerCaptureElementID = savedPtrElement;
+    gui.focusCanvasID = savedFocusCanvas;
+    gui.focusElementID = savedFocusElement;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI AUDIT COVERAGE tests: all passed");
     return errors;
 }
 
@@ -15100,6 +15376,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_TitleKeyboardBack();
     errors += gX_Tests_GUI_Dialog();
     errors += gX_Tests_GUI_Transition();
+    errors += gX_Tests_GUI_AuditCoverage();
     errors += gX_Tests_GUI_AuditResiduals();
     errors += gX_Tests_GUI_FocusModalResiduals();
     errors += gX_Tests_GUI_ClipPicking();
