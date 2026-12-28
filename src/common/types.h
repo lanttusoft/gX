@@ -102,7 +102,7 @@ typedef struct gX_DrawingInfo {
     gX_I1 prevDepthTest;
     gX_I1 prevCullFace;
     gX_I1 prevBlend;
-    //opencode: viewport rect (default framebuffer coords) for glBlitFramebuffer
+    //[ai: idea=GX-I347, reason="drawinfo stores bottom-left GL target viewport pixels for viewport/scissor/blit consumers"]
     gX_I32 vpX, vpY, vpW, vpH;
 } gX_DrawingInfo;
 

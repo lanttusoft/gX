@@ -20,13 +20,14 @@ def valid_live_size(width, height):
     return width > 320 and height > 240
 
 
-def dock_scale(window_width, window_height, right_inset=0.0):
+def dock_scale(window_width, window_height, right_inset=0.0, top_inset=0.0):
     usable = max(1.0, window_width - 320.0 - right_inset)
-    return min(usable / SCREEN[0], window_height / SCREEN[1], 1.0)
+    return min(usable / SCREEN[0],
+               (window_height - top_inset) / SCREEN[1], 1.0)
 
 
-def engages(window_width, window_height, right_inset=0.0):
-    return dock_scale(window_width, window_height, right_inset) >= 0.62
+def engages(window_width, window_height, right_inset=0.0, top_inset=0.0):
+    return dock_scale(window_width, window_height, right_inset, top_inset) >= 0.62
 
 
 def undocked_box(window_width, window_height):
@@ -71,8 +72,11 @@ class WindowResizeContract(unittest.TestCase):
         body = compact(c_body(self.gui, "gX_GUI_Dock_Cramped_Check"))
         for token in (
                 "if (!gui.viewportDocked) return false;",
+                "gX_F32 wh = (gX_F32)maindata.windowHeight;",
+                "gX_F32 top = gui.viewportTopInset;",
                 "gX_F32 minViewportW = (gX_F32)maindata.screenWidth * GX_DOCK_SCALE_MIN;",
-                "if ((ww - gX_GUI_Dock_LeftMargin() - gui.viewportRightInset) >= minViewportW)",
+                "gX_F32 minViewportH = (gX_F32)maindata.screenHeight * GX_DOCK_SCALE_MIN;",
+                "&& (wh - top) >= minViewportH)",
                 "gui.viewportDocked = 0;",
                 "gX_GUI_Viewport_Refresh();",
                 "return true;"):
@@ -83,6 +87,18 @@ class WindowResizeContract(unittest.TestCase):
         self.assertTrue(engages(1700, 1011, 380))
         self.assertAlmostEqual(dock_scale(1795, 1011, 380), 1095.0 / 1536.0)
         self.assertFalse(engages(1600, 1011, 380))
+        self.assertTrue(engages(1795, 800, 380, 80))
+        self.assertFalse(engages(1795, 790, 380, 80))
+        self.assertFalse(engages(1700, 500, 380, 80))
+        update = compact(c_body(self.gui, "gX_GUI_Dock_Update"))
+        for token in (
+                "gX_F32 topInset = gui.viewportTopInset;",
+                "gX_F32 availableH = th - topInset;",
+                "gX_F32 heightScale = availableH / gh;"):
+            self.assertIn(compact(token), update)
+        refresh = compact(c_body(self.gui, "gX_GUI_Viewport_Refresh"))
+        self.assertNotIn("if (s < GX_DOCK_SCALE_MIN) s = GX_DOCK_SCALE_MIN;",
+                         refresh)
 
     def test_pillarbox_and_restore_tolerance(self):
         wide = undocked_box(1600.0, 900.0)

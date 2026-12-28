@@ -26,6 +26,13 @@ TOP = 46  # menu bar + workspace tab row
 TAB_RE = re.compile(r'EDITOR_HOST: tab=Sky x=(\d+) y=(\d+) w=(\d+) h=(\d+)')
 TAB_ALL_RE = re.compile(r'EDITOR_HOST: tab=(\S+) x=(\d+) y=(\d+) w=(\d+) h=(\d+)')
 DOCK_RE = re.compile(r'GFX_DOCK:.*viewport=\(([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\)')
+DOCK_META_RE = re.compile(
+    r'GFX_DOCK: docked=(\d+) window=(\d+)x(\d+) '
+    r'viewport=\(([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\) '
+    r'inset=([-0-9.]+) inspector=([-0-9.]+) scene=([-0-9.]+)')
+PAUSE_PANEL_RE = re.compile(
+    r'GUITRACE: element canvas=5 element=2 .*?'
+    r'rect=([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)')
 PANELS_RE = re.compile(r'GFX_DOCK:.*panels=(\d)/(\d)')
 UI_RE = re.compile(
     r'GFX_UI_(LAB|SECTION): level=(\w+) name=(\S+) min=(\w+) visible=([01])')
@@ -348,8 +355,9 @@ def check_console_resize():
     return len(cold)
 
 
-def run(tag, scene, extra, frames=30, shot=20, extra_args=()):
-    directory = OUT / tag
+def run(tag, scene, extra, frames=30, shot=20, extra_args=(),
+        capture_dir=None):
+    directory = Path(capture_dir) if capture_dir is not None else OUT / tag
     directory.mkdir(parents=True, exist_ok=True)
     overrides = {
         "GX_FIXED_DT": "0.0166666667",
@@ -403,6 +411,66 @@ def validate_tab_rects(log):
             raise RuntimeError(
                 f"workspace tab '{name}' overlaps the next tab")
     return tabs
+
+
+#ai: idea=GX-I347 — native menu pixels must sit at the same top-down viewport
+#   as the hosted GFX renderer-direct blit; pre-fix drew the overlay one inset up.
+def check_hosted_gfx_menu():
+    with tempfile.TemporaryDirectory(prefix="gfx-host-menu-", dir=OUT) as tmp:
+        code, log, image = run("gfx-host-menu", "--gfx", {
+            "GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+            "GX_GUI_SHOW_MENU": "1", "GX_GUI_TRACE": "1",
+            "GX_DOCK_TRACE": "1"}, frames=70, shot=60, capture_dir=tmp)
+        if code != 0 or image is None:
+            raise RuntimeError(f"hosted GFX menu run failed ({code})")
+        docks = DOCK_META_RE.findall(log)
+        if not docks:
+            raise RuntimeError("hosted GFX menu dock trace missing")
+        docked, win_w, win_h, vx, vy, vw, vh, inset, inspector, scene = (
+            float(value) for value in docks[-1])
+        if (docked != 0.0 or vy < 40.0
+                or "EDITOR_HOST: open=1" not in log):
+            raise RuntimeError(
+                f"hosted GFX menu viewport trace invalid "
+                f"(docked={docked:.0f} inset={inset:.0f} y={vy:.0f})")
+        if (image.shape[1] != int(win_w) or image.shape[0] != int(win_h)):
+            raise RuntimeError(
+                f"hosted GFX menu capture extent {image.shape[1]}x"
+                f"{image.shape[0]} != trace {win_w:.0f}x{win_h:.0f}")
+        panel = PAUSE_PANEL_RE.search(log)
+        if panel is None:
+            raise RuntimeError("hosted GFX native pause panel trace missing")
+        px, py, pw, ph = (float(value) for value in panel.groups())
+        sx = vw / 1024.0
+        sy = vh / 768.0
+        panel_left = vx + px * sx
+        panel_right = vx + (px + pw) * sx
+        panel_top = vy + py * sy
+        panel_bottom = vy + (py + ph) * sy
+        x0 = max(int(panel_left) + 20, int(scene) + 10)
+        x1 = min(int(panel_right) - 20, int(win_w) - int(inspector) - 10)
+        above_y0 = max(int(vy) + 4, int(panel_top) - 18)
+        above_y1 = max(above_y0 + 2, int(panel_top) - 6)
+        inside_y0 = min(int(panel_bottom) - 32, image.shape[0] - 8)
+        inside_y1 = min(int(panel_bottom) - 12, image.shape[0] - 4)
+        if x1 - x0 < 80 or inside_y1 <= inside_y0:
+            raise RuntimeError(
+                f"hosted GFX menu ROI too small x={x0}..{x1}")
+        above_roi = image[above_y0:above_y1, x0:x1]
+        inside_roi = image[inside_y0:inside_y1, x0:x1]
+        if above_roi.size == 0 or inside_roi.size == 0:
+            raise RuntimeError("hosted GFX menu ROI empty")
+        if not np.isfinite(above_roi).all() or not np.isfinite(inside_roi).all():
+            raise RuntimeError("hosted GFX menu ROI nonfinite")
+        above = float(above_roi.mean())
+        inside = float(inside_roi.mean())
+        if not np.isfinite(above) or not np.isfinite(inside):
+            raise RuntimeError("hosted GFX menu ROI mean nonfinite")
+        if above <= inside + 60.0:
+            raise RuntimeError(
+                f"hosted GFX native pause panel misaligned "
+                f"(above={above:.1f} inside={inside:.1f} top={panel_top:.1f})")
+        return above, inside, panel_top
 
 
 def main():
@@ -582,6 +650,9 @@ def main():
             raise RuntimeError("hosted GFX panels do not default to 1/1")
         if "labs=0" not in host_gfx_log:
             raise RuntimeError("GFX lab panels do not default closed")
+        menu_above, menu_inside, menu_top = check_hosted_gfx_menu()
+        print(f"HOSTED_GFX_MENU: above={menu_above:.1f} "
+              f"inside={menu_inside:.1f} top={menu_top:.1f}")
 
         focus_code, focus_log, _ = run("gfx-focus", "--gfx",
             {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
@@ -773,7 +844,8 @@ def main():
     print("EDITOR_HOST_CHECK: PASS toolbar in title/gfx, F9 open+close, "
           "F9 remembered-workspace/editor-close guards, "
           "Sky/Background/Default workspaces, tab hit boxes sane, GFX hosted "
-          "below the bars, scene/inspector panels summonable, "
+          "below the bars, hosted GFX native menu aligned, "
+          "scene/inspector panels summonable, "
           "GFX/GFX Focus suite masks, aux asset/footer panels, "
           "renderer lab panels summonable without moving the dock, "
           "RHI state panel, "

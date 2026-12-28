@@ -92,6 +92,21 @@ typedef struct {
 static gX_Drawing_TargetScope s_drawTargetScopes[GX_DRAW_TARGET_SCOPE_MAX];
 static gX_I32 s_drawTargetDepth = 0;
 
+//[ai: idea=GX-I347, reason="single top-down GUI viewport to bottom-left GL/scissor conversion"]
+gX_I0 gX_Drawing_Viewport_GLRect(gX_Rectangle box, gX_I32 targetHeight,
+    gX_I32 *x, gX_I32 *y, gX_I32 *width, gX_I32 *height) {
+    gX_I32 glX = (gX_I32)box.x;
+    gX_I32 glW = (gX_I32)box.width;
+    gX_I32 glH = (gX_I32)box.height;
+    gX_I32 glY = targetHeight - (gX_I32)(box.y + box.height);
+    if (box.width > 0.0f && glW < 1) glW = 1;
+    if (box.height > 0.0f && glH < 1) glH = 1;
+    if (x) *x = glX;
+    if (y) *y = glY;
+    if (width) *width = glW;
+    if (height) *height = glH;
+}
+
 //opencode: aspect-ratio-preserving viewport — centers content within the window
 //   while maintaining screen aspect ratio, with black letterbox/pillarbox bars.
 static gX_I0 gX_Drawing_SetViewport(gX_I0) {
@@ -101,12 +116,13 @@ static gX_I0 gX_Drawing_SetViewport(gX_I0) {
     //   so wipe/composite/rlgl followers stay aligned.
     extern gX_I0 gX_GUI_Viewport_Refresh(gX_I0);
     extern gX_Rectangle gX_GUI_ViewportBox_Get(gX_I0);
+    extern gX_I32 gX_GetScreenHeight(gX_I0);
     gX_GUI_Viewport_Refresh();
     gX_Rectangle vb = gX_GUI_ViewportBox_Get();
-    drawinfo.vpX = (gX_I32)vb.x;
-    drawinfo.vpY = (gX_I32)vb.y;
-    drawinfo.vpW = (gX_I32)vb.width;
-    drawinfo.vpH = (gX_I32)vb.height;
+    gX_I32 targetHeight = gX_GetScreenHeight();
+    if (targetHeight <= 240) targetHeight = (gX_I32)maindata.windowHeight;
+    gX_Drawing_Viewport_GLRect(vb, targetHeight,
+        &drawinfo.vpX, &drawinfo.vpY, &drawinfo.vpW, &drawinfo.vpH);
     gX_RHI_Viewport(drawinfo.vpX, drawinfo.vpY, drawinfo.vpW, drawinfo.vpH);
 }
 

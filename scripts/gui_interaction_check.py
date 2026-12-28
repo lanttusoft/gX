@@ -1454,6 +1454,8 @@ DOCK_GEOMETRY_RE = re.compile(
     r"GUI: dock engaged \((\d+)x(\d+), left margin (\d+)px\)")
 SETTINGS_SCREEN_RE = re.compile(
     r"SETTINGS_EFFECTIVE:.*?\bscreen=(\d+)x(\d+)\b")
+SETTINGS_WINDOW_RE = re.compile(
+    r"SETTINGS_EFFECTIVE:.*?\bwindow=(\d+)x(\d+)\b")
 EDITOR_DOCK_RIGHT_INSET = 340.0
 
 
@@ -1551,12 +1553,12 @@ def row_direct_sdf_docked(rows):
     vp_w = int(logical_w * scale)
     vp_h = int(logical_h * scale)
     vp_x = int(left)
-    vp_y = int((win_h - logical_h * scale) * 0.5)
+    box_y = (win_h - logical_h * scale) * 0.5
     if vp_w <= 0 or vp_h <= 0:
         return False, "docked direct SDF viewport has no size"
     sx = vp_w / logical_w
     sy = vp_h / logical_h
-    top = win_h - vp_y - vp_h
+    top = int(box_y + logical_h * scale) - vp_h
     elements = parse_elements(sdf_log)
     by_id = {}
     for element in elements:
@@ -1713,6 +1715,230 @@ def row_direct_sdf_docked(rows):
                   "radius/border witnesses (" + ", ".join(notes) + ")")
 
 
+#ai: idea=GX-I347 — asymmetric top inset must place flat/SDF and direct/buffered
+#   native output at the shared top-down viewport coordinates.
+def row_asymmetric_viewport_gui(rows):
+    top_inset = 80.0
+    base = {
+        "GX_TOOLS_OPEN": "editor",
+        "GX_TOUR": "0",
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_GUI_TEST_TOP_INSET": f"{top_inset:.0f}",
+    }
+    variants = (
+        ("direct-flat", {"GX_GUI_TEST_DIRECT_CANVAS": "2", "GX_GUI_SDF": "0"}),
+        ("direct-sdf", {"GX_GUI_TEST_DIRECT_CANVAS": "2", "GX_GUI_SDF": "1"}),
+        ("buffered-flat", {"GX_GUI_SDF": "0"}),
+        ("buffered-sdf", {"GX_GUI_SDF": "1"}),
+    )
+    captures = {}
+    with tempfile.TemporaryDirectory(prefix="gx347_viewport_") as tmp:
+        root = Path(tmp)
+        for tag, extra in variants:
+            try:
+                captures[tag] = trace_run_shot(
+                    "--title", {**base, **extra}, 110, 90, root / tag)
+            except RuntimeError as error:
+                return False, f"{tag}: {error}"
+    for tag, (_, log) in captures.items():
+        if ("Tools: GUI editor open" not in log
+                or "GUI audit: viewport top inset=80" not in log):
+            return False, f"{tag}: top-inset/editor trace missing"
+        direct = "direct" in tag
+        has_direct = "GUI audit: direct canvas 2 unbuffered" in log
+        if has_direct != direct:
+            return False, f"{tag}: direct-unbuffered trace mismatch"
+    log = captures["direct-sdf"][1]
+    dock = DOCK_GEOMETRY_RE.search(log)
+    screen = SETTINGS_SCREEN_RE.search(log)
+    if not dock or not screen:
+        return False, "top-inset geometry/screen trace missing"
+    win_w, win_h, left = (float(value) for value in dock.groups())
+    logical_w, logical_h = (float(value) for value in screen.groups())
+    usable = win_w - left - EDITOR_DOCK_RIGHT_INSET
+    avail_h = win_h - top_inset
+    scale = min(usable / logical_w, avail_h / logical_h, 1.0)
+    vp_w = int(logical_w * scale)
+    vp_h = int(logical_h * scale)
+    vp_x = int(left)
+    box_y = top_inset + (avail_h - logical_h * scale) * 0.5
+    gl_y = int(win_h) - int(box_y + logical_h * scale)
+    top = int(win_h) - gl_y - vp_h
+    old_top = int(win_h) - int(box_y) - vp_h
+    shift = top - old_top
+    if vp_w <= 0 or vp_h <= 0 or shift < 40:
+        return False, (f"top-inset viewport geometry invalid "
+                       f"vp={vp_w}x{vp_h} shift={shift}")
+    sx = vp_w / logical_w
+    sy = vp_h / logical_h
+
+    def saturated(pixel, hue):
+        r, g, b = (float(value) for value in pixel)
+        if hue == "red":
+            return r > 180 and g < 90 and b < 90
+        if hue == "green":
+            return g > 180 and r < 90 and b < 90
+        if hue == "blue":
+            return b > 180 and r < 90 and g < 90
+        return r > 180 and g > 180 and b < 90
+
+    elements = parse_elements(log)
+    by_id = {}
+    for element in elements:
+        if element["canvas"] == 2 and element["visible"]:
+            by_id[element["element"]] = element
+    swatches = sorted(
+        (element for element in by_id.values()
+         if element["rect"][1] == 58.0
+         and element["rect"][2] == 192.0
+         and element["rect"][3] == 58.0),
+        key=lambda element: element["rect"][0])
+    if len(swatches) != 4:
+        return False, f"GuiTester swatch row missing ({len(swatches)}/4)"
+    hues = ("red", "green", "blue", "yellow")
+    centers = []
+    for swatch, hue in zip(swatches, hues):
+        rx, ry, rw, rh = swatch["rect"]
+        x0 = vp_x + rx * sx
+        y0 = top + ry * sy
+        box_w = rw * sx
+        box_h = rh * sy
+        centers.append((hue, int(round(x0 + box_w * 0.5)),
+                        int(round(y0 + box_h * 0.5)),
+                        int(round(x0)), int(round(y0)),
+                        max(1, int(round(box_w))), max(1, int(round(box_h)))))
+    for tag, (img, _) in captures.items():
+        for hue, cx, cy, bx0, by0, box_w, box_h in centers:
+            pixel = img[cy, cx]
+            if not saturated(pixel, hue):
+                return False, (f"{tag}: {hue} center displaced from mapped "
+                               f"viewport at ({cx},{cy}): {pixel.tolist()}")
+            stale_y = cy - shift
+            if stale_y >= 0 and saturated(img[stale_y, cx], hue):
+                return False, (f"{tag}: {hue} remains at old displaced "
+                               f"position ({cx},{stale_y})")
+    for mode in ("direct", "buffered"):
+        flat_img = captures[f"{mode}-flat"][0]
+        sdf_img = captures[f"{mode}-sdf"][0]
+        for hue, cx, cy, bx0, by0, box_w, box_h in centers:
+            flat_center = flat_img[cy, cx]
+            sdf_center = sdf_img[cy, cx]
+            if float(np.max(np.abs(sdf_center - flat_center))) > 20.0:
+                return False, (f"{mode} SDF center drifted under top inset: "
+                               f"{sdf_center.tolist()} vs {flat_center.tolist()}")
+            by1 = min(by0 + box_h, sdf_img.shape[0])
+            bx1 = min(bx0 + box_w, sdf_img.shape[1])
+            box = np.abs(
+                sdf_img[by0:by1, bx0:bx1].astype(np.float32)
+                - flat_img[by0:by1, bx0:bx1].astype(np.float32))
+            changed = int((box.max(axis=2) > 10.0).sum()) if box.size else 0
+            box_mean = float(box.mean()) if box.size else 0.0
+            if box_mean < 4.0 or changed < 100:
+                return False, (f"{mode} SDF edges missing under top inset "
+                               f"({hue} mean={box_mean:.2f} changed={changed})")
+    checkbox = find_prefix(list(by_id.values()), "[", canvas=2)
+    if checkbox is None:
+        return False, "GuiTester checkbox missing under top inset"
+    _, flat_log = captures["direct-flat"]
+    flat_screen = SETTINGS_SCREEN_RE.search(flat_log)
+    flat_window = SETTINGS_WINDOW_RE.search(flat_log)
+    if not flat_screen or not flat_window:
+        return False, "top-inset clip screen/window trace missing"
+    logical_w, logical_h = (
+        float(value) for value in flat_screen.groups())
+    clip_win_w, clip_win_h = (
+        float(value) for value in flat_window.groups())
+    wa = clip_win_w / (clip_win_h - top_inset)
+    sa = logical_w / logical_h
+    if wa > sa + 0.001:
+        clip_w = (clip_win_h - top_inset) * sa
+        clip_x = (clip_win_w - clip_w) * 0.5
+        clip_h = clip_win_h - top_inset
+    else:
+        clip_w = clip_win_w
+        clip_x = 0.0
+        clip_h = clip_win_w / sa
+    clip_sx = clip_w / logical_w
+    clip_sy = clip_h / logical_h
+    clip_y = top_inset + ((clip_win_h - top_inset) - clip_h) * 0.5
+
+    def to_window(lx, ly):
+        return (int(round(clip_x + lx * clip_sx)),
+                int(round(clip_y + ly * clip_sy)))
+
+    x, y, width, height = checkbox["rect"]
+    visible_logical = (x + width * 0.5, y + height * 0.25)
+    clipped_logical = (x + width * 0.5, y + height * 0.75)
+    visible_point = to_window(*visible_logical)
+    clipped_point = to_window(*clipped_logical)
+    clip = f"2,{int(round(x))},{int(round(y))}," \
+        f"{max(4, int(width))},{max(2, int(height * 0.5))}"
+    clip_base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_GUI_TEST_TOP_INSET": f"{top_inset:.0f}",
+        "GX_GUI_TEST_DIRECT_CANVAS": "2",
+        "GX_GUI_SDF": "0",
+    }
+    before = checkbox["text"].strip()
+    with tempfile.TemporaryDirectory(prefix="gx347_clip_") as tmp:
+        clip_root = Path(tmp)
+        try:
+            base_img, _ = trace_run_shot(
+                "--title", clip_base, 40, 30, clip_root / "base")
+            clipped_over = {
+                **clip_base, "GX_GUI_TEST_CLIP": clip,
+                "GX_AI_INPUT": click_point(
+                    1.0, clipped_point[0], clipped_point[1])}
+            clipped_img, clipped_log = trace_run_shot(
+                "--title", clipped_over, frames_for(1.3), 30,
+                clip_root / "clipped")
+            visible_over = {
+                **clip_base, "GX_GUI_TEST_CLIP": clip,
+                "GX_AI_INPUT": click_point(
+                    1.0, visible_point[0], visible_point[1])}
+            visible_code, visible_log = trace_run(
+                "--title", visible_over, frames_for(1.3))
+        except RuntimeError as error:
+            return False, str(error)
+    if visible_code != 0:
+        return False, f"top-inset clip click run exited {visible_code}"
+    if any(event["type"] == "click" and event["detail"] == before
+           for event in parse_events(clipped_log)):
+        return False, "top-inset clipped half still clicked"
+    if any(element["canvas"] == 2
+           and element["text"].strip().startswith("[X]")
+           for element in parse_elements(clipped_log)):
+        return False, "top-inset clipped half toggled checkbox"
+    visible_delta = float(np.abs(
+        clipped_img[visible_point[1] - 2:visible_point[1] + 3,
+                   visible_point[0] - 2:visible_point[0] + 3]
+        - base_img[visible_point[1] - 2:visible_point[1] + 3,
+                   visible_point[0] - 2:visible_point[0] + 3]
+    ).mean())
+    clipped_delta = float(np.abs(
+        clipped_img[clipped_point[1] - 2:clipped_point[1] + 3,
+                    clipped_point[0] - 2:clipped_point[0] + 3]
+        - base_img[clipped_point[1] - 2:clipped_point[1] + 3,
+                   clipped_point[0] - 2:clipped_point[0] + 3]
+    ).mean())
+    if visible_delta > 2.0 or clipped_delta < 15.0:
+        return False, (f"top-inset horizontal clip paint mismatch "
+                       f"(visible {visible_delta:.1f}, "
+                       f"clipped {clipped_delta:.1f})")
+    if not any(event["type"] == "click" and event["detail"] == before
+               for event in parse_events(visible_log)):
+        return False, "top-inset visible half click missing"
+    if not any(element["canvas"] == 2
+               and element["text"].strip().startswith("[X]")
+               for element in parse_elements(visible_log)):
+        return False, "top-inset visible half click did not toggle"
+    return True, (f"top-down viewport inset {top_inset:.0f}px maps direct/"
+                  f"buffered flat/SDF swatches, old position miss "
+                  f"{shift}px and horizontal scissor/pick half span "
+                  f"({visible_delta:.1f}/{clipped_delta:.1f}; " + ", ".join(
+                      f"{tag}=ok" for tag, _ in variants) + ")")
+
+
 #ai: GX-I311 — ViewportGrid shows four labelled camera tiles with explicit
 #  unavailable-view identity when the renderer grid is not populated.
 def row_viewport_grid_labels(rows):
@@ -1768,6 +1994,7 @@ ROWS = [
     ("audit-polish", row_audit_polish),
     ("editor-docked-text", row_editor_docked_text),
     ("direct-sdf-docked", row_direct_sdf_docked),
+    ("asymmetric-viewport-gui", row_asymmetric_viewport_gui),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]
 

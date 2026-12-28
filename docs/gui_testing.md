@@ -22,9 +22,11 @@ The GUI has four complementary test paths:
   compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
-  and unfocused-input discard, and compares docked direct-canvas SDF against
-  flat screenshots for mapped swatch interiors, edges, exteriors and cursor
-  light (`direct-sdf-docked`).
+  and unfocused-input discard, compares docked direct-canvas SDF against flat
+  screenshots for mapped swatch interiors, edges, exteriors and cursor light
+  (`direct-sdf-docked`), and checks an asymmetric top-inset viewport across
+  direct/buffered flat+SDF swatches and clipped-half paint/pick
+  (`asymmetric-viewport-gui`).
 - `make gui-layout-check` is the layout pass: every template's text must fit
   its element box (draw-truth bounds from the engine's prepared text path).
 - `make gui-shadow-check` forces the themed text shadow on every label
@@ -169,6 +171,19 @@ light must follow the mapped pointer with a bounded near/far falloff; and a
 pronounced themed corner radius/border width must scale into framebuffer
 pixels at the mapped corner and inward edge.
 <!-- [ai: idea=GX-I346, reason="document docked direct SDF framebuffer witness row"] -->
+<!-- [ai: idea=GX-I347, reason="document asymmetric top-inset viewport and scissor witnesses"] -->
+The `asymmetric-viewport-gui` row forces a development-only 80px top inset and
+checks a docked GuiTester canvas in direct/buffered flat and SDF variants:
+all four swatches must be painted at the mapped top-down viewport centers, the
+old displaced position must not keep a swatch, SDF-vs-flat box differences must
+still witness the edge/border path while centers match flat, and a separate
+undocked direct-flat checkbox with a horizontal top-half clip must keep its
+visible half painted/pickable while blocking the clipped half. Headless `GUI
+VIEWPORT ORIGIN tests` pin the top-down-to-GL conversion helper, top-inset
+viewport/input roundtrip, docked inset bounds and height-constrained dock
+fallback; `editor-host-check` also verifies hosted GFX native pause-panel
+exterior/interior pixel bands align with the traced top-down viewport below the
+host bars (fresh screenshot and extent-checked).
 
 ## Snapshot and theme round-trips
 
@@ -237,7 +252,7 @@ Headless regressions pin persistence and failure behavior:
 These run inside `make check` (`GUI SNAPSHOT roundtrip tests`,
 `STYLE ROUNDTRIP tests`, `GUI RELOAD ISOLATION tests`, `CSS RELOAD tests`,
 `GUI AUDIT COVERAGE tests`, `GUI AUDIT RESIDUAL tests`, `GUI CORE FOCUS MODAL tests`,
-`GUI CORE CLIP tests`, `GUI CORE SCROLL tests`,
+`GUI CORE CLIP tests`, `GUI CORE SCROLL tests`, `GUI VIEWPORT ORIGIN tests`,
 `GUI CORE RENDERER DIRECT tests`, `GUI template safety tests`,
 `SETTINGS keyboard binding tests`, `THEMLAB sample/contrast tests`,
 `GUI editor list tests`, `GUI canvas fixture tests`,

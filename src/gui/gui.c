@@ -635,13 +635,12 @@ gX_I0 gX_GUI_Viewport_Refresh(gX_I0) {
     gX_F32 gw = (gX_F32)maindata.screenWidth;
     gX_F32 gh = (gX_F32)maindata.screenHeight;
     //opencode: shrink-to-fit the space beside the left dock minus the host's
-    //   right-edge inset (scale >= MIN) so panels never cover the scene.
+    //   right-edge inset and available height; cramped fallback enforces MIN.
     gX_F32 usable = ww - gX_GUI_Dock_LeftMargin() - gui.viewportRightInset;
     if (usable < 1.0f) usable = 1.0f;
     gX_F32 s = usable / gw;
     gX_F32 heightScale = availH / gh;
     if (s > heightScale) s = heightScale;
-    if (s < GX_DOCK_SCALE_MIN) s = GX_DOCK_SCALE_MIN;
     if (s > 1.0f) s = 1.0f;
     gX_F32 vw = gw * s, vh = gh * s;
     gX_F32 left = gX_GUI_Dock_LeftMargin();
@@ -696,6 +695,21 @@ gX_I32 gX_GUI_Load(gX_I0) {
     //opencode: v0.6.9 — viewport starts fullscreen (= old canvasBox behavior).
     gui.viewportDocked = false;
     gui.viewportLeftInset = 0.0f;
+    gui.viewportTopInset = 0.0f;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *testTopInset = getenv("GX_GUI_TEST_TOP_INSET");
+        if (testTopInset && testTopInset[0]) {
+            gX_F32 inset = (gX_F32)atof((const char *)testTopInset);
+            if (isfinite(inset) && inset >= 0.0f
+                && inset < (gX_F32)maindata.windowHeight) {
+                gui.viewportTopInset = inset;
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI audit: viewport top inset=%.0f", inset);
+            }
+        }
+    }
+#endif
     gX_GUI_Viewport_Refresh();
     
     //opencode: initialize default style / theme — C defaults live in
@@ -1306,8 +1320,15 @@ gX_I1 gX_GUI_WindowResize_Sync(gX_I32 liveW, gX_I32 liveH) {
 gX_I1 gX_GUI_Dock_Cramped_Check(gX_I0) {
     if (!gui.viewportDocked) return false;
     gX_F32 ww = (gX_F32)maindata.windowWidth;
+    gX_F32 wh = (gX_F32)maindata.windowHeight;
+    gX_F32 top = gui.viewportTopInset;
+    if (top < 0.0f) top = 0.0f;
+    if (wh > 0.0f && top > wh - 1.0f) top = wh - 1.0f;
     gX_F32 minViewportW = (gX_F32)maindata.screenWidth * GX_DOCK_SCALE_MIN;
-    if ((ww - gX_GUI_Dock_LeftMargin() - gui.viewportRightInset) >= minViewportW)
+    gX_F32 minViewportH = (gX_F32)maindata.screenHeight * GX_DOCK_SCALE_MIN;
+    if ((ww - gX_GUI_Dock_LeftMargin() - gui.viewportRightInset)
+            >= minViewportW
+        && (wh - top) >= minViewportH)
         return false;
     gui.viewportDocked = 0;
     gX_GUI_Viewport_Refresh();
@@ -1385,9 +1406,14 @@ static gX_I0 gX_GUI_Dock_Update(gX_I0) {
             tw = th * 16.0f / 9.0f;
         }
         gX_F32 gw = (gX_F32)maindata.screenWidth;
+        gX_F32 gh = (gX_F32)maindata.screenHeight;
+        gX_F32 topInset = gui.viewportTopInset;
+        if (topInset < 0.0f) topInset = 0.0f;
+        gX_F32 availableH = th - topInset;
+        if (availableH < 1.0f) availableH = 1.0f;
         gX_F32 availableW = tw - gX_GUI_Dock_LeftMargin() - gui.viewportRightInset;
         gX_F32 dockScale = availableW / gw;
-        gX_F32 heightScale = th / (gX_F32)maindata.screenHeight;
+        gX_F32 heightScale = availableH / gh;
         if (dockScale > heightScale) dockScale = heightScale;
         if (dockScale < GX_DOCK_SCALE_MIN) return;
         s_preDockW = maindata.windowWidth;
@@ -1955,17 +1981,20 @@ gX_I0 gX_GUI_Draw(gX_I0) {    //opencode: full-frame GL state diff gated behind 
             //   docked tools do not leave a fixed-size black pillar on the side.
             extern gX_I32 gX_GetScreenHeight(gX_I0);
             gX_I32 targetHeight = gX_GetScreenHeight();
-            if (targetHeight <= 0) targetHeight = (gX_I32)maindata.windowHeight;
-            gX_U32 viewportY = (gX_U32)targetHeight
-                - (gX_U32)(viewport.y + viewport.height);
+            if (targetHeight <= 240) targetHeight = (gX_I32)maindata.windowHeight;
+            gX_I32 glX = 0, glY = 0, glW = 0, glH = 0;
+            gX_Drawing_Viewport_GLRect(viewport, targetHeight,
+                &glX, &glY, &glW, &glH);
             (void)gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
             gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
-            gX_RHI_Blit(PresentId, 0,
-                0, 0, PresentW, PresentH,
-                (gX_U32)viewport.x, viewportY,
-                (gX_U32)viewport.width, (gX_U32)viewport.height,
-                gX_RHI_COLOR_BUFFER_BIT,
-                maindata.presentFilter == 1 ? gX_RHI_LINEAR : gX_RHI_NEAREST);
+            if (glX >= 0 && glY >= 0 && glW > 0 && glH > 0) {
+                gX_RHI_Blit(PresentId, 0,
+                    0, 0, PresentW, PresentH,
+                    (gX_U32)glX, (gX_U32)glY,
+                    (gX_U32)glW, (gX_U32)glH,
+                    gX_RHI_COLOR_BUFFER_BIT,
+                    maindata.presentFilter == 1 ? gX_RHI_LINEAR : gX_RHI_NEAREST);
+            }
         }
         gX_RHI_BindReadFBO(prevReadFbo);
         gX_RHI_BindDrawFBO(prevDrawFbo);

@@ -37,6 +37,7 @@
 
 #include "../wrappers/shader.h"
 #include "../wrappers/drawing.h"
+#include "../wrappers/window.h"
 #include "../rhi/batch.h"
 #include "../rhi/rhi_state.h"
 //opencode: hunt - implicit-decl sweep (float-arg promotion hazard)
@@ -296,6 +297,19 @@ gX_I0 gX_GUI_WidgetSDF_Attach(gX_GUI_Element *element)
 
 //opencode: text-bearing buttons render their rounded surface in the canvas
 //   before text, preventing the post-composite SDF pass from covering labels.
+//[ai: idea=GX-I347, reason="direct SDF uses the same live framebuffer extents as the viewport origin conversion"]
+static gX_I32 gX_WidgetSDF_WindowWidth(gX_I0)
+{
+    gX_I32 live = gX_GetScreenWidth();
+    return (live > 320) ? live : (gX_I32)maindata.windowWidth;
+}
+
+static gX_I32 gX_WidgetSDF_WindowHeight(gX_I0)
+{
+    gX_I32 live = gX_GetScreenHeight();
+    return (live > 240) ? live : (gX_I32)maindata.windowHeight;
+}
+
 gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, gX_Color fill)
 {
     if (!s_loaded || !element || !canvas) return;
@@ -305,10 +319,12 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
         &gradientTop, &gradientBottom, &gradientCornerA, &gradientCornerB,
         &gradientMode);
     gX_I1 buffered = canvas->buffer.loadingState.loaded;
+    gX_I32 windowWidth = gX_WidgetSDF_WindowWidth();
+    gX_I32 windowHeight = gX_WidgetSDF_WindowHeight();
     gX_F32 resW = buffered
-        ? (gX_F32)canvas->buffer.width : (gX_F32)maindata.windowWidth;
+        ? (gX_F32)canvas->buffer.width : (gX_F32)windowWidth;
     gX_F32 resH = buffered
-        ? (gX_F32)canvas->buffer.height : (gX_F32)maindata.windowHeight;
+        ? (gX_F32)canvas->buffer.height : (gX_F32)windowHeight;
     //[ai: idea=GX-I346, reason="direct-canvas SDF boxes and cursor live in framebuffer pixels, not logical game coords"]
     gX_F32 boxX = element->rect.x;
     gX_F32 boxY = element->rect.y;
@@ -325,7 +341,7 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
         && drawinfo.vpW > 0 && drawinfo.vpH > 0) {
         gX_F32 sx = (gX_F32)drawinfo.vpW / (gX_F32)maindata.screenWidth;
         gX_F32 sy = (gX_F32)drawinfo.vpH / (gX_F32)maindata.screenHeight;
-        gX_F32 top = (gX_F32)maindata.windowHeight - (gX_F32)drawinfo.vpY
+        gX_F32 top = (gX_F32)windowHeight - (gX_F32)drawinfo.vpY
             - (gX_F32)drawinfo.vpH;
         boxX = (gX_F32)drawinfo.vpX + element->rect.x * sx;
         boxY = top + element->rect.y * sy;
@@ -453,7 +469,8 @@ gX_I0 gX_GUI_WidgetSDF_Flush(gX_I0)
     //   the box's raw numbers as window px whenever game != window mapping
     //   (docked tools) — buttons narrowed, labels buried under the overlay.
     //   Explicit full-window viewport + window ortho: mapping-independent.
-    GLfloat winW = (GLfloat)maindata.windowWidth, winH = (GLfloat)maindata.windowHeight;
+    GLfloat winW = (GLfloat)gX_WidgetSDF_WindowWidth();
+    GLfloat winH = (GLfloat)gX_WidgetSDF_WindowHeight();
     GLfloat vpx = gui.viewportBox.x, vpy = gui.viewportBox.y;
     GLfloat vpw = gui.viewportBox.width, vph = gui.viewportBox.height;
     if (vpw <= 0 || vph <= 0) { vpx = 0; vpy = 0; vpw = winW; vph = winH; }

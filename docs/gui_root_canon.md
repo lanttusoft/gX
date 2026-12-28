@@ -397,11 +397,23 @@ live `gui_interaction_check` rows) for every invariant they claim.
    pixels using the live viewport, maps cursor light through the shared input
    viewport, keeps buffered canvases in buffer coordinates, and adds the live
    `direct-sdf-docked` framebuffer witness (including direct override, cursor
-   falloff and pronounced radius/border scaling). Asymmetric top-inset host
-   layouts retain the shared viewport/input Y-origin mismatch tracked as
-   GX-I347; editor capture across scene reloads and broader live
-   framebuffer/state witnesses remain runtime verification gaps.
+   falloff and pronounced radius/border scaling).
 <!-- [ai: idea=GX-I346, reason="record docked direct SDF coordinate remediation in canon gaps"] -->
+9. **Viewport Y-origin reconciliation:** GX-I347 converts the top-down GUI
+   viewport box to bottom-left GL/scissor pixels through
+   `gX_Drawing_Viewport_GLRect`; `gX_Drawing_SetViewport` writes the converted
+   Y into `drawinfo`/`glViewport`, renderer-direct present blits reuse the
+   same conversion, and the top-down `viewportBox`/pointer mapping contract is
+   preserved. Dock admission and cramped fallback include available height
+   after the top inset, docked fitting stays in bounds before fallback, and
+   direct SDF uses the same live framebuffer extents. Headless `GUI VIEWPORT
+   ORIGIN tests`, the live `asymmetric-viewport-gui` row (docked 80px top inset
+   across direct/buffered flat+SDF swatches plus an undocked direct-flat
+   horizontal clip/pick) and the fresh-capture hosted GFX native pause-panel
+   pixel witness cover the shared boundary. Editor capture across scene/canvas
+   replacement and broader live framebuffer/state witnesses remain runtime
+   verification gaps.
+<!-- [ai: idea=GX-I347, reason="record viewport/input Y-origin remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

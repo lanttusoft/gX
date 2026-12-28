@@ -13710,6 +13710,218 @@ static gX_I32 gX_Tests_GUI_WMResize(gX_I0)
     return errors;
 }
 
+//[ai: idea=GX-I347, reason="top-down GUI viewport boxes convert to bottom-left GL pixels for asymmetric top insets"]
+static gX_I32 gX_Tests_GUI_ViewportOrigin(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_U32 savedWindowWidth = maindata.windowWidth;
+    gX_U32 savedWindowHeight = maindata.windowHeight;
+    gX_U32 savedScreenWidth = maindata.screenWidth;
+    gX_U32 savedScreenHeight = maindata.screenHeight;
+    gX_Rectangle savedViewportBox = gui.viewportBox;
+    gX_I1 savedDocked = gui.viewportDocked;
+    gX_F32 savedLeftInset = gui.viewportLeftInset;
+    gX_F32 savedRightInset = gui.viewportRightInset;
+    gX_F32 savedTopInset = gui.viewportTopInset;
+    gX_I32 glX = 0, glY = 0, glW = 0, glH = 0;
+
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){0.0f, 0.0f, 1024.0f, 768.0f}, 768,
+        &glX, &glY, &glW, &glH);
+    if (glX != 0 || glY != 0 || glW != 1024 || glH != 768) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: identity rect %d,%d %dx%d",
+            glX, glY, glW, glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){0.0f, 100.0f, 800.0f, 600.0f}, 800,
+        &glX, &glY, &glW, &glH);
+    if (glY != 100 || 800 - glY - glH != 100) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: symmetric letterbox glY=%d raster=%d",
+            glY, 800 - glY - glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){223.8f, 80.0f, 917.3f, 688.0f}, 768,
+        &glX, &glY, &glW, &glH);
+    if (glX != 223 || glY != 0 || glW != 917 || glH != 688
+        || fabsf((gX_F32)(768 - glY - glH) - 80.0f) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: top inset rect %d,%d %dx%d",
+            glX, glY, glW, glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){320.0f, 137.5f, 940.0f, 705.0f}, 900,
+        &glX, &glY, &glW, &glH);
+    if (glY != 58 || fabsf((gX_F32)(900 - glY - glH) - 137.5f) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: docked inset glY=%d raster=%d",
+            glY, 900 - glY - glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){13.7f, 44.6f, 965.4f, 723.3f}, 768,
+        &glX, &glY, &glW, &glH);
+    if (glX != 13 || glW != 965 || glH != 723
+        || fabsf((gX_F32)(768 - glY - glH) - 44.6f) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: fractional rect %d,%d %dx%d",
+            glX, glY, glW, glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){320.0f, 383.625f, 1.0f, 0.75f}, 768,
+        &glX, &glY, &glW, &glH);
+    if (glX != 320 || glY != 384 || glW != 1 || glH != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: subpixel rect %d,%d %dx%d",
+            glX, glY, glW, glH);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){200.0f, 44.0f, 965.0f, 724.0f}, 768,
+        &glX, &glY, &glW, &glH);
+    gX_I32 glY768 = glY;
+    gX_Drawing_Viewport_GLRect(
+        (gX_Rectangle){200.0f, 44.0f, 965.0f, 724.0f}, 800,
+        &glX, &glY, &glW, &glH);
+    if (glY768 != 0 || glY != 32 || 800 - glY - glH != 44) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: resize conversion %d -> %d",
+            glY768, glY);
+        errors++;
+    }
+
+    maindata.screenWidth = 1024;
+    maindata.screenHeight = 768;
+    maindata.windowWidth = 1365;
+    maindata.windowHeight = 768;
+    gui.viewportDocked = 0;
+    gui.viewportLeftInset = 0.0f;
+    gui.viewportRightInset = 0.0f;
+    gui.viewportTopInset = 80.0f;
+    gX_GUI_Viewport_Refresh();
+    if (fabsf(gui.viewportBox.y - 80.0f) > 0.5f
+        || fabsf(gui.viewportBox.height - 688.0f) > 0.5f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: inset layout box y=%.1f h=%.1f",
+            gui.viewportBox.y, gui.viewportBox.height);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(gui.viewportBox, 768, &glX, &glY, &glW, &glH);
+    if (fabsf((gX_F32)(768 - glY - glH) - gui.viewportBox.y) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: inset layout raster=%d box=%.1f",
+            768 - glY - glH, gui.viewportBox.y);
+        errors++;
+    }
+    gX_F32v2 gamePoint = gX_GUI_ScreenToGame(
+        gui.viewportBox.x + gui.viewportBox.width * 0.25f,
+        gui.viewportBox.y + gui.viewportBox.height * 0.75f);
+    gX_Rectangle roundTrip = gX_GUI_GameToScreen(
+        (gX_Rectangle){gamePoint.x, gamePoint.y, 0.0f, 0.0f});
+    if (fabsf(gamePoint.x - 256.0f) > 0.5f
+        || fabsf(gamePoint.y - 576.0f) > 0.5f
+        || fabsf(roundTrip.x - (gui.viewportBox.x
+            + gui.viewportBox.width * 0.25f)) > 0.5f
+        || fabsf(roundTrip.y - (gui.viewportBox.y
+            + gui.viewportBox.height * 0.75f)) > 0.5f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: top-inset pointer roundtrip");
+        errors++;
+    }
+
+    gui.viewportDocked = 1;
+    maindata.windowWidth = 1600;
+    maindata.windowHeight = 900;
+    gui.viewportRightInset = 340.0f;
+    gui.viewportTopInset = 80.0f;
+    gX_GUI_Viewport_Refresh();
+    if (fabsf(gui.viewportBox.x - 320.0f) > 0.5f
+        || fabsf(gui.viewportBox.y - 137.5f) > 0.5f
+        || fabsf(gui.viewportBox.width - 940.0f) > 0.5f
+        || fabsf(gui.viewportBox.height - 705.0f) > 0.5f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: docked inset box %.1f,%.1f %.1fx%.1f",
+            gui.viewportBox.x, gui.viewportBox.y,
+            gui.viewportBox.width, gui.viewportBox.height);
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(gui.viewportBox, 900, &glX, &glY, &glW, &glH);
+    if (fabsf((gX_F32)(900 - glY - glH) - gui.viewportBox.y) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: docked raster=%d box=%.1f",
+            900 - glY - glH, gui.viewportBox.y);
+        errors++;
+    }
+
+    gui.viewportDocked = 1;
+    maindata.windowWidth = 1600;
+    maindata.windowHeight = 500;
+    gui.viewportRightInset = 0.0f;
+    gui.viewportTopInset = 80.0f;
+    gX_GUI_Viewport_Refresh();
+    gX_Drawing_Viewport_GLRect(gui.viewportBox, 500, &glX, &glY, &glW, &glH);
+    if (gui.viewportBox.y < 0.0f
+        || gui.viewportBox.y + gui.viewportBox.height > 500.5f
+        || glY < 0 || glH <= 0
+        || fabsf((gX_F32)(500 - glY - glH) - gui.viewportBox.y) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: short dock box out of bounds "
+            "y=%.1f h=%.1f gl=%d/%d",
+            gui.viewportBox.y, gui.viewportBox.height, glY, glH);
+        errors++;
+    }
+    if (!gX_GUI_Dock_Cramped_Check() || gui.viewportDocked) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: short dock did not fall back");
+        errors++;
+    }
+    gX_Drawing_Viewport_GLRect(gui.viewportBox, 500, &glX, &glY, &glW, &glH);
+    if (glY < 0 || fabsf((gX_F32)(500 - glY - glH) - gui.viewportBox.y) > 1.0f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: overlay fallback raster=%d box=%.1f",
+            500 - glY - glH, gui.viewportBox.y);
+        errors++;
+    }
+
+    gui.viewportDocked = 1;
+    maindata.windowWidth = 600;
+    maindata.windowHeight = 768;
+    gui.viewportRightInset = 340.0f;
+    gui.viewportTopInset = 0.0f;
+    gX_GUI_Viewport_Refresh();
+    gX_Drawing_Viewport_GLRect(gui.viewportBox, 768, &glX, &glY, &glW, &glH);
+    if (glY < 0 || glW <= 0 || glH <= 0
+        || gui.viewportBox.y + gui.viewportBox.height > 768.5f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: width-starved dock %d,%d %dx%d",
+            glX, glY, glW, glH);
+        errors++;
+    }
+    if (!gX_GUI_Dock_Cramped_Check() || gui.viewportDocked) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI VIEWPORT ORIGIN FAIL: width-starved dock did not fall back");
+        errors++;
+    }
+
+    maindata.windowWidth = savedWindowWidth;
+    maindata.windowHeight = savedWindowHeight;
+    maindata.screenWidth = savedScreenWidth;
+    maindata.screenHeight = savedScreenHeight;
+    gui.viewportBox = savedViewportBox;
+    gui.viewportDocked = savedDocked;
+    gui.viewportLeftInset = savedLeftInset;
+    gui.viewportRightInset = savedRightInset;
+    gui.viewportTopInset = savedTopInset;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI VIEWPORT ORIGIN tests: all passed");
+    return errors;
+}
+
 //ai: pointer-unit contract — world-to-screen projects in render-target px,
 //   while rays and picks consume logical game px. Project an off-centre point
 //   at 0.5 render scale, map through the same RT->game transform, and require
@@ -16093,6 +16305,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_MarkupOwnership();
     errors += gX_Tests_GUI_MarkupValidation();
     errors += gX_Tests_GUI_WMResize();
+    errors += gX_Tests_GUI_ViewportOrigin();
     errors += gX_Tests_CameraPointerContract();
     gX_I32 imguiInputErrors = gX_Tools_Editor_TestInputCapture();
     if (imguiInputErrors == 0)

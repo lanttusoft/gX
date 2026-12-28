@@ -43,7 +43,11 @@ extern "C" {
 
 //opencode: drawing state — viewport rect, GL state save, etc.
 extern gX_DrawingInfo drawinfo;
-    
+
+//[ai: idea=GX-I347, reason="convert a top-down GUI viewport box to bottom-left GL/scissor pixels"]
+gX_I0 gX_Drawing_Viewport_GLRect(gX_Rectangle box, gX_I32 targetHeight,
+    gX_I32 *x, gX_I32 *y, gX_I32 *width, gX_I32 *height);
+
 gX_I0 gX_Drawing_Begin(         gX_I0);
 gX_I0 gX_Drawing_End(           gX_I0);
 //[ai: idea=GX-I313, reason="raylib-native 2D draws read RLGL matrices; keep them on the RHI projection"]

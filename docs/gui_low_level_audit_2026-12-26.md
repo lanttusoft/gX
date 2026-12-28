@@ -334,11 +334,33 @@ scale while a themed cursor light follows the mapped pointer. `src/gui/widgetsdf
 now maps immediate direct-canvas SDF boxes, corner radius, border width and
 cursor-light span from logical game coordinates into framebuffer pixels using
 the live viewport and maps cursor light through the shared input viewport,
-while buffered canvases keep buffer-space coordinates. Known follow-up
-`GX-I347`: asymmetric top-inset host layouts still expose the pre-existing
-shared viewport/input Y-origin mismatch (`gX_Drawing_SetViewport` passes the
-top-down viewport Y to `glViewport`); SDF silhouettes remain aligned to their
-quad and cursor light follows the pointer mapping, but reconciling the shared
-viewport convention is separate. Remaining runtime coverage gaps: editor
-capture across scene reloads and broader live framebuffer/state witnesses
-beyond the docked direct SDF row.
+while buffered canvases keep buffer-space coordinates. The pre-existing
+asymmetric top-inset viewport/input Y-origin mismatch found during review is
+fixed on `fix/gui-viewport-origin` (GX-I347 below). Remaining runtime coverage
+gaps: editor capture across scene reloads and broader live framebuffer/state
+witnesses beyond the docked direct SDF row.
+
+<!-- [ai: idea=GX-I347, reason="record viewport/input Y-origin reconciliation and asymmetric viewport witnesses"] -->
+**GX-I347 viewport/input Y-origin follow-up (branch `fix/gui-viewport-origin`):**
+`gX_Drawing_Viewport_GLRect` converts a top-down GUI viewport box into
+bottom-left GL/scissor/blit pixels with signed arithmetic;
+`gX_Drawing_SetViewport` now writes the converted Y into `drawinfo` and
+`glViewport` using the live target height, while `gui.viewportBox`,
+`ScreenToGame`/`GameToScreen` and raw RHI viewport semantics keep their
+existing spaces. Renderer-direct present blits reuse the same conversion with
+a nonnegative guard, and the added `GX_GUI_TEST_TOP_INSET` development hook
+drives the live asymmetric witness. Dock admission now accounts for available
+height after the top inset; cramped fallback checks both width and height; and
+docked viewport fitting no longer forces the minimum scale out of bounds
+before fallback runs. Direct SDF resolution and box reconstruction share the
+same live framebuffer extents so cursor lighting cannot drift during resize
+settlement. Headless `GUI VIEWPORT ORIGIN tests` pin identity,
+symmetric/asymmetric/fractional conversion, resize, top-inset viewport/pointer
+roundtrip, docked inset and height-constrained fallback; the live
+`asymmetric-viewport-gui` row verifies docked 80px top-inset direct/buffered
+flat+SDF swatches at mapped centers, old displaced position misses, SDF edge
+witness and an undocked direct-flat horizontal top-half clip/pick; the
+`editor_host_check` hosted GFX menu check uses a fresh extent-checked capture
+and measures native pause-panel pixel bands against traced top-down viewport
+geometry. Remaining runtime coverage gaps: editor capture across scene/canvas
+replacement and broader live framebuffer/state witnesses.
