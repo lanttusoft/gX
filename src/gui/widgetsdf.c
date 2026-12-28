@@ -304,20 +304,52 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
     gX_GUI_WidgetSDF_GetSurfaceStyle(element, canvas->canvasHue, fill,
         &gradientTop, &gradientBottom, &gradientCornerA, &gradientCornerB,
         &gradientMode);
-    gX_F32 resW = canvas->buffer.loadingState.loaded
+    gX_I1 buffered = canvas->buffer.loadingState.loaded;
+    gX_F32 resW = buffered
         ? (gX_F32)canvas->buffer.width : (gX_F32)maindata.windowWidth;
-    gX_F32 resH = canvas->buffer.loadingState.loaded
+    gX_F32 resH = buffered
         ? (gX_F32)canvas->buffer.height : (gX_F32)maindata.windowHeight;
+    //[ai: idea=GX-I346, reason="direct-canvas SDF boxes and cursor live in framebuffer pixels, not logical game coords"]
+    gX_F32 boxX = element->rect.x;
+    gX_F32 boxY = element->rect.y;
+    gX_F32 boxW = element->rect.width;
+    gX_F32 boxH = element->rect.height;
+    gX_F32 pixelScale = 1.0f;
+    gX_F32v2 cursorPos = input.mouse.coord;
+    gX_F32 cursorSpan = resW;
+    if (buffered) {
+        gX_F32v2 bufferPos;
+        if (gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &bufferPos))
+            cursorPos = bufferPos;
+    } else if (maindata.screenWidth > 0 && maindata.screenHeight > 0
+        && drawinfo.vpW > 0 && drawinfo.vpH > 0) {
+        gX_F32 sx = (gX_F32)drawinfo.vpW / (gX_F32)maindata.screenWidth;
+        gX_F32 sy = (gX_F32)drawinfo.vpH / (gX_F32)maindata.screenHeight;
+        gX_F32 top = (gX_F32)maindata.windowHeight - (gX_F32)drawinfo.vpY
+            - (gX_F32)drawinfo.vpH;
+        boxX = (gX_F32)drawinfo.vpX + element->rect.x * sx;
+        boxY = top + element->rect.y * sy;
+        boxW = element->rect.width * sx;
+        boxH = element->rect.height * sy;
+        //opencode: cursor light follows the physical pointer through the shared
+        //   game-input mapping; only the SDF silhouette uses the raster viewport.
+        gX_Rectangle cursorScreen = gX_GUI_GameToScreen(
+            (gX_Rectangle){input.mouse.coord.x, input.mouse.coord.y, 0.0f, 0.0f});
+        cursorPos.x = cursorScreen.x;
+        cursorPos.y = cursorScreen.y;
+        pixelScale = sx;
+        cursorSpan = (gX_F32)drawinfo.vpW;
+    }
     gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
     gX_I1 depthWas = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
     gX_Drawing_BeginShader(s_widgetShader);
         const GLfloat c[4] = { fill.r/255.0f, fill.g/255.0f, fill.b/255.0f, fill.a/255.0f };
         const GLfloat rv[2] = { resW, resH };
-        const GLfloat bv[4] = { element->rect.x, element->rect.y,
-                                 element->rect.width, element->rect.height };
+        const GLfloat bv[4] = { boxX, boxY, boxW, boxH };
         GLfloat u[16] = { 0 };
-        u[0] = (element->cornerRadius >= 0.0f) ? element->cornerRadius : gui.style.cornerRadius;
-        u[1] = gui.style.borderWidth;
+        u[0] = ((element->cornerRadius >= 0.0f) ? element->cornerRadius : gui.style.cornerRadius)
+            * pixelScale;
+        u[1] = gui.style.borderWidth * pixelScale;
         u[4] = 0.92f;
         u[5] = 0.92f;
         u[6] = 0.92f;
@@ -349,16 +381,6 @@ gX_I0 gX_GUI_WidgetSDF_DrawNow(gX_GUI_Element *element, gX_GUI_Canvas *canvas, g
         glUniform1f(s_gradientModeLoc, (gX_F32)gradientMode);
         glUniform4fv(s_surfaceDepthLoc, 1, sd);
         glUniform4fv(s_metalParamsLoc, 1, mp);
-        //opencode: cursor light in the element's own draw space — buffer
-        //   coords for buffered canvases (inverse canvas transform), else the
-        //   game/screen coords the elements already use.
-        gX_F32v2 cursorPos = input.mouse.coord;
-        gX_F32 cursorSpan = resW;
-        if (canvas->buffer.loadingState.loaded) {
-            gX_F32v2 bufferPos;
-            if (gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &bufferPos))
-                cursorPos = bufferPos;
-        }
         const gX_F32 cursorStrength = gui.style.cursorLight.strength;
         gX_F32 radiusScale = 1.0f;
         const gX_F32 glintScale = gfx_widgetsdf_glint(element, cursorStrength,

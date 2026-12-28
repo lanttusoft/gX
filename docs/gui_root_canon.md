@@ -390,10 +390,18 @@ live `gui_interaction_check` rows) for every invariant they claim.
    covering typed `GX_AI_INPUT` keys through click focus, commit sync, scripted
    Ctrl+A replacement and unfocused-input discard; production input fixes
    propagate scripted Ctrl to native key state for the action frame and stop
-   key-only virtual input from clobbering mouse coordinates. Docked direct SDF
-   coordinates, live framebuffer/state witnesses and editor capture across
-   scene reloads remain runtime verification gaps.
+   key-only virtual input from clobbering mouse coordinates.
 <!-- [ai: idea=GX-I345, reason="record native text dispatch follow-up in canon gaps"] -->
+8. **Docked direct SDF coordinates:** GX-I346 maps immediate direct-canvas SDF
+   boxes, corner radius, border width and cursor-light span into framebuffer
+   pixels using the live viewport, maps cursor light through the shared input
+   viewport, keeps buffered canvases in buffer coordinates, and adds the live
+   `direct-sdf-docked` framebuffer witness (including direct override, cursor
+   falloff and pronounced radius/border scaling). Asymmetric top-inset host
+   layouts retain the shared viewport/input Y-origin mismatch tracked as
+   GX-I347; editor capture across scene reloads and broader live
+   framebuffer/state witnesses remain runtime verification gaps.
+<!-- [ai: idea=GX-I346, reason="record docked direct SDF coordinate remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

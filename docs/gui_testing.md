@@ -22,7 +22,9 @@ The GUI has four complementary test paths:
   compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
-  and unfocused-input discard.
+  and unfocused-input discard, and compares docked direct-canvas SDF against
+  flat screenshots for mapped swatch interiors, edges, exteriors and cursor
+  light (`direct-sdf-docked`).
 - `make gui-layout-check` is the layout pass: every template's text must fit
   its element box (draw-truth bounds from the engine's prepared text path).
 - `make gui-shadow-check` forces the themed text shadow on every label
@@ -158,6 +160,15 @@ click reaching a second spatially distinct control while a queued `GUIKey`
 press is also delivered. Same-frame printable-before-commit synchronization remains covered by
 the headless `GUI low-level Medium` text fixture (GX-I345).
 <!-- [ai: idea=GX-I345, reason="document native text dispatch and scripted input parity row"] -->
+The `direct-sdf-docked` row opens the GUI editor to dock the title viewport,
+forces GuiTester as a direct canvas, and compares flat and SDF captures; four
+off-center swatches must keep saturated mapped centers, matching interiors,
+border/edge differences proving the SDF path executed, and clean exteriors;
+the log must witness the direct-canvas unbuffered override; a themed cursor
+light must follow the mapped pointer with a bounded near/far falloff; and a
+pronounced themed corner radius/border width must scale into framebuffer
+pixels at the mapped corner and inward edge.
+<!-- [ai: idea=GX-I346, reason="document docked direct SDF framebuffer witness row"] -->
 
 ## Snapshot and theme round-trips
 

@@ -870,6 +870,8 @@ gX_I32 gX_GUI_Load(gX_I0) {
                 if (direct) {
                     direct->buffer.loadingState.load = false;
                     direct->buffer.loadingState.loaded = false;
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI audit: direct canvas %d unbuffered", index);
                 }
             }
         }

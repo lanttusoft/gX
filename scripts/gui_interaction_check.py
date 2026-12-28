@@ -14,6 +14,7 @@
 #   DISPLAY=:1 python3 scripts/gui_interaction_check.py --only title-quit-cancel
 
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
@@ -1515,6 +1516,203 @@ def row_editor_docked_text(rows):
                   + ", ".join(checked) + ")")
 
 
+#ai: GX-I346 — docked direct-canvas SDF boxes/cursor map into framebuffer pixels.
+def row_direct_sdf_docked(rows):
+    base = {
+        "GX_TOOLS_OPEN": "editor",
+        "GX_TOUR": "0",
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_GUI_TEST_DIRECT_CANVAS": "2",
+    }
+    with tempfile.TemporaryDirectory(prefix="gx346_sdf_") as tmp:
+        root = Path(tmp)
+        try:
+            flat_img, flat_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_SDF": "0"}, 110, 90,
+                root / "flat")
+            sdf_img, sdf_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_SDF": "1"}, 110, 90,
+                root / "sdf")
+        except RuntimeError as error:
+            return False, str(error)
+    dock = DOCK_GEOMETRY_RE.search(sdf_log)
+    flat_dock = DOCK_GEOMETRY_RE.search(flat_log)
+    screen = SETTINGS_SCREEN_RE.search(sdf_log)
+    if (not dock or not flat_dock or not screen
+            or dock.groups() != flat_dock.groups()
+            or "Tools: GUI editor open" not in sdf_log
+            or "GUI audit: direct canvas 2 unbuffered" not in sdf_log
+            or "GUI audit: direct canvas 2 unbuffered" not in flat_log):
+        return False, "docked direct SDF geometry/trace missing"
+    win_w, win_h, left = (float(value) for value in dock.groups())
+    logical_w, logical_h = (float(value) for value in screen.groups())
+    usable = win_w - left - EDITOR_DOCK_RIGHT_INSET
+    scale = min(usable / logical_w, win_h / logical_h, 1.0)
+    vp_w = int(logical_w * scale)
+    vp_h = int(logical_h * scale)
+    vp_x = int(left)
+    vp_y = int((win_h - logical_h * scale) * 0.5)
+    if vp_w <= 0 or vp_h <= 0:
+        return False, "docked direct SDF viewport has no size"
+    sx = vp_w / logical_w
+    sy = vp_h / logical_h
+    top = win_h - vp_y - vp_h
+    elements = parse_elements(sdf_log)
+    by_id = {}
+    for element in elements:
+        if element["canvas"] == 2 and element["visible"]:
+            by_id[element["element"]] = element
+    swatches = sorted(
+        (element for element in by_id.values()
+         if element["rect"][1] == 58.0 and element["rect"][2] == 192.0
+         and element["rect"][3] == 58.0),
+        key=lambda element: element["rect"][0])
+    if len(swatches) != 4:
+        return False, f"GuiTester swatch row missing ({len(swatches)}/4)"
+
+    def saturated(pixel, hue):
+        r, g, b = (float(value) for value in pixel)
+        if hue == "red":
+            return r > 180 and g < 90 and b < 90
+        if hue == "green":
+            return g > 180 and r < 90 and b < 90
+        if hue == "blue":
+            return b > 180 and r < 90 and g < 90
+        return r > 180 and g > 180 and b < 90
+
+    hues = ("red", "green", "blue", "yellow")
+    notes = []
+    red_center = None
+    green_center = None
+    red_box = None
+    for swatch, hue in zip(swatches, hues):
+        rx, ry, rw, rh = swatch["rect"]
+        x0 = vp_x + rx * sx
+        y0 = top + ry * sy
+        box_w = rw * sx
+        box_h = rh * sy
+        cx = int(round(x0 + box_w * 0.5))
+        cy = int(round(y0 + box_h * 0.5))
+        if hue == "red":
+            red_center = (cx, cy)
+            red_box = (x0, y0, box_w, box_h)
+        elif hue == "green":
+            green_center = (cx, cy)
+        flat_center = flat_img[cy, cx]
+        sdf_center = sdf_img[cy, cx]
+        if not saturated(flat_center, hue):
+            return False, (f"{hue} flat control center missing: "
+                           f"{flat_center.tolist()}")
+        if not saturated(sdf_center, hue):
+            return False, (f"{hue} SDF center misaligned: "
+                           f"{sdf_center.tolist()}")
+        if float(np.max(np.abs(sdf_center - flat_center))) > 20.0:
+            return False, (f"{hue} SDF center drifted from flat: "
+                           f"{sdf_center.tolist()} vs {flat_center.tolist()}")
+        bx0 = int(round(x0))
+        bx1 = int(round(x0 + box_w))
+        by0 = int(round(y0))
+        by1 = int(round(y0 + box_h))
+        inner = np.abs(
+            sdf_img[by0 + 5:by1 - 5, bx0 + 5:bx1 - 5].astype(np.float32)
+            - flat_img[by0 + 5:by1 - 5, bx0 + 5:bx1 - 5].astype(np.float32))
+        interior = float(inner.mean()) if inner.size else 99.0
+        if interior > 4.0:
+            return False, (f"{hue} SDF interior mismatch "
+                           f"mean={interior:.2f}")
+        box = np.abs(
+            sdf_img[by0:by1, bx0:bx1].astype(np.float32)
+            - flat_img[by0:by1, bx0:bx1].astype(np.float32))
+        changed = int((box.max(axis=2) > 10.0).sum()) if box.size else 0
+        box_mean = float(box.mean()) if box.size else 0.0
+        if box_mean < 4.0 or changed < 100:
+            return False, (f"{hue} SDF edge/border path not witnessed "
+                           f"mean={box_mean:.2f} changed={changed}")
+        edge = np.abs(sdf_img[cy, bx0:bx0 + 3].astype(np.float32)
+                      - flat_img[cy, bx0:bx0 + 3].astype(np.float32))
+        if float(edge.max()) < 8.0:
+            return False, f"{hue} SDF left edge not mapped to swatch bound"
+        for label, (px, py) in (
+                ("left", (bx0 - 4, cy)), ("right", (bx1 + 4, cy)),
+                ("top", (cx, by0 - 4)), ("bottom", (cx, by1 + 4))):
+            outside = sdf_img[py, px]
+            outside_flat = flat_img[py, px]
+            if saturated(outside, hue):
+                return False, (f"{hue} SDF fill leaks {label} outside box: "
+                               f"{outside.tolist()}")
+            if float(np.max(np.abs(outside.astype(np.float32)
+                                      - outside_flat.astype(np.float32)))) > 8.0:
+                return False, (f"{hue} SDF exterior drifts {label}: "
+                               f"{outside.tolist()} vs {outside_flat.tolist()}")
+        notes.append(f"{hue} box={box_mean:.1f}/{changed}")
+
+    # Cursor light must follow the mapped window-space cursor on direct SDF.
+    with tempfile.TemporaryDirectory(prefix="gx346_sdf_cursor_") as tmp:
+        cursor_root = Path(tmp)
+        theme_path = cursor_root / "cursor-theme.json"
+        theme = json.loads(
+            (audit.ROOT / "resources" / "style" / "theme.json").read_text(
+                encoding="utf-8"))
+        theme["cursorLight"] = {
+            "strength": 0.8, "radius": 120.0, "color": [255, 235, 205, 255]}
+        theme["core"]["cornerRadius"] = 20.0
+        theme["core"]["borderWidth"] = 4.0
+        theme_path.write_text(json.dumps(theme), encoding="utf-8")
+        cursor_base = {**base, "GX_GUI_SDF": "1",
+                       "GX_GUI_THEME": str(theme_path)}
+        try:
+            on_img, _ = trace_run_shot(
+                "--title",
+                {**cursor_base,
+                 "GX_AI_INPUT": f"1.0 move {red_center[0]} {red_center[1]} 300"},
+                110, 100, cursor_root / "on")
+            off_img, _ = trace_run_shot(
+                "--title",
+                {**cursor_base, "GX_AI_INPUT": "1.0 move 10 10 300"},
+                110, 100, cursor_root / "off")
+        except RuntimeError as error:
+            return False, str(error)
+    cx, cy = red_center
+    gx, gy = green_center
+    cursor_roi = 12
+    cursor_delta = float(np.abs(
+        on_img[cy - cursor_roi:cy + cursor_roi,
+               cx - cursor_roi:cx + cursor_roi]
+        - off_img[cy - cursor_roi:cy + cursor_roi,
+                  cx - cursor_roi:cx + cursor_roi]).mean())
+    far_delta = float(np.abs(
+        on_img[gy - cursor_roi:gy + cursor_roi,
+               gx - cursor_roi:gx + cursor_roi]
+        - off_img[gy - cursor_roi:gy + cursor_roi,
+                  gx - cursor_roi:gx + cursor_roi]).mean())
+    if cursor_delta < 20.0:
+        return False, (f"direct SDF cursor light missed mapped swatch "
+                       f"center delta={cursor_delta:.2f}")
+    ratio = far_delta / cursor_delta if cursor_delta > 0.0 else 0.0
+    if far_delta < 1.0 or ratio < 0.03 or ratio > 0.30:
+        return False, (f"direct SDF cursor-light falloff wrong: "
+                       f"center={cursor_delta:.2f} far={far_delta:.2f} "
+                       f"ratio={ratio:.3f}")
+    # Pronounced themed radius/border must be scaled into framebuffer pixels.
+    ix0 = int(red_box[0])
+    iy0 = int(red_box[1])
+    edge_offset = int(np.ceil(4.0 * sx)) + 1
+    corner_offset = int(round(20.0 * sx * 0.293)) + 1
+    style_edge = off_img[cy, ix0 + edge_offset]
+    if not saturated(style_edge, "red"):
+        return False, (f"SDF border width not scaled: edge pixel "
+                       f"offset={edge_offset} {style_edge.tolist()}")
+    style_corner = off_img[iy0 + corner_offset, ix0 + corner_offset]
+    if float(np.mean(style_corner)) < 110.0:
+        return False, (f"SDF corner radius not scaled: corner pixel "
+                       f"offset={corner_offset} {style_corner.tolist()}")
+    notes.append(f"cursor={cursor_delta:.1f}/{far_delta:.1f}")
+    notes.append(f"style_edge={style_edge.tolist()} style_corner={style_corner.tolist()}")
+    return True, ("docked direct SDF swatches stay inside mapped bounds "
+                  "with interior/edge/exterior, cursor-light/falloff and "
+                  "radius/border witnesses (" + ", ".join(notes) + ")")
+
+
 #ai: GX-I311 — ViewportGrid shows four labelled camera tiles with explicit
 #  unavailable-view identity when the renderer grid is not populated.
 def row_viewport_grid_labels(rows):
@@ -1569,6 +1767,7 @@ ROWS = [
     ("settings-refresh", row_settings_refresh),
     ("audit-polish", row_audit_polish),
     ("editor-docked-text", row_editor_docked_text),
+    ("direct-sdf-docked", row_direct_sdf_docked),
     ("viewport-grid-labels", row_viewport_grid_labels),
 ]
 

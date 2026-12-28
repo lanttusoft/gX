@@ -322,6 +322,23 @@ slots, `GUIKey` clears stale mouse/ctrl flags when no click is pending, and
 bitmap. `INPUT tests` pin those transient virtual-input state transitions,
 held-key preservation and next-frame modifier release; `scripting_check`
 covers a state-isolated markup callback clicking a second spatially distinct
-control then queuing `GUIKey`. Docked direct SDF
-coordinates, live framebuffer/state witnesses and editor capture across scene
-reloads remain runtime coverage gaps.
+control then queuing `GUIKey`.
+
+<!-- [ai: idea=GX-I346, reason="record docked direct SDF coordinate mapping fix and framebuffer witness"] -->
+**GX-I346 docked direct SDF coordinates follow-up (branch `fix/gui-docked-sdf`):**
+the live `direct-sdf-docked` row captures a docked direct GuiTester canvas in
+flat and SDF modes and verifies four off-center swatches keep their mapped
+interior colors, border/edge treatment, clean exteriors, direct-canvas
+unbuffered trace, cursor-light falloff and a pronounced themed corner/border
+scale while a themed cursor light follows the mapped pointer. `src/gui/widgetsdf.c`
+now maps immediate direct-canvas SDF boxes, corner radius, border width and
+cursor-light span from logical game coordinates into framebuffer pixels using
+the live viewport and maps cursor light through the shared input viewport,
+while buffered canvases keep buffer-space coordinates. Known follow-up
+`GX-I347`: asymmetric top-inset host layouts still expose the pre-existing
+shared viewport/input Y-origin mismatch (`gX_Drawing_SetViewport` passes the
+top-down viewport Y to `glViewport`); SDF silhouettes remain aligned to their
+quad and cursor light follows the pointer mapping, but reconciling the shared
+viewport convention is separate. Remaining runtime coverage gaps: editor
+capture across scene reloads and broader live framebuffer/state witnesses
+beyond the docked direct SDF row.
