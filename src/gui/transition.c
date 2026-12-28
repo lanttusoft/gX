@@ -46,10 +46,36 @@
 
 //opencode: apply easing — delegates to centralized gxmath/easing.h dispatch
 
+//[ai: idea=GX-I344, reason="restore transition-owned canvas visuals on cancellation, replacement and completion"]
+static gX_I0 gX_GUI_Transition_RestoreCanvases(const gX_GUI_Canvas_Transition *tra,
+    gX_I1 allFields)
+{
+    gX_GUI_Canvas *canvases = (gX_GUI_Canvas*)gui.canvases.data;
+    if (!tra || !canvases) return;
+    for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
+        gX_GUI_Canvas *canvas = &canvases[i];
+        if (!canvas->doTransition) continue;
+        if (allFields) {
+            canvas->canvasHue = gX_WHITE;
+            canvas->canvasOffset = (gX_F32v2){0, 0};
+            canvas->canvasScale = (gX_F32v2){1, 1};
+            canvas->canvasAngle = 0.0f;
+            continue;
+        }
+        if (tra->targetColor) canvas->canvasHue = gX_WHITE;
+        if (tra->targetPosition) canvas->canvasOffset = (gX_F32v2){0, 0};
+        if (tra->targetScale) canvas->canvasScale = (gX_F32v2){1, 1};
+        if (tra->style == GX_GUI_TRANSITION_STYLE_SKEW_SLIDE) canvas->canvasAngle = 0.0f;
+    }
+}
+
 //opencode: full reset of the transition struct — clears ALL fields, not just a subset.
 //   Prevents stale state from leaking when a transition is interrupted mid-phase and
 //   a new one starts before the previous one completes.
 gX_I32 gX_GUI_Transition_Clear(gX_I0) {
+    if (gui.transition.enabled && gui.transition.execute
+        && !gui.transition.done && gui.transition.setup)
+        gX_GUI_Transition_RestoreCanvases(&gui.transition, false);
     gui.transition.enabled = false;
     gui.transition.overrideRefresh = false;
     gui.transition.doRefreshStartMiddle = false;
@@ -230,26 +256,21 @@ gX_I1 gX_GUI_Transition_EvalLocal(const gX_GUI_Canvas_Transition *tra,
     return true;
 }
 
-static gX_I0 gX_GUI_Canvas_Transition_Sub_Do(gX_GUI_Canvas_Transition_Sub *sub, gX_I1 doSub) {
-    if (sub->execute && doSub && !(sub->done)) {
-        //opencode: guard against uninitialized Tseconds (0 or NaN) — if not set,
-        //   treat the sub-phase as complete immediately. This prevents a divide-
-        //   by-zero producing NaN Tactual, which would silently skip the phase
-        //   and leave the transition stuck in an incomplete state.
-        if (sub->Tseconds <= 0.0f) {
-            sub->Tactual = gX_GUI_TRANSITION_SUB_DONE_T;
-            sub->done = true;
-            return;
-        }
-        sub->Tactual = sub->T / sub->Tseconds;
-        if (sub->Tactual < gX_GUI_TRANSITION_SUB_DONE_T) {
-            sub->T += (gX_F32)gX_FrameTime_Get();
-        }
-        else {
-            sub->Tactual = gX_GUI_TRANSITION_SUB_DONE_T;
-            sub->T = gX_GUI_TRANSITION_SUB_RESET_T;
-            sub->done = true;
-        }
+static gX_I0 gX_GUI_Transition_SetSub(gX_GUI_Canvas_Transition_Sub *sub,
+    gX_F32 elapsed, gX_F32 start, gX_F32 duration, gX_I1 phaseDone)
+{
+    gX_F32 local = elapsed - start;
+    gX_I1 active = (duration > 0.0f && elapsed >= start && !phaseDone);
+    sub->execute = active;
+    sub->done = phaseDone;
+    sub->T = active ? local : 0.0f;
+    if (duration > 0.0f) {
+        gX_F32 t = local / duration;
+        if (t < 0.0f) t = 0.0f;
+        if (t > gX_GUI_TRANSITION_SUB_DONE_T) t = gX_GUI_TRANSITION_SUB_DONE_T;
+        sub->Tactual = t;
+    } else {
+        sub->Tactual = gX_GUI_TRANSITION_SUB_DONE_T;
     }
 }
 
@@ -258,7 +279,7 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
     gX_GUI_Canvas *canvases = gui.canvases.data;
     static gX_I1 prevOutDone = false, prevMiddleDone = false, prevInDone = false;
     //opencode: guard against uninitialized canvases (can happen at startup)
-    if (!canvases || gui.canvases.amount == 0) { return; }
+    if (!tra || !canvases || gui.canvases.amount == 0) { return; }
     //opencode: guard against unconfigured transitions — if execute was set to true
     //   without calling Transition_Setup or Transition_Fade first (e.g. via a button
     //   callback that directly writes gui.transition.execute), no transition targets
@@ -276,6 +297,8 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
     }
     //opencode: skip transition if bypass flag is set (AI/testing)
     if (gui.state.SKIP_TRANSITION) {
+        if (tra->setup && !tra->done)
+            gX_GUI_Transition_RestoreCanvases(tra, false);
         tra->execute = false;
         tra->setup = false;
         tra->done = true;
@@ -294,18 +317,17 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
         tra->executing = false;
         tra->setup = false;
         tra->overrideRefresh = false;
+        tra->out.execute = false;
+        tra->middle.execute = false;
+        tra->in.execute = false;
+        tra->out.done = true;
+        tra->middle.done = true;
+        tra->in.done = true;
         if (tra->doRefreshStartMiddle || tra->doRefreshEndMiddle) tra->refreshNow = true;
+        gX_GUI_Transition_RestoreCanvases(tra, true);
         if (!tra->callbackRan) {
             tra->callbackRan = true;
             if (tra->callback) tra->callback(tra->userData);
-        }
-        for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
-            gX_GUI_Canvas *c = &canvases[i];
-            if (!c->doTransition) continue;
-            c->canvasHue = gX_WHITE;
-            c->canvasOffset = (gX_F32v2){0,0};
-            c->canvasScale = (gX_F32v2){1,1};
-            c->canvasAngle = 0.0f;
         }
         return;
     }
@@ -331,72 +353,64 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
         prevInDone = false;
     }
 
-    //opencode: transition phase feedback logging (static, shared across all transition instances)
-    if (tra->execute && !tra->done) {
-        if (tra->out.done && !prevOutDone) {
-            prevOutDone = true;
-            gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] out complete (%.2fs) — entering middle",
-                (gX_F64)tra->out.Tseconds);
+    gX_F32 dt = (gX_F32)gX_FrameTime_Get();
+    if (dt < 0.0f) dt = 0.0f;
+    tra->elapsed += dt;
+    gX_F32 outDur = (tra->doOut && tra->out.Tseconds > 0.0f) ? tra->out.Tseconds : 0.0f;
+    gX_F32 midDur = (tra->doMiddle && tra->middle.Tseconds > 0.0f) ? tra->middle.Tseconds : 0.0f;
+    gX_F32 inDur = (tra->doIn && tra->in.Tseconds > 0.0f) ? tra->in.Tseconds : 0.0f;
+    gX_F32 inStart = outDur + midDur;
+    gX_F32 total = inStart + inDur;
+    gX_F32 elapsed = tra->elapsed;
+    gX_I1 outDone = elapsed >= outDur;
+    gX_I1 middleDone = elapsed >= inStart;
+    gX_I1 inDone = elapsed >= total;
+
+    gX_GUI_Transition_SetSub(&tra->out, elapsed, 0.0f, outDur, outDone);
+    gX_GUI_Transition_SetSub(&tra->middle, elapsed, outDur, midDur, middleDone);
+    gX_GUI_Transition_SetSub(&tra->in, elapsed, inStart, inDur, inDone);
+
+    //[ai: idea=GX-I344, reason="phase edges and visuals share the elapsed clock so callbacks land at the true midpoint; callbacks may cancel or replace the transition"]
+    if (outDone && !tra->callbackRan) {
+        tra->callbackRan = true;
+        if (tra->callback) {
+            gX_F32 snapElapsed = tra->elapsed;
+            gX_F32 snapOut = tra->out.Tseconds;
+            gX_F32 snapMid = tra->middle.Tseconds;
+            gX_F32 snapIn = tra->in.Tseconds;
+            gX_I1 snapColor = tra->targetColor;
+            gX_I1 snapPos = tra->targetPosition;
+            gX_I1 snapScale = tra->targetScale;
+            gX_GUI_TransitionCallback snapCb = tra->callback;
+            tra->callback(tra->userData);
+            if (tra->callbackRan != true || !tra->execute || !tra->setup
+                || tra->elapsed != snapElapsed
+                || tra->out.Tseconds != snapOut
+                || tra->middle.Tseconds != snapMid
+                || tra->in.Tseconds != snapIn
+                || tra->targetColor != snapColor
+                || tra->targetPosition != snapPos
+                || tra->targetScale != snapScale
+                || tra->callback != snapCb)
+                return;
         }
-        if (tra->middle.done && !prevMiddleDone) {
-            prevMiddleDone = true;
-            gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] middle complete — entering in (%.2fs)",
-                (gX_F64)tra->in.Tseconds);
-        }
-        if (tra->done && !prevInDone) {
-            prevInDone = true;
-            gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] transition complete");
-        }
-    } else {
-        prevOutDone = false;
-        prevMiddleDone = false;
-        prevInDone = false;
     }
-    
-    tra->executing = true;
-    tra->out.execute = true;
-    
-    if (tra->out.done) {
-        tra->out.execute = false;
-        
-        if (tra->doMiddle) {tra->middle.execute = true;}
-        else               {tra->middle.done = true;}
-        
-        //opencode: fire callback at start of middle phase (out→middle transition)
-        if (!tra->callbackRan) {
-            tra->callbackRan = true;
-            if (tra->callback) tra->callback(tra->userData);
-        }
-        
+    if (outDone && !prevOutDone) {
+        prevOutDone = true;
         if (tra->doRefreshStartMiddle) tra->refreshNow = true;
+        gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] out complete (%.2fs) — entering middle",
+            (gX_F64)tra->out.Tseconds);
     }
-    if (tra->middle.done) {
-        tra->middle.execute = false;
-        
-        if (tra->doIn) {tra->in.execute = true;}
-        else           {tra->in.done = true;}
-        
+    if (middleDone && !prevMiddleDone) {
+        prevMiddleDone = true;
         if (tra->doRefreshEndMiddle) tra->refreshNow = true;
+        gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] middle complete — entering in (%.2fs)",
+            (gX_F64)tra->in.Tseconds);
     }
-    if (tra->in.done) {
-        tra->in.execute = false;
-
-        tra->done = true;
-
-        //opencode: v0.4.0 — the completion log lived in the phase-feedback
-        //   block above, which checked tra->done BEFORE it was set here and
-        //   then died (execute=false) the next frame — it could never fire.
-        //   Log at the moment done becomes true instead.
-        if (!prevInDone) {
-            prevInDone = true;
-            gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] transition complete");
-        }
+    if (inDone && !prevInDone) {
+        prevInDone = true;
+        gX_TraceLog(gX_LOG_NOTICE, "[GUI_TRANSITION] transition complete");
     }
-
-    gX_GUI_Canvas_Transition_Sub_Do(&tra->out,      tra->doOut);
-    gX_GUI_Canvas_Transition_Sub_Do(&tra->middle,   tra->doMiddle);
-    gX_GUI_Canvas_Transition_Sub_Do(&tra->in,       tra->doIn);
-    tra->elapsed += (gX_F32)gX_FrameTime_Get();
 
     //opencode: per-canvas stagger — each canvas runs the same out/middle/in
     //   curve on its own delay-offset clock (EvalLocal is pure and unit
@@ -405,7 +419,7 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
     gX_I1 allVisualsDone = true;
     for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
         if (!canvases[i].doTransition) continue;
-        gX_F32 local = tra->elapsed - canvases[i].transitionDelay;
+        gX_F32 local = elapsed - canvases[i].transitionDelay;
         gX_F32v4 colorResult = gX_Color_ToV4Raw(gX_WHITE);
         gX_F32v2 posResult = {0, 0};
         gX_F32v2 scaleResult = {1, 1};
@@ -434,29 +448,22 @@ gX_I0 gX_GUI_Canvas_Transition_Update(gX_GUI_Canvas_Transition *tra) {
     //   transition open until the slowest canvas finishes so delayed layers
     //   never snap to WHITE mid-curve. Callback/refresh already fired on the
     //   shared clock; only the steady-state reset waits.
-    if (tra->done && !allVisualsDone) {
+    if (inDone && !allVisualsDone) {
+        tra->done = false;
+        tra->execute = true;
+        tra->executing = true;
+    } else if (inDone) {
+        tra->done = true;
+        tra->execute = false;
+        tra->setup = false;
+        tra->executing = false;
+        tra->overrideRefresh = false;
+        gX_GUI_Transition_RestoreCanvases(tra, true);
+    } else {
         tra->done = false;
         tra->execute = true;
         tra->executing = true;
     }
-    if (tra->done) {
-        tra->execute = false;
-        tra->setup = false;
-        //opencode: allow normal refreshes to proceed after transition completes
-        gui.transition.overrideRefresh = false;
-        //opencode: clear executing flag — was left TRUE after completion, which
-        //   force-cleared HOVERED/CLICKED_LEFT/PRESSED_LEFT/DRAGGED_LEFT on all
-        //   elements every frame (element.c) until the next scene switch/transition.
-        tra->executing = false;
-        //opencode: reset all canvases to full visibility
-        for (gX_U32 i = 0; i < gui.canvases.amount; i++) {
-            canvases[i].canvasHue = gX_WHITE;
-            canvases[i].canvasScale = (gX_F32v2){1,1};
-            canvases[i].canvasOffset = (gX_F32v2){0,0};
-            canvases[i].canvasAngle = 0.0f;
-        }
-    }
-    
 }
 
 //=============================================================================

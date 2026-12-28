@@ -972,23 +972,67 @@ gX_I0 gX_GUI_Builder_Widget_ScrollList_CancelCanvas(gX_GUI_Canvas *canvas) {
     gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas(canvas);
 }
 
-#ifndef GX_LEAN_RELEASE
-//[ai: idea=GX-I304, reason="headless scroll registry seed and inspection controls"]
-gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas, gX_I32 *scrollPtr,
-    gX_I32 totalItems, gX_I32 visibleItems, gX_Rectangle listRect,
-    gX_Rectangle thumbRect) {
-    if (!canvas || !scrollPtr || g_scrollListCount >= SCROLL_LIST_MAX) return;
-    gX_U32 li = g_scrollListCount++;
-    memset(&g_scrollLists[li], 0, sizeof(g_scrollLists[li]));
+//[ai: idea=GX-I344, reason="one production registration path shared by builder and headless seed; bounded slots and update-in-place"]
+static gX_I1 gX_GUI_ScrollRegistryStore(gX_GUI_Canvas *canvas,
+    gX_I32 *scrollPtr, gX_I32 *selectedPtr, gX_I32 totalItems,
+    gX_I32 visibleItems, gX_Rectangle listRect, gX_Rectangle thumbRect,
+    gX_I1 dragging)
+{
+    if (!canvas || !scrollPtr) return false;
+    gX_U32 li = 0;
+    gX_I1 found = false;
+    for (li = 0; li < g_scrollListCount; li++) {
+        if (g_scrollLists[li].canvas == canvas
+            && g_scrollLists[li].scrollPtr == scrollPtr) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        if (g_scrollListCount >= SCROLL_LIST_MAX) return false;
+        li = g_scrollListCount++;
+        memset(&g_scrollLists[li], 0, sizeof(g_scrollLists[li]));
+    }
     g_scrollLists[li].scrollPtr = scrollPtr;
+    g_scrollLists[li].selectedPtr = selectedPtr;
     g_scrollLists[li].totalItems = totalItems;
     g_scrollLists[li].visibleItems = visibleItems;
     g_scrollLists[li].listRect = listRect;
     g_scrollLists[li].thumbRect = thumbRect;
     g_scrollLists[li].canvas = canvas;
-    g_scrollLists[li].dragging = (s_scrollDragActive
+    g_scrollLists[li].dragging = dragging;
+    return true;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I304, reason="headless scroll registry seed and inspection controls"]
+gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas, gX_I32 *scrollPtr,
+    gX_I32 totalItems, gX_I32 visibleItems, gX_Rectangle listRect,
+    gX_Rectangle thumbRect) {
+    if (!canvas || !scrollPtr) return;
+    gX_I1 dragHere = (s_scrollDragActive
         && s_scrollDragCanvas == canvas
         && s_scrollDragPtr == scrollPtr) ? true : false;
+    (void)gX_GUI_ScrollRegistryStore(canvas, scrollPtr, NULL, totalItems,
+        visibleItems, listRect, thumbRect, dragHere);
+}
+
+gX_U32 gX_GUI_Test_ScrollListCapacity(gX_I0) {
+    return (gX_U32)SCROLL_LIST_MAX;
+}
+
+gX_U32 gX_GUI_Test_ScrollListRegistryCount(gX_I0) {
+    return g_scrollListCount;
+}
+
+gX_I32 gX_GUI_Test_ScrollListTotalItems(const gX_GUI_Canvas *canvas,
+    const gX_I32 *scrollPtr) {
+    for (gX_U32 i = 0; i < g_scrollListCount; i++) {
+        if (g_scrollLists[i].canvas == canvas
+            && g_scrollLists[i].scrollPtr == scrollPtr)
+            return g_scrollLists[i].totalItems;
+    }
+    return -1;
 }
 
 gX_U32 gX_GUI_Test_ScrollListCountForCanvas(const gX_GUI_Canvas *canvas) {
@@ -1186,42 +1230,31 @@ gX_I0 gX_GUI_Builder_Widget_ScrollableList(gX_GUI_Builder *b,
             gX_Rectangle listRect = {trackRect.x - listW * b->widthDiv,
                 trackRect.y, listW * b->widthDiv + trackRect.width,
                 trackRect.height};
-            gX_U32 li = 0;
-            gX_I1 found = false;
-            for (li = 0; li < g_scrollListCount; li++) {
-                if (g_scrollLists[li].canvas == b->canvas
-                    && g_scrollLists[li].scrollPtr == scrollOffset) {
-                    found = true;
-                    break;
-                }
-            }
             gX_I1 dragHere = (s_scrollDragActive
                 && s_scrollDragCanvas == b->canvas
                 && s_scrollDragPtr == scrollOffset) ? true : false;
-            if (!found && g_scrollListCount < SCROLL_LIST_MAX) {
-                li = g_scrollListCount++;
-                g_scrollLists[li].dragging = false;
-            }
-            if (found || li < SCROLL_LIST_MAX) {
-                g_scrollLists[li].scrollPtr = scrollOffset;
-                g_scrollLists[li].selectedPtr = selectedIndex;
-                g_scrollLists[li].totalItems = itemCount;
-                g_scrollLists[li].visibleItems = visibleItems;
-                g_scrollLists[li].listRect = listRect;
-                g_scrollLists[li].thumbRect = thumbRect;
-                g_scrollLists[li].canvas = b->canvas;
-                g_scrollLists[li].dragging = dragHere;
-            }
+            (void)gX_GUI_ScrollRegistryStore(b->canvas, scrollOffset,
+                selectedIndex, itemCount, visibleItems, listRect, thumbRect,
+                dragHere);
         }
     }
+}
+
+//[ai: idea=GX-I344, reason="scrollbar input requires a live, input-allowed canvas with DRAW and UPDATE enabled"]
+static gX_I1 gX_ScrollList_CanvasUsable(const gX_GUI_Canvas *canvas) {
+    gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
+    if (!canvas || !base || !gX_GUI_Widget_CanvasLive(canvas)) return false;
+    gX_I32 ci = (gX_I32)(canvas - base);
+    if (!gX_GUI_Canvas_InputAllowed(ci)) return false;
+    if (!gui.canvases.meta || !gui.canvases.meta[ci].DRAW
+        || !gui.canvases.meta[ci].UPDATE) return false;
+    return true;
 }
 
 //opencode: scroll-list hit test — mouse in buffer space inside the list rect.
 static gX_I1 gX_ScrollList_Hit(const gX_GUI_Canvas *canvas, gX_Rectangle rect) {
     gX_F32v2 buf = input.mouse.coord;
-    if (!canvas) return false;
-    if (!gX_GUI_Widget_CanvasLive(canvas)) return false;
-    if (!gX_GUI_Canvas_InputAllowed((gX_I32)(canvas - (gX_GUI_Canvas*)gui.canvases.data))) return false;
+    if (!gX_ScrollList_CanvasUsable(canvas)) return false;
     if (canvas->buffer.loadingState.loaded) {
         if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf)) return false;
     }
@@ -1234,21 +1267,32 @@ gX_I1 gX_GUI_ScrollList_UpdateWheel(gX_I0) {
     if (input.mouse.scroll == 0.0f) return false;
     steps = (gX_I32)input.mouse.scroll;
     if (steps == 0) steps = input.mouse.scroll > 0.0f ? 1 : -1;
-    for (gX_I32 li = (gX_I32)g_scrollListCount - 1; li >= 0; li--) {
-        gX_I32 want = 0;
+    gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
+    if (!base) return false;
+    gX_I32 best = -1;
+    gX_I32 bestCanvas = -1;
+    for (gX_U32 li = 0; li < g_scrollListCount; li++) {
         if (!g_scrollLists[li].scrollPtr) continue;
-        if (!gX_ScrollList_Hit(g_scrollLists[li].canvas, g_scrollLists[li].listRect)) continue;
-        want = gX_GUI_Scroll_WheelStep(*g_scrollLists[li].scrollPtr,
-            g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems, steps);
-        if (want == *g_scrollLists[li].scrollPtr) return true;
-        *g_scrollLists[li].scrollPtr = want;
-        gui.refresh = 1;
-        if (gX_GUI_Widget_CanvasLive(g_scrollLists[li].canvas)) {
-            g_scrollLists[li].canvas->refresh = 1;
+        if (!gX_ScrollList_Hit(g_scrollLists[li].canvas,
+                g_scrollLists[li].listRect)) continue;
+        gX_I32 canvasIndex = (gX_I32)(g_scrollLists[li].canvas - base);
+        if (canvasIndex > bestCanvas
+            || (canvasIndex == bestCanvas && (gX_I32)li > best)) {
+            best = (gX_I32)li;
+            bestCanvas = canvasIndex;
         }
-        return true;
     }
-    return false;
+    if (best < 0) return false;
+    gX_U32 li = (gX_U32)best;
+    gX_I32 want = gX_GUI_Scroll_WheelStep(*g_scrollLists[li].scrollPtr,
+        g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems, steps);
+    if (want == *g_scrollLists[li].scrollPtr) return true;
+    *g_scrollLists[li].scrollPtr = want;
+    gui.refresh = 1;
+    if (gX_GUI_Widget_CanvasLive(g_scrollLists[li].canvas)) {
+        g_scrollLists[li].canvas->refresh = 1;
+    }
+    return true;
 }
 
 //[ai: idea=GX-I335, reason="clear one scrollbar drag entry and its active capture identity"]
@@ -1270,65 +1314,111 @@ static gX_I0 gX_GUI_ScrollList_StopDrag(gX_U32 li) {
 gX_I1 gX_GUI_ScrollList_UpdateDrag(gX_I0) {
     gX_I1 any = false;
     gX_GUI_Canvas *base = (gX_GUI_Canvas*)gui.canvases.data;
+    if (!base) return false;
     if (s_scrollDragActive && !input.mouse.leftButton.DOWN) {
+        for (gX_U32 li = 0; li < g_scrollListCount; li++) {
+            if (g_scrollLists[li].dragging
+                && g_scrollLists[li].canvas == s_scrollDragCanvas
+                && g_scrollLists[li].scrollPtr == s_scrollDragPtr) {
+                any = true;
+                gX_GUI_ScrollList_StopDrag(li);
+                break;
+            }
+        }
+        for (gX_U32 li = 0; li < g_scrollListCount; li++)
+            g_scrollLists[li].dragging = false;
         s_scrollDragCanvas = NULL;
         s_scrollDragPtr = NULL;
         s_scrollDragActive = false;
     }
-    for (gX_U32 li = 0; li < g_scrollListCount; li++) {
-        gX_GUI_Canvas *canvas = g_scrollLists[li].canvas;
-        gX_F32v2 buf = input.mouse.coord;
-        gX_I32 want = 0;
-        gX_I32 maxScroll = 0;
-        if (!g_scrollLists[li].scrollPtr) continue;
-        if (!gX_GUI_Widget_CanvasLive(canvas) || !base) {
-            gX_GUI_ScrollList_StopDrag(li);
-            continue;
-        }
-        //[ai: idea=GX-I304, reason="modal/input ownership change cancels an underlying scroll drag"]
-        gX_I32 canvasIndex = (gX_I32)(canvas - base);
-        if (!gX_GUI_Canvas_InputAllowed(canvasIndex)) {
-            gX_GUI_ScrollList_StopDrag(li);
-            continue;
-        }
-        maxScroll = g_scrollLists[li].totalItems - g_scrollLists[li].visibleItems;
-        if (maxScroll <= 0) {
-            gX_GUI_ScrollList_StopDrag(li);
-            continue;
-        }
-        if (canvas->buffer.loadingState.loaded) {
-            if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf)) {
-                if (!input.mouse.leftButton.DOWN) gX_GUI_ScrollList_StopDrag(li);
-                continue;
+    if (!s_scrollDragActive && input.mouse.leftButton.PRESSED
+        && input.mouse.leftButton.DOWN) {
+        gX_I32 best = -1;
+        gX_I32 bestCanvas = -1;
+        for (gX_U32 li = 0; li < g_scrollListCount; li++) {
+            gX_GUI_Canvas *canvas = g_scrollLists[li].canvas;
+            gX_F32v2 buf = input.mouse.coord;
+            if (!g_scrollLists[li].scrollPtr) continue;
+            if (!gX_ScrollList_CanvasUsable(canvas)) continue;
+            gX_I32 canvasIndex = (gX_I32)(canvas - base);
+            if (g_scrollLists[li].totalItems
+                    - g_scrollLists[li].visibleItems <= 0) continue;
+            if (canvas->buffer.loadingState.loaded) {
+                if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf))
+                    continue;
+            }
+            if (!gX_Rectangle_Point_CheckCollision(g_scrollLists[li].thumbRect,
+                    buf)) continue;
+            if (canvasIndex > bestCanvas
+                || (canvasIndex == bestCanvas && (gX_I32)li > best)) {
+                best = (gX_I32)li;
+                bestCanvas = canvasIndex;
             }
         }
-        if (input.mouse.leftButton.PRESSED
-            && gX_Rectangle_Point_CheckCollision(g_scrollLists[li].thumbRect, buf)) {
-            g_scrollLists[li].dragging = true;
-            s_scrollDragCanvas = canvas;
+        if (best >= 0) {
+            gX_U32 li = (gX_U32)best;
+            for (gX_U32 k = 0; k < g_scrollListCount; k++)
+                g_scrollLists[k].dragging = (k == li);
+            s_scrollDragCanvas = g_scrollLists[li].canvas;
             s_scrollDragPtr = g_scrollLists[li].scrollPtr;
             s_scrollDragActive = true;
-        }
-        if (!input.mouse.leftButton.DOWN) {
-            if (g_scrollLists[li].dragging) any = true;
-            gX_GUI_ScrollList_StopDrag(li);
-            continue;
-        }
-        if (!g_scrollLists[li].dragging) continue;
-        want = gX_GUI_Scroll_DragStep(g_scrollLists[li].listRect.y,
-            g_scrollLists[li].listRect.height, g_scrollLists[li].thumbRect.height,
-            buf.y, g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems);
-        if (want == *g_scrollLists[li].scrollPtr) {
             any = true;
-            continue;
         }
-        *g_scrollLists[li].scrollPtr = gX_GUI_Scroll_Clamp(want,
-            g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems);
-        gui.refresh = 1;
-        if (gX_GUI_Widget_CanvasLive(canvas)) canvas->refresh = 1;
-        any = true;
     }
-    return any;
+    if (!s_scrollDragActive) {
+        for (gX_U32 li = 0; li < g_scrollListCount; li++)
+            g_scrollLists[li].dragging = false;
+        return any;
+    }
+    gX_I32 activeIndex = -1;
+    for (gX_U32 li = 0; li < g_scrollListCount; li++) {
+        if (g_scrollLists[li].canvas == s_scrollDragCanvas
+            && g_scrollLists[li].scrollPtr == s_scrollDragPtr) {
+            activeIndex = (gX_I32)li;
+            break;
+        }
+    }
+    if (activeIndex < 0) {
+        for (gX_U32 li = 0; li < g_scrollListCount; li++)
+            g_scrollLists[li].dragging = false;
+        s_scrollDragCanvas = NULL;
+        s_scrollDragPtr = NULL;
+        s_scrollDragActive = false;
+        return any;
+    }
+    gX_U32 li = (gX_U32)activeIndex;
+    gX_GUI_Canvas *canvas = g_scrollLists[li].canvas;
+    gX_F32v2 buf = input.mouse.coord;
+    gX_I32 maxScroll = g_scrollLists[li].totalItems
+        - g_scrollLists[li].visibleItems;
+    if (!gX_ScrollList_CanvasUsable(canvas) || !g_scrollLists[li].scrollPtr) {
+        gX_GUI_ScrollList_StopDrag(li);
+        return any;
+    }
+    if (maxScroll <= 0) {
+        gX_GUI_ScrollList_StopDrag(li);
+        return any;
+    }
+    if (canvas->buffer.loadingState.loaded) {
+        if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf)) {
+            if (!input.mouse.leftButton.DOWN) gX_GUI_ScrollList_StopDrag(li);
+            return any;
+        }
+    }
+    if (!input.mouse.leftButton.DOWN) {
+        gX_GUI_ScrollList_StopDrag(li);
+        return any;
+    }
+    g_scrollLists[li].dragging = true;
+    gX_I32 want = gX_GUI_Scroll_DragStep(g_scrollLists[li].listRect.y,
+        g_scrollLists[li].listRect.height, g_scrollLists[li].thumbRect.height,
+        buf.y, g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems);
+    if (want == *g_scrollLists[li].scrollPtr) return true;
+    *g_scrollLists[li].scrollPtr = gX_GUI_Scroll_Clamp(want,
+        g_scrollLists[li].totalItems, g_scrollLists[li].visibleItems);
+    gui.refresh = 1;
+    if (gX_GUI_Widget_CanvasLive(canvas)) canvas->refresh = 1;
+    return true;
 }
 
 //opencode: owner-scoped context of the scroll item owning this element, if any.

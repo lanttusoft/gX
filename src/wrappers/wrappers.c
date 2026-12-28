@@ -200,6 +200,13 @@ gX_I0 gX_FrameTime_ClearSimulationOverride(gX_I0) {
     gx_frameTimeSimulationActive = 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I344] headless precondition witness for scoped simulation-clock fixtures.
+gX_I1 gX_FrameTime_TestSimulationActive(gX_I0) {
+    return gx_frameTimeSimulationActive;
+}
+#endif
+
 //opencode: deterministic capture hook — GX_FIXED_DT overrides the backend
 //   frame clock without changing normal runtime timing.
 gX_F64 gX_FrameTime_Get(gX_I0) {

@@ -135,10 +135,12 @@ hidden → block → declaration removed, force the mtime reload path and assert
 visibility, picking, layer, width, layout/text fields and inline-style removal
 return to authored values (LL-12, GX-I343).
 <!-- [ai: idea=GX-I343, reason="document LL-12 CSS reload base-restore tests"] -->
-Headless `GUI AUDIT COVERAGE tests` pin transition interruption and
-reduced-motion completion, scroll geometry registry saturation/reclamation,
-and model/shape draw-order stability with reverse picking and hidden/disabled
-fallback (GX-I344).
+Headless `GUI AUDIT COVERAGE tests` pin transition interruption/replacement
+and midpoint timing (mid-out/mid-middle clear, cross-style reset, callback vs
+visual clock, reduced-motion and opted-out canvas preservation), scroll
+registry saturation/shared-registration/reclamation and stacking/registration
+scroll thumb/wheel capture with hidden-upper fallback, and model/shape
+element-type draw-order metadata with reverse picking/fallback (GX-I344).
 <!-- [ai: idea=GX-I344, reason="document low-level audit coverage-gap tests"] -->
 
 ## Snapshot and theme round-trips

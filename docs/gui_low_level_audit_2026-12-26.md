@@ -290,9 +290,17 @@ need runtime verification.
 
 <!-- [ai: idea=GX-I344, reason="record first low-level audit coverage-gap slice"] -->
 **GX-I344 coverage follow-up (branch `test/gui-audit-coverage`):** headless
-`GUI AUDIT COVERAGE tests` now pin transition interruption (replace/clear
-mid-out and mid-middle, callback once, reduced-motion snap, transform reset),
-scroll geometry registry saturation/reclamation, and model/shape draw order,
-slot identity and reverse picking with hidden/disabled fallback. Docked direct
-SDF coordinates, real text dispatch, live framebuffer/state witnesses and
-editor capture across scene reloads remain runtime coverage gaps.
+`GUI AUDIT COVERAGE tests` now pin transition interruption and replacement
+(mid-out and mid-middle clear restores transition-owned tint/transform,
+cross-style replacement resets offset/angle, callback fires with the visual
+midpoint, normal/reduced-motion completion resets participating canvases while
+opted-out canvases keep sentinel state), scroll geometry registry saturation
+through the shared registration path (16 slots, 17th rejected, existing-key
+updates, two-canvas reclamation, overlapping thumb/wheel selection orders by
+canvas stacking then registration with hidden-upper fallback and active-capture
+cancellation),
+and model/shape element-type draw order, slot identity and reverse picking with
+hidden/disabled fallback (ordering/picking metadata path, not rendered module
+output). Docked direct SDF coordinates, real text dispatch, live
+framebuffer/state witnesses and editor capture across scene reloads remain
+runtime coverage gaps.
