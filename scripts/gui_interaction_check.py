@@ -523,6 +523,209 @@ def row_direct_glass_scope(rows):
         f"off={off_begins}/{off_ends}")
 
 
+#ai: idea=GX-I351 — model-glass pass zero must restore canvas clipping before pass one and later elements.
+def row_glass_clip_restore(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_DRAW_TARGET_TRACE": "1",
+        "GX_SHOT_READY_FRAMES": "120",
+    }
+    frames = 90
+    shot_frame = 70
+    canvas = 2
+    notes = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx351_glass_clip_") as tmp:
+            root = Path(tmp)
+            code, log = trace_run(
+                "--title", {**base, "GX_GUI_TEST_DIRECT_CANVAS": str(canvas)},
+                40)
+            if code != 0:
+                return False, f"glass clip discovery exited {code}"
+            swatch = find_named(parse_elements(log), "plain", canvas=canvas)
+            if not swatch:
+                return False, "glass clip swatch target missing"
+            x, y, width, height = swatch["rect"]
+            if width < 40.0 or height < 24.0:
+                return False, f"glass clip swatch too small: {width}x{height}"
+            clip_x = int(round(x))
+            clip_y = int(round(y))
+            clip_w = max(8, int(round(width * 0.5)))
+            clip_h = max(8, int(round(height)))
+            clip = f"{canvas},{clip_x},{clip_y},{clip_w},{clip_h}"
+            inside = (clip_x + clip_w // 2, clip_y + clip_h // 2)
+            outside = (
+                clip_x + clip_w
+                + max(8, (int(round(width)) - clip_w) // 2),
+                clip_y + clip_h // 2)
+            if (inside[0] - 4 < clip_x
+                    or outside[0] - 4 < clip_x + clip_w
+                    or outside[0] + 4 >= int(round(x + width))
+                    or inside[1] - 4 < clip_y
+                    or inside[1] + 4 >= int(round(y + height))):
+                return False, "glass clip sample patches cross swatch/clip edges"
+            variants = (
+                ("direct-full-off",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": str(canvas),
+                  "GX_GUI_TEST_MODEL_GLASS": "0"}),
+                ("direct-full-on",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": str(canvas),
+                  "GX_GUI_TEST_MODEL_GLASS": "1"}),
+                ("direct-clip-off",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": str(canvas),
+                  "GX_GUI_TEST_MODEL_GLASS": "0",
+                  "GX_GUI_TEST_CLIP": clip}),
+                ("direct-clip-on",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": str(canvas),
+                  "GX_GUI_TEST_MODEL_GLASS": "1",
+                  "GX_GUI_TEST_CLIP": clip}),
+                ("buffered-clip-off",
+                 {"GX_GUI_TEST_MODEL_GLASS": "0",
+                  "GX_GUI_TEST_CLIP": clip}),
+                ("buffered-clip-on",
+                 {"GX_GUI_TEST_MODEL_GLASS": "1",
+                  "GX_GUI_TEST_CLIP": clip}),
+            )
+            captures = {}
+            for tag, extra in variants:
+                captures[tag] = trace_run_shot(
+                    "--title", {**base, **extra}, frames, shot_frame,
+                    root / tag)
+            first_shape = captures["direct-full-off"][0].shape
+            for tag, (image, log) in captures.items():
+                if image.shape != first_shape:
+                    return False, f"{tag}: screenshot extent mismatch"
+                if "AI_SCREENSHOT: capturing at frame 70 (" not in log:
+                    return False, f"{tag}: capture frame not pinned to 70"
+                direct = tag.startswith("direct-")
+                if ("GUI audit: direct canvas 2 unbuffered" in log) != direct:
+                    return False, f"{tag}: direct-canvas trace mismatch"
+
+            def patch(image, point):
+                px, py = point
+                result = image[py - 4:py + 5, px - 4:px + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"glass clip patch shape {result.shape}")
+                return result
+
+            def blue(image, point):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                return (bool(mean[0] < 60.0 and 100.0 < mean[1] < 200.0
+                             and mean[2] > 170.0), mean)
+
+            for tag in ("direct-full-off", "direct-full-on"):
+                image = captures[tag][0]
+                for label, point in (("inside", inside),
+                                     ("outside", outside)):
+                    ok_blue, mean = blue(image, point)
+                    if not ok_blue:
+                        return False, (f"{tag}: {label} swatch not blue "
+                                       f"({mean[0]:.0f},{mean[1]:.0f},{mean[2]:.0f})")
+            outside_deltas = []
+            for mode in ("direct", "buffered"):
+                off_img = captures[f"{mode}-clip-off"][0]
+                on_img = captures[f"{mode}-clip-on"][0]
+                for state, image in (("off", off_img), ("on", on_img)):
+                    tag = f"{mode}-clip-{state}"
+                    ok_in, mean_in = blue(image, inside)
+                    ok_out, mean_out = blue(image, outside)
+                    if not ok_in:
+                        return False, (f"{tag}: clipped-in swatch lost "
+                                       f"({mean_in[0]:.0f},{mean_in[1]:.0f},{mean_in[2]:.0f})")
+                    if ok_out:
+                        return False, (f"{tag}: scissor escaped clip after model "
+                                       f"glass ({mean_out[0]:.0f},{mean_out[1]:.0f},{mean_out[2]:.0f})")
+                    if state == "on":
+                        notes.append(
+                            f"{tag} out={mean_out[0]:.0f}/{mean_out[1]:.0f}/{mean_out[2]:.0f}")
+                outside_delta = float(np.abs(
+                    patch(off_img, outside) - patch(on_img, outside)).mean())
+                if outside_delta > 2.0:
+                    return False, (f"{mode}: clipped glass changed outside swatch "
+                                   f"(delta {outside_delta:.3f})")
+                outside_deltas.append(f"{mode}={outside_delta:.3f}")
+
+            def target_lines(log, frame=None):
+                lines = [line for line in log.splitlines()
+                         if "DRAW_TARGET:" in line]
+                if frame is not None:
+                    marker = f"frame={frame} "
+                    lines = [line for line in lines if marker in line]
+                return lines
+
+            def target_counts(lines):
+                begins = sum("DRAW_TARGET: begin" in line for line in lines)
+                ends = sum("DRAW_TARGET: end" in line for line in lines)
+                return begins, ends
+
+            for tag in ("direct-clip-off", "direct-clip-on",
+                        "buffered-clip-off", "buffered-clip-on"):
+                log = captures[tag][1]
+                counts = target_counts(target_lines(log))
+                if counts[0] != counts[1]:
+                    return False, f"{tag}: target scope imbalance {counts}"
+                frame_counts = target_counts(target_lines(log, shot_frame))
+                if frame_counts[0] != frame_counts[1]:
+                    return False, (f"{tag}: frame {shot_frame} target scope "
+                                   f"imbalance {frame_counts}")
+
+            direct_off70 = target_counts(target_lines(
+                captures["direct-clip-off"][1], shot_frame))
+            direct_on70 = target_counts(target_lines(
+                captures["direct-clip-on"][1], shot_frame))
+            direct_ends70 = [
+                line for tag in ("direct-clip-off", "direct-clip-on")
+                for line in target_lines(captures[tag][1], shot_frame)
+                if "DRAW_TARGET: end" in line]
+            if not (direct_on70[0] == direct_off70[0] + 1
+                    and all("stack=0" in line for line in direct_ends70)):
+                return False, (f"direct frame {shot_frame} glass target scope "
+                               f"wrong off={direct_off70} on={direct_on70}")
+
+            def nested_scope_counts(log):
+                begins = 0
+                restored = 0
+                open_scopes = 0
+                ordered_ok = True
+                for line in target_lines(log, shot_frame):
+                    if ("DRAW_TARGET: begin" in line
+                            and "stack=2" in line):
+                        begins += 1
+                        open_scopes += 1
+                    elif ("DRAW_TARGET: end" in line
+                          and "stack=1" in line):
+                        if (open_scopes <= 0
+                                or "bindMatch=1 vpMatch=1 matrixMatch=1"
+                                not in line):
+                            ordered_ok = False
+                            break
+                        open_scopes -= 1
+                        restored += 1
+                return begins, restored, open_scopes, ordered_ok
+
+            buffered_off = captures["buffered-clip-off"][1]
+            buffered_on = captures["buffered-clip-on"][1]
+            for tag in ("buffered-clip-off", "buffered-clip-on"):
+                log = captures[tag][1]
+                if ("bindMatch=0" in log or "vpMatch=0" in log
+                        or "matrixMatch=0" in log):
+                    return False, f"{tag}: nested target restoration mismatch"
+            off_nested = nested_scope_counts(buffered_off)
+            on_nested = nested_scope_counts(buffered_on)
+            if not (on_nested[0] == off_nested[0] + 1
+                    and off_nested[0] == off_nested[1]
+                    and on_nested[0] == on_nested[1]
+                    and off_nested[2] == 0 and on_nested[2] == 0
+                    and off_nested[3] and on_nested[3]):
+                return False, (f"buffered frame {shot_frame} nested glass target "
+                               f"restore wrong off={off_nested} on={on_nested}")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("model glass restores canvas scissor in direct and buffered "
+                  "clipped runs; outside delta " + ", ".join(outside_deltas)
+                  + "; " + ", ".join(notes))
+
+
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
 def row_native_text_dispatch(rows):
     code, log = trace_run("--title",
@@ -1976,6 +2179,7 @@ ROWS = [
     ("escape-resume", row_escape_resume),
     ("renderer-direct-dialog", row_renderer_direct_dialog),
     ("direct-glass-scope", row_direct_glass_scope),
+    ("glass-clip-restore", row_glass_clip_restore),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

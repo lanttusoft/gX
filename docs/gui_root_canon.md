@@ -458,6 +458,17 @@ live `gui_interaction_check` rows) for every invariant they claim.
     and stale-vs-clean RGB delta below `0.75`; removing the solo generation
     guard makes it fail at the hidden-control delta.
 <!-- [ai: idea=GX-I350, reason="record runtime scene-response replacement witness in canon gaps"] -->
+12. **Model-glass canvas clip restoration:** GX-I351 saves the incoming
+    `SCISSOR_TEST` enable and `SCISSOR_BOX` around model-glass pass zero's
+    `gui.ping` target, restoring them after `EndTexture` before pass one so
+    direct and buffered canvases keep painting inside `clipRect`. The live
+    `gui-interaction-check` `glass-clip-restore` row cuts a GuiTester CSS
+    swatch in half and verifies inside blue paint, non-blue outside paint
+    matching the glass-off control within delta `2.0`, one balanced frame-70
+    direct target scope returning `stack=0`, and one ordered frame-70 buffered
+    nested restoration; the pre-fix reproduction and scissor-restore mutation
+    leak the blue swatch outside the clip.
+<!-- [ai: idea=GX-I351, reason="record model-glass scissor restoration in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

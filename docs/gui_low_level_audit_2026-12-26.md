@@ -488,3 +488,25 @@ subprocess, and clean scene environments now strip ambient `GX_TOOLS_*` and
 `GX_EDITOR_*` hooks. A temporary mutation removing the solo owner-generation
 check fails both `scene-response` (`pixel_delta=17.723`, matching its hidden
 control) and `reload-solo`.
+
+<!-- [ai: idea=GX-I351, reason="record model-glass canvas clip restoration and clipped direct/buffered pixel witness"] -->
+**GX-I351 model-glass canvas clip restoration (branch
+`fix/gui-glass-clip-restore`):** `gX_Drawing_ClearBG` scopes and clears the
+target but unconditionally disables the scissor test. Model-glass pass zero
+redirects into `gui.ping` and calls it, so pass one and later elements painted
+outside `canvas->clipRect` although picking still rejected the clipped half.
+`src/gui/element/model.c` now saves the incoming `SCISSOR_TEST` enable and
+`SCISSOR_BOX` before the glass target begin and restores them immediately after
+`EndTexture`, before pass one, for both direct and buffered canvases. The live
+`gui-interaction-check` `glass-clip-restore` row cuts GuiTester's `plain` CSS
+swatch in half with `GX_GUI_TEST_CLIP`, pins capture at frame 70 with
+`GX_SHOT_READY_FRAMES=120`, validates `(9,9,3)` sample patches, and compares
+unclipped/clipped direct glass-off/on and clipped buffered glass-off/on
+captures: the inside blue swatch paint remains visible, the outside half stays
+non-blue and matches the glass-off control within mean RGB delta `2.0`, direct
+frame-70 glass adds exactly one balanced target scope whose ends return
+`stack=0`, and buffered frame-70 glass adds one ordered nested depth-2 scope
+restoring with `bindMatch=1 vpMatch=1 matrixMatch=1`. Pre-fix reproduction and
+a mutation removing the scissor-enable restore both fail `direct-clip-on` with
+leaked outside RGB `(0,150,220)`; after the fix both direct and buffered
+clipped runs keep outside `(92,17,112)` with outside delta `0.000` and pass.

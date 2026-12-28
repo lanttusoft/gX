@@ -68,8 +68,10 @@ inline gX_I0 gX_GUI_Element_Model_Init(gX_GUI_Element_Model *model) {
 }
 
 //[ai: idea=GX-I334, reason="avoid O3 two-pass loop unrolling and keep the GUI model draw within the lean payload"]
+//[ai: idea=GX-I351, reason="restore the enclosing canvas scissor across the model-glass intermediate target"]
 GX_OPTIMIZE_OS
-static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
+static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Element *element, gX_GUI_Canvas *canvas)
+{
     //opencode: resolve the live RM slot; a resource-heap growth may have
     //   moved it since the element was built.
     gX_Model *liveModel = gX_GUI_Element_Model_Resolve(model);
@@ -134,6 +136,8 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
     gX_U32 passes = model->extraparams.doGlass ? 2 : 1;
     gX_I1 glassTarget = (model->extraparams.doGlass
         && gui.ping.loadingState.loaded) ? 1 : 0;
+    gX_I1 scissorWas = 0;
+    gX_I32 scissorBox[4] = {0, 0, 0, 0};
 
     for (gX_U32 i = 0; i < passes; i++) {
         gX_I32 backside = (i == 0 && model->extraparams.doGlass) ? 1 : 0;
@@ -143,7 +147,10 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
 
         // Pass 0 (back faces): redirect to gui.ping for double-pass glass
         //[ai: idea=GX-I334, reason="balance every glass target begin through the shared target stack"]
-        if (i == 0 && glassTarget) {
+        if (i == 0 && glassTarget)
+        {
+            scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+            gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, scissorBox);
             gX_Drawing_BeginTexture(gui.ping.rt);
             gX_Drawing_ClearBG((gX_Color){0,0,0,0});
         }
@@ -203,8 +210,19 @@ static gX_I0 gX_GUI_Element_Model_Draw(gX_GUI_Element_Model *model, gX_GUI_Eleme
         gX_Drawing_End3D();
 
         // End pass 0 (gui.ping); the target stack restores the enclosing buffer or screen.
-        if (i == 0 && glassTarget) {
+        if (i == 0 && glassTarget)
+        {
             gX_Drawing_EndTexture();
+            gX_RHI_Scissor(scissorBox[0], scissorBox[1],
+                scissorBox[2], scissorBox[3]);
+            if (scissorWas)
+            {
+                gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+            }
+            else
+            {
+                gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+            }
         }
     }
 

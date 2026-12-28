@@ -326,6 +326,16 @@ mask → generation-mismatched stash drop → view reset → replacement traces,
 stale-vs-clean pixel delta below `0.75`. `run_markup` now passes the isolated
 settings path into the child environment, and clean scene environments strip
 ambient `GX_TOOLS_*`/`GX_EDITOR_*` hooks.
+<!-- [ai: idea=GX-I351, reason="document clipped model-glass scissor restoration witness"] -->
+The `glass-clip-restore` row cuts GuiTester's `plain` CSS swatch through its
+middle with `GX_GUI_TEST_CLIP` and compares direct and buffered captures with
+model glass off/on at pinned frame 70 (`GX_SHOT_READY_FRAMES=120`): the
+unclipped swatch is blue on both halves, clipped runs keep only the inside
+blue half while the outside half stays non-blue and matches the glass-off
+control within mean RGB delta `2.0`, frame-70 direct glass adds one balanced
+target scope returning `stack=0`, and frame-70 buffered glass adds one ordered
+nested target restore with matching bind/viewport/matrix fields. This pins the
+model-glass pass-zero scissor save/restore in `src/gui/element/model.c`.
 
 ## Generic image review tools
 
