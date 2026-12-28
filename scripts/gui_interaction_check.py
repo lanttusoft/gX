@@ -898,6 +898,201 @@ def row_shader_loop_scope(rows):
                   f"delta={frame_delta:.3f}")
 
 
+#ai: idea=GX-I353 — shader final quads must honor canvas clipRect in direct, buffered and multipass draws.
+def row_shader_clip(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_DRAW_TARGET_TRACE": "1",
+        "GX_SHOT_READY_FRAMES": "60",
+    }
+    frames, shot_frame = 40, 30
+    captures = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx353_shader_clip_") as tmp:
+            root = Path(tmp)
+            captures["direct-full"] = trace_run_shot(
+                "--title",
+                {**base, "GX_GUI_TEST_DIRECT_CANVAS": "2"},
+                frames, shot_frame, root / "direct-full")
+            captures["buffered-full"] = trace_run_shot(
+                "--title", base, frames, shot_frame, root / "buffered-full")
+            full_img, full_log = captures["direct-full"]
+            width, height = int(full_img.shape[1]), int(full_img.shape[0])
+            grid_x = width / 8.0
+            grid_y = height / 8.0
+            shader_x = int(round(0.5 * grid_x))
+            shader_y = int(round(6.6 * grid_y))
+            shader_w = int(round(3.0 * grid_x))
+            shader_h = int(round(0.3 * grid_y))
+            clip_w = max(8, shader_w // 2)
+            clip = f"2,{shader_x},{shader_y},{clip_w},{shader_h}"
+            inside = (shader_x + clip_w // 2, shader_y + shader_h // 2)
+            outside = (
+                shader_x + clip_w
+                + max(8, (shader_w - clip_w) // 2),
+                shader_y + shader_h // 2)
+            plain = find_named(parse_elements(full_log), "plain", canvas=2)
+            if not plain:
+                return False, "shader clip CSS control target missing"
+            px, py, pw, ph = plain["rect"]
+            control_clip = (
+                f"2,{int(round(px))},{int(round(py))},"
+                f"{max(8, int(round(pw * 0.5)))},"
+                f"{max(8, int(round(ph)))}")
+            variants = (
+                ("buffered-control",
+                 {"GX_GUI_TEST_CLIP": control_clip}),
+                ("buffered-clip",
+                 {"GX_GUI_TEST_CLIP": clip}),
+                ("buffered-clip-loops2",
+                 {"GX_GUI_TEST_CLIP": clip,
+                  "GX_GUI_TEST_SHADER_LOOPS": "2"}),
+                ("direct-control",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": "2",
+                  "GX_GUI_TEST_CLIP": control_clip}),
+                ("direct-clip",
+                 {"GX_GUI_TEST_DIRECT_CANVAS": "2",
+                  "GX_GUI_TEST_CLIP": clip}),
+            )
+            for tag, extra in variants:
+                captures[tag] = trace_run_shot(
+                    "--title", {**base, **extra}, frames, shot_frame,
+                    root / tag)
+            shape = full_img.shape
+            for tag, (image, log) in captures.items():
+                if image.shape != shape:
+                    return False, f"{tag}: screenshot extent mismatch"
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in log:
+                    return False, f"{tag}: capture frame not pinned to 30"
+                direct = tag.startswith("direct-")
+                if ("GUI audit: direct canvas 2 unbuffered" in log) != direct:
+                    return False, f"{tag}: direct-canvas trace mismatch"
+                if "DRAW: target scope stack full" in log:
+                    return False, f"{tag}: target scope stack overflowed"
+                lines = [line for line in log.splitlines()
+                         if "DRAW_TARGET:" in line]
+                if (sum("DRAW_TARGET: begin" in line for line in lines)
+                        != sum("DRAW_TARGET: end" in line for line in lines)):
+                    return False, f"{tag}: target scopes unbalanced"
+
+            def patch(image, point):
+                sample_x, sample_y = point
+                if not (sample_x - 4 >= 0 and sample_x + 4 < image.shape[1]
+                        and sample_y - 4 >= 0 and sample_y + 4 < image.shape[0]):
+                    raise ValueError(f"shader clip sample out of bounds {point}")
+                result = image[sample_y - 4:sample_y + 5,
+                               sample_x - 4:sample_x + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"shader clip patch shape {result.shape}")
+                return result
+
+            def green(image, point):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                ok = bool(mean[0] < 60.0 and mean[1] > 200.0
+                          and mean[2] < 60.0)
+                return ok, mean
+
+            for tag in ("direct-full", "buffered-full"):
+                image = captures[tag][0]
+                for label, point in (("inside", inside),
+                                     ("outside", outside)):
+                    ok, mean = green(image, point)
+                    if not ok:
+                        return False, (f"{tag}: {label} shader not green "
+                                       f"({mean[0]:.0f},{mean[1]:.0f},{mean[2]:.0f})")
+            for tag in ("buffered-control", "direct-control"):
+                ok, mean = green(captures[tag][0], outside)
+                if ok:
+                    return False, (f"{tag}: clipped control still painted green "
+                                   f"outside shader clip")
+            for tag, control in (
+                    ("buffered-clip", "buffered-control"),
+                    ("buffered-clip-loops2", "buffered-control"),
+                    ("direct-clip", "direct-control")):
+                image = captures[tag][0]
+                ok_in, mean_in = green(image, inside)
+                ok_out, mean_out = green(image, outside)
+                if not ok_in:
+                    return False, (f"{tag}: clipped-in shader lost green "
+                                   f"({mean_in[0]:.0f},{mean_in[1]:.0f},{mean_in[2]:.0f})")
+                if ok_out:
+                    return False, (f"{tag}: shader escaped canvas clip "
+                                   f"({mean_out[0]:.0f},{mean_out[1]:.0f},{mean_out[2]:.0f})")
+                delta = float(np.abs(
+                    patch(image, outside)
+                    - patch(captures[control][0], outside)).mean())
+                if delta > 2.0:
+                    return False, (f"{tag}: clipped background differs from "
+                                   f"control (delta {delta:.3f})")
+
+            def target_lines(log, frame=None):
+                lines = [line for line in log.splitlines()
+                         if "DRAW_TARGET:" in line]
+                if frame is not None:
+                    marker = f"frame={frame} "
+                    lines = [line for line in lines if marker in line]
+                return lines
+
+            def frame_shape(log):
+                lines = target_lines(log, shot_frame)
+                begins = sum("DRAW_TARGET: begin" in line for line in lines)
+                ends = sum("DRAW_TARGET: end" in line for line in lines)
+                if begins != ends or not lines:
+                    return None, (f"frame {shot_frame} target balance wrong "
+                                  f"begin={begins} end={ends}")
+                depth = 0
+                max_depth = 0
+                nested = 0
+                for line in lines:
+                    match = re.search(r"stack=(\d+)", line)
+                    if not match:
+                        return None, f"frame {shot_frame} target stack missing"
+                    declared = int(match.group(1))
+                    if "DRAW_TARGET: begin" in line:
+                        if declared != depth + 1:
+                            return None, (f"frame {shot_frame} bad begin depth "
+                                          f"{declared} from {depth}")
+                        depth = declared
+                        max_depth = max(max_depth, depth)
+                        if depth == 2:
+                            nested += 1
+                    elif "DRAW_TARGET: end" in line:
+                        if depth <= 0 or declared != depth - 1:
+                            return None, (f"frame {shot_frame} bad end depth "
+                                          f"{declared} from {depth}")
+                        if (depth == 2 and
+                                "bindMatch=1 vpMatch=1 matrixMatch=1"
+                                not in line):
+                            return None, (f"frame {shot_frame} nested restore "
+                                          f"fields wrong")
+                        depth = declared
+                    else:
+                        return None, f"frame {shot_frame} unknown target line"
+                if depth != 0:
+                    return None, f"frame {shot_frame} ended at depth {depth}"
+                return (begins, nested, max_depth), None
+
+            single_shape, error = frame_shape(captures["buffered-clip"][1])
+            if error:
+                return False, f"buffered-clip: {error}"
+            loop_shape, error = frame_shape(
+                captures["buffered-clip-loops2"][1])
+            if error:
+                return False, f"buffered-clip-loops2: {error}"
+            if single_shape[1:] != (0, 1):
+                return False, (f"buffered-clip unexpected frame target shape "
+                               f"{single_shape}")
+            if not (loop_shape[1] == 1 and loop_shape[2] == 2
+                    and loop_shape[0] == single_shape[0] + 1):
+                return False, (f"buffered-clip-loops2 missing multipass target "
+                               f"single={single_shape} loops={loop_shape}")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("shader final quad honors clipRect in direct, buffered and "
+                  "multipass runs; outside matches clipped control; "
+                  "two-loop scope balanced")
+
+
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
 def row_native_text_dispatch(rows):
     code, log = trace_run("--title",
@@ -2353,6 +2548,7 @@ ROWS = [
     ("direct-glass-scope", row_direct_glass_scope),
     ("glass-clip-restore", row_glass_clip_restore),
     ("shader-loop-scope", row_shader_loop_scope),
+    ("shader-clip", row_shader_clip),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

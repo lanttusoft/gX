@@ -532,3 +532,24 @@ one ordered extra nested scope (`stack=2` begin to `stack=1` restore with
 `bindMatch=1 vpMatch=1 matrixMatch=1`) while top-level ends return `stack=0`.
 Pre-fix reproduction and a mutation restoring the redundant reopen fail `loops
 2: target scopes unbalanced begin=299 end=269`; the fixed row passes.
+
+<!-- [ai: idea=GX-I353, reason="record shader clipRect final-pass fix and clipped direct/buffered witness"] -->
+**GX-I353 shader clipRect final pass (branch `fix/gui-shader-clip`):**
+`gX_GUI_Element_Shader_Draw_Shader` unconditionally disabled `SCISSOR_TEST`
+around the quad to protect against stale renderer state, so shader output
+ignored `canvas->clipRect` in direct and buffered canvases while later flat
+elements stayed clipped. `src/gui/element/shader.c` now preserves an active
+scissor on the final pass when the canvas clip is active, while retaining the
+disable/restore guard for intermediate ping/pong targets and unclipped or
+stale states. The live `gui-interaction-check` `shader-clip` row clips
+GuiTester's green shader row to its left half at pinned frame 30 with
+`GX_SHOT_READY_FRAMES=60` and compares direct/buffered full, clipped,
+clip-elsewhere control, and two-loop clipped captures using bounds- and
+shape-checked `(9,9,3)` patches: the full row is green inside/outside, controls
+show non-green background, and clipped runs keep inside green while outside
+stays non-green and matches the control within delta `2.0`. Target tracing
+also requires balanced whole-run scopes, ordered frame-30 depths, and one
+additional balanced nested restore scope in the two-loop clipped run relative
+to the one-loop clipped run. Pre-fix reproduction fails `buffered-control:
+clipped control still painted green outside shader clip`; the fixed row
+passes.

@@ -480,6 +480,15 @@ live `gui_interaction_check` rows) for every invariant they claim.
     overflow, and one ordered extra frame-30 nested restore scope returning
     cleanly; an invalid `3` control matches one-loop.
 <!-- [ai: idea=GX-I352, reason="record multipass shader loop target-scope remediation in canon gaps"] -->
+14. **Shader clipRect final pass:** GX-I353 preserves an active canvas scissor
+    on the final shader quad while retaining the stale-state disable/restore
+    guard for intermediate ping/pong passes and unclipped frames. The live
+    `gui-interaction-check` `shader-clip` row clips the green shader row in
+    direct, buffered and two-loop runs against clip-elsewhere controls,
+    requiring green inside, non-green control background, matching clipped
+    outside patches within delta `2.0`, balanced target scopes and one extra
+    balanced nested restore scope for the two-loop clipped run.
+<!-- [ai: idea=GX-I353, reason="record shader clipRect final-pass remediation in canon gaps"] -->
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

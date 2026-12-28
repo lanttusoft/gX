@@ -347,6 +347,16 @@ shader centre and following blue/green CSS swatches, whole-frame mean delta
 frame-30 buffered targets show exactly one ordered extra nested scope with
 bind/viewport/matrix restore while top-level ends return `stack=0`; the
 invalid control matches the one-loop frame.
+<!-- [ai: idea=GX-I353, reason="document shader clipRect final-pass witness"] -->
+The `shader-clip` row clips GuiTester's green shader row to its left half with
+`GX_GUI_TEST_CLIP` at pinned frame 30 (`GX_SHOT_READY_FRAMES=60`) and compares
+direct/buffered full, clipped, clip-elsewhere control, and two-loop clipped
+captures with bounds/shape-checked `(9,9,3)` patches: the full row is green,
+the control background is non-green, and clipped runs keep green inside while
+outside stays non-green and matches the control within delta `2.0`. Target
+tracing also requires balanced whole-run scopes, ordered frame-30 depths, and
+one additional balanced nested restore scope for the two-loop clipped run.
+This pins the final-pass scissor preservation in `src/gui/element/shader.c`.
 
 ## Generic image review tools
 

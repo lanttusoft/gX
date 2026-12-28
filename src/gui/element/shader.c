@@ -205,8 +205,11 @@ gX_I0 gX_GUI_Element_Shader_UploadUniforms(gX_GUI_Element_Shader *shader, gX_Rec
 
 //opencode: ALL uniforms are uploaded AFTER BeginShader so they target the correct GL program.
 //   Fix: moved time, res, rect, color, scale, ambientFactor, and uniforms[] into this function.
+//[ai: idea=GX-I353, reason="honor the active canvas scissor on the final shader quad"]
 static gX_I0 gX_GUI_Element_Shader_Draw_Shader(gX_GUI_Element_Shader *shader, gX_Rectangle box,
-    gX_U32 iterations, gX_F32 time, gX_F32v2 res, gX_Color col, gX_F32v2 scale, gX_F32 ambientFactor) {
+    gX_U32 iterations, gX_F32 time, gX_F32v2 res, gX_Color col, gX_F32v2 scale, gX_F32 ambientFactor,
+    gX_I1 honorClip)
+{
     gX_Shader *sha = gX_GUI_Element_Shader_Resolve(shader);
     if (!sha) return;
 
@@ -227,19 +230,21 @@ static gX_I0 gX_GUI_Element_Shader_Draw_Shader(gX_GUI_Element_Shader *shader, gX
         //opencode: element shaders are 2D passes. A preceding renderer pass
         //   can leave culling, depth, or scissor enabled; that makes the quad
         //   silently disappear in buffered canvases even though the program
-        //   compiled and all uniforms uploaded.
+        //   compiled and all uniforms uploaded. The final pass keeps an
+        //   active canvas clip scissor so clipRect applies to shader output.
         gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
         gX_I1 depthWas = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
         gX_I1 scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+        gX_I1 keepScissor = (honorClip && scissorWas) ? 1 : 0;
         gX_RHI_Disable(gX_RHI_CULL_FACE);
         gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-        gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+        if (!keepScissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
         {
             extern gX_I0 gX_RHI_Trace_ContextDump(const gX_I8 *);
             gX_RHI_Trace_ContextDump("pre-DrawScreenQuad");
         }
         gX_Drawing_DrawScreenQuad(box.x, box.y, box.width, box.height);
-        if (scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+        if (!keepScissor && scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
         if (depthWas) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
         if (cullWas) gX_RHI_Enable(gX_RHI_CULL_FACE);
     gX_Drawing_EndShader();
@@ -320,8 +325,10 @@ static gX_I0 gX_GUI_Element_Shader_Draw(gX_GUI_Element_Shader *shader, gX_GUI_El
             else            gX_Drawing_BeginTexture(gui.ping.rt);
         }
         
+        gX_I1 honorClip = (k == loops - 1
+            && canvas->clipRect.width > 0.0f) ? 1 : 0;
         gX_GUI_Element_Shader_Draw_Shader(shader, box, iterations,
-            time, fsRes, col, scale, ambientFactor);
+            time, fsRes, col, scale, ambientFactor, honorClip);
         
         if (k < loops - 1) {
             gX_Drawing_EndTexture();
