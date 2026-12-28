@@ -553,3 +553,28 @@ additional balanced nested restore scope in the two-loop clipped run relative
 to the one-loop clipped run. Pre-fix reproduction fails `buffered-control:
 clipped control still painted green outside shader clip`; the fixed row
 passes.
+
+<!-- [ai: idea=GX-I354, reason="record buffered canvas transform composite and picking witness"] -->
+**GX-I354 canvas transform composite/picking witness (branch
+`test/gui-canvas-transform-witness`):** `src/gui/update.c` adds the
+development-only `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle`
+probe inside `#ifndef GX_LEAN_RELEASE` guards with an exact six-field
+`strtol`/`strtof` parse rejecting index overflow, non-finite values, trailing
+junk and zero scales, setting only the existing
+`canvasOffset`/`canvasScale`/`canvasAngle` fields without changing composite
+or hit-test code. The live `gui-interaction-check` `canvas-transform` row pins
+identity and transformed GuiTester captures at frame 30
+(`GX_SHOT_READY_FRAMES=60`) and applies offset `(-50,40)`, nonuniform scale
+`(1.2,0.8)` and `25°` rotation. Four bounds/shape-checked `(9,9,3)` color
+samples (green block, blue block, near-right-edge blue sample at 5.85 grid,
+and the plain CSS swatch) must move to their mapped affine positions, no
+longer match their expected colours at the old sample positions, and stay
+correct in the identity control; invalid zero-scale, trailing-junk,
+overflowing-index and non-finite specs must match the identity frame within
+mean RGB delta `0.75`. Click-traced cases require the initial unchecked
+canvas-2 checkbox element and matching click canvas/element identity: identity
+centre click and transformed mapped near-edge click (4.94 grid x) each emit
+exactly one checkbox click and end checked, the old untransformed point emits
+zero checkbox clicks and stays unchecked, and an old-then-mapped sequence
+emits exactly one checkbox click and ends checked. This pins composite pixels
+against inverse-transform picking in `gX_GUI_Canvas_ToBufferPoint`.

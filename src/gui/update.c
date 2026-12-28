@@ -24,6 +24,8 @@
 **********************************************************************************************/
 
 
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -590,6 +592,43 @@ static gX_I0 gX_GUI_TestApplyEnv(gX_I0) {
             if (canvas) {
                 canvas->clipRect = (gX_Rectangle){(gX_F32)x, (gX_F32)y,
                     (gX_F32)w, (gX_F32)h};
+            }
+        }
+    }
+    //[ai: idea=GX-I354, reason="development-only canvas transform probe for composite and picking witness"]
+    const gX_I8 *transformSpec = getenv("GX_GUI_TEST_CANVAS_TRANSFORM");
+    if (transformSpec && transformSpec[0]) {
+        const char *cursor = (const char *)transformSpec;
+        char *end = NULL;
+        errno = 0;
+        long indexValue = strtol(cursor, &end, 10);
+        gX_I1 valid = (end != cursor && errno == 0 && indexValue >= 0
+            && indexValue <= (long)INT_MAX);
+        cursor = end;
+        gX_F32 ox = 0.0f, oy = 0.0f, sx = 1.0f, sy = 1.0f, angle = 0.0f;
+        gX_F32 *fields[5] = {&ox, &oy, &sx, &sy, &angle};
+        for (gX_I32 i = 0; valid && i < 5; i++) {
+            if (*cursor != ',') {
+                valid = false;
+                break;
+            }
+            cursor++;
+            errno = 0;
+            gX_F32 value = strtof(cursor, &end);
+            if (end == cursor || errno != 0 || !isfinite(value)) {
+                valid = false;
+                break;
+            }
+            *fields[i] = value;
+            cursor = end;
+        }
+        if (valid && *cursor == '\0' && sx != 0.0f && sy != 0.0f) {
+            gX_GUI_Canvas *canvas =
+                gX_GUI_Canvas_FromIndex((gX_I32)indexValue);
+            if (canvas) {
+                canvas->canvasOffset = (gX_F32v2){ox, oy};
+                canvas->canvasScale = (gX_F32v2){sx, sy};
+                canvas->canvasAngle = angle;
             }
         }
     }

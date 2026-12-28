@@ -489,6 +489,20 @@ live `gui_interaction_check` rows) for every invariant they claim.
     outside patches within delta `2.0`, balanced target scopes and one extra
     balanced nested restore scope for the two-loop clipped run.
 <!-- [ai: idea=GX-I353, reason="record shader clipRect final-pass remediation in canon gaps"] -->
+<!-- [ai: idea=GX-I354, reason="record canvas transform composite and picking witness in canon gaps"] -->
+15. **Canvas transform composite and picking witness:** GX-I354 adds the
+    development-only `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle`
+    probe (exact `strtol`/`strtof` parse rejecting index overflow, non-finite
+    values, trailing junk and zero scales; invalid specs ignored) and the live
+    `gui-interaction-check` `canvas-transform` row. With offset `(-50,40)`,
+    nonuniform scale `(1.2,0.8)` and `25°` rotation on buffered GuiTester at
+    pinned frame 30 (`GX_SHOT_READY_FRAMES=60`), four `(9,9,3)` color samples
+    (green/blue blocks, near-right-edge blue sample and `plain` swatch) must
+    move to their mapped affine positions and no longer match at old sample
+    positions against identity, invalid controls must match identity within
+    delta `0.75`, and click traces must show exactly one canvas/element-matched
+    checkbox toggle for identity-centre and mapped near-edge clicks, zero for
+    the old point, and one for an old-then-mapped sequence.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

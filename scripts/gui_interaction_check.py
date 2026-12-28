@@ -15,6 +15,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -1091,6 +1092,196 @@ def row_shader_clip(rows):
     return True, ("shader final quad honors clipRect in direct, buffered and "
                   "multipass runs; outside matches clipped control; "
                   "two-loop scope balanced")
+
+
+#ai: idea=GX-I354 — buffered canvas offset, nonuniform scale and rotation must match composite pixels and picking.
+def row_canvas_transform(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_SHOT_READY_FRAMES": "60",
+    }
+    frames, shot_frame = 40, 30
+    ox, oy, sx, sy, angle = -50.0, 40.0, 1.2, 0.8, 25.0
+    spec = "2,-50,40,1.2,0.8,25"
+
+    def screen_point(buffer, width, height):
+        cx = ox + width * 0.5
+        cy = oy + height * 0.5
+        rx = buffer[0] - width * 0.5
+        ry = buffer[1] - height * 0.5
+        ux = rx * sx
+        uy = ry * sy
+        a = math.radians(angle)
+        cos_a = math.cos(a)
+        sin_a = math.sin(a)
+        return (cx + ux * cos_a - uy * sin_a,
+                cy + ux * sin_a + uy * cos_a)
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx354_transform_") as tmp:
+            root = Path(tmp)
+            identity_img, identity_log = trace_run_shot(
+                "--title", base, frames, shot_frame, root / "identity")
+            transform_img, transform_log = trace_run_shot(
+                "--title",
+                {**base, "GX_GUI_TEST_CANVAS_TRANSFORM": spec},
+                frames, shot_frame, root / "transformed")
+            if identity_img.shape != transform_img.shape:
+                return False, "canvas transform screenshot extent mismatch"
+            for label, log in (("identity", identity_log),
+                               ("transformed", transform_log)):
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in log:
+                    return False, f"{label}: capture frame not pinned to 30"
+
+            width, height = int(transform_img.shape[1]), int(
+                transform_img.shape[0])
+            grid_x = width / 8.0
+            grid_y = height / 8.0
+            green_buffer = (3.25 * grid_x, 0.9 * grid_y)
+            blue_buffer = (5.25 * grid_x, 0.9 * grid_y)
+            blue_edge = (5.85 * grid_x, 0.9 * grid_y)
+            elements = parse_elements(identity_log)
+            plain = find_named(elements, "plain", canvas=2)
+            checkbox = find_prefix(elements, "[ ]", canvas=2)
+            if not plain or not checkbox:
+                return False, "canvas transform CSS/checkbox targets missing"
+            plain_buffer = (float(center(plain)[0]),
+                            float(center(plain)[1]))
+            checkbox_buffer = center(checkbox)
+            checkbox_label = checkbox["text"].strip()
+            checked_label = checkbox_label.replace("[ ]", "[X]", 1)
+            if checked_label == checkbox_label:
+                return False, "canvas transform checkbox label format drifted"
+            if (abs(checkbox_buffer[0] - 4.75 * grid_x) > 2.0
+                    or abs(checkbox_buffer[1] - 5.2 * grid_y) > 2.0):
+                return False, "canvas transform checkbox geometry drifted"
+            sample_points = (
+                ("green block", green_buffer, (0, 255, 0)),
+                ("blue block", blue_buffer, (0, 0, 255)),
+                ("blue edge", blue_edge, (0, 0, 255)),
+                ("plain swatch", plain_buffer, (0, 150, 220)),
+            )
+
+            def patch(image, point):
+                px, py = int(round(point[0])), int(round(point[1]))
+                if not (px - 4 >= 0 and px + 4 < image.shape[1]
+                        and py - 4 >= 0 and py + 4 < image.shape[0]):
+                    raise ValueError(f"canvas transform sample out of bounds {point}")
+                result = image[py - 4:py + 5, px - 4:px + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"canvas transform patch shape {result.shape}")
+                return result
+
+            def color_ok(image, point, expected):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                ok = all(abs(float(mean[i]) - float(expected[i])) < 4.0
+                         for i in range(3))
+                return ok, mean
+
+            for label, point, expected in sample_points:
+                ok, mean = color_ok(identity_img, point, expected)
+                if not ok:
+                    return False, (f"identity: {label} wrong at "
+                                   f"{point}: {mean.astype(int).tolist()}")
+            for label, point, expected in sample_points:
+                moved = screen_point(point, width, height)
+                ok, mean = color_ok(transform_img, moved, expected)
+                if not ok:
+                    return False, (f"transformed {label} missing at "
+                                   f"({moved[0]:.1f},{moved[1]:.1f}): "
+                                   f"{mean.astype(int).tolist()}")
+                old_ok, old_mean = color_ok(transform_img, point, expected)
+                if old_ok:
+                    return False, (f"transformed {label} still matched at old "
+                                   f"sample position {point}: "
+                                   f"{old_mean.astype(int).tolist()}")
+
+            for label, invalid_spec in (
+                    ("zero-scale", "2,-50,40,0,0.8,25"),
+                    ("trailing-junk", "2,-50,40,1.2,0.8,25junk"),
+                    ("overflow-index",
+                     "4294967298,-50,40,1.2,0.8,25"),
+                    ("nonfinite-scale", "2,-50,40,nan,0.8,25")):
+                invalid_img, invalid_log = trace_run_shot(
+                    "--title",
+                    {**base, "GX_GUI_TEST_CANVAS_TRANSFORM": invalid_spec},
+                    frames, shot_frame, root / f"invalid-{label}")
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in invalid_log:
+                    return False, (f"invalid {label} transform capture not "
+                                   f"pinned to 30")
+                if invalid_img.shape != identity_img.shape:
+                    return False, f"invalid {label} transform extent mismatch"
+                invalid_delta = float(np.abs(
+                    identity_img.astype(np.float32)
+                    - invalid_img.astype(np.float32)).mean())
+                if invalid_delta > 0.75:
+                    return False, (f"invalid {label} transform altered frame "
+                                   f"(mean delta {invalid_delta:.3f})")
+
+            moved_checkbox = screen_point(
+                (4.94 * grid_x, float(checkbox_buffer[1])), width, height)
+            transformed_base = {
+                **base,
+                "GX_GUI_TEST_CANVAS_TRANSFORM": spec,
+            }
+            old_then_moved = ";".join((
+                click_point(1.0, checkbox_buffer[0], checkbox_buffer[1]),
+                click_point(2.0, moved_checkbox[0], moved_checkbox[1]),
+            ))
+            click_cases = (
+                ("identity",
+                 {**base, "GX_AI_INPUT": click_point(
+                     1.0, checkbox_buffer[0], checkbox_buffer[1])},
+                 True, 1, frames_for(1.4)),
+                ("transformed-mapped",
+                 {**transformed_base, "GX_AI_INPUT": click_point(
+                     1.0, moved_checkbox[0], moved_checkbox[1])},
+                 True, 1, frames_for(1.4)),
+                ("old-position",
+                 {**transformed_base, "GX_AI_INPUT": click_point(
+                     1.0, checkbox_buffer[0], checkbox_buffer[1])},
+                 False, 0, frames_for(1.4)),
+                ("old-then-mapped",
+                 {**transformed_base, "GX_AI_INPUT": old_then_moved},
+                 True, 1, frames_for(2.3)),
+            )
+            for (label, environment, should_toggle, expected_clicks,
+                    frames) in click_cases:
+                code, log = trace_run("--title", environment, frames)
+                if code != 0:
+                    return False, (f"canvas transform {label} click "
+                                   f"exited {code}")
+                checkbox_trace = [
+                    element for element in parse_elements(log)
+                    if element["canvas"] == checkbox["canvas"]
+                    and element["element"] == checkbox["element"]]
+                if (not checkbox_trace
+                        or checkbox_trace[0]["text"].strip() != checkbox_label):
+                    return False, (f"canvas transform {label} click missing "
+                                   f"initial unchecked checkbox trace")
+                if checkbox_trace[-1]["text"].strip() != (
+                        checked_label if should_toggle else checkbox_label):
+                    return False, (f"canvas transform {label} click wrong "
+                                   f"final checkbox state "
+                                   f"{checkbox_trace[-1]['text'].strip()!r}")
+                checkbox_clicks = [
+                    event for event in parse_events(log)
+                    if event["type"] == "click"
+                    and event["canvas"] == checkbox["canvas"]
+                    and event["element"] == checkbox["element"]]
+                details = [event["detail"] for event in checkbox_clicks]
+                if (len(checkbox_clicks) != expected_clicks
+                        or any(detail != checkbox_label
+                               for detail in details)):
+                    return False, (f"canvas transform {label} click wrong "
+                                   f"checkbox events "
+                                   f"{len(checkbox_clicks)} != "
+                                   f"{expected_clicks} details={details!r}")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("canvas offset/nonuniform scale/rotation composite matches "
+                  "mapped colors; transformed click toggles, old point no "
+                  "longer toggles, invalid transforms ignored")
 
 
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
@@ -2549,6 +2740,7 @@ ROWS = [
     ("glass-clip-restore", row_glass_clip_restore),
     ("shader-loop-scope", row_shader_loop_scope),
     ("shader-clip", row_shader_clip),
+    ("canvas-transform", row_canvas_transform),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

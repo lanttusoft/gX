@@ -24,7 +24,7 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 264 |
+| `documented` | 265 |
 | `failure-injection` | 70 |
 | `gate-only` | 165 |
 | `internal-unreferenced` | 23 |
@@ -266,8 +266,9 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_SHOW_MENU` | `documented` | `src/gui/gui.c:849,850` | `scripts/console_playback_check.py`, `scripts/editor_host_check.py` (+6) | `docs/gui_testing.md`, `docs/scene_sampling.md` |
 | `GX_GUI_TEMPLATE_FORCE` | `documented` | `src/gui/gui.c:852` | `scripts/gui_audit.py`, `scripts/gui_benchmark.py` (+9) | `docs/gui_audit.md`, `docs/scene_sampling.md` |
 | `GX_GUI_TEMPLATE_TRACE` | `diagnostic` | `src/gui/make.c:129` | `scripts/gui_audit.py` | - |
-| `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:584` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
-| `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:597` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_GUI_TEST_CANVAS_TRANSFORM` | `documented` | `src/gui/update.c:599` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
+| `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:586` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
+| `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:636` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_DIRECT_CANVAS` | `documented` | `src/gui/gui.c:879` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:328` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_SHADER_LOOPS` | `documented` | `src/gui/templates/guitester.c:285` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
@@ -462,7 +463,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SHADER_TIME` | `documented` | `src/wrappers/shader.c:135` | `scripts/shader_cache_check.py` | `docs/shader_cache.md` |
 | `GX_SHOT_FORCE` | `documented` | `src/main_update.c:551` | `scripts/audit_common.py`, `scripts/gfx_buffer_audit.py` (+1) | `docs/guest_assets.md` |
 | `GX_SHOT_FRAME` | `documented` | `src/main_update.c:546` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+24) | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` (+1) |
-| `GX_SHOT_READY_FRAMES` | `documented` | `src/main_update.c:591` | `scripts/audit_common.py`, `scripts/editor_input_check.py` (+2) | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` (+3) |
+| `GX_SHOT_READY_FRAMES` | `documented` | `src/main_update.c:591` | `scripts/audit_common.py`, `scripts/editor_input_check.py` (+2) | `docs/gate_determinism_audit_2026-12.md`, `docs/guest_assets.md` (+4) |
 | `GX_SILENTHILL` | `gate-only` | `src/renderer/gfx/scene.c:1007,1085`, `src/renderer/gfx/showcase.c:467` | `scripts/fog_light_check.py` | - |
 | `GX_SKIN_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3424,3461` | `scripts/gfx_skin_bones_check.py` | - |
 | `GX_SKIPTITLE` | `documented` | `src/main_load.c:271` | `scripts/title_flow_check.py` | `docs/dogfooding.md`, `docs/getting_started.md` |
@@ -1039,4 +1040,4 @@ tests are excluded from references to avoid self-references.
 | `GX_WAVETABLE_TEST_SIBLING` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:192` | `scripts/editor_input_check.py` | - |
 | `GX_WINDOW_TRACE` | `diagnostic` | `src/main_load.c:199` | `scripts/cartridge_check.py`, `scripts/editor_host_check.py` (+2) | `docs/ideas.md`, `docs/rendering_backlog.md` |
 
-Total: 1005 literal hooks.
+Total: 1006 literal hooks.

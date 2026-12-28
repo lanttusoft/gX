@@ -17,8 +17,10 @@ The GUI has four complementary test paths:
   covers renderer-direct dialog pixels, background blocking and Cancel
   restoration, clipped flat/SDF checkbox painting and picking through
   development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
-  probes, and direct-canvas glass target-scope balance through
-  `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2` (default off,
+  probes, direct-canvas glass target-scope balance through
+  `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2`, and buffered
+  canvas offset/nonuniform-scale/rotation composite plus picking through
+  `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle` (default off,
   compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
@@ -357,6 +359,24 @@ outside stays non-green and matches the control within delta `2.0`. Target
 tracing also requires balanced whole-run scopes, ordered frame-30 depths, and
 one additional balanced nested restore scope for the two-loop clipped run.
 This pins the final-pass scissor preservation in `src/gui/element/shader.c`.
+
+<!-- [ai: idea=GX-I354, reason="document buffered canvas transform composite and picking witness"] -->
+The `canvas-transform` row uses the development-only
+`GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle` probe (strict exact
+six-field `strtol`/`strtof` parse, finite nonzero scales, no index overflow;
+invalid specs ignored) on GuiTester's buffered canvas with offset `(-50,40)`,
+nonuniform scale `(1.2,0.8)` and `25°` rotation at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`). It checks bounds/shape-checked `(9,9,3)` patches
+for the green/blue blocks, a near-right-edge blue sample and the `plain`
+swatch at their mapped affine positions, requiring the old sample positions no
+longer match their expected colours. Zero-scale, trailing-junk,
+overflowing-index and non-finite controls must match the identity frame within
+mean RGB delta `0.75`. Click-traced runs verify initial unchecked checkbox
+state and canvas/element-matched click events: identity centre and transformed
+mapped near-edge clicks each click once and end checked, the old untransformed
+point clicks zero times and stays unchecked, and an old-then-mapped sequence
+clicks once and ends checked. This pins composite pixels against
+inverse-transform picking in `src/gui/update.c`.
 
 ## Generic image review tools
 
