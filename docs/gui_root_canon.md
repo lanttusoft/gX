@@ -516,6 +516,17 @@ live `gui_interaction_check` rows) for every invariant they claim.
     shape-off control must match the authored `(40,40,40)` background patches
     and show zero line/point/bezier pixels; invalid must also match default
     within delta `0.75`.
+<!-- [ai: idea=GX-I356, reason="record 3D native-queue flush and model/shape occlusion witness in canon gaps"] -->
+17. **Model/shape occlusion and picking witness:** GX-I356 drains queued
+    native raylib draws at the start of `gX_Drawing_Begin3D` before batch flush
+    and RHI 3D setup, so GUI model elements and other immediate 3D draws are
+    not overpainted by their queued element backgrounds. The development-only
+    `GX_GUI_TEST_OCCLUSION` probe and live `occlusion-picking` row capture
+    visible/hidden shape circle and cube model elements overlapping a clickable
+    button at pinned frame 30: visible top paint blocks clicks, hidden and
+    disabled top elements fall back to exactly one button click, shape/model
+    patches verify yellow circle, cube `(204,204,204)` and authored
+    backgrounds, and invalid mode matches baseline within delta `0.75`.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

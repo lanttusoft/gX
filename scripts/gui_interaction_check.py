@@ -1405,6 +1405,170 @@ def row_shape_paint(rows):
                   "default")
 
 
+#ai: idea=GX-I356 — visible shape/model elements must occlude clicks and paint over lower controls.
+def row_occlusion_picking(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_SHOT_READY_FRAMES": "60",
+    }
+    frames, shot_frame = 40, 30
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx356_occ_") as tmp:
+            root = Path(tmp)
+            shots = {}
+            for name, override in (
+                    ("baseline", {}),
+                    ("invalid", {"GX_GUI_TEST_OCCLUSION": "bogus"}),
+                    ("shape", {"GX_GUI_TEST_OCCLUSION": "shape"}),
+                    ("shape-hidden", {"GX_GUI_TEST_OCCLUSION": "shape-hidden"}),
+                    ("model", {"GX_GUI_TEST_OCCLUSION": "model"}),
+                    ("model-hidden", {"GX_GUI_TEST_OCCLUSION": "model-hidden"})):
+                img, log = trace_run_shot(
+                    "--title", {**base, **override},
+                    frames, shot_frame, root / name)
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in log:
+                    return False, (f"occlusion {name}: capture frame not "
+                                   f"pinned to 30")
+                shots[name] = img
+            extent = shots["baseline"].shape
+            for name, img in shots.items():
+                if img.shape != extent:
+                    return False, f"occlusion {name}: screenshot extent mismatch"
+
+            width, height = int(extent[1]), int(extent[0])
+            grid_x = width / 8.0
+            grid_y = height / 8.0
+            rx = 0.5 * grid_x
+            ry = 0.5 * grid_y
+            rw = 3.0 * grid_x
+            rh = 0.6 * grid_y
+            center_point = (rx + 0.5 * rw, ry + 0.5 * rh)
+            fill_point = (rx + 0.25 * rw, ry + 0.5 * rh)
+
+            def patch(image, point):
+                px, py = int(round(point[0])), int(round(point[1]))
+                if not (px - 4 >= 0 and px + 4 < image.shape[1]
+                        and py - 4 >= 0 and py + 4 < image.shape[0]):
+                    raise ValueError(f"occlusion sample out of bounds {point}")
+                result = image[py - 4:py + 5, px - 4:px + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"occlusion patch shape {result.shape}")
+                return result
+
+            def color_ok(image, point, expected):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                ok = all(abs(float(mean[i]) - float(expected[i])) < 4.0
+                         for i in range(3))
+                return ok, mean
+
+            def button_ok(image, point):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                ok = (float(mean[0]) < 40.0
+                      and 65.0 < float(mean[1]) < 160.0
+                      and float(mean[2]) > 110.0)
+                return ok, mean
+
+            def patch_count(image, point, expected, tolerance=4.0):
+                colors = patch(image, point).reshape(-1, 3)
+                diff = np.abs(
+                    colors - np.asarray(expected, dtype=np.float32)).max(axis=1)
+                return int((diff <= tolerance).sum())
+
+            invalid_delta = float(np.abs(
+                shots["baseline"].astype(np.float32)
+                - shots["invalid"].astype(np.float32)).mean())
+            if invalid_delta > 0.75:
+                return False, (f"invalid occlusion probe changed default frame "
+                               f"(mean delta {invalid_delta:.3f})")
+
+            ok, mean = color_ok(shots["shape"], center_point, (255, 200, 0))
+            if not ok:
+                return False, (f"shape visible center missing yellow: "
+                               f"{mean.astype(int).tolist()}")
+            ok, mean = color_ok(shots["shape"], fill_point, (40, 40, 40))
+            if not ok:
+                return False, (f"shape visible background wrong: "
+                               f"{mean.astype(int).tolist()}")
+            if patch_count(shots["shape-hidden"], center_point, (255, 200, 0)) != 0:
+                return False, "shape-hidden still shows yellow shape paint"
+            ok, mean = button_ok(shots["shape-hidden"], fill_point)
+            if not ok:
+                return False, (f"shape-hidden button fill missing: "
+                               f"{mean.astype(int).tolist()}")
+
+            ok, mean = color_ok(shots["model"], center_point, (204, 204, 204))
+            if not ok:
+                return False, (f"model visible center missing cube pixels: "
+                               f"{mean.astype(int).tolist()}")
+            ok, mean = color_ok(shots["model"], fill_point, (10, 20, 40))
+            if not ok:
+                return False, (f"model visible background wrong: "
+                               f"{mean.astype(int).tolist()}")
+            if patch_count(shots["model-hidden"], center_point, (204, 204, 204)) != 0:
+                return False, "model-hidden still shows cube pixels"
+            ok, mean = button_ok(shots["model-hidden"], fill_point)
+            if not ok:
+                return False, (f"model-hidden button fill missing: "
+                               f"{mean.astype(int).tolist()}")
+
+            for mode, label, should_click, want_visible, want_disabled in (
+                    ("shape", "OCC-SHAPE-BTN", False, 1, 0),
+                    ("shape-hidden", "OCC-SHAPE-BTN", True, 0, 0),
+                    ("shape-disabled", "OCC-SHAPE-BTN", True, 1, 1),
+                    ("model", "OCC-MODEL-BTN", False, 1, 0),
+                    ("model-hidden", "OCC-MODEL-BTN", True, 0, 0),
+                    ("model-disabled", "OCC-MODEL-BTN", True, 1, 1)):
+                code, log = trace_run(
+                    "--title",
+                    {**base, "GX_GUI_TEST_OCCLUSION": mode,
+                     "GX_AI_INPUT": click_point(
+                         1.0, center_point[0], center_point[1])},
+                    frames_for(1.4))
+                if code != 0:
+                    return False, f"occlusion {mode} click exited {code}"
+                elements = parse_elements(log)
+                button = next((
+                    item for item in elements
+                    if item["canvas"] == 2 and item["visible"]
+                    and item["clickable"] and not item["disabled"]
+                    and item["text"].strip() == label),
+                    None)
+                if not button:
+                    return False, f"occlusion {mode}: probe button missing"
+                top = next((
+                    item for item in elements
+                    if item["canvas"] == 2
+                    and item["element"] != button["element"]
+                    and all(abs(a - b) <= 1.0
+                            for a, b in zip(item["rect"], button["rect"]))),
+                    None)
+                if not top:
+                    return False, (f"occlusion {mode}: overlapping upper "
+                                   f"element missing")
+                if (top["visible"] != want_visible
+                        or top["disabled"] != want_disabled):
+                    return False, (f"occlusion {mode}: upper state "
+                                   f"visible={top['visible']} "
+                                   f"disabled={top['disabled']} want "
+                                   f"{want_visible}/{want_disabled}")
+                events = parse_events(log)
+                clicks = [event for event in events if event["type"] == "click"]
+                if should_click:
+                    if (len(clicks) != 1 or clicks[0]["canvas"] != button["canvas"]
+                            or clicks[0]["element"] != button["element"]
+                            or clicks[0]["detail"] != label):
+                        return False, (f"occlusion {mode}: expected one button "
+                                       f"click, got {clicks}")
+                elif clicks:
+                    return False, (f"occlusion {mode}: visible top did not "
+                                   f"block clicks: {clicks}")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("shape/model visible pixels paint and block clicks; hidden "
+                  "shape/model reveal button and fall back; disabled top "
+                  "still falls through; invalid probe matches baseline")
+
+
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
 def row_native_text_dispatch(rows):
     code, log = trace_run("--title",
@@ -2863,6 +3027,7 @@ ROWS = [
     ("shader-clip", row_shader_clip),
     ("canvas-transform", row_canvas_transform),
     ("shape-paint", row_shape_paint),
+    ("occlusion-picking", row_occlusion_picking),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

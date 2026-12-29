@@ -18,11 +18,13 @@ The GUI has four complementary test paths:
   restoration, clipped flat/SDF checkbox painting and picking through
   development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
   probes, direct-canvas glass target-scope balance through
-  `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2`, and buffered
+  `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2`, buffered
   canvas offset/nonuniform-scale/rotation composite plus picking through
-  `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle`, and batch shape
-  paint order/culling through `GX_GUI_TEST_SHAPES_OFF=1` (default off,
-  compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
+  `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle`, batch shape paint
+  order/culling through `GX_GUI_TEST_SHAPES_OFF=1`, and overlapping shape/model
+  occlusion/picking through
+  `GX_GUI_TEST_OCCLUSION=shape|shape-hidden|shape-disabled|model|model-hidden|model-disabled`
+  (default off, compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
   and unfocused-input discard, compares docked direct-canvas SDF against flat
@@ -392,6 +394,22 @@ line/point/bezier pixels; invalid `2` must also match the default frame within
 mean RGB delta `0.75`. This pins the native-queue flush and cull-face guard in
 `src/gui/element/shape.c`; removing the flush fails the circle patch and
 removing the cull guard fails the triangle patch.
+
+<!-- [ai: idea=GX-I356, reason="document model/shape occlusion and picking witness"] -->
+The `occlusion-picking` row uses the development-only
+`GX_GUI_TEST_OCCLUSION=shape|shape-hidden|shape-disabled|model|model-hidden|model-disabled`
+probe (exact modes; other values ignored) on an overlapping clickable button
+plus top shape or model element captured at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`). It compares baseline, invalid `bogus`, visible and
+hidden shape/model captures: baseline/invalid parity must stay within delta
+`0.75`; visible shape requires yellow circle `(255,200,0)` and gray `(40,40,40)`
+fill patches while hidden shape lacks yellow and shows blue button fill;
+visible model requires cube `(204,204,204)` and dark `(10,20,40)` fill patches
+while hidden model lacks cube pixels and shows button fill. Click traces at the
+overlap centre require zero click events for visible shape/model and exactly
+one canvas/element/detail-matched button click for hidden and disabled
+shape/model fallback. This pins the `gX_Drawing_Begin3D` native-queue flush in
+`src/wrappers/drawing.c`; removing it fails the model cube patch.
 
 ## Generic image review tools
 

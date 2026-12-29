@@ -606,3 +606,33 @@ unflushed shape path fails `default circle patch missing expected color:
 [40,40,40]`; a mutation keeping flush but removing the cull-face guard fails
 `default triangle patch missing expected color: [40,40,40]`; the fixed row
 passes (`GUI_INTERACTION_CHECK` 38/38).
+
+<!-- [ai: idea=GX-I356, reason="record 3D native-queue flush fix and live model/shape occlusion/picking witness"] -->
+**GX-I356 model/shape occlusion and picking live witness (branch
+`test/gui-occlusion-witness`):** while adding overlapping shape/model
+controls, the model probe cube did not appear inside its GUI element rect.
+`gX_Drawing_Begin3D` called `gX_Batch_Flush()` but not
+`raylib_Drawing_Flush()`, so the element background still queued in the native
+raylib batch was flushed at the next boundary over the immediate 3D model
+draw, hiding the cube (the old raylib BeginMode3D drained that batch first).
+`src/wrappers/drawing.c` now drains `raylib_Drawing_Flush()` before batch
+flush and RHI 3D setup. `src/gui/templates/guitester.c` adds the
+development-only
+`GX_GUI_TEST_OCCLUSION=shape|shape-hidden|shape-disabled|model|model-hidden|model-disabled`
+probe (exact modes; other values ignored; compiled out of `GX_LEAN_RELEASE`),
+which appends an overlapping clickable `OCC-SHAPE-BTN` or `OCC-MODEL-BTN`
+control and a same-rect shape circle or cube model element on top; model mode
+uses `paramTranslate` so the cube projects into the probe rect without moving
+the shared canvas camera. The live
+`gui-interaction-check` `occlusion-picking` row captures baseline, invalid
+`bogus`, visible and hidden shape/model frames at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`), requires baseline/invalid parity within delta
+`0.75`, visible shape center patch yellow `(255,200,0)` and gray fill
+`(40,40,40)`, hidden shape lacking yellow and showing blue button fill,
+visible model center patch cube `(204,204,204)` and dark-blue fill
+`(10,20,40)`, hidden model lacking cube pixels and showing button fill; click
+traces require zero events for visible shape/model (blocked) and exactly one
+canvas/element/detail-matched button click for hidden and disabled
+shape/model fallback. Temporary mutation removing the Begin3D
+`raylib_Drawing_Flush()` fails `model visible center missing cube pixels:
+[10, 20, 40]`; the fixed row passes (`GUI_INTERACTION_CHECK` 39/39).

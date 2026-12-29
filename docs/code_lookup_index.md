@@ -25,7 +25,7 @@ Full literal diagnostic-hook references and classes live in
 
 - Gates: 241 across 3 plans
 - Make targets: 438 (170 non-lane aggregate targets)
-- Literal `getenv("GX_...")` hooks: 1007
+- Literal `getenv("GX_...")` hooks: 1008
 - Checked-in fixtures: 16
 - Source basenames with multiple qualified paths: 54
 
@@ -479,7 +479,7 @@ user settings remain the authority.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 266 |
+| `documented` | 267 |
 | `failure-injection` | 70 |
 | `gate-only` | 165 |
 | `internal-unreferenced` | 23 |
@@ -564,4 +564,4 @@ user settings remain the authority.
 | `utils.c` | `src/common/utils.c`, `src/gui/utils.c` |
 | `utils.h` | `src/common/utils.h`, `src/gui/utils.h` |
 
-Total: 241 gate rows, 1007 hooks, 16 fixtures, 54 duplicate source basenames.
+Total: 241 gate rows, 1008 hooks, 16 fixtures, 54 duplicate source basenames.

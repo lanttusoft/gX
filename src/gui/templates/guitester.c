@@ -70,6 +70,7 @@ gX_I32 gX_GUI_Template_GuiTester_CommitCount(gX_I0) {
 
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex);
 //[ai: idea=GX-I355, reason="development-only row-4b shape-off control for paint-order witness"]
+//[ai: idea=GX-I356, reason="development-only overlapping shape/model occlusion and picking probe"]
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "GuiTester", "GUI test suite", gX_GUI_TEMPLATE_GUITESTER);
@@ -487,6 +488,69 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
             gX_GUI_Builder_Shader_Glass(&b);
         gX_GUI_Builder_Shader_End(&b);
     gX_GUI_Builder_Element_End(&b);
+
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *occEnv = getenv("GX_GUI_TEST_OCCLUSION");
+        if (occEnv && occEnv[0]) {
+            gX_I1 occShape = (strcmp((const char *)occEnv, "shape") == 0
+                || strcmp((const char *)occEnv, "shape-hidden") == 0
+                || strcmp((const char *)occEnv, "shape-disabled") == 0);
+            gX_I1 occModel = (strcmp((const char *)occEnv, "model") == 0
+                || strcmp((const char *)occEnv, "model-hidden") == 0
+                || strcmp((const char *)occEnv, "model-disabled") == 0);
+            if (occShape || occModel) {
+                gX_I1 occHidden = (strcmp((const char *)occEnv, "shape-hidden") == 0
+                    || strcmp((const char *)occEnv, "model-hidden") == 0);
+                gX_I1 occDisabled = (strcmp((const char *)occEnv, "shape-disabled") == 0
+                    || strcmp((const char *)occEnv, "model-disabled") == 0);
+                const gX_I8 *occLabel = occShape ? "OCC-SHAPE-BTN" : "OCC-MODEL-BTN";
+                gX_GUI_Builder_Widget_TextButton(&b, 0.5f, 0.5f, 3.0f, 0.6f,
+                    occLabel, (gX_Color){0, 150, 220, 255}, 0.2f, 1,
+                    NULL, NULL, NULL);
+                gX_GUI_Builder_Element_Begin(&b);
+                    gX_GUI_Builder_RectGrid(&b, 0.5f, 0.5f, 3.0f, 0.6f);
+                    if (occShape) {
+                        gX_GUI_Builder_ColorV(&b, (gX_Color){40, 40, 40, 255});
+                        gX_F32 ox = b.currentElement->rect.x;
+                        gX_F32 oy = b.currentElement->rect.y;
+                        gX_F32 ow = b.currentElement->rect.width;
+                        gX_F32 oh = b.currentElement->rect.height;
+                        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_CIRCLE);
+                            b.curShape->v2[0] = (gX_F32v2){
+                                ox + 0.5f*ow, oy + 0.5f*oh};
+                            b.curShape->scalar[0] = 24.0f;
+                            b.curShape->color = (gX_Color){255, 200, 0, 255};
+                        gX_GUI_Builder_Shape_End(&b);
+                    } else {
+                        gX_GUI_Builder_ColorV(&b, gX_WHITE);
+                        for (gX_U32 ci = 0; ci < 4; ci++) {
+                            gX_GUI_Element_Add_Color(b.currentElement);
+                            gX_GUI_Element_Color *oc = gX_GUI_Element_Color_Get(
+                                b.currentElement, ci);
+                            if (oc) {
+                                oc->gradientColor = true;
+                                oc->color = (gX_Color){10, 20, 40, 255};
+                            }
+                        }
+                        gX_Model *occCube = (gX_Model*)gX_RMHeap_CheckElseLoad(
+                            b.modelHeap, "resources/model/primitive/cube.glb", NULL);
+                        gX_GUI_Builder_Model_Begin(&b);
+                            if (occCube) {
+                                b.curModel->model = occCube;
+                                b.curModel->useParameters = true;
+                                b.curModel->paramTranslate = (gX_F32v3){-19.99f, 17.96f, 0.0f};
+                                b.curModel->paramScale = (gX_F32v3){0.16f, 0.16f, 0.16f};
+                            }
+                        gX_GUI_Builder_Model_End(&b);
+                    }
+                    if (occHidden) b.currentElement->visible = false;
+                    if (occDisabled) b.currentElement->state.DISABLED = true;
+                gX_GUI_Builder_Element_End(&b);
+            }
+        }
+    }
+#endif
 
     gX_GUI_Builder_Free(&b);
 }

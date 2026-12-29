@@ -24,7 +24,7 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 266 |
+| `documented` | 267 |
 | `failure-injection` | 70 |
 | `gate-only` | 165 |
 | `internal-unreferenced` | 23 |
@@ -111,7 +111,7 @@ tests are excluded from references to avoid self-references.
 | `GX_DOCK_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:10035` | `scripts/audit_common.py`, `scripts/capture_screen_space_check.py` (+22) | - |
 | `GX_DOF_FIXTURE` | `gate-only` | `src/renderer/gfx/scene.c:1563` | `scripts/dof_resolution_check.py`, `scripts/gfx_benchmark.py` | - |
 | `GX_DOF_TEX_STATS` | `diagnostic` | `src/renderer/gfx/dof.c:304` | - | - |
-| `GX_DRAW_TARGET_TRACE` | `diagnostic` | `src/wrappers/drawing.c:443,452,544` | `scripts/gui_interaction_check.py`, `scripts/planar_scope_check.py` | `docs/capture_camera_audit_2026-11.md`, `docs/gfx_pipeline_contract.md` (+1) |
+| `GX_DRAW_TARGET_TRACE` | `diagnostic` | `src/wrappers/drawing.c:445,454,546` | `scripts/gui_interaction_check.py`, `scripts/planar_scope_check.py` | `docs/capture_camera_audit_2026-11.md`, `docs/gfx_pipeline_contract.md` (+1) |
 | `GX_DUMP_CAPS` | `diagnostic` | `src/main_load.c:572` | `scripts/hw_report_check.py`, `scripts/test_rhi_boundary_contract.py` | `docs/api_reference.md`, `docs/backends.md` (+5) |
 | `GX_DUMP_SHADER` | `diagnostic` | `src/rhi/gl_draw.c:479`, `src/wrappers/shader.c:343` | - | `docs/error_hints.md` |
 | `GX_DYNAMIC_ORIGIN_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:4716`, `src/renderer/gfx/model.c:3121,3132` | `scripts/dynamic_origin_check.py`, `scripts/test_reflection_capture_reset_contract.py` | - |
@@ -270,9 +270,10 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:586` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
 | `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:636` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_DIRECT_CANVAS` | `documented` | `src/gui/gui.c:879` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
-| `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:339` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
-| `GX_GUI_TEST_SHADER_LOOPS` | `documented` | `src/gui/templates/guitester.c:296` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
-| `GX_GUI_TEST_SHAPES_OFF` | `documented` | `src/gui/templates/guitester.c:79` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
+| `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:340` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_GUI_TEST_OCCLUSION` | `documented` | `src/gui/templates/guitester.c:494` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
+| `GX_GUI_TEST_SHADER_LOOPS` | `documented` | `src/gui/templates/guitester.c:297` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
+| `GX_GUI_TEST_SHAPES_OFF` | `documented` | `src/gui/templates/guitester.c:80` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
 | `GX_GUI_TEST_TOP_INSET` | `documented` | `src/gui/gui.c:701` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/ideas.md` |
 | `GX_GUI_TEXTURE_FORCE_PLAIN` | `internal-unreferenced` | `src/gui/element/texture.c:139` | - | - |
 | `GX_GUI_TEXTURE_PROBE_RECT` | `internal-unreferenced` | `src/gui/element/texture.c:253` | - | - |
@@ -656,7 +657,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_DOFRANGE` | `diagnostic` | `src/renderer/gfx/showcase.c:525,525` | `scripts/dof_resolution_check.py`, `scripts/gfx_benchmark.py` (+4) | - |
 | `GX_T_DOF_RES` | `diagnostic` | `src/renderer/gfx/dof.c:96`, `src/renderer/gfx/load.c:1047,1335,1335`, (+1 files) | `scripts/dof_resolution_check.py`, `scripts/gfx_benchmark.py` | `docs/rendering_backlog.md` |
 | `GX_T_DRAW_PROGRAM_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5157`, `src/renderer/raymarch.c:2168` | `scripts/gfx_shader_reload_check.py`, `scripts/raymarch_reload_check.py` | - |
-| `GX_T_DRAW_TARGET_SPLIT_FRAME` | `diagnostic` | `src/wrappers/drawing.c:369` | `scripts/planar_scope_check.py`, `scripts/test_planar_scope_contract.py` | `docs/ideas.md` |
+| `GX_T_DRAW_TARGET_SPLIT_FRAME` | `diagnostic` | `src/wrappers/drawing.c:371` | `scripts/planar_scope_check.py`, `scripts/test_planar_scope_contract.py` | `docs/ideas.md` |
 | `GX_T_DYNAMIC_BIND_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:2462` | `scripts/dynamic_origin_check.py`, `scripts/test_dynamic_origin_contract.py` | - |
 | `GX_T_EDGEFADE` | `diagnostic` | `src/renderer/gfx/showcase.c:351,351` | `scripts/ssr_lab.py` | - |
 | `GX_T_EMISSIVEMAP` | `diagnostic` | `src/renderer/gfx/model.c:1574`, `src/renderer/gfx/scene.c:1532` | `scripts/bloom_audit.py`, `scripts/gfx_feature_matrix.py` (+2) | - |
@@ -1041,4 +1042,4 @@ tests are excluded from references to avoid self-references.
 | `GX_WAVETABLE_TEST_SIBLING` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:192` | `scripts/editor_input_check.py` | - |
 | `GX_WINDOW_TRACE` | `diagnostic` | `src/main_load.c:199` | `scripts/cartridge_check.py`, `scripts/editor_host_check.py` (+2) | `docs/ideas.md`, `docs/rendering_backlog.md` |
 
-Total: 1007 literal hooks.
+Total: 1008 literal hooks.

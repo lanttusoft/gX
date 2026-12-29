@@ -324,8 +324,10 @@ gX_I0 gX_Drawing_FPS(gX_F32v2 pos) {
     gX_RawString_Draw_Lesser(buf, (gX_F32v2){pos.x, pos.y}, 10, (gX_Color){0, 255, 0, 200});
 }
 
+//[ai: idea=GX-I356, reason="drain queued native 2D draws before immediate 3D model draws"]
 gX_I0 gX_Drawing_Begin3D(gX_Camera3D cam3D) {
     //opencode: unified 3D setup via RHI matrix stack — replaces raylib BeginMode3D + GLFW rlgl path.
+    raylib_Drawing_Flush();
     gX_Batch_Flush();
     gX_GL_State_Push();
     drawinfo.hasPrevState3D = true;
