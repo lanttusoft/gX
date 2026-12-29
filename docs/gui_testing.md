@@ -20,7 +20,8 @@ The GUI has four complementary test paths:
   probes, direct-canvas glass target-scope balance through
   `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2`, and buffered
   canvas offset/nonuniform-scale/rotation composite plus picking through
-  `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle` (default off,
+  `GX_GUI_TEST_CANVAS_TRANSFORM=canvas,ox,oy,sx,sy,angle`, and batch shape
+  paint order/culling through `GX_GUI_TEST_SHAPES_OFF=1` (default off,
   compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
@@ -377,6 +378,20 @@ mapped near-edge clicks each click once and end checked, the old untransformed
 point clicks zero times and stays unchecked, and an old-then-mapped sequence
 clicks once and ends checked. This pins composite pixels against
 inverse-transform picking in `src/gui/update.c`.
+
+<!-- [ai: idea=GX-I355, reason="document batch shape paint ordering and culling witness"] -->
+The `shape-paint` row uses the development-only `GX_GUI_TEST_SHAPES_OFF=1`
+probe (exact `1`; other values keep default) on GuiTester row 4b and captures
+default, shape-off and invalid `2` runs at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`). Bounds/shape-checked `(9,9,3)` patches and region
+counts require the yellow circle sample, magenta triangle centroid, cyan line
+`>=20`, red point `>=1` and visible-left-of-panel green bezier `>=10` pixels
+in both default and invalid `2` frames; the shape-off control must match the
+authored `(40,40,40)` background at both patches and have zero
+line/point/bezier pixels; invalid `2` must also match the default frame within
+mean RGB delta `0.75`. This pins the native-queue flush and cull-face guard in
+`src/gui/element/shape.c`; removing the flush fails the circle patch and
+removing the cull guard fails the triangle patch.
 
 ## Generic image review tools
 

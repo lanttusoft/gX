@@ -503,6 +503,19 @@ live `gui_interaction_check` rows) for every invariant they claim.
     delta `0.75`, and click traces must show exactly one canvas/element-matched
     checkbox toggle for identity-centre and mapped near-edge clicks, zero for
     the old point, and one for an old-then-mapped sequence.
+<!-- [ai: idea=GX-I355, reason="record batch shape paint ordering and inherited cull fix in canon gaps"] -->
+16. **Batch shape paint ordering and culling:** GX-I355 flushes queued native
+    draws with `gX_Drawing_Flush()` before each immediate RHI batch shape
+    primitive in `src/gui/element/shape.c` and disables/restores cull face
+    around the batch switch so element backgrounds cannot overpaint shapes and
+    triangle/point geometry survives inherited 3D culling. The live
+    `gui-interaction-check` `shape-paint` row captures GuiTester row 4b at
+    pinned frame 30 with default, `GX_GUI_TEST_SHAPES_OFF=1` and invalid `2`
+    runs: yellow circle and magenta triangle patches plus cyan line, red point
+    and green bezier counts must appear in default and invalid frames; the
+    shape-off control must match the authored `(40,40,40)` background patches
+    and show zero line/point/bezier pixels; invalid must also match default
+    within delta `0.75`.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

@@ -1284,6 +1284,127 @@ def row_canvas_transform(rows):
                   "longer toggles, invalid transforms ignored")
 
 
+#ai: idea=GX-I355 — batch shape elements must flush queued native backgrounds and draw unculled.
+def row_shape_paint(rows):
+    base = {
+        "GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+        "GX_SHOT_READY_FRAMES": "60",
+    }
+    frames, shot_frame = 40, 30
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx355_shape_") as tmp:
+            root = Path(tmp)
+            on_img, on_log = trace_run_shot(
+                "--title", base, frames, shot_frame, root / "shapes")
+            off_img, off_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_TEST_SHAPES_OFF": "1"},
+                frames, shot_frame, root / "shapes-off")
+            invalid_img, invalid_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_TEST_SHAPES_OFF": "2"},
+                frames, shot_frame, root / "shapes-invalid")
+            for label, log in (("default", on_log), ("shape-off", off_log),
+                               ("invalid", invalid_log)):
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in log:
+                    return False, f"shape paint {label}: capture frame not pinned to 30"
+            if (off_img.shape != on_img.shape
+                    or invalid_img.shape != on_img.shape):
+                return False, "shape paint screenshot extent mismatch"
+
+            width, height = int(on_img.shape[1]), int(on_img.shape[0])
+            grid_x = width / 8.0
+            grid_y = height / 8.0
+            rx = 4.5 * grid_x
+            ry = 3.5 * grid_y
+            rw = 3.0 * grid_x
+            rh = 0.5 * grid_y
+
+            def patch(image, point):
+                px, py = int(round(point[0])), int(round(point[1]))
+                if not (px - 4 >= 0 and px + 4 < image.shape[1]
+                        and py - 4 >= 0 and py + 4 < image.shape[0]):
+                    raise ValueError(f"shape paint sample out of bounds {point}")
+                result = image[py - 4:py + 5, px - 4:px + 5].astype(np.float32)
+                if result.shape != (9, 9, 3):
+                    raise ValueError(f"shape paint patch shape {result.shape}")
+                return result
+
+            def color_ok(image, point, expected):
+                mean = patch(image, point).reshape(-1, 3).mean(axis=0)
+                ok = all(abs(float(mean[i]) - float(expected[i])) < 4.0
+                         for i in range(3))
+                return ok, mean
+
+            def count_color(image, box, expected, tolerance):
+                x0 = max(0, int(box[0]))
+                y0 = max(0, int(box[1]))
+                x1 = min(image.shape[1], int(box[2]))
+                y1 = min(image.shape[0], int(box[3]))
+                if x1 <= x0 or y1 <= y0:
+                    raise ValueError(f"shape paint region invalid {box}")
+                sub = image[y0:y1, x0:x1].astype(np.float32)
+                diff = np.abs(sub - np.asarray(expected, dtype=np.float32)).max(axis=2)
+                return int((diff <= tolerance).sum())
+
+            circle_point = (rx + 0.083 * rw, ry + 0.375 * rh)
+            triangle_point = (
+                (rx + 0.292 * rw + rx + 0.354 * rw + rx + 0.417 * rw) / 3.0,
+                (ry + 0.667 * rh + ry + 0.25 * rh + ry + 0.75 * rh) / 3.0)
+            line_box = (rx + 0.125 * rw - 4.0, ry + 0.583 * rh - 4.0,
+                        rx + 0.25 * rw + 4.0, ry + 0.75 * rh + 4.0)
+            point_xy = (rx + 0.479 * rw, ry + 0.667 * rh)
+            point_box = (point_xy[0] - 4.0, point_xy[1] - 4.0,
+                         point_xy[0] + 4.0, point_xy[1] + 4.0)
+            bezier_box = (rx + 0.5 * rw, ry, 6.2 * grid_x, ry + rh)
+            patch_checks = (
+                ("circle", circle_point, (255, 200, 0)),
+                ("triangle", triangle_point, (200, 50, 200)),
+            )
+            region_checks = (
+                ("line", line_box, (0, 200, 255), 30.0, 20),
+                ("point", point_box, (255, 0, 0), 60.0, 1),
+                ("bezier", bezier_box, (0, 255, 0), 60.0, 10),
+            )
+            for label, image in (("default", on_img),
+                                 ("invalid", invalid_img)):
+                for name, point, expected in patch_checks:
+                    ok_color, mean = color_ok(image, point, expected)
+                    if not ok_color:
+                        return False, (f"{label} {name} patch missing expected "
+                                       f"color: {mean.astype(int).tolist()}")
+                for name, box, expected, tolerance, minimum in region_checks:
+                    count = count_color(image, box, expected, tolerance)
+                    if count < minimum:
+                        return False, (f"{label} {name} pixels missing "
+                                       f"({count} < {minimum})")
+            for name, point, expected in patch_checks:
+                off_color, off_mean = color_ok(off_img, point, expected)
+                if off_color:
+                    return False, (f"shape-off control still painted {name}: "
+                                   f"{off_mean.astype(int).tolist()}")
+                off_bg, off_bg_mean = color_ok(off_img, point, (40, 40, 40))
+                if not off_bg:
+                    return False, (f"shape-off control missing authored {name} "
+                                   f"background: "
+                                   f"{off_bg_mean.astype(int).tolist()}")
+            for name, box, expected, tolerance, minimum in region_checks:
+                count_off = count_color(off_img, box, expected, tolerance)
+                if count_off > 0:
+                    return False, (f"shape-off control still painted {name} "
+                                   f"({count_off} pixels)")
+
+            invalid_delta = float(np.abs(
+                on_img.astype(np.float32)
+                - invalid_img.astype(np.float32)).mean())
+            if invalid_delta > 0.75:
+                return False, (f"invalid shape-off probe changed default frame "
+                               f"(mean delta {invalid_delta:.3f})")
+    except (RuntimeError, ValueError) as error:
+        return False, str(error)
+    return True, ("circle/triangle patches and line/point/bezier samples "
+                  "painted; shape-off control absent; invalid probe matches "
+                  "default")
+
+
 #ai: GX-I345 — native text input dispatch through GX_AI_INPUT and the GUI frame update.
 def row_native_text_dispatch(rows):
     code, log = trace_run("--title",
@@ -2741,6 +2862,7 @@ ROWS = [
     ("shader-loop-scope", row_shader_loop_scope),
     ("shader-clip", row_shader_clip),
     ("canvas-transform", row_canvas_transform),
+    ("shape-paint", row_shape_paint),
     ("native-text-dispatch", row_native_text_dispatch),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),

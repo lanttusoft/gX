@@ -50,6 +50,7 @@ inline gX_I0 gX_GUI_Element_Shape_Init(gX_GUI_Element_Shape *shape) {
     gX_TraceLog_GUI(gX_LOG_ALL,"Initializing values done");
 }
 
+//[ai: idea=GX-I355, reason="flush queued native draws and disable culling around immediate batch shape primitives"]
 static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
     
     gX_Color shapeColor = shape->color;
@@ -144,12 +145,16 @@ static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Eleme
         return;
     }
     
+    gX_I1 batchCullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
+    if (batchCullWas) gX_RHI_Disable(gX_RHI_CULL_FACE);
     switch (shape->type) {
         case gX_GUI_ELEMENT_SHAPE_POINT: {
+            gX_Drawing_Flush();
             gX_Point_Draw(shape->v2[0], shapeColor);
             break;
         }
         case gX_GUI_ELEMENT_SHAPE_LINE: {
+            gX_Drawing_Flush();
             gX_Line line = { 0 };
             line.start = shape->v2[0];
             line.end = shape->v2[1];
@@ -158,6 +163,7 @@ static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Eleme
             break;
         }
         case gX_GUI_ELEMENT_SHAPE_BEZIER: {
+            gX_Drawing_Flush();
             gX_Bezier bezier = { 0 };
             bezier.start = shape->v2[0];
             bezier.end = shape->v2[1];
@@ -168,6 +174,7 @@ static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Eleme
             break;
         }
         case gX_GUI_ELEMENT_SHAPE_CIRCLE: {
+            gX_Drawing_Flush();
             gX_Circle circle = { 0 };
             circle.center = shape->v2[0];
             circle.radius = shape->scalar[0];
@@ -175,6 +182,7 @@ static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Eleme
             break;
         }
         case gX_GUI_ELEMENT_SHAPE_TRIANGLE: {
+            gX_Drawing_Flush();
             gX_Triangle tri = { 0 };
             tri.v1 = shape->v2[0];
             tri.v2 = shape->v2[1];
@@ -194,7 +202,7 @@ static gX_I0 gX_GUI_Element_Shape_Draw(gX_GUI_Element_Shape *shape, gX_GUI_Eleme
         }
         default: break;
     }
-    
+    if (batchCullWas) gX_RHI_Enable(gX_RHI_CULL_FACE);
 }
 
 gX_GUI_ELEMENT_MODULE_FUNCDEF_CLEAR( Shape,shape)

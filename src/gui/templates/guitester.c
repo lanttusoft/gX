@@ -69,9 +69,18 @@ gX_I32 gX_GUI_Template_GuiTester_CommitCount(gX_I0) {
 }
 
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex);
+//[ai: idea=GX-I355, reason="development-only row-4b shape-off control for paint-order witness"]
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "GuiTester", "GUI test suite", gX_GUI_TEMPLATE_GUITESTER);
+    gX_I1 shapesOff = false;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *shapeOffEnv = getenv("GX_GUI_TEST_SHAPES_OFF");
+        if (shapeOffEnv && strcmp((const char *)shapeOffEnv, "1") == 0)
+            shapesOff = true;
+    }
+#endif
 
     // Row 0: header
     gX_GUI_Builder_Element_Begin(&b);
@@ -214,36 +223,38 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
         gX_F32 ry = b.currentElement->rect.y;
         gX_F32 rw = b.currentElement->rect.width;
         gX_F32 rh = b.currentElement->rect.height;
-        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_CIRCLE);
-            b.curShape->v2[0] = (gX_F32v2){rx + 0.083f*rw, ry + 0.5f*rh};
-            b.curShape->scalar[0] = 20.0f;
-            b.curShape->color = (gX_Color){255, 200, 0, 255};
-        gX_GUI_Builder_Shape_End(&b);
-        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_LINE);
-            b.curShape->v2[0] = (gX_F32v2){rx + 0.125f*rw, ry + 0.583f*rh};
-            b.curShape->v2[1] = (gX_F32v2){rx + 0.25f*rw, ry + 0.75f*rh};
-            b.curShape->scalar[0] = 4.0f;
-            b.curShape->color = (gX_Color){0, 200, 255, 255};
-        gX_GUI_Builder_Shape_End(&b);
-        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_TRIANGLE);
-            b.curShape->v2[0] = (gX_F32v2){rx + 0.292f*rw, ry + 0.667f*rh};
-            b.curShape->v2[1] = (gX_F32v2){rx + 0.354f*rw, ry + 0.25f*rh};
-            b.curShape->v2[2] = (gX_F32v2){rx + 0.417f*rw, ry + 0.75f*rh};
-            b.curShape->scalar[0] = 2.0f;
-            b.curShape->color = (gX_Color){200, 50, 200, 255};
-        gX_GUI_Builder_Shape_End(&b);
-        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_POINT);
-            b.curShape->v2[0] = (gX_F32v2){rx + 0.479f*rw, ry + 0.667f*rh};
-            b.curShape->color = (gX_Color){255, 0, 0, 255};
-        gX_GUI_Builder_Shape_End(&b);
-        gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_BEZIER);
-            b.curShape->v2[0] = (gX_F32v2){rx + 0.5f*rw, ry + 0.25f*rh};
-            b.curShape->v2[1] = (gX_F32v2){rx + 0.6875f*rw, ry + 0.75f*rh};
-            b.curShape->v2[2] = (gX_F32v2){rx + 0.5625f*rw, ry + 0.167f*rh};
-            b.curShape->v2[3] = (gX_F32v2){rx + 0.625f*rw, ry + 0.792f*rh};
-            b.curShape->scalar[0] = 3.0f;
-            b.curShape->color = (gX_Color){0, 255, 0, 255};
-        gX_GUI_Builder_Shape_End(&b);
+        if (!shapesOff) {
+            gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_CIRCLE);
+                b.curShape->v2[0] = (gX_F32v2){rx + 0.083f*rw, ry + 0.5f*rh};
+                b.curShape->scalar[0] = 20.0f;
+                b.curShape->color = (gX_Color){255, 200, 0, 255};
+            gX_GUI_Builder_Shape_End(&b);
+            gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_LINE);
+                b.curShape->v2[0] = (gX_F32v2){rx + 0.125f*rw, ry + 0.583f*rh};
+                b.curShape->v2[1] = (gX_F32v2){rx + 0.25f*rw, ry + 0.75f*rh};
+                b.curShape->scalar[0] = 4.0f;
+                b.curShape->color = (gX_Color){0, 200, 255, 255};
+            gX_GUI_Builder_Shape_End(&b);
+            gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_TRIANGLE);
+                b.curShape->v2[0] = (gX_F32v2){rx + 0.292f*rw, ry + 0.667f*rh};
+                b.curShape->v2[1] = (gX_F32v2){rx + 0.354f*rw, ry + 0.25f*rh};
+                b.curShape->v2[2] = (gX_F32v2){rx + 0.417f*rw, ry + 0.75f*rh};
+                b.curShape->scalar[0] = 2.0f;
+                b.curShape->color = (gX_Color){200, 50, 200, 255};
+            gX_GUI_Builder_Shape_End(&b);
+            gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_POINT);
+                b.curShape->v2[0] = (gX_F32v2){rx + 0.479f*rw, ry + 0.667f*rh};
+                b.curShape->color = (gX_Color){255, 0, 0, 255};
+            gX_GUI_Builder_Shape_End(&b);
+            gX_GUI_Builder_Shape_Begin(&b, gX_GUI_ELEMENT_SHAPE_BEZIER);
+                b.curShape->v2[0] = (gX_F32v2){rx + 0.5f*rw, ry + 0.25f*rh};
+                b.curShape->v2[1] = (gX_F32v2){rx + 0.6875f*rw, ry + 0.75f*rh};
+                b.curShape->v2[2] = (gX_F32v2){rx + 0.5625f*rw, ry + 0.167f*rh};
+                b.curShape->v2[3] = (gX_F32v2){rx + 0.625f*rw, ry + 0.792f*rh};
+                b.curShape->scalar[0] = 3.0f;
+                b.curShape->color = (gX_Color){0, 255, 0, 255};
+            gX_GUI_Builder_Shape_End(&b);
+        }
     gX_GUI_Builder_Element_End(&b);
 
     // Row 5: widgets — Button, Slider, CheckBox, ProgressBar

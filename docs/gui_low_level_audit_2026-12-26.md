@@ -578,3 +578,31 @@ exactly one checkbox click and end checked, the old untransformed point emits
 zero checkbox clicks and stays unchecked, and an old-then-mapped sequence
 emits exactly one checkbox click and ends checked. This pins composite pixels
 against inverse-transform picking in `gX_GUI_Canvas_ToBufferPoint`.
+
+<!-- [ai: idea=GX-I355, reason="record batch shape paint ordering and inherited cull fix with live shape witness"] -->
+**GX-I355 batch shape paint ordering and culling (branch
+`fix/gui-shape-paint-order`):** `gX_GUI_Element_Shape_Draw` drew non-shader
+shape primitives immediately through the RHI batch while element backgrounds
+and text stayed queued in the native raylib batch; without a flush the
+deferred native rect overpainted circles, lines, triangles, points and
+beziers. The same switch also inherited the 3D cull-face state, so
+triangle/point quad geometries could be culled. `src/gui/element/shape.c` now
+calls `gX_Drawing_Flush()` before each immediate batch primitive (point, line,
+bezier, circle, triangle) to drain queued native draws in element order, and
+disables/restores cull face around the batch switch like the existing shader
+shape path. `src/gui/templates/guitester.c` adds the development-only
+`GX_GUI_TEST_SHAPES_OFF=1` probe (exact `1`; other values keep the default)
+inside `#ifndef GX_LEAN_RELEASE` to skip GuiTester row-4b shapes for a negative
+control. The live `gui-interaction-check` `shape-paint` row captures default,
+shape-off and invalid `2` runs at pinned frame 30
+(`GX_SHOT_READY_FRAMES=60`): bounds/shape-checked `(9,9,3)` patches and
+region counts require the yellow circle sample, magenta triangle centroid,
+cyan line (`>=20` pixels), red point (`>=1`) and visible-left-of-panel green
+bezier (`>=10`) in both default and invalid `2` frames, while the shape-off
+control matches the authored `(40,40,40)` background at both patches and has
+zero line/point/bezier pixels; invalid `2` also matches the default frame
+within mean RGB delta `0.75`. Temporary mutation to the original
+unflushed shape path fails `default circle patch missing expected color:
+[40,40,40]`; a mutation keeping flush but removing the cull-face guard fails
+`default triangle patch missing expected color: [40,40,40]`; the fixed row
+passes (`GUI_INTERACTION_CHECK` 38/38).
