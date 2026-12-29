@@ -450,8 +450,9 @@ def row_renderer_direct_dialog(rows):
         return False, f"renderer dialog discovery exited {code}"
     elements = parse_elements(log)
     cancel = find_element(elements, "Cancel", canvas=DIALOG_CANVAS)
+    ok_button = find_element(elements, "OK", canvas=DIALOG_CANVAS)
     resume = find_element(elements, "Resume", canvas=MENU_CANVAS)
-    if not cancel or not resume:
+    if not cancel or not ok_button or not resume:
         return False, "renderer dialog/menu targets missing"
     if not any(event["type"] == "dialog-open"
                and event["canvas"] == DIALOG_CANVAS
@@ -461,24 +462,104 @@ def row_renderer_direct_dialog(rows):
     code, log = trace_run("--gfx", {**base, "GX_AI_INPUT": script},
                           frames_for(2.4))
     events = parse_events(log)
+    if code != 0:
+        return False, f"renderer dialog cancel run exited {code}"
     if any(event["type"] == "click" and event["detail"] == "Resume"
            for event in events):
         return False, "background Resume click passed through renderer dialog"
-    ok = code == 0 and ordered(events, [
+    ok = ordered(events, [
         {"type": "dialog-open", "canvas": DIALOG_CANVAS},
-        {"type": "click", "detail": "Cancel"},
+        {"type": "click", "canvas": DIALOG_CANVAS,
+         "element": cancel["element"], "detail": "Cancel"},
         {"type": "dialog-cancel", "canvas": DIALOG_CANVAS},
         {"type": "modal-close", "canvas": MENU_CANVAS},
     ])
     if not ok:
         return False, "renderer-direct dialog open/block/cancel events missing"
+
+    ok_script = click_actions((1.6, resume), (2.4, ok_button))
+    code, log = trace_run("--gfx", {**base, "GX_AI_INPUT": ok_script},
+                          frames_for(2.4))
+    events = parse_events(log)
+    if code != 0:
+        return False, f"renderer dialog OK run exited {code}"
+    if any(event["type"] == "click" and event["detail"] == "Resume"
+           for event in events):
+        return False, "background Resume click passed through OK dialog"
+    ok_clicks = [
+        event for event in events
+        if event["type"] == "click"
+        and event["canvas"] == DIALOG_CANVAS
+        and event["element"] == ok_button["element"]
+        and event["detail"] == "OK"]
+    callbacks = [event for event in events
+                 if event["type"] == "dialog-probe-ok"]
+    if (len(ok_clicks) != 1 or len(callbacks) != 1
+            or callbacks[0]["canvas"] != DIALOG_CANVAS
+            or callbacks[0]["detail"] != "count=1"):
+        return False, (f"renderer dialog OK dispatch wrong: clicks={ok_clicks} "
+                       f"callbacks={callbacks}")
+    if any(event["type"] == "dialog-cancel" for event in events):
+        return False, "renderer dialog OK run emitted dialog-cancel"
+    ok = ordered(events, [
+        {"type": "dialog-open", "canvas": DIALOG_CANVAS},
+        {"type": "click", "canvas": DIALOG_CANVAS,
+         "element": ok_button["element"], "detail": "OK"},
+        {"type": "dialog-ok", "canvas": DIALOG_CANVAS},
+        {"type": "modal-close", "canvas": MENU_CANVAS},
+        {"type": "dialog-probe-ok", "canvas": DIALOG_CANVAS,
+         "detail": "count=1"},
+    ])
+    if not ok:
+        return False, "renderer-direct dialog OK dispatch order missing"
+
+    closed_script_ok = ok_script + ";2.95 move 8 8 200"
+    closed_script_cancel = script + ";2.95 move 8 8 200"
     with tempfile.TemporaryDirectory(prefix="gx304_dialog_") as tmp:
+        root = Path(tmp)
         menu_img, _ = trace_run_shot(
-            "--gfx", {"GX_GUI_SHOW_MENU": "1"}, 120, 110,
-            Path(tmp) / "menu")
+            "--gfx", {"GX_GUI_SHOW_MENU": "1"}, 120, 110, root / "menu")
         dialog_img, _ = trace_run_shot(
-            "--gfx", base, 120, 110, Path(tmp) / "dialog")
+            "--gfx", base, 120, 110, root / "dialog")
+        pinned = {**base, "GX_SHOT_READY_FRAMES": "240"}
+        ok_closed_img, ok_closed_log = trace_run_shot(
+            "--gfx", {**pinned, "GX_AI_INPUT": closed_script_ok},
+            260, 240, root / "ok-closed")
+        cancel_closed_img, cancel_closed_log = trace_run_shot(
+            "--gfx", {**pinned, "GX_AI_INPUT": closed_script_cancel},
+            260, 240, root / "cancel-closed")
+        menu_closed_img, menu_closed_log = trace_run_shot(
+            "--gfx", {"GX_GUI_SHOW_MENU": "1",
+                      "GX_SHOT_READY_FRAMES": "240",
+                      "GX_AI_INPUT": "2.95 move 8 8 200"},
+            260, 240, root / "menu-closed")
+    if ("AI_SCREENSHOT: capturing at frame 240 (" not in ok_closed_log
+            or "AI_SCREENSHOT: capturing at frame 240 ("
+            not in cancel_closed_log
+            or "AI_SCREENSHOT: capturing at frame 240 ("
+            not in menu_closed_log):
+        return False, "renderer dialog closed capture not pinned to 240"
+    if not ordered(parse_events(ok_closed_log), [
+            {"type": "dialog-open", "canvas": DIALOG_CANVAS},
+            {"type": "click", "canvas": DIALOG_CANVAS,
+             "element": ok_button["element"], "detail": "OK"},
+            {"type": "dialog-ok", "canvas": DIALOG_CANVAS},
+            {"type": "modal-close", "canvas": MENU_CANVAS},
+            {"type": "dialog-probe-ok", "canvas": DIALOG_CANVAS,
+             "detail": "count=1"}]):
+        return False, "renderer dialog OK closed capture missing close sequence"
+    if not ordered(parse_events(cancel_closed_log), [
+            {"type": "dialog-open", "canvas": DIALOG_CANVAS},
+            {"type": "click", "canvas": DIALOG_CANVAS,
+             "element": cancel["element"], "detail": "Cancel"},
+            {"type": "dialog-cancel", "canvas": DIALOG_CANVAS},
+            {"type": "modal-close", "canvas": MENU_CANVAS}]):
+        return False, "renderer dialog cancel closed capture missing close sequence"
     height, width = dialog_img.shape[:2]
+    if (ok_closed_img.shape != dialog_img.shape
+            or cancel_closed_img.shape != dialog_img.shape
+            or menu_closed_img.shape != dialog_img.shape):
+        return False, "renderer dialog closed screenshot extent mismatch"
     diff = np.abs(dialog_img.astype(np.float32)
                   - menu_img.astype(np.float32))
     center_region = diff[int(height * 0.36):int(height * 0.64),
@@ -488,8 +569,35 @@ def row_renderer_direct_dialog(rows):
     if center_delta < 12.0 or whole_delta < 3.0:
         return False, (f"renderer-direct dialog pixels missing "
                        f"(center {center_delta:.1f}, whole {whole_delta:.1f})")
+    closed_diff = np.abs(ok_closed_img.astype(np.float32)
+                         - cancel_closed_img.astype(np.float32))
+    closed_center = float(closed_diff[int(height * 0.36):int(height * 0.64),
+                                      int(width * 0.25):int(width * 0.75)].mean())
+    closed_whole = float(closed_diff.mean())
+    if closed_whole > 0.5 or closed_center > 1.5:
+        return False, (f"renderer dialog OK close differs from cancel close "
+                       f"(mean {closed_whole:.3f}, center {closed_center:.3f})")
+    baseline_whole = 0.0
+    baseline_center = 0.0
+    for label, image in (("OK", ok_closed_img),
+                         ("Cancel", cancel_closed_img)):
+        baseline_diff = np.abs(image.astype(np.float32)
+                               - menu_closed_img.astype(np.float32))
+        whole = float(baseline_diff.mean())
+        center = float(baseline_diff[
+            int(height * 0.36):int(height * 0.64),
+            int(width * 0.25):int(width * 0.75)].mean())
+        baseline_whole = max(baseline_whole, whole)
+        baseline_center = max(baseline_center, center)
+        if whole > 2.0 or center > 4.0:
+            return False, (f"renderer dialog {label} close differs from "
+                           f"menu baseline (mean {whole:.3f}, "
+                           f"center {center:.3f})")
     return True, (f"renderer dialog draws over menu; background blocked; "
-                  f"Cancel restores (pixel delta {center_delta:.0f}/{whole_delta:.0f})")
+                  f"Cancel restores; OK callback once after close "
+                  f"(pixel delta {center_delta:.0f}/{whole_delta:.0f}; "
+                  f"closed {closed_whole:.3f}/{closed_center:.3f}; "
+                  f"menu {baseline_whole:.3f}/{baseline_center:.3f})")
 
 
 #ai: GX-I334 — direct-canvas glass must balance its ping target begin/end.

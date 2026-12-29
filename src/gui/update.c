@@ -581,6 +581,16 @@ gX_I1 gX_GUI_Test_FocusCycle(gX_I1 previous) {
     return gX_GUI_Focus_Cycle(previous);
 }
 
+//[ai: idea=GX-I357, reason="development-only probe dialog OK callback trace for live deferred dispatch witness"]
+static gX_I0 gX_GUI_TestDialogOnOk(gX_I0 *userData) {
+    (void)userData;
+    static gX_I32 count = 0;
+    count++;
+    gX_I8 detail[32];
+    snprintf((char*)detail, sizeof(detail), "count=%d", (int)count);
+    gX_GUI_Trace_Event("dialog-probe-ok", gui.dialogCanvasIndex, -1, detail);
+}
+
 //[ai: idea=GX-I304, reason="development-only live probes for clip picking and renderer-direct modal"]
 static gX_I0 gX_GUI_TestApplyEnv(gX_I0) {
     const gX_I8 *clipSpec = getenv("GX_GUI_TEST_CLIP");
@@ -644,7 +654,7 @@ static gX_I0 gX_GUI_TestApplyEnv(gX_I0) {
 #endif
         dialogOpened = true;
         gX_GUI_Dialog_Open("Probe Dialog", "Renderer-direct modal probe",
-            "OK", "Cancel", NULL, NULL, NULL, NULL);
+            "OK", "Cancel", gX_GUI_TestDialogOnOk, NULL, NULL, NULL);
     }
 }
 #endif

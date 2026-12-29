@@ -527,6 +527,17 @@ live `gui_interaction_check` rows) for every invariant they claim.
     disabled top elements fall back to exactly one button click, shape/model
     patches verify yellow circle, cube `(204,204,204)` and authored
     backgrounds, and invalid mode matches baseline within delta `0.75`.
+<!-- [ai: idea=GX-I357, reason="record renderer-direct dialog OK callback dispatch witness in canon gaps"] -->
+18. **Renderer-direct dialog OK dispatch:** GX-I357 adds a development-only
+    traced OK callback to the `GX_GUI_TEST_DIALOG=gfx` probe dialog and extends
+    the live `renderer-direct-dialog` row with Resume-then-OK: background
+    Resume stays blocked, one canvas/element-matched OK click leads to
+    `dialog-ok`, menu `modal-close`, and one `dialog-probe-ok` callback event
+    (`count=1`), with no `dialog-cancel`; pinned frame-240 OK-closed,
+    Cancel-closed and menu-only baseline captures verify their close sequences
+    and match within mean `0.5` / centre `1.5` (closed pair) and `2.0` / `4.0`
+    (menu baseline, allowing the post-close focus highlight), alongside the
+    dialog-open vs menu pixel check.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

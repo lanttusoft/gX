@@ -14,8 +14,9 @@ The GUI has four complementary test paths:
   templates for a shorter GPU-backed smoke run.
 - `make gui-interaction-check` drives the real canvas GUI through
   `GX_AI_INPUT` and asserts the `GX_GUI_TRACE` interaction readout. It also
-  covers renderer-direct dialog pixels, background blocking and Cancel
-  restoration, clipped flat/SDF checkbox painting and picking through
+  covers renderer-direct dialog pixels, background blocking, Cancel
+  restoration and deferred OK callback dispatch/restoration, clipped flat/SDF
+  checkbox painting and picking through
   development-only `GX_GUI_TEST_DIALOG=gfx` / `GX_GUI_TEST_CLIP=canvas,x,y,w,h`
   probes, direct-canvas glass target-scope balance through
   `GX_GUI_TEST_MODEL_GLASS=1` / `GX_GUI_TEST_DIRECT_CANVAS=2`, buffered
@@ -410,6 +411,22 @@ overlap centre require zero click events for visible shape/model and exactly
 one canvas/element/detail-matched button click for hidden and disabled
 shape/model fallback. This pins the `gX_Drawing_Begin3D` native-queue flush in
 `src/wrappers/drawing.c`; removing it fails the model cube patch.
+
+<!-- [ai: idea=GX-I357, reason="document renderer-direct dialog OK callback dispatch witness"] -->
+The `renderer-direct-dialog` row also clicks Resume then the dialog OK button
+under `--gfx` with `GX_GUI_TEST_DIALOG=gfx` and the development-only traced OK
+callback in `src/gui/update.c`: it requires the background Resume click to
+stay blocked, exactly one canvas/element-matched OK click, no `dialog-cancel`,
+exactly one `dialog-probe-ok` event (`canvas=8`, detail `count=1`) and the
+ordered sequence `dialog-open` -> click OK -> `dialog-ok` -> `modal-close`
+(menu) -> `dialog-probe-ok` (callback after deferred close). It also captures
+OK-closed, Cancel-closed and menu-only baseline frames with
+`GX_SHOT_READY_FRAMES=240`, pinned at frame 240 after the same pointer-away
+move; both capture logs must contain their complete close sequence, and both
+closed frames must match each other within whole-frame mean delta `<=0.5` and
+dialog-centre delta `<=1.5` and the menu-only baseline within `<=2.0` / `<=4.0`
+(the baseline allows the post-close focus highlight difference), alongside the
+existing dialog-open vs menu pixel-delta check.
 
 ## Generic image review tools
 

@@ -636,3 +636,27 @@ canvas/element/detail-matched button click for hidden and disabled
 shape/model fallback. Temporary mutation removing the Begin3D
 `raylib_Drawing_Flush()` fails `model visible center missing cube pixels:
 [10, 20, 40]`; the fixed row passes (`GUI_INTERACTION_CHECK` 39/39).
+
+<!-- [ai: idea=GX-I357, reason="record live renderer-direct dialog OK callback dispatch and restore witness"] -->
+**GX-I357 renderer-direct dialog OK dispatch live witness (branch
+`test/gui-dialog-ok-witness`):** `src/gui/update.c` gives the development-only
+`GX_GUI_TEST_DIALOG=gfx` probe dialog a traced OK callback
+(`gX_GUI_TestDialogOnOk`, compiled out of `GX_LEAN_RELEASE`) that increments a
+per-process counter and emits `dialog-probe-ok` with detail `count=N`; the
+cancel callback remains NULL. The live `gui-interaction-check`
+`renderer-direct-dialog` row now also drives Resume-then-OK: background Resume
+click must stay blocked, the OK button must receive exactly one
+canvas/element-matched click, no `dialog-cancel` may fire, exactly one
+`dialog-probe-ok` event must arrive on canvas 8 with detail `count=1`, and the
+ordered sequence must be `dialog-open` -> click OK -> `dialog-ok` ->
+`modal-close` (menu) -> `dialog-probe-ok` (callback after deferred close). The
+row also captures OK-closed, Cancel-closed and menu-only baseline frames with
+`GX_SHOT_READY_FRAMES=240`, pinned at frame 240 after the same pointer-away
+move; both capture logs must contain their complete close sequence (with
+canvas/element-matched click), and both closed frames must match each other
+within whole-frame mean delta `<=0.5` and dialog-centre delta `<=1.5` and the
+menu-only baseline within `<=2.0` / `<=4.0` (allowing the post-close focus
+highlight), alongside the existing dialog-open vs menu pixel delta check.
+Existing live Cancel flow stays green; mutation changing the probe event name
+fails `renderer dialog OK dispatch wrong` (`clicks=[...] callbacks=[]`), and
+the fixed row passes.

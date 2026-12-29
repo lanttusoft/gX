@@ -266,9 +266,9 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_SHOW_MENU` | `documented` | `src/gui/gui.c:849,850` | `scripts/console_playback_check.py`, `scripts/editor_host_check.py` (+6) | `docs/gui_testing.md`, `docs/scene_sampling.md` |
 | `GX_GUI_TEMPLATE_FORCE` | `documented` | `src/gui/gui.c:852` | `scripts/gui_audit.py`, `scripts/gui_benchmark.py` (+9) | `docs/gui_audit.md`, `docs/scene_sampling.md` |
 | `GX_GUI_TEMPLATE_TRACE` | `diagnostic` | `src/gui/make.c:129` | `scripts/gui_audit.py` | - |
-| `GX_GUI_TEST_CANVAS_TRANSFORM` | `documented` | `src/gui/update.c:599` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
-| `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:586` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
-| `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:636` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
+| `GX_GUI_TEST_CANVAS_TRANSFORM` | `documented` | `src/gui/update.c:609` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
+| `GX_GUI_TEST_CLIP` | `documented` | `src/gui/update.c:596` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_testing.md` (+1) |
+| `GX_GUI_TEST_DIALOG` | `documented` | `src/gui/update.c:646` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
 | `GX_GUI_TEST_DIRECT_CANVAS` | `documented` | `src/gui/gui.c:879` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_MODEL_GLASS` | `documented` | `src/gui/templates/guitester.c:340` | `scripts/gui_interaction_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_GUI_TEST_OCCLUSION` | `documented` | `src/gui/templates/guitester.c:494` | `scripts/gui_interaction_check.py` | `docs/gui_low_level_audit_2026-12-26.md`, `docs/gui_root_canon.md` (+2) |
