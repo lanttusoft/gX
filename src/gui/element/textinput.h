@@ -74,6 +74,10 @@ typedef struct gX_GUI_Element_TextInput {
 
     gX_F32  blinkTimer;       // cursor blink accumulator
     gX_I1   cursorVisible;
+    //[ai: idea=GX-I361, reason="persist horizontal focus scroll for stable pointer hit testing and drag selection"]
+    gX_F32  scrollX;
+    gX_F32  mouseLastX;
+    gX_I1   mouseSelecting;
 } gX_GUI_Element_TextInput;
 
 //opencode: public setters — used by the builder, DOM API, and scripts. Keyboard

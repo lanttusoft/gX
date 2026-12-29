@@ -553,6 +553,19 @@ live `gui_interaction_check` rows) for every invariant they claim.
     intersection with `GX_GUI_TEST_TEXT_LONG=1` staying inside the
     intersection with a glyph-level change; disabling field clip, restore or
     scroll fails the row.
+<!-- [ai: idea=GX-I361, reason="record text-input pointer caret placement, drag selection and persistent focus scroll in canon gaps"] -->
+20. **Text-input pointer caret and drag selection:** GX-I361 maps pointer
+    clicks and drags through canvas transforms, the shared draw layout and
+    persistent horizontal focus scroll to UTF-8 byte boundaries; initial
+    press requires current occlusion ownership, click and Shift-click anchors,
+    drag extension outside the field, movement-gated and final
+    release-coordinate sampling, masked password positions, selection
+    replacement and scroll clamps for shrinking text join keyboard editing.
+    The live `textinput-caret` row exercises interior/start/end click commits,
+    bidirectional/partial and release-endpoint drag replacement, scrolled
+    long-text suffix deletion, shrink clamp and stationary scrolled edge
+    clicks; disabling pointer handling, scroll-aware mapping, scroll clamp,
+    release sampling or the stationary guard fails the row.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

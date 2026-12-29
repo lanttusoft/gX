@@ -699,3 +699,44 @@ field scissor gives outside max `237.0`/26 over-threshold pixels; removing
 enclosing restore leaks later elements outside the canvas clip (max `248.0`);
 disabling horizontal scroll leaves only a `7`-row white caret run instead of
 `20`. The fixed row passes (`GUI_INTERACTION_CHECK` 40/40).
+
+<!-- [ai: idea=GX-I361, reason="record pointer caret placement, drag selection and persistent focus scroll witness"] -->
+**GX-I361 text-input pointer caret and drag selection (branch `fix/gui-textinput-caret`):**
+`gX_GUI_Element_TextInput_Update` previously only handled keyboard editing
+while pointer clicks merely focused the field, leaving the caret at its
+previous position (often the end) and offering no mouse caret placement or
+drag selection (the November systems audit recorded this limitation). Layout
+metrics (font, scaled size, spacing, padding, caret width, horizontal scroll)
+are now shared between drawing and pointer hit testing; focused text keeps a
+persistent `scrollX` adjusted minimally to keep the caret visible, and
+clicking/dragging in buffer space (through `gX_GUI_Canvas_ToBufferPoint`,
+excluding tool capture and outgoing transitions) maps the pointer X through
+the current scroll offset and measured UTF-8 codepoint boundaries to a caret
+byte index. Initial press requires the current occlusion canvas/element owner
+so an overlay/clipped click cannot move an underlying field's caret; click
+sets the caret and selection anchor (Shift-click extends from the existing
+anchor); holding the button extends selection from the press anchor even
+outside the field; pointer movement is tracked by `mouseLastX` so a
+stationary held click at a scrolled edge cannot remap through a changed
+scroll offset and select text without movement; release samples the final
+release coordinate and keeps the selection for replacement. Password fields
+map masked `*` positions back to source codepoint byte indices;
+unfocused/SetText paths reset scroll and pointer drag state, while blocked
+paths reset pointer drag state. Scroll clamping also limits `scrollX` to the
+remaining displayed text width so shrinking text cannot leave nonempty text
+scrolled out of view. The live `gui-interaction-check` `textinput-caret` row
+drives `GX_AI_INPUT` clicks at interior/start/end field offsets with Enter
+commits (`HXello`, `AHXello`, `AHXelloY`); drag selections left-to-right
+(180 ms release endpoint), right-to-left and partial (`Q`, `Z`, `Zlo`); a
+scrolled long-text case (`GX_GUI_TEST_TEXT_LONG=1`): click, End, drag the
+visible scrolled suffix and Backspace must leave `Long field value clips`;
+a shrink case: click, End, five Ctrl+Backspace deletions, click left edge and
+type `X` must commit `XLong ` (the view clamps back to the text start); and a
+scrolled edge-click case: click, End, stationary click in the left padding
+and Backspace must remove only the single preceding character (`Long field
+value clis inside it`). Mutations fail as expected: pointer handling disabled
+(`HelloX`, `HelloXA`, `HelloXAY`); ignoring `scrollX` in hit mapping (`value
+clips inside it`); scroll-width clamp disabled (`Long X` instead of `XLong `); final release
+sampling disabled (`Qo` instead of `Q`); stationary-drag guard disabled
+(`Long field vas inside it` on the edge click). Fixed row passes
+(`GUI_INTERACTION_CHECK` 41/41).

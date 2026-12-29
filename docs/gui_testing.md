@@ -30,7 +30,8 @@ The GUI has four complementary test paths:
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
   and unfocused-input discard, checks text-input field clipping and canvas
   clip restoration (`textinput-clip`) while typing a long value into
-  `tiText`, compares docked direct-canvas SDF against flat
+  `tiText`, checks pointer caret placement and drag selection
+  (`textinput-caret`), compares docked direct-canvas SDF against flat
   screenshots for mapped swatch interiors, edges, exteriors and cursor light
   (`direct-sdf-docked`), and checks an asymmetric top-inset viewport across
   direct/buffered flat+SDF swatches and clipped-half paint/pick
@@ -454,6 +455,27 @@ mutations fail as expected: removing the field scissor overflows outside the
 field, removing enclosing restore leaks later elements (max `248.0`), and
 disabling horizontal scroll leaves a `7`-row caret run instead of `20`. The
 fixed row passes (`GUI_INTERACTION_CHECK` 40/40 rows).
+
+<!-- [ai: idea=GX-I361, reason="document pointer caret placement, drag selection and persistent focus scroll witness"] -->
+The `textinput-caret` row drives `GX_AI_INPUT` clicks and drags in GuiTester
+`tiText`: three clicks (interior after H, left start, right end) followed by
+typed characters and Enter must commit `HXello`, `AHXello`, `AHXelloY`;
+left-to-right (180 ms drag, requiring the final release coordinate),
+right-to-left and partial drags must select and replace to `Q`, `Z` and
+`Zlo`; a `GX_GUI_TEST_TEXT_LONG=1` run clicks the field, presses End to
+scroll, drags the visible suffix and Backspace to leave `Long field value
+clips`; a shrink run (click, End, five Ctrl+Backspace deletions, click left
+edge, type `X`) must leave `XLong ` with the view clamped back to the text
+start; and a scrolled stationary edge-click run must leave only the single
+preceding-character deletion `Long field value clis inside it` (no
+movement-independent selection). Mutations fail as expected: disabled
+pointer handling (`HelloX...`), ignored `scrollX` hit mapping (`value clips
+inside it`), disabled scroll-width clamp (`Long X`), disabled final release
+sampling (`Qo`) and disabled stationary
+drag guard (`Long field vas inside it`). Initial press also requires current
+occlusion canvas/element ownership; unfocused/SetText reset scroll and drag
+state while blocked paths reset drag state. The fixed row passes
+(`GUI_INTERACTION_CHECK` 41/41 rows).
 
 ## Generic image review tools
 

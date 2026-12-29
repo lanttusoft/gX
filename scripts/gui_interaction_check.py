@@ -1949,6 +1949,99 @@ def row_textinput_clip(rows):
 
 
 
+
+#ai: idea=GX-I361 — pointer clicks and drags position the text-input caret with scroll-aware mapping.
+def row_textinput_caret(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
+    if code != 0:
+        return False, f"textinput caret discovery exited {code}"
+    field = find_named(parse_elements(log), "tiText", canvas=2)
+    if not field or not field["clickable"] or not field["focusable"]:
+        return False, "guitester text input target missing"
+    x, y, width, height = field["rect"]
+    if width < 40.0 or height < 12.0:
+        return False, f"guitester text input too small: {width}x{height}"
+    cy = int(round(y + height * 0.5))
+
+    def at(dx):
+        return int(round(x + dx * width / 115.0))
+
+    def check(label, script, expected, frames, extra=None):
+        env = {"GX_GUI_TEMPLATE_FORCE": "GUITESTER", "GX_AI_INPUT": script}
+        if extra:
+            env.update(extra)
+        run_code, run_log = trace_run("--title", env, frames)
+        if run_code != 0:
+            return False, f"textinput caret {label} run exited {run_code}"
+        got = [event["detail"] for event in parse_events(run_log)
+               if event["type"] == "text-commit"
+               and event["canvas"] == 2
+               and event["element"] == field["element"]]
+        if got != expected:
+            return False, (f"textinput caret {label} commits {got!r}, "
+                           f"expected {expected!r}")
+        return True, ""
+
+    click_script = (
+        f"1.0 move {at(12)} {cy} 100; 1.2 click {at(12)} {cy}; "
+        f"1.8 key 88 1; 2.1 key 257; "
+        f"2.5 move {at(4)} {cy} 100; 2.7 click {at(4)} {cy}; "
+        f"3.3 key 65 1; 3.6 key 257; "
+        f"4.0 move {at(107)} {cy} 100; 4.2 click {at(107)} {cy}; "
+        f"4.8 key 89 1; 5.1 key 257")
+    ok, message = check("click placement", click_script,
+                        ["HXello", "AHXello", "AHXelloY"], frames_for(5.2))
+    if not ok:
+        return False, message
+    for label, start_dx, end_dx, duration, key, expected in (
+        ("drag left-to-right release", 4, 49, 180, 81, ["Q"]),
+        ("drag right-to-left", 107, 4, 300, 90, ["Z"]),
+        ("drag partial", 4, 29, 300, 90, ["Zlo"]),
+    ):
+        drag_script = (f"1.0 drag {at(start_dx)} {cy} {at(end_dx)} {cy} "
+                       f"{duration} LMB; 1.8 key {key} 1; 2.1 key 257")
+        ok, message = check(label, drag_script, expected, frames_for(2.2))
+        if not ok:
+            return False, message
+    scroll_script = (
+        f"0.8 move {at(100)} {cy} 100; 1.0 click {at(100)} {cy}; "
+        f"1.5 key 269; "
+        f"2.0 drag {at(4)} {cy} {at(107)} {cy} 300 LMB; "
+        f"2.8 key 259; 3.1 key 257")
+    ok, message = check("scroll-aware drag", scroll_script,
+                        ["Long field value clips"], frames_for(3.2),
+                        {"GX_GUI_TEST_TEXT_LONG": "1"})
+    if not ok:
+        return False, message
+    shrink_script = (
+        f"0.8 move {at(100)} {cy} 100; 1.0 click {at(100)} {cy}; "
+        f"1.4 key 269; "
+        f"1.7 key 259 0 1; 1.95 key 259 0 1; 2.2 key 259 0 1; "
+        f"2.45 key 259 0 1; 2.7 key 259 0 1; "
+        f"3.1 move {at(4)} {cy} 100; 3.3 click {at(4)} {cy}; "
+        f"3.8 key 88 1; 4.1 key 257")
+    ok, message = check("scroll clamp after shrink", shrink_script,
+                        ["XLong "], frames_for(4.2),
+                        {"GX_GUI_TEST_TEXT_LONG": "1"})
+    if not ok:
+        return False, message
+    edge_script = (
+        f"0.8 move {at(100)} {cy} 100; 1.0 click {at(100)} {cy}; "
+        f"1.4 key 269; 1.8 move {at(1)} {cy} 100; 2.0 click {at(1)} {cy}; "
+        f"2.6 key 259; 2.9 key 257")
+    ok, message = check("scroll edge click", edge_script,
+                        ["Long field value clis inside it"], frames_for(3.0),
+                        {"GX_GUI_TEST_TEXT_LONG": "1"})
+    if not ok:
+        return False, message
+    return True, ("pointer clicks place caret at interior/start/end, drags "
+                  "select both directions and partial text, scrolled edge "
+                  "clicks stay stationary, scrolled suffix drag uses the "
+                  "visible scroll offset, and shrinking clamps the view so "
+                  "text stays visible")
+
+
 def row_guitester_checkbox(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
     if code != 0:
@@ -3357,6 +3450,7 @@ ROWS = [
     ("occlusion-picking", row_occlusion_picking),
     ("native-text-dispatch", row_native_text_dispatch),
     ("textinput-clip", row_textinput_clip),
+    ("textinput-caret", row_textinput_caret),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),
