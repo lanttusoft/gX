@@ -53,6 +53,186 @@ class LightBoundsContract(unittest.TestCase):
         self.assertIn("gfx->clusters.gridValid = 1;", self.clusters_c)
         self.assertIn("gfx->clusters.gridValid", self.shader_c)
 
+    #ai: GX-I349 — clear exactly the compact active tile span, not the fixed tail.
+    def test_clear_covers_only_active_grid_span(self):
+        self.assertEqual(
+            self.clusters_c.count(
+                "Cluster_ClearActiveGrid(grid, tilesX, tilesY);"), 1)
+        self.assertNotIn(
+            "memset(grid, 0, sizeof(gX_U32) * GX_CLUSTER_GRID_MAX * 2);",
+            self.clusters_c)
+        build_start = self.clusters_c.index(
+            "gX_I0 gX_RendererGFX_LightClusters_Build(")
+        build_end = self.clusters_c.index(
+            "\ngX_I0 gX_RendererGFX_LightClusters_Init(", build_start)
+        build = self.clusters_c[build_start:build_end]
+        self.assertNotIn("memset(gfx->clusters.grid", build)
+        self.assertNotIn("sizeof(gfx->clusters.grid)", build)
+        self.assertNotIn("GX_CLUSTER_GRID_MAX", build)
+        start = self.clusters_c.index(
+            "static gX_I0 Cluster_ClearActiveGrid(")
+        end = self.clusters_c.index("\n}\n", start) + 3
+        helper = self.clusters_c[start:end]
+        self.assertIn(
+            "sizeof(gX_U32) * 2u * (size_t)tilesX * (size_t)tilesY",
+            helper)
+        probe = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <string.h>
+#include <stdio.h>
+typedef void gX_I0;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+#define GX_CLUSTER_GRID_SIDE 256
+''' + helper + r'''
+static gX_U32 grid[GX_CLUSTER_GRID_SIDE * GX_CLUSTER_GRID_SIDE * 2];
+static void fill(gX_U32 value)
+{
+    size_t i;
+    for (i = 0; i < sizeof(grid) / sizeof(grid[0]); i++)
+        grid[i] = value;
+}
+int main(void)
+{
+    const size_t full = sizeof(grid) / sizeof(grid[0]);
+    size_t i;
+    fill(0xA5A5A5A5u);
+    Cluster_ClearActiveGrid(grid, 1, 1);
+    Cluster_ClearActiveGrid(grid, 64, 48);
+    for (i = 0; i < 64u * 48u * 2u; i++) assert(grid[i] == 0u);
+    for (; i < full; i++) assert(grid[i] == 0xA5A5A5A5u);
+
+    fill(0x5A5A5A5Au);
+    Cluster_ClearActiveGrid(grid, 1, 1);
+    assert(grid[0] == 0u && grid[1] == 0u);
+    for (i = 2; i < full; i++) assert(grid[i] == 0x5A5A5A5Au);
+
+    fill(0x13579BDFu);
+    Cluster_ClearActiveGrid(NULL, 64, 48);
+    Cluster_ClearActiveGrid(grid, 0, 48);
+    Cluster_ClearActiveGrid(grid, 64, 0);
+    Cluster_ClearActiveGrid(grid, -1, 48);
+    Cluster_ClearActiveGrid(grid, 64, -1);
+    Cluster_ClearActiveGrid(grid, GX_CLUSTER_GRID_SIDE + 1, 1);
+    Cluster_ClearActiveGrid(grid, 1, GX_CLUSTER_GRID_SIDE + 1);
+    for (i = 0; i < full; i++) assert(grid[i] == 0x13579BDFu);
+
+    fill(0xA5A5A5A5u);
+    Cluster_ClearActiveGrid(grid, GX_CLUSTER_GRID_SIDE, GX_CLUSTER_GRID_SIDE);
+    for (i = 0; i < full; i++) assert(grid[i] == 0u);
+    puts("CLUSTER_CLEAR_ACTIVE: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_cluster_clear_", dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("CLUSTER_CLEAR_ACTIVE: PASS", result.stdout)
+
+    #ai: GX-I349 — each light writes only its own bank inside the requested tile rectangle.
+    def test_tile_rect_writes_only_matching_bank(self):
+        self.assertIn("Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,",
+                      self.clusters_c)
+        self.assertIn(
+            "Cluster_OrTileRect(grid, tilesX, x0, x1, y0, y1, slot);",
+            self.clusters_c)
+        self.assertNotIn("grid[2 * (ty * tilesX + tx)] |= lo;",
+                         self.clusters_c)
+        start = self.clusters_c.index("static gX_I0 Cluster_OrTileRect(")
+        end = self.clusters_c.index("\n}\n", start) + 3
+        helper = self.clusters_c[start:end]
+        probe = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+typedef void gX_I0;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+''' + helper + r'''
+static gX_U32 grid[4u * 3u * 2u];
+static void reset(void)
+{
+    size_t i;
+    for (i = 0; i < sizeof(grid) / sizeof(grid[0]); i++)
+        grid[i] = (i % 2u == 0u) ? 0x11111110u : 0x22222222u;
+}
+static gX_U32 at(gX_I32 x, gX_I32 y, gX_I32 word)
+{
+    return grid[2u * ((size_t)y * 4u + (size_t)x) + (size_t)word];
+}
+static void check_all(gX_U32 low, gX_U32 high)
+{
+    size_t i;
+    for (i = 0; i < 12u; i++)
+    {
+        assert(grid[2u * i] == low);
+        assert(grid[2u * i + 1u] == high);
+    }
+}
+int main(void)
+{
+    size_t i;
+    reset();
+    Cluster_OrTileRect(grid, 4, 1, 2, 1, 1, 2u);
+    assert(at(1, 1, 0) == 0x11111114u && at(2, 1, 0) == 0x11111114u);
+    assert(at(1, 1, 1) == 0x22222222u && at(2, 1, 1) == 0x22222222u);
+    assert(at(0, 1, 0) == 0x11111110u && at(3, 1, 0) == 0x11111110u);
+    assert(at(1, 0, 0) == 0x11111110u && at(1, 2, 0) == 0x11111110u);
+
+    reset();
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 0u);
+    check_all(0x11111111u, 0x22222222u);
+    reset();
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 31u);
+    check_all(0x91111110u, 0x22222222u);
+    reset();
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 32u);
+    check_all(0x11111110u, 0x22222223u);
+    reset();
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 63u);
+    check_all(0x11111110u, 0xA2222222u);
+    reset();
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 0u);
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 31u);
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 32u);
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 63u);
+    check_all(0x91111111u, 0xA2222223u);
+
+    reset();
+    Cluster_OrTileRect(NULL, 4, 0, 3, 0, 2, 0u);
+    Cluster_OrTileRect(grid, 4, 2, 1, 0, 2, 0u);
+    Cluster_OrTileRect(grid, 4, 0, 3, 2, 1, 0u);
+    Cluster_OrTileRect(grid, 4, 0, 3, 0, 2, 64u);
+    Cluster_OrTileRect(grid, 4, -1, 2, 0, 2, 0u);
+    Cluster_OrTileRect(grid, 4, 0, 3, -1, 1, 0u);
+    Cluster_OrTileRect(grid, 0, 0, 0, 0, 0, 0u);
+    for (i = 0; i < 12u; i++)
+    {
+        assert(grid[2u * i] == 0x11111110u);
+        assert(grid[2u * i + 1u] == 0x22222222u);
+    }
+    puts("CLUSTER_TILE_RECT: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_cluster_rect_", dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("CLUSTER_TILE_RECT: PASS", result.stdout)
+
     def test_point_shadow_slot_is_rejected_not_clamped(self):
         self.assertIn("gX_RendererGFX_PointShadow_SlotAdmit", self.light_h)
         self.assertIn("gX_RendererGFX_PointShadow_AdmitLights", self.light_h)

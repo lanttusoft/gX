@@ -186,11 +186,16 @@ physical storage. Build a view's cluster grid only if its dimensions fit.
 An unavailable grid uses bounded non-clustered lighting; stale mask bits
 must not select retained tail records.
 
+<!-- [ai: idea=GX-I349] active-span clear and banked tile writes preserve grid admission. -->
 **Implemented on the bounded grid and light-upload paths.**
 `clusters.c::gX_RendererGFX_LightClusters_Build` checks grid admission;
 `shader.c::gfx_light_ssbo_storage_ok` checks backing storage.
 `standard.frag::main` owns the clustered and direct iteration branches.
-A grid optimization must not become the authority for which lights exist.
+`clusters.c::Cluster_ClearActiveGrid` clears only the compact `tilesX*tilesY`
+active span, and `Cluster_OrTileRect` writes each admitted light's bit into
+its one RG32UI bank across compact rows. The fixed-capacity tail is never
+uploaded or sampled, and the grid optimization must not become the authority
+for which lights exist.
 
 <!-- [ai: idea=GX-I247] point-atlas capacity and transactional admission update -->
 ### 6.3 Shadow publication requires accepted coverage

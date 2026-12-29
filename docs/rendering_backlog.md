@@ -91,6 +91,31 @@ repeat medians. Each repeat still records its own statistics; artifacts validate
 the aggregate sample counts. Older reports' aggregate p95 should not be read as
 frame-tail latency.
 
+<!-- [ai: idea=GX-I349] profiler-led cluster grid build measurement. -->
+### Measured optimization: Forward+ cluster grid build (2026-12-29)
+
+Profiler and Callgrind runs on the Debug `./build/gX_build --gfx
+--screenWidth 1024 --screenHeight 768` with `GX_FIXED_DT=0.0166666667`,
+`GX_BENCHMARK_UNCAPPED=1`, `GX_AUDIT_WINDOW=hidden` and
+`GX_NO_SETTINGS_SAVE=1` found two full 512 KiB cluster-grid clears per frame
+plus two-bank tile writes in `Cluster_BuildCpuGrid`. The slice clears only the
+active `tilesX*tilesY` compact span (24 KiB at 1024×768), removes the duplicate
+preclear, and ORs each light into its single RG32UI bank over compact rows.
+Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 8,939,227 -> 7,417,574
+Ir/frame (-17.0%), memset 1,076,675 -> 52,689 (-95.1%), and
+`Cluster_BuildCpuGrid` plus `Cluster_OrTileRect` 641,211 -> 139,695 (-78.2%).
+Timing recipe: 600-frame CPU CSV runs discard the first 60 frames and report
+the median of five run medians; `GX_BENCH=1` uses the frame-360 cumulative
+average over five runs; `pass:clusters` p50/p95 uses the 32-frame rolling
+window sampled at frames 100/200/300 in three 320-frame runs (nine snapshots).
+Grid-build median was 93.5 -> 39.9 us/frame, `pass:clusters` p50/p95 medians
+were 0.10/0.13 -> 0.03/0.04 ms, and the whole-frame CPU CSV median stayed within
+host noise (2.044 -> 2.008 ms median-of-five). Before/after showcase and
+cluster-light fixture captures were pixel-identical; the headless active-span
+and slot-bank probes live in `scripts/test_light_bounds_contract.py`. No
+default, preset or quality policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

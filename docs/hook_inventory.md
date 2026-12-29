@@ -24,10 +24,10 @@ tests are excluded from references to avoid self-references.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 483 |
-| `documented` | 269 |
+| `documented` | 270 |
 | `failure-injection` | 70 |
 | `gate-only` | 165 |
-| `internal-unreferenced` | 23 |
+| `internal-unreferenced` | 22 |
 
 ## Hooks
 
@@ -45,13 +45,13 @@ tests are excluded from references to avoid self-references.
 | `GX_ASSETS` | `documented` | `src/main_load.c:436`, `src/tools/gfx/gfx_editor.cpp:1202,3973` | `scripts/editor_host_check.py`, `scripts/gfx_asset_roots_check.py` (+3) | `docs/architecture.md`, `docs/dogfooding.md` (+4) |
 | `GX_ASSET_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:4079` | `scripts/gfx_asset_roots_check.py` | - |
 | `GX_AUDIO_MUTE` | `documented` | `src/audio.c:428` | `scripts/gui_editor_check.py`, `scripts/gx_diagnose.py` (+4) | `docs/api_reference.md`, `docs/architecture.md` (+1) |
-| `GX_AUDIT_WINDOW` | `diagnostic` | `src/input.c:1558`, `src/main_load.c:305` | `scripts/aov_bundle_check.py`, `scripts/audit_cache.py` (+32) | `docs/agent_protocol.md`, `docs/bloom_audit.md` (+6) |
+| `GX_AUDIT_WINDOW` | `diagnostic` | `src/input.c:1558`, `src/main_load.c:305` | `scripts/aov_bundle_check.py`, `scripts/audit_cache.py` (+32) | `docs/agent_protocol.md`, `docs/bloom_audit.md` (+7) |
 | `GX_BATTLE_TEST_ADVANCE_WAVE` | `gate-only` | `src/scene/battle.c:874` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_IMPACT` | `gate-only` | `src/scene/battle.c:890` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_INTENT` | `gate-only` | `src/scene/battle.c:916` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_NO_GFX` | `gate-only` | `src/renderer/renderer.c:612` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_NO_PP` | `gate-only` | `src/renderer/renderer.c:615` | `scripts/gfx_battle_check.py` | - |
-| `GX_BENCH` | `internal-unreferenced` | `src/renderer/gfx/clusters.c:289` | - | - |
+| `GX_BENCH` | `documented` | `src/renderer/gfx/clusters.c:322` | - | `docs/rendering_backlog.md` |
 | `GX_BENCHMARK_CPU_CSV` | `documented` | `src/main_loop.c:251` | `scripts/console_prism_check.py`, `scripts/gfx_benchmark.py` (+6) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
 | `GX_BENCHMARK_NO_FLUSH` | `gate-only` | `src/renderer/gfx/profile.c:121`, `src/renderer/raymarch.c:1611` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+8) | - |
 | `GX_BENCHMARK_UNCAPPED` | `documented` | `src/main_load.c:323` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+9) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
@@ -340,9 +340,9 @@ tests are excluded from references to avoid self-references.
 | `GX_NOON` | `gate-only` | `src/renderer/gfx/scene.c:2273` | `scripts/fog_light_check.py`, `scripts/gfx_water_check.py` | - |
 | `GX_NO_AE` | `documented` | `src/renderer/gfx/bloom.c:80` | `scripts/analog_reduced_check.py`, `scripts/colour_independence_check.py` (+34) | `docs/architecture.md`, `docs/bloom_audit.md` (+3) |
 | `GX_NO_CLUSTER` | `documented` | `src/renderer/gfx/load.c:389` | `scripts/compute_feature_check.py`, `scripts/gl_level_check.py` (+4) | `docs/architecture.md`, `docs/light_culling_research.md` (+1) |
-| `GX_NO_COMPUTE` | `gate-only` | `src/renderer/gfx/clusters.c:307` | `scripts/cluster_radius_check.py`, `scripts/compute_feature_check.py` (+2) | - |
+| `GX_NO_COMPUTE` | `gate-only` | `src/renderer/gfx/clusters.c:340` | `scripts/cluster_radius_check.py`, `scripts/compute_feature_check.py` (+2) | - |
 | `GX_NO_IMMUTABLE_STORAGE` | `documented` | `src/rhi/rhi_tex.c:315` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/gl_legacy_native_check.py` (+1) | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
-| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/console_240p.md`, `docs/dogfooding.md` (+13) |
+| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/console_240p.md`, `docs/dogfooding.md` (+14) |
 | `GX_NO_SHADER_CACHE` | `documented` | `src/wrappers/shader.c:125` | `scripts/audit_common.py`, `scripts/gfx_color_decode_check.py` (+4) | `docs/gate_determinism_audit_2026-12.md`, `docs/ideas.md` (+1) |
 | `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` | `docs/texture_compression.md` |
 | `GX_OFFSCREEN_HIDE` | `gate-only` | `src/renderer/gfx/scene.c:1357` | `scripts/offscreen_reflection_check.py`, `scripts/test_offscreen_reflection_check.py` | - |
@@ -600,10 +600,10 @@ tests are excluded from references to avoid self-references.
 | `GX_T_CAPTURE_SCREEN_SPACE_LEGACY` | `diagnostic` | `src/renderer/gfx/draw.c:373` | `scripts/capture_screen_space_check.py`, `scripts/cubemap_cache_audit_check.py` (+2) | `docs/reflection_pack.md` |
 | `GX_T_CAPTURE_SCREEN_SPACE_TRACE` | `diagnostic` | `src/renderer/gfx/shader.c:2344` | `scripts/capture_screen_space_check.py`, `scripts/cubemap_cache_audit_check.py` (+2) | - |
 | `GX_T_CARTRIDGE_OSD` | `diagnostic` | `src/renderer/gfx/showcase.c:786` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+5) | `docs/console_240p.md` |
-| `GX_T_CLUSTER_NONFINITE_SLOT` | `diagnostic` | `src/renderer/gfx/clusters.c:145` | `scripts/cluster_radius_check.py`, `scripts/test_cluster_radius_contract.py` | - |
-| `GX_T_CLUSTER_PARITY` | `diagnostic` | `src/renderer/gfx/clusters.c:204` | `scripts/compute_feature_check.py` | `docs/light_culling_research.md` |
-| `GX_T_CLUSTER_RADIUS_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:158` | `scripts/cluster_radius_check.py` | - |
-| `GX_T_CLUSTER_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:276` | `scripts/cluster_schedule_check.py`, `scripts/test_light_cluster_schedule_contract.py` | `docs/ideas.md` |
+| `GX_T_CLUSTER_NONFINITE_SLOT` | `diagnostic` | `src/renderer/gfx/clusters.c:189` | `scripts/cluster_radius_check.py`, `scripts/test_cluster_radius_contract.py` | - |
+| `GX_T_CLUSTER_PARITY` | `diagnostic` | `src/renderer/gfx/clusters.c:239` | `scripts/compute_feature_check.py` | `docs/light_culling_research.md` |
+| `GX_T_CLUSTER_RADIUS_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:202` | `scripts/cluster_radius_check.py` | - |
+| `GX_T_CLUSTER_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:311` | `scripts/cluster_schedule_check.py`, `scripts/test_light_cluster_schedule_contract.py` | `docs/ideas.md` |
 | `GX_T_CONTACT` | `diagnostic` | `src/renderer/gfx/contact.c:61,139`, `src/renderer/gfx/gfx_pipeline.c:258`, (+1 files) | `scripts/contact_freshness_check.py`, `scripts/jitter_boundary_check.py` (+1) | `docs/ideas.md` |
 | `GX_T_CONTACTAPPLY` | `diagnostic` | `src/renderer/gfx/shader.c:1683,2327` | `scripts/contact_freshness_check.py` | `docs/ideas.md` |
 | `GX_T_CONTACTSTATS` | `diagnostic` | `src/renderer/gfx/contact.c:226` | - | `docs/ideas.md` |

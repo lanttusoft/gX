@@ -106,6 +106,11 @@ presentation / overlays / output
   non-clustered iteration before any grid write or dispatch. The grid is built
   before the opaque consumer every frame, and a mask bit beyond the current
   `lightsAmount` is rejected rather than selecting a retained tail record.
+  <!-- [ai: idea=GX-I349] compact CPU grid clear and one-bank tile writes. -->
+  CPU grid assembly clears only the active `tilesX*tilesY` compact word span
+  and writes each admitted light's bit into its single RG32UI bank; the
+  compute path writes the same active tiles through `imageStore`. The
+  fixed-capacity tail is not consumed.
 - Point-shadow production admits only authored slots inside the shared
   64-light six-layer range. A slot beyond that range is skipped and reported,
   never clamped onto the last admitted light's layers.

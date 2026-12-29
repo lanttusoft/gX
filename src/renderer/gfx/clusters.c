@@ -115,6 +115,50 @@ static gX_I32 Cluster_LightScreen(const gX_RendererGFX_ShadeLight *light,
     return 1;
 }
 
+//ai: GX-I349 — the compact CPU grid and its upload/fetch window cover only
+//    tilesX*tilesY tile pairs; the fixed-capacity tail is never consumed.
+//    Invalid or oversized direct spans are ignored.
+static gX_I0 Cluster_ClearActiveGrid(gX_U32 *grid, gX_I32 tilesX,
+    gX_I32 tilesY)
+{
+    if (!grid || tilesX <= 0 || tilesY <= 0)
+    {
+        return;
+    }
+    if (tilesX > GX_CLUSTER_GRID_SIDE || tilesY > GX_CLUSTER_GRID_SIDE)
+    {
+        return;
+    }
+    memset(grid, 0, sizeof(gX_U32) * 2u * (size_t)tilesX * (size_t)tilesY);
+}
+
+//ai: GX-I349 — OR one light bit into a tile rectangle. Each light owns one
+//    RG32UI bank, so the other word is untouched; compact grid rows use a
+//    two-word tile stride. Invalid slots and empty rectangles are no-ops.
+static gX_I0 Cluster_OrTileRect(gX_U32 *grid, gX_I32 tilesX,
+    gX_I32 x0, gX_I32 x1, gX_I32 y0, gX_I32 y1, gX_U32 slot)
+{
+    if (!grid || tilesX <= 0 || slot >= 64u || x0 < 0 || y0 < 0
+        || x0 > x1 || y0 > y1)
+    {
+        return;
+    }
+    const gX_U32 word = (slot < 32u) ? 0u : 1u;
+    const gX_U32 bit = (slot < 32u)
+        ? (1u << slot) : (1u << (slot - 32u));
+    for (gX_I32 ty = y0; ty <= y1; ty++)
+    {
+        gX_U32 *cell = grid
+            + 2u * ((size_t)ty * (size_t)tilesX + (size_t)x0) + word;
+        for (gX_I32 tx = x0; tx < x1; tx++)
+        {
+            *cell |= bit;
+            cell += 2;
+        }
+        *cell |= bit;
+    }
+}
+
 //opencode: CPU reference for the compute kernel — keep projection and tile
 //   bound math in one place so the parity hook compares the actual fallback.
 static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
@@ -127,7 +171,7 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
     const gX_F32 projScaleY = (gX_F32)maindata.renderHeight
         / (2.0f * tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f));
     gX_U32 usedCount = 0;
-    memset(grid, 0, sizeof(gX_U32) * GX_CLUSTER_GRID_MAX * 2);
+    Cluster_ClearActiveGrid(grid, tilesX, tilesY);
     gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
     gX_U32 slotLimit = shade->span;
 #ifdef GX_COMPUTE
@@ -168,14 +212,9 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
                 (gX_F64)probe.attenLinear, (gX_F64)probe.attenQuad);
         }
         if (coverage == 0) continue;
-        const gX_U32 lo = (slot < 32u) ? (1u << slot) : 0u;
-        const gX_U32 hi = (slot >= 32u) ? (1u << (slot - 32u)) : 0u;
         if (coverage == 2) {
-            for (gX_I32 ty = 0; ty < tilesY; ty++)
-                for (gX_I32 tx = 0; tx < tilesX; tx++) {
-                    grid[2 * (ty * tilesX + tx)] |= lo;
-                    grid[2 * (ty * tilesX + tx) + 1] |= hi;
-                }
+            Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,
+                0, tilesY - 1, slot);
             continue;
         }
         gX_I32 x0 = (gX_I32)floorf((cx - sr) / GX_CLUSTER_TILE);
@@ -185,11 +224,7 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
         x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0;
         x1 = x1 >= tilesX ? tilesX - 1 : x1;
         y1 = y1 >= tilesY ? tilesY - 1 : y1;
-        for (gX_I32 ty = y0; ty <= y1; ty++)
-            for (gX_I32 tx = x0; tx <= x1; tx++) {
-                grid[2 * (ty * tilesX + tx)] |= lo;
-                grid[2 * (ty * tilesX + tx) + 1] |= hi;
-            }
+        Cluster_OrTileRect(grid, tilesX, x0, x1, y0, y1, slot);
     }
     return usedCount;
 }
@@ -278,8 +313,6 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
             "CLUSTERS: build frame=%llu tiles=%dx%d span=%u",
             (unsigned long long)maindata.frameCount, tilesX, tilesY,
             gfx->shadeLights.span);
-
-    memset(gfx->clusters.grid, 0, sizeof(gfx->clusters.grid));
 
     //opencode: GX_BENCH=1 — measure the grid-build segment (benchmark hook)
     static gX_F64 benchAccum = 0.0;
