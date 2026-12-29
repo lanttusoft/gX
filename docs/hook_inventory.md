@@ -51,7 +51,7 @@ tests are excluded from references to avoid self-references.
 | `GX_BATTLE_TEST_INTENT` | `gate-only` | `src/scene/battle.c:916` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_NO_GFX` | `gate-only` | `src/renderer/renderer.c:612` | `scripts/gfx_battle_check.py` | - |
 | `GX_BATTLE_TEST_NO_PP` | `gate-only` | `src/renderer/renderer.c:615` | `scripts/gfx_battle_check.py` | - |
-| `GX_BENCH` | `documented` | `src/renderer/gfx/clusters.c:322` | - | `docs/rendering_backlog.md` |
+| `GX_BENCH` | `documented` | `src/renderer/gfx/clusters.c:322` | - | `docs/ideas.md`, `docs/rendering_backlog.md` |
 | `GX_BENCHMARK_CPU_CSV` | `documented` | `src/main_loop.c:251` | `scripts/console_prism_check.py`, `scripts/gfx_benchmark.py` (+6) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
 | `GX_BENCHMARK_NO_FLUSH` | `gate-only` | `src/renderer/gfx/profile.c:121`, `src/renderer/raymarch.c:1611` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+8) | - |
 | `GX_BENCHMARK_UNCAPPED` | `documented` | `src/main_load.c:323` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+9) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
