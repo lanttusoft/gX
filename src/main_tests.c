@@ -1960,8 +1960,20 @@ typedef gX_F32 (*gX_GUI_TextMeasureFn)(const gX_I8 *segment, gX_I0 *userData);
 extern gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
                                        gX_GUI_TextMeasureFn measure, gX_I0 *userData,
                                        gX_I8 *out, gX_U32 outSize);
+extern gX_I32 gX_GUI_Element_Text_WrapEx(const gX_I8 *text, gX_F32 maxWidth,
+                                         gX_GUI_TextMeasureFn measure, gX_I0 *userData,
+                                         gX_I8 *out, gX_U32 outSize,
+                                         gX_I1 *truncated);
 extern gX_I32 gX_GUI_Element_Text_Ellipsize(gX_I8 *text, gX_U32 capacity,
                                             gX_I32 keep);
+extern gX_I32 gX_GUI_Element_Text_EllipsizeFit(const gX_I8 *text, gX_F32 maxWidth,
+                                               gX_GUI_TextMeasureFn measure,
+                                               gX_I0 *userData,
+                                               gX_I8 *out, gX_U32 outSize);
+extern gX_I32 gX_GUI_Element_Text_EllipsizeWrapped(const gX_I8 *text, gX_F32 maxWidth,
+                                                   gX_GUI_TextMeasureFn measure,
+                                                   gX_I0 *userData,
+                                                   gX_I8 *out, gX_U32 outSize);
 static gX_F32 gX_Test_Wrap_Measure(const gX_I8 *segment, gX_I0 *userData) {
     (void)userData;
     gX_F32 w = 0.0f;
@@ -1970,6 +1982,22 @@ static gX_F32 gX_Test_Wrap_Measure(const gX_I8 *segment, gX_I0 *userData) {
         else { w += 16.0f; p += ((*p & 0xE0) == 0xE0) ? 3 : 2; }
     }
     return w;
+}
+
+static gX_I1 gX_Test_Utf8Valid(const gX_I8 *s) {
+    const gX_U8 *p = (const gX_U8*)s;
+    while (*p) {
+        gX_U32 n;
+        if ((*p & 0x80) == 0) n = 1;
+        else if ((*p & 0xE0) == 0xC0) n = 2;
+        else if ((*p & 0xF0) == 0xE0) n = 3;
+        else if ((*p & 0xF8) == 0xF0) n = 4;
+        else return false;
+        for (gX_U32 i = 1; i < n; i++)
+            if ((p[i] & 0xC0) != 0x80) return false;
+        p += n;
+    }
+    return true;
 }
 static gX_I32 gX_Tests_Wrap(gX_I0) {
     gX_I32 errors = 0;
@@ -2038,7 +2066,8 @@ static gX_I32 gX_Tests_Wrap(gX_I0) {
             gX_I32 n = gX_GUI_Element_Text_Wrap(multi, 16.0f,
                 gX_Test_Wrap_Measure, NULL, slot, cap);
             if (n < 0 || (gX_U32)n >= cap
-                || memchr(slot, '\0', cap) == NULL || slot[n] != '\0') {
+                || memchr(slot, '\0', cap) == NULL || slot[n] != '\0'
+                || !gX_Test_Utf8Valid(slot)) {
                 boundsOk = false;
                 break;
             }
@@ -2080,7 +2109,375 @@ static gX_I32 gX_Tests_Wrap(gX_I0) {
         }
     }
 
+    {
+        gX_I1 trunc = true;
+        gX_I32 wn = gX_GUI_Element_Text_WrapEx("\n\nab", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 4 || strcmp(out, "\n\nab") != 0 || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LEAD FAIL: got [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        trunc = false;
+        wn = gX_GUI_Element_Text_WrapEx("ab", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, 64, &trunc);
+        if (wn != 2 || strcmp(out, "ab") != 0 || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP FLAG 1 FAIL: [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        trunc = false;
+        wn = gX_GUI_Element_Text_WrapEx("ab\ncd", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, 4, &trunc);
+        if (wn != 3 || strcmp(out, "ab\n") != 0 || !trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP FLAG 2 FAIL: [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        trunc = true;
+        wn = gX_GUI_Element_Text_WrapEx("ab\ncd", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, 6, &trunc);
+        if (wn != 5 || strcmp(out, "ab\ncd") != 0 || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP FLAG 3 FAIL: [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        trunc = true;
+        wn = gX_GUI_Element_Text_WrapEx("A\xE4\xBD\xA0\nB", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, 4, &trunc);
+        if (wn != 1 || strcmp(out, "A") != 0 || !trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP PREFIX FAIL: [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        wn = gX_GUI_Element_Text_Wrap("ab \ncd", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out));
+        if (wn != 5 || strcmp(out, "ab\ncd") != 0) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP WS 1 FAIL: got [%s]", out); errors++;
+        }
+        wn = gX_GUI_Element_Text_Wrap("ab\t\ncd", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out));
+        if (wn != 5 || strcmp(out, "ab\ncd") != 0) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP WS 2 FAIL: got [%s]", out); errors++;
+        }
+        wn = gX_GUI_Element_Text_Wrap(" \nabc", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out));
+        if (wn != 4 || strcmp(out, "\nabc") != 0) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP WS 3 FAIL: got [%s]", out); errors++;
+        }
+        wn = gX_GUI_Element_Text_Wrap("ab \n \ncd", 200.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out));
+        if (wn != 6 || strcmp(out, "ab\n\ncd") != 0) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP WS 4 FAIL: got [%s]", out); errors++;
+        }
+    }
+    {
+        gX_I8 cjkIn[256];
+        for (gX_U32 i = 0; i < 85; i++) {
+            cjkIn[i * 3] = (gX_I8)0xE4;
+            cjkIn[i * 3 + 1] = (gX_I8)0xBD;
+            cjkIn[i * 3 + 2] = (gX_I8)0xA0;
+        }
+        cjkIn[255] = '\0';
+        gX_I8 fullWrapped[512];
+        gX_I1 fullTrunc = true;
+        gX_I32 fullN = gX_GUI_Element_Text_WrapEx(cjkIn, 48.0f,
+            gX_Test_Wrap_Measure, NULL, fullWrapped,
+            (gX_U32)sizeof(fullWrapped), &fullTrunc);
+        gX_I8 guard[96];
+        gX_I1 boundsOk = (fullN > 0 && !fullTrunc && gX_Test_Utf8Valid(fullWrapped));
+        for (gX_U32 cap = 1; cap <= 64 && boundsOk; cap++) {
+            memset(guard, 0x5A, sizeof(guard));
+            gX_I1 trunc = false;
+            gX_I8 *slot = guard + 16;
+            gX_I32 n = gX_GUI_Element_Text_WrapEx(cjkIn, 48.0f,
+                gX_Test_Wrap_Measure, NULL, slot, cap, &trunc);
+            if (n < 0 || (gX_U32)n >= cap || slot[n] != '\0'
+                || (gX_U32)strlen(slot) != (gX_U32)n
+                || strncmp(slot, fullWrapped, (size_t)n) != 0
+                || !trunc || !gX_Test_Utf8Valid(slot)) {
+                boundsOk = false;
+                break;
+            }
+            for (gX_U32 bi = 0; bi < 16; bi++)
+                if ((gX_U8)guard[bi] != 0x5A) boundsOk = false;
+            for (gX_U32 ai = 16 + cap; ai < sizeof(guard); ai++)
+                if ((gX_U8)guard[ai] != 0x5A) boundsOk = false;
+        }
+        if (!boundsOk) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP CJK CAP FAIL: utf8 or canary"); errors++;
+        }
+        gX_I8 wrapped[256];
+        gX_I1 trunc = false;
+        gX_I32 wn = gX_GUI_Element_Text_WrapEx(cjkIn, 48.0f,
+            gX_Test_Wrap_Measure, NULL, wrapped, (gX_U32)sizeof(wrapped), &trunc);
+        gX_I8 fitted[256];
+        gX_I32 fn = gX_GUI_Element_Text_EllipsizeWrapped(
+            wrapped, 40.0f, gX_Test_Wrap_Measure, NULL, fitted,
+            (gX_U32)sizeof(fitted));
+        if (wn <= 0 || !trunc || !gX_Test_Utf8Valid(wrapped)
+            || (gX_U32)strlen(wrapped) != (gX_U32)wn
+            || strncmp(wrapped, fullWrapped, (size_t)wn) != 0
+            || fn <= 0 || fn >= (gX_I32)sizeof(fitted)
+            || fitted[fn] != '\0' || !gX_Test_Utf8Valid(fitted)
+            || strcmp(fitted, wrapped) == 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "WRAP CJK FIT FAIL: wn=%d trunc=%d fn=%d", wn,
+                (gX_I32)trunc, fn); errors++;
+        }
+    }
+    {
+        gX_I8 big[264];
+        memset(big, 'A', 257);
+        big[255] = '\0';
+        gX_I1 trunc = true;
+        gX_I32 wn = gX_GUI_Element_Text_WrapEx(big, 5000.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 255 || strncmp(out, big, 255) != 0 || out[255] != '\0'
+            || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP BIG 255 FAIL: n=%d trunc=%d",
+                wn, (gX_I32)trunc); errors++;
+        }
+        big[255] = 'A';
+        big[256] = '\0';
+        trunc = false;
+        wn = gX_GUI_Element_Text_WrapEx(big, 5000.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 255 || strncmp(out, big, 255) != 0 || !trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP BIG 256 FAIL: n=%d trunc=%d",
+                wn, (gX_I32)trunc); errors++;
+        }
+        big[256] = 'A';
+        big[257] = '\0';
+        trunc = false;
+        wn = gX_GUI_Element_Text_WrapEx(big, 5000.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 255 || strncmp(out, big, 255) != 0 || !trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP BIG 257 FAIL: n=%d trunc=%d",
+                wn, (gX_I32)trunc); errors++;
+        }
+        memset(big, 'A', 253);
+        big[253] = (gX_I8)0xC3;
+        big[254] = (gX_I8)0xA9;
+        big[255] = 'A';
+        big[256] = '\0';
+        trunc = false;
+        wn = gX_GUI_Element_Text_WrapEx(big, 5000.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 255 || strncmp(out, big, 255) != 0 || !trunc
+            || !gX_Test_Utf8Valid(out)) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP BIG UTF8 FAIL: n=%d trunc=%d",
+                wn, (gX_I32)trunc); errors++;
+        }
+        trunc = true;
+        wn = gX_GUI_Element_Text_WrapEx("   \t", 100.0f,
+            gX_Test_Wrap_Measure, NULL, out, 64, &trunc);
+        if (wn != 0 || out[0] != '\0' || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP WS EMPTY FAIL: [%s] n=%d trunc=%d",
+                out, wn, (gX_I32)trunc); errors++;
+        }
+        gX_I8 lead[258];
+        lead[0] = ' ';
+        memset(lead + 1, 'A', 255);
+        lead[256] = '\0';
+        trunc = true;
+        wn = gX_GUI_Element_Text_WrapEx(lead, 5000.0f,
+            gX_Test_Wrap_Measure, NULL, out, (gX_U32)sizeof(out), &trunc);
+        if (wn != 255 || strncmp(out, lead + 1, 255) != 0
+            || out[0] == '\n' || trunc) {
+            gX_TraceLog(gX_LOG_INFO, "WRAP LEAD WS FAIL: n=%d trunc=%d",
+                wn, (gX_I32)trunc); errors++;
+        }
+    }
+
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GUI WRAP tests: all passed");
+    return errors;
+}
+
+//[ai: idea=GX-I363, reason="headless measured ellipsis and wrapped-line fitting with UTF-8 and mixed widths"]
+static gX_F32 gX_Test_Ellipsis_Measure(const gX_I8 *segment, gX_I0 *userData) {
+    (void)userData;
+    gX_F32 w = 0.0f;
+    for (const gX_U8 *p = (const gX_U8*)segment; *p; ) {
+        if ((*p & 0x80) == 0) {
+            if (*p == 'i') w += 4.0f;
+            else if (*p == 'W') w += 20.0f;
+            else if (*p == '.') w += 6.0f;
+            else w += 10.0f;
+            p++;
+        } else if ((*p & 0xE0) == 0xC0) {
+            w += 12.0f;
+            p += 2;
+        } else if ((*p & 0xF0) == 0xE0) {
+            w += 18.0f;
+            p += 3;
+        } else {
+            w += 20.0f;
+            p += 4;
+        }
+    }
+    return w;
+}
+
+static gX_I32 gX_Tests_TextEllipsis(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 out[64];
+    gX_I8 guard[32];
+    gX_I32 n;
+
+    n = gX_GUI_Element_Text_EllipsizeFit("WWWWWWWWWWWW", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 7 || strcmp(out, "WWWW...") != 0
+        || gX_Test_Ellipsis_Measure(out, NULL) > 100.0f) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 1 FAIL: got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeFit("iiiiWWWWWWWW", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 10 || strcmp(out, "iiiiWWW...") != 0
+        || gX_Test_Ellipsis_Measure(out, NULL) > 100.0f) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 2 FAIL: got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeFit("ab\xE4\xBD\xA0\xE5\xA5\xBD", 48.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 5 || strcmp(out, "ab...") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 3 FAIL: utf8 got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeFit(
+        "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C", 60.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 9 || strcmp(out, "\xE4\xBD\xA0\xE5\xA5\xBD...") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 4 FAIL: cjk got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    out[0] = 'X';
+    n = gX_GUI_Element_Text_EllipsizeFit("WWW", 17.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 0 || out[0] != '\0') {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 5 FAIL: ellipsis too wide [%s]", out);
+        errors++;
+    }
+    n = gX_GUI_Element_Text_EllipsizeFit("WWW", 18.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 3 || strcmp(out, "...") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 6 FAIL: bare ellipsis [%s]", out);
+        errors++;
+    }
+
+    memset(guard, 0x5A, sizeof(guard));
+    n = gX_GUI_Element_Text_EllipsizeFit("WWWWWWWWWWWW", 1000.0f,
+        gX_Test_Ellipsis_Measure, NULL, guard + 8, 8);
+    if (n != 7 || strcmp(guard + 8, "WWWW...") != 0
+        || (gX_U8)guard[7] != 0x5A || (gX_U8)guard[16] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 7 FAIL: output cap");
+        errors++;
+    }
+    memset(guard, 0x5A, sizeof(guard));
+    n = gX_GUI_Element_Text_EllipsizeFit("WWWW", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, guard + 8, 4);
+    if (n != 3 || strcmp(guard + 8, "...") != 0
+        || (gX_U8)guard[7] != 0x5A || (gX_U8)guard[12] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 8 FAIL: outSize 4");
+        errors++;
+    }
+    memset(guard, 0x5A, sizeof(guard));
+    n = gX_GUI_Element_Text_EllipsizeFit("WWWW", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, guard + 8, 3);
+    if (n != -1 || (gX_U8)guard[8] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 9 FAIL: outSize 3 touched");
+        errors++;
+    }
+    if (gX_GUI_Element_Text_EllipsizeFit(NULL, 100.0f,
+            gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out)) != -1
+        || gX_GUI_Element_Text_EllipsizeFit("WW", 100.0f,
+            NULL, NULL, out, (gX_U32)sizeof(out)) != -1
+        || gX_GUI_Element_Text_EllipsizeFit("WW", 100.0f,
+            gX_Test_Ellipsis_Measure, NULL, NULL, 8) != -1) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS FIT 10 FAIL: invalid args");
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeWrapped("WWWWWWWWWW\nshort\nWWWWWWWWWW",
+        100.0f, gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 21 || strcmp(out, "WWWW...\nshort\nWWWW...") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 1 FAIL: got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeWrapped(
+        "ab\xE4\xBD\xA0\xE5\xA5\xBD\nok", 48.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 8 || strcmp(out, "ab...\nok") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 2 FAIL: utf8 got [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeWrapped("\nWWWWWW\ni\n", 17.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 4 || strcmp(out, "\n\ni\n") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 3 FAIL: too wide [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeWrapped("ab\ncd", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 5 || strcmp(out, "ab\ncd") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 4 FAIL: unchanged [%s] n=%d", out, n);
+        errors++;
+    }
+
+    n = gX_GUI_Element_Text_EllipsizeWrapped("AAAA\nWWWWWWWWWW", 48.0f,
+        gX_Test_Ellipsis_Measure, NULL, out, (gX_U32)sizeof(out));
+    if (n != 9 || strcmp(out, "AAAA\nW...") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 7 FAIL: hardline [%s] n=%d", out, n);
+        errors++;
+    }
+
+    memset(guard, 0x5A, sizeof(guard));
+    n = gX_GUI_Element_Text_EllipsizeWrapped("WWWWWWWWWW\nWWWWWWWWWW", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, guard + 8, 8);
+    if (n != 7 || strcmp(guard + 8, "WWWW...") != 0
+        || (gX_U8)guard[7] != 0x5A || (gX_U8)guard[16] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 5 FAIL: output cap");
+        errors++;
+    }
+    memset(guard, 0x5A, sizeof(guard));
+    n = gX_GUI_Element_Text_EllipsizeWrapped("ab", 100.0f,
+        gX_Test_Ellipsis_Measure, NULL, guard + 8, 0);
+    if (n != -1 || (gX_U8)guard[8] != 0x5A) {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS WRAP 6 FAIL: outSize 0 touched");
+        errors++;
+    }
+
+    gX_I8 u8[16];
+    memset(u8, 'Z', sizeof(u8));
+    memcpy(u8 + 1, "a\xE4\xBD\xA0", 5);
+    if (gX_GUI_Element_Text_Ellipsize(u8 + 1, 8, 3) != 4
+        || strcmp(u8 + 1, "a...") != 0
+        || u8[0] != 'Z' || u8[6] != 'Z') {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS UTF8 1 FAIL: split [%s]", u8 + 1);
+        errors++;
+    }
+    memset(u8, 'Z', sizeof(u8));
+    memcpy(u8 + 1, "a\xE4\xBD\xA0", 5);
+    if (gX_GUI_Element_Text_Ellipsize(u8 + 1, 8, 4) != 7
+        || strcmp(u8 + 1, "a\xE4\xBD\xA0...") != 0
+        || u8[0] != 'Z' || u8[9] != 'Z') {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS UTF8 2 FAIL: boundary [%s]", u8 + 1);
+        errors++;
+    }
+    memset(u8, 'Z', sizeof(u8));
+    memcpy(u8 + 1, "\xE4\xBD\xA0", 4);
+    if (gX_GUI_Element_Text_Ellipsize(u8 + 1, 6, 99) != 3
+        || strcmp(u8 + 1, "...") != 0
+        || u8[0] != 'Z' || u8[5] != 'Z') {
+        gX_TraceLog(gX_LOG_INFO, "ELLIPSIS UTF8 3 FAIL: clamp backoff [%s]", u8 + 1);
+        errors++;
+    }
+
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GUI TEXT ELLIPSIS tests: all passed");
     return errors;
 }
 
@@ -2133,21 +2530,25 @@ static gX_I32 gX_Tests_GUI_TextLayout(gX_I0)
     snprintf(text->text, sizeof(text->text), "%s", "WWWWWWWWWWWWWWWWWWWWWWWW");
     text->fontSize = 32.0f;
 
-    // baseline: no shrink → the long label truncates with overflow
+    // baseline: the long label truncates with a measured fit inside the box
     gX_GUI_Element_Text_Layout layout = gX_GUI_Element_Text_Analyze(element, 0);
+    gX_F32 naturalW = layout.natural.x;
     if (!layout.hasText || !layout.truncated || layout.shrinkScale != 1.0f
-        || !layout.overflowX || layout.natural.x <= layout.rectWidth
+        || layout.overflowX || naturalW <= layout.rectWidth
+        || layout.measure.x > layout.rectWidth + 0.5f
         || layout.lineCount != 1 || layout.bounds.width <= 0.0f
+        || layout.bounds.width > layout.rectWidth + 0.5f
         || layout.bounds.height <= 0.0f) {
-        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 2 FAIL: trunc=%d shrink=%.2f over=%d lines=%u bounds=%.0fx%.0f",
+        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 2 FAIL: trunc=%d shrink=%.2f over=%d measure=%.0f lines=%u bounds=%.0fx%.0f",
             (gX_I32)layout.truncated, layout.shrinkScale,
-            (gX_I32)layout.overflowX, layout.lineCount,
+            (gX_I32)layout.overflowX, layout.measure.x, layout.lineCount,
             layout.bounds.width, layout.bounds.height);
         errors++;
     }
 
-    // opt-in shrink: fits within the box above the configured floor
+    // opt-in shrink: fits within a width derived from natural text
     text->autoShrink = true;
+    if (naturalW > 0.0f) element->rect.width = naturalW * 0.75f;
     layout = gX_GUI_Element_Text_Analyze(element, 0);
     if (!layout.hasText || layout.shrinkScale >= 1.0f
         || layout.shrinkScale < gX_GUI_TEXT_AUTOSHRINK_MIN_SCALE - 0.001f
@@ -2177,18 +2578,65 @@ static gX_I32 gX_Tests_GUI_TextLayout(gX_I0)
     // wrap: a multi-word label wraps instead of truncating
     text->autoShrink = false;
     text->wrap = true;
-    snprintf(text->text, sizeof(text->text), "%s", "wrap this sentence across lines");
-    element->rect = (gX_Rectangle){0, 0, 120, 120};
-    layout = gX_GUI_Element_Text_Analyze(element, 0);
-    if (!layout.hasText || !layout.wraps || layout.truncated
-        || layout.measure.x > layout.rectWidth + 0.5f
-        || layout.lineCount < 2
-        || layout.bounds.width > layout.rectWidth + 0.5f) {
-        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 5 FAIL: wraps=%d trunc=%d measure=%.0fx%.0f lines=%u bounds=%.0fx%.0f",
-            (gX_I32)layout.wraps, (gX_I32)layout.truncated,
-            layout.measure.x, layout.measure.y, layout.lineCount,
-            layout.bounds.width, layout.bounds.height);
-        errors++;
+    {
+        const gX_I8 *phrase = "wrap this sentence across lines";
+        const gX_I8 *words[] = { "wrap", "this", "sentence", "across", "lines" };
+        gX_Font wrapFont = gui.style.uiFontLoaded ? gui.style.uiFont
+            : gX_Font_GetDefault();
+        gX_F32 resScale = (gX_F32)maindata.screenWidth / 1024.0f * gX_scale_mult;
+        if (resScale < 0.5f) resScale = 0.5f;
+        if (resScale > 4.0f) resScale = 4.0f;
+        gX_F32 wrapSize = 32.0f * resScale;
+        gX_F32 wrapSpacing = 3.0f * resScale;
+        gX_F32 widest = 0.0f;
+        for (gX_U32 i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+            gX_F32 width = gX_RawString_Measure(words[i], wrapFont,
+                wrapSize, wrapSpacing).x;
+            if (width > widest) widest = width;
+        }
+        gX_F32 full = gX_RawString_Measure(phrase, wrapFont,
+            wrapSize, wrapSpacing).x;
+        gX_F32 wrapWidth = widest + (full - widest) * 0.6f;
+        snprintf(text->text, sizeof(text->text), "%s", phrase);
+        element->rect = (gX_Rectangle){0, 0, wrapWidth, 120};
+        layout = gX_GUI_Element_Text_Analyze(element, 0);
+        if (!layout.hasText || !layout.wraps || layout.truncated
+            || layout.measure.x > layout.rectWidth + 0.5f
+            || layout.lineCount < 2
+            || layout.bounds.width > layout.rectWidth + 0.5f) {
+            gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 5 FAIL: wraps=%d trunc=%d measure=%.0fx%.0f lines=%u bounds=%.0fx%.0f width=%.0f",
+                (gX_I32)layout.wraps, (gX_I32)layout.truncated,
+                layout.measure.x, layout.measure.y, layout.lineCount,
+                layout.bounds.width, layout.bounds.height, wrapWidth);
+            errors++;
+        }
+        snprintf(text->text, sizeof(text->text), "%s",
+            "WWWWWWWWWWWWWWWWWWWWWWWW");
+        element->rect = (gX_Rectangle){0, 0, 120, 120};
+        layout = gX_GUI_Element_Text_Analyze(element, 0);
+        if (!layout.hasText || !layout.wraps || !layout.truncated
+            || layout.overflowX
+            || layout.measure.x > layout.rectWidth + 0.5f
+            || layout.lineCount != 1
+            || layout.bounds.width > layout.rectWidth + 0.5f) {
+            gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 6 FAIL: wraps=%d trunc=%d over=%d measure=%.0fx%.0f lines=%u bounds=%.0fx%.0f",
+                (gX_I32)layout.wraps, (gX_I32)layout.truncated,
+                (gX_I32)layout.overflowX, layout.measure.x, layout.measure.y,
+                layout.lineCount, layout.bounds.width, layout.bounds.height);
+            errors++;
+        }
+        snprintf(text->text, sizeof(text->text), "%s", "     ");
+        element->rect = (gX_Rectangle){0, 0, 60, 80};
+        layout = gX_GUI_Element_Text_Analyze(element, 0);
+        if (!layout.hasText || !layout.wraps || layout.truncated
+            || layout.overflowX || layout.measure.x > 0.5f
+            || layout.lineCount != 1 || layout.bounds.width > 0.5f) {
+            gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 7 FAIL: wraps=%d trunc=%d over=%d measure=%.0fx%.0f lines=%u bounds=%.0fx%.0f",
+                (gX_I32)layout.wraps, (gX_I32)layout.truncated,
+                (gX_I32)layout.overflowX, layout.measure.x, layout.measure.y,
+                layout.lineCount, layout.bounds.width, layout.bounds.height);
+            errors++;
+        }
     }
 
     gX_GUI_Canvas_Unload(&canvas);
@@ -16413,6 +16861,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_LimitsFailureSafety();
 #endif
     errors += gX_Tests_Wrap();
+    errors += gX_Tests_TextEllipsis();
     errors += gX_Tests_GUI_TextLayout();
     errors += gX_Tests_TextInput();
     errors += gX_Tests_CSS_Cascade();

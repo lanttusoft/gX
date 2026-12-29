@@ -785,3 +785,59 @@ captured (1)`, `touching-clip thumb captured (1)`), and removing
 candidate/scroll overlap checks fails touching-edge unit checks (`GUI CORE CLIP
 FAIL: buffered touch clip left edge`, `GUI CORE SCROLL FAIL: touching-clip
 wheel moved (3)`). Fixed row passes (`GUI_INTERACTION_CHECK` 42/42).
+
+<!-- [ai: idea=GX-I363, reason="record measured UTF-8-safe single/wrapped ellipsis and literal-reference live witness"] -->
+**GX-I363 measured UTF-8-safe text ellipsis (branch `fix/gui-text-ellipsis`):**
+`gX_GUI_Element_Text_Prepare` previously truncated overflowing single-line
+labels by slicing bytes with `(rect.width - 8) / avgCharW`, which could split
+UTF-8 sequences and let measured content exceed `rect.width`, while wrapped
+text ellipsized only the last line through byte-based `Ellipsize`.
+`gX_GUI_Element_Text_EllipsizeFit` now chooses the longest measured UTF-8
+codepoint-boundary prefix plus `"..."` at or under `maxWidth` (empty output
+when even `"..."` does not fit; negative invalid/argument sentinel; capacity
+canaries), `gX_GUI_Element_Text_EllipsizeWrapped` fits every overwide line
+while preserving blank/interior/trailing lines, and
+`gX_GUI_Element_Text_Ellipsize` backs capacity-clamped prefixes off to a
+UTF-8 boundary. `Text_Prepare` routes `wrap` output and hard-newline text
+through per-line fitting (preserving `layout.wraps` for authored newlines),
+recomputes multiline horizontal fit from the maximum individually measured
+line width instead of raylib's aggregate width/byte-count mix, and accepts an
+empty successful wrapped result for whitespace-only input without falling back
+to a visible ellipsis. Upstream `gX_GUI_Element_Text_WrapEx` preserves
+leading/interior/trailing empty lines, clears pending whitespace across hard
+newlines, backs capacity-clamped copies off to complete UTF-8 codepoints,
+stops immediately on capacity truncation (prefix-preserving), handles
+oversized segments with a largest-complete-UTF-8-prefix copy, and reports
+truncation; `Wrap` keeps its return contract and `WrapText` propagates the
+flag. Headless `GUI WRAP` and `GUI TEXT ELLIPSIS` tests cover mixed
+narrow/wide measurement, 3-byte UTF-8 cuts, bare/too-narrow ellipsis, output
+capacities/canaries, `Ellipsize` boundary backoff, wrapped/hard-newline fits,
+whitespace-adjacent newlines, leading spaces with 255-byte words, oversized
+255/256/257-byte and multibyte-capacity segments, whitespace-only empty wrap,
+and a 255-byte CJK `WrapEx` -> `EllipsizeWrapped` end-to-end case; `GUI TEXT
+LAYOUT` expects a truncated measured fit inside the rect, derives shrink/wrap
+fixture widths from natural text, and checks overwide-word truncation and
+whitespace-only wrapped labels. `src/gui/templates/guitester.c` adds the
+development-only `GX_GUI_TEST_TEXT_ELLIPSIS=1` probe (exact `1`, compiled out
+of `GX_LEAN_RELEASE`) with mixed-width/UTF-8 single-line, three-line wrapped
+and hard-newline elements plus same-size literal expected-output references
+(flat opaque dark fill, white text, null-guarded builder fields). The live
+`gui-interaction-check` `text-ellipsis` row requires `truncated=1`,
+`overflow=0`, expected `wraps` flags, measured `textfit` within rect and at
+least half the width, full in-bounds element rects, exact full-crop pixel
+equality (max delta `<=2.0`) between each probe and its literal reference,
+white glyph pixels and per-line white row runs (1/3/2), no probe pixels
+immediately outside the six rects vs default, and invalid `2`/unset absence
+plus element-trace and pixel parity. Mutations fail as expected: restoring old
+average byte truncation fails live `text ellipsis single overflowed its rect`;
+ellipsizing only the last wrapped line fails headless wrap cases and live
+`wrapped overflowed its rect`; dropping one ellipsis dot fails 11 headless
+checks and live `single rendered text differs from expected reference (max
+225.0)`. Five GPT-6.3 Astra read-only review rounds (final no remaining
+P0-P3) fixed an expired stack `fit` buffer in wrapped fitting, stale layout
+assertions and fixed-width wrap/shrink fixtures, upstream wrap UTF-8 splits,
+prefix-preservation and pending-whitespace/newline bugs, oversized-segment and
+whitespace-only wrap edge cases, hard-newline routing, multiline aggregate
+measurement, live output-proof gaps, nullable builder dereferences and
+full-rect pixel-bound checks. Fixed row passes (`GUI_INTERACTION_CHECK`
+43/43).

@@ -578,6 +578,22 @@ live `gui_interaction_check` rows) for every invariant they claim.
     clipped away while visible and unclipped runs scroll; headless `GUI CORE
     FOCUS MODAL`, `GUI CORE CLIP` and `GUI CORE SCROLL` pin admission,
     zero-area/edge rejection, partial overlap, pruning and wheel/thumb hits.
+<!-- [ai: idea=GX-I363, reason="record measured UTF-8-safe ellipsis and literal-reference live witness in canon gaps"] -->
+22. **Measured UTF-8-safe ellipsis:** GX-I363 replaces byte/average text
+    truncation with measured codepoint-boundary fitting inside the rect for
+    single-line, wrapped and hard-newline text; wrapped fitting covers every
+    overwide line, multiline width uses the maximum individual line measure,
+    and upstream wrapping preserves blank lines and pending-whitespace/newline
+    boundaries while backing UTF-8 capacity clamps to complete codepoints,
+    truncating as a prefix and reporting capacity loss. The live
+    `text-ellipsis` row enables `GX_GUI_TEST_TEXT_ELLIPSIS=1` (exact `1`,
+    Lean-guarded) to compare mixed-width/UTF-8 single, three-line wrapped and
+    hard-newline probes against same-size literal expected-output references,
+    requiring truncated/inside-rect measures, per-line glyph row runs, no
+    exterior pixel escape and invalid-env parity; headless `GUI WRAP`, `GUI
+    TEXT ELLIPSIS` and `GUI TEXT LAYOUT` tests pin fitting boundaries,
+    capacities, whitespace/newline cases, oversized segments and layout
+    fixtures.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

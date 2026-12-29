@@ -31,8 +31,11 @@ The GUI has four complementary test paths:
   and unfocused-input discard, checks text-input field clipping and canvas
   clip restoration (`textinput-clip`) while typing a long value into
   `tiText`, checks pointer caret placement and drag selection
-  (`textinput-caret`), checks clipRect admission for keyboard focus cycles and
-  scroll-list wheel/thumb input (`clip-focus-scroll`), compares docked
+  (`textinput-caret`), checks measured UTF-8-safe ellipsis against literal
+  expected-output references for single-line, wrapped and hard-newline text
+  through `GX_GUI_TEST_TEXT_ELLIPSIS=1` (`text-ellipsis`), checks clipRect
+  admission for keyboard focus cycles and scroll-list wheel/thumb input
+  (`clip-focus-scroll`), compares docked
   direct-canvas SDF against flat
   screenshots for mapped swatch interiors, edges, exteriors and cursor light
   (`direct-sdf-docked`), and checks an asymmetric top-inset viewport across
@@ -93,6 +96,13 @@ Headless `GUI low-level High tests` and `GUI WRAP tests` now cover
 capacity-bounded wrap/ellipsis canaries, literal-percent slider labels,
 scroll-registry invalidation on canvas unload and ScrollableList
 element-capacity failure (GX-I326). <!-- [ai: idea=GX-I326, reason="document High LL-01..LL-04 tests"] -->
+Headless `GUI TEXT ELLIPSIS tests` cover measured UTF-8-boundary single-line
+fitting, all-line wrapped and hard-newline fitting, blank/trailing line
+preservation, whitespace-adjacent newlines, oversized segments, prefix-safe
+capacity truncation and mixed-width/CJK end-to-end wrapping; `GUI TEXT LAYOUT`
+checks measured fit bounds, derived shrink/wrap widths, overwide-word
+truncation and whitespace-only wrapped labels (GX-I363).
+<!-- [ai: idea=GX-I363, reason="document measured UTF-8 ellipsis and wrap regression tests"] -->
 The `settings-refresh` row checks the accent header/cards, right-aligned level
 selector and override subtitle, binding card geometry and pixel-visible slider
 rail/fill/thumb; headless `GUI Settings refresh tests` cover header/level
@@ -508,6 +518,26 @@ SCROLL FAIL` and live clipped-away wheel rows; reverting the shared point test
 to inclusive edges fails right-edge unit checks; removing candidate/scroll
 overlap checks fails touching-edge unit checks. The fixed row passes
 (`GUI_INTERACTION_CHECK` 42/42 rows).
+
+<!-- [ai: idea=GX-I363, reason="document measured UTF-8 ellipsis and literal-reference live witness"] -->
+The `text-ellipsis` row enables the development-only
+`GX_GUI_TEST_TEXT_ELLIPSIS=1` probe (exact `1`; unset and invalid `2` must
+leave the canvas trace and pixels unchanged) to add mixed-width single-line,
+three-line wrapped and non-wrapped hard-newline elements plus same-size literal
+expected-output references. It requires `truncated=1`, `overflow=0`,
+`wraps=0/1/0`, measured width within the rect and at least half of it, exact
+full-crop pixel equality between each probe and its reference, glyph pixels and
+per-line white-row runs (`1/3/2`), full in-bounds rects, and no changed pixels
+immediately outside the six rects versus the default frame. Measured fitting
+searches UTF-8 codepoint boundaries for the longest prefix plus `"..."` that
+fits (empty when even `"..."` does not); wrapped and hard-newline text fit
+every overwide line while preserving blank lines; upstream `WrapEx` backs
+capacity-clamped copies to complete codepoints, stops on capacity truncation,
+handles oversized segments and preserves pending-whitespace/newline rules.
+Mutations fail as expected: old average byte truncation fails live single
+overflow; last-line-only fitting fails headless wrap cases and live wrapped
+overflow; dropping one ellipsis dot fails 11 headless checks and live reference
+pixel comparison. The fixed row passes (`GUI_INTERACTION_CHECK` 43/43 rows).
 
 ## Generic image review tools
 

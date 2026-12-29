@@ -72,6 +72,7 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex);
 //[ai: idea=GX-I355, reason="development-only row-4b shape-off control for paint-order witness"]
 //[ai: idea=GX-I356, reason="development-only overlapping shape/model occlusion and picking probe"]
 //[ai: idea=GX-I360, reason="development-only long initial text input probe for field/canvas clip witness"]
+//[ai: idea=GX-I363, reason="development-only mixed-width single-line and wrapped ellipsis probes"]
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "GuiTester", "GUI test suite", gX_GUI_TEMPLATE_GUITESTER);
@@ -561,6 +562,131 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
                     if (occDisabled) b.currentElement->state.DISABLED = true;
                 gX_GUI_Builder_Element_End(&b);
             }
+        }
+    }
+#endif
+
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *ellipsisEnv = getenv("GX_GUI_TEST_TEXT_ELLIPSIS");
+        if (ellipsisEnv && strcmp((const char *)ellipsisEnv, "1") == 0) {
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 0.5f, 2.5f, 2.4f, 0.4f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-single");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "WWWWWWWWWWWWWW "
+                        "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C "
+                        "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 16.0f;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 0.5f, 0.5f, 1.5f, 0.95f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-wrapped");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "WWWWWWWWWWWWWWWWWWWWWWWW "
+                        "WWWWWWWWWWWWWWWWWWWWWWWW "
+                        "WWWWWWWWWWWWWWWWWWWWWWWW");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 12.0f;
+                        b.curText->wrap = true;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 0.5f, 1.5f, 1.5f, 0.75f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-hardline");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "fit first\n"
+                        "WWWWWWWWWWWWWWWWWWWWWWWW");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 12.0f;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 3.5f, 2.5f, 2.4f, 0.4f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-single-ref");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "WWWWWWWWWWWWWW "
+                        "\xE4\xBD\xA0\xE5\xA5\xBD...");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 16.0f;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 2.5f, 0.5f, 1.5f, 0.95f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-wrapped-ref");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "WWWWWWWWWWWW...\n"
+                        "WWWWWWWWWWWW...\n"
+                        "WWWWWWWWWWWW...");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 12.0f;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
+
+            gX_GUI_Builder_Element_Begin(&b);
+                gX_GUI_Builder_RectGrid(&b, 2.5f, 1.5f, 1.5f, 0.75f);
+                gX_GUI_Builder_Color(&b, 30, 30, 30, 255);
+                if (b.currentElement) {
+                    b.currentElement->cornerRadius = 0.0f;
+                    b.currentElement->stateRendering.RECT_SDF_SURFACE = 0;
+                }
+                gX_GUI_Builder_Name(&b, "text-ellipsis-hardline-ref");
+                gX_GUI_Builder_Text_Begin(&b);
+                    gX_GUI_Builder_Text_Set(&b,
+                        "fit first\n"
+                        "WWWWWWWWWWWW...");
+                    if (b.curText) {
+                        b.curText->color = gX_WHITE;
+                        b.curText->fontSize = 12.0f;
+                    }
+                gX_GUI_Builder_Text_End(&b);
+            gX_GUI_Builder_Element_End(&b);
         }
     }
 #endif

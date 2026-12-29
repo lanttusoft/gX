@@ -36,7 +36,8 @@ ELEMENT_RE = re.compile(
     r'GUITRACE: element canvas=(\d+) element=(-?\d+) name="([^"]*)" '
     r'text="([^"]*)" rect=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) '
     r'visible=(\d+) disabled=(\d+) clickable=(\d+) focusable=(\d+) '
-    r'textfit=(-?[\d.]+),(-?[\d.]+)')
+    r'textfit=(-?[\d.]+),(-?[\d.]+) wraps=(\d+) truncated=(\d+) '
+    r'overflow=(\d+) shrink=(-?[\d.]+)')
 BUILD_RE = re.compile(
     r'GUITRACE: canvas-build index=(\d+) template=(\d+) name="([^"]*)" '
     r'elements=(\d+)')
@@ -78,6 +79,10 @@ def parse_elements(log):
             "clickable": int(match.group(11)),
             "focusable": int(match.group(12)),
             "textfit": (float(match.group(13)), float(match.group(14))),
+            "wraps": int(match.group(15)),
+            "truncated": int(match.group(16)),
+            "overflow": int(match.group(17)),
+            "shrink": float(match.group(18)),
         })
     return elements
 
@@ -2042,6 +2047,198 @@ def row_textinput_caret(rows):
                   "text stays visible")
 
 
+#ai: idea=GX-I363 — measured UTF-8-safe ellipsis renders expected fitted text inside rects.
+def row_text_ellipsis(rows):
+    base = {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}
+    specs = (
+        ("single", "text-ellipsis-single", "text-ellipsis-single-ref", 0, 1),
+        ("wrapped", "text-ellipsis-wrapped", "text-ellipsis-wrapped-ref", 1, 3),
+        ("hardline", "text-ellipsis-hardline", "text-ellipsis-hardline-ref", 0, 2),
+    )
+    names = [name for spec in specs for name in spec[1:3]]
+    code, default_log = trace_run("--title", base, 90)
+    if code != 0:
+        return False, f"text ellipsis discovery exited {code}"
+    default_elements = [element for element in parse_elements(default_log)
+                        if element["canvas"] == 2]
+    if any(find_named(default_elements, name, canvas=2) for name in names):
+        return False, "text ellipsis probes present without env"
+    code, probe_log = trace_run(
+        "--title", {**base, "GX_GUI_TEST_TEXT_ELLIPSIS": "1"}, 90)
+    if code != 0:
+        return False, f"text ellipsis probe exited {code}"
+    probe_elements = [element for element in parse_elements(probe_log)
+                      if element["canvas"] == 2]
+    probes = {}
+    notes = []
+    for label, probe_name, ref_name, expect_wrap, min_lines in specs:
+        probe = find_named(probe_elements, probe_name, canvas=2)
+        ref = find_named(probe_elements, ref_name, canvas=2)
+        if not probe or not ref:
+            return False, f"text ellipsis {label} probe/reference missing"
+        if label == "single":
+            wanted = ("WWWWWW", "\u4f60\u597d", "iii")
+            if not all(part in probe["text"] for part in wanted):
+                return False, (f"text ellipsis single probe text unexpected "
+                               f"{probe['text']!r}")
+        elif label == "wrapped":
+            if "WWWW" not in probe["text"]:
+                return False, f"text ellipsis wrapped probe text {probe['text']!r}"
+        else:
+            if "fit first" not in probe["text"] or "WWWW" not in probe["text"]:
+                return False, f"text ellipsis hardline probe text {probe['text']!r}"
+        width = probe["rect"][2]
+        height = probe["rect"][3]
+        fit_w, fit_h = probe["textfit"]
+        if width <= 0.0 or height <= 0.0:
+            return False, f"text ellipsis {label} rect too small {width}x{height}"
+        if probe["wraps"] != expect_wrap:
+            return False, (f"text ellipsis {label} wraps={probe['wraps']}, "
+                           f"expected {expect_wrap}")
+        if probe["truncated"] != 1:
+            return False, f"text ellipsis {label} not truncated"
+        if probe["overflow"] != 0:
+            return False, f"text ellipsis {label} overflowed its rect"
+        if fit_w <= 0.0 or fit_w > width + 1.0:
+            return False, (f"text ellipsis {label} fit width {fit_w:.1f} "
+                           f"outside rect {width:.1f}")
+        if fit_w < width * 0.5:
+            return False, (f"text ellipsis {label} fit width {fit_w:.1f} "
+                           f"left too much of rect {width:.1f} unused")
+        if fit_h <= 0.0 or fit_h > height + 1.0:
+            return False, (f"text ellipsis {label} fit height {fit_h:.1f} "
+                           f"outside rect {height:.1f}")
+        if (abs(ref["rect"][2] - width) > 0.01
+                or abs(ref["rect"][3] - height) > 0.01):
+            return False, f"text ellipsis {label} reference rect mismatch"
+        if ref["truncated"] != 0 or ref["overflow"] != 0:
+            return False, f"text ellipsis {label} reference unexpectedly clipped"
+        ref_w, ref_h = ref["textfit"]
+        if ref_w <= 0.0 or ref_w > width + 1.0 or ref_h <= 0.0 or ref_h > height + 1.0:
+            return False, (f"text ellipsis {label} reference fit "
+                           f"{ref_w:.1f}x{ref_h:.1f} outside {width:.1f}x{height:.1f}")
+        probes[label] = (probe, ref, min_lines)
+        notes.append(f"{label} fit={fit_w:.1f}/{width:.1f}")
+
+    def element_signature(elements):
+        keys = ("element", "name", "text", "rect", "visible", "disabled",
+                "clickable", "focusable", "textfit", "wraps", "truncated",
+                "overflow", "shrink")
+        return [tuple(element[key] for key in keys) for element in elements]
+
+    code, invalid_log = trace_run(
+        "--title", {**base, "GX_GUI_TEST_TEXT_ELLIPSIS": "2"}, 90)
+    if code != 0:
+        return False, f"text ellipsis invalid probe exited {code}"
+    invalid_elements = [element for element in parse_elements(invalid_log)
+                        if element["canvas"] == 2]
+    if any(find_named(invalid_elements, name, canvas=2) for name in names):
+        return False, "text ellipsis invalid env enabled probes"
+    if element_signature(invalid_elements) != element_signature(default_elements):
+        return False, "text ellipsis invalid env changed element trace"
+
+    def crop(image, rect):
+        x, y, width, height = rect
+        if (x < 0.0 or y < 0.0
+                or x + width > image.shape[1] + 0.001
+                or y + height > image.shape[0] + 0.001):
+            return None, None
+        x0 = int(math.floor(x))
+        y0 = int(math.floor(y))
+        x1 = int(math.floor(x + width))
+        y1 = int(math.floor(y + height))
+        if x1 <= x0 or y1 <= y0:
+            return None, None
+        return image[y0:y1, x0:x1].astype(np.float32), (x0, y0, x1, y1)
+
+    def white_row_runs(pixels):
+        rows = np.all(pixels >= 180.0, axis=2).sum(axis=1) > 5
+        runs = 0
+        inside = False
+        for value in rows:
+            if value and not inside:
+                runs += 1
+                inside = True
+            elif not value:
+                inside = False
+        return runs
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx363_ellipsis_") as tmp:
+            root = Path(tmp)
+
+            def capture(extra, directory):
+                return trace_run_shot(
+                    "--title", {**base, "GX_SHOT_READY_FRAMES": "60", **extra},
+                    40, 30, directory)
+
+            default_img, default_cap_log = capture({}, root / "default")
+            probe_img, probe_cap_log = capture(
+                {"GX_GUI_TEST_TEXT_ELLIPSIS": "1"}, root / "probe")
+            invalid_img, invalid_cap_log = capture(
+                {"GX_GUI_TEST_TEXT_ELLIPSIS": "2"}, root / "invalid")
+            for label, capture_log in (("default", default_cap_log),
+                                       ("probe", probe_cap_log),
+                                       ("invalid", invalid_cap_log)):
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in capture_log:
+                    return False, (f"text ellipsis {label} capture not pinned "
+                                   f"to 30")
+            if (probe_img.shape != default_img.shape
+                    or invalid_img.shape != default_img.shape):
+                return False, "text ellipsis screenshot extent mismatch"
+            invalid_diff = np.abs(invalid_img.astype(np.float32)
+                                  - default_img.astype(np.float32))
+            invalid_mean = float(invalid_diff.mean())
+            invalid_max = float(invalid_diff.max())
+            if invalid_mean > 0.75 or invalid_max > 2.0:
+                return False, (f"text ellipsis invalid env altered pixels "
+                               f"(mean {invalid_mean:.3f}, max {invalid_max:.1f})")
+            diff = np.abs(probe_img.astype(np.float32)
+                          - default_img.astype(np.float32))
+            outside = np.ones(diff.shape[:2], dtype=bool)
+            for label, (probe, ref, min_lines) in probes.items():
+                probe_pixels, probe_box = crop(probe_img, probe["rect"])
+                default_pixels, _ = crop(default_img, probe["rect"])
+                ref_pixels, ref_box = crop(probe_img, ref["rect"])
+                if probe_pixels is None or ref_pixels is None:
+                    return False, f"text ellipsis {label} rect outside image"
+                if probe_pixels.shape != ref_pixels.shape:
+                    return False, f"text ellipsis {label} reference crop mismatch"
+                if (probe_pixels.shape != default_pixels.shape
+                        or probe_pixels.size == 0):
+                    return False, f"text ellipsis {label} probe crop empty"
+                changed = int((np.abs(probe_pixels - default_pixels).sum(axis=2)
+                               > 30).sum())
+                if changed < 20:
+                    return False, (f"text ellipsis {label} probe drew no glyphs "
+                                   f"({changed} px)")
+                white = int(np.all(probe_pixels >= 180.0, axis=2).sum())
+                if white < 20:
+                    return False, (f"text ellipsis {label} probe glyph pixels "
+                                   f"missing ({white} px)")
+                runs = white_row_runs(probe_pixels)
+                if runs < min_lines:
+                    return False, (f"text ellipsis {label} rendered {runs} white "
+                                   f"row runs, expected {min_lines}")
+                pair_diff = np.abs(probe_pixels - ref_pixels)
+                pair_max = float(pair_diff.max())
+                if pair_max > 2.0:
+                    return False, (f"text ellipsis {label} rendered text differs "
+                                   f"from expected reference (max {pair_max:.1f})")
+                for box in (probe_box, ref_box):
+                    x0, y0, x1, y1 = box
+                    outside[y0:y1, x0:x1] = False
+                notes.append(f"{label} {white}w/{runs}r/{pair_max:.1f}")
+            outside_max = float(diff[outside].max()) if outside.any() else 0.0
+            if outside_max > 2.0:
+                return False, (f"text ellipsis probe pixels escaped rects "
+                               f"(max {outside_max:.1f})")
+    except ValueError as error:
+        return False, str(error)
+    return True, ("measured ellipsis matches expected single/wrapped/hardline "
+                  "renders: " + ", ".join(notes))
+
+
 def row_guitester_checkbox(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
     if code != 0:
@@ -3578,6 +3775,7 @@ ROWS = [
     ("native-text-dispatch", row_native_text_dispatch),
     ("textinput-clip", row_textinput_clip),
     ("textinput-caret", row_textinput_caret),
+    ("text-ellipsis", row_text_ellipsis),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("clip-focus-scroll", row_clip_focus_scroll),

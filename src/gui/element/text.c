@@ -89,9 +89,11 @@ static gX_I1 gX_GUI_Utf8_IsCJK(gX_U32 cp) {
            (cp >= 0xFF00 && cp <= 0xFFEF);
 }
 
-gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
-                                gX_GUI_TextMeasureFn measure, gX_I0 *userData,
-                                gX_I8 *out, gX_U32 outSize) {
+//[ai: idea=GX-I363, reason="preserve blank lines and back off capacity-clamped wrap copies at UTF-8 boundaries"]
+gX_I32 gX_GUI_Element_Text_WrapEx(const gX_I8 *text, gX_F32 maxWidth,
+                                  gX_GUI_TextMeasureFn measure, gX_I0 *userData,
+                                  gX_I8 *out, gX_U32 outSize, gX_I1 *truncated) {
+    if (truncated) *truncated = false;
     if (!text || !measure || !out || outSize == 0) return 0;
     out[0] = '\0';
     if (!*text) return 0;
@@ -100,6 +102,8 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
     gX_I8 tmp[gX_GUI_ELEMENT_TEXT_MAX];
     gX_U32 lineLen = 0;
     gX_U32 outLen = 0;
+    gX_I1 emittedLine = false;
+    gX_I1 wasTruncated = false;
     const gX_I8 *src = text;
     const gX_I8 *ws = NULL;
 
@@ -107,27 +111,45 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
     //[ai: idea=GX-I326, reason="reserve the trailing terminator before newline/copy emission"]
     #define GX_WRAP_EMIT_LINE() do { \
         line[lineLen] = '\0'; \
-        if (outLen > 0) { \
-            if (outLen + 1 >= outSize) goto gx_wrap_done; \
+        if (emittedLine) { \
+            if (outLen + 1 >= outSize) { wasTruncated = true; goto gx_wrap_done; } \
             out[outLen++] = '\n'; \
         } \
+        emittedLine = true; \
         { gX_U32 cpl = lineLen; \
+          gX_I1 stop = false; \
           if (outLen < outSize - 1) { \
-              if (cpl > outSize - outLen - 1) cpl = outSize - outLen - 1; \
+              if (cpl > outSize - outLen - 1) { \
+                  cpl = outSize - outLen - 1; \
+                  while (cpl > 0 && ((gX_U8)line[cpl] & 0xC0) == 0x80) cpl--; \
+                  wasTruncated = true; \
+                  stop = true; \
+              } \
               if (cpl > 0) memcpy(out + outLen, line, cpl); \
               outLen += cpl; \
+          } else if (lineLen > 0) { \
+              wasTruncated = true; \
+              stop = true; \
           } \
-          out[outLen] = '\0'; } \
-        lineLen = 0; \
+          out[outLen] = '\0'; \
+          lineLen = 0; \
+          ws = NULL; \
+          if (stop) goto gx_wrap_done; } \
     } while (0)
 
     //opencode: append [begin, end) plus pending whitespace to the line
     #define GX_WRAP_APPEND(begin, end) do { \
         gX_U32 alen = (gX_U32)((end) - (begin)); \
-        if (ws) { gX_U32 wlen = (gX_U32)((begin) - (ws)); \
-                  if (lineLen + wlen < sizeof(line)) { memcpy(line + lineLen, ws, wlen); lineLen += wlen; } } \
-        if (lineLen + alen < sizeof(line)) { memcpy(line + lineLen, (begin), alen); lineLen += alen; } \
-        ws = NULL; \
+        gX_U32 wlen = ws ? (gX_U32)((begin) - (ws)) : 0; \
+        if (lineLen + wlen + alen < sizeof(line)) { \
+            if (wlen > 0) { memcpy(line + lineLen, ws, wlen); lineLen += wlen; } \
+            if (alen > 0) { memcpy(line + lineLen, (begin), alen); lineLen += alen; } \
+            ws = NULL; \
+        } else { \
+            wasTruncated = true; \
+            GX_WRAP_EMIT_LINE(); \
+            goto gx_wrap_done; \
+        } \
     } while (0)
 
     while (*src) {
@@ -154,6 +176,19 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
             }
         }
         const gX_I8 *segEnd = src;
+        gX_U32 segLen = (gX_U32)(segEnd - segStart);
+        if (segLen >= sizeof(line)) {
+            if (lineLen > 0) GX_WRAP_EMIT_LINE();
+            else ws = NULL;
+            gX_U32 copyLen = (gX_U32)(sizeof(line) - 1);
+            while (copyLen > 0 && ((gX_U8)segStart[copyLen] & 0xC0) == 0x80)
+                copyLen--;
+            memcpy(line, segStart, copyLen);
+            lineLen = copyLen;
+            wasTruncated = true;
+            GX_WRAP_EMIT_LINE();
+            goto gx_wrap_done;
+        }
 
         //opencode: greedy fit — line + pending ws + segment
         gX_U32 tlen = 0;
@@ -175,23 +210,119 @@ gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
             continue;
         }
         //opencode: line buffer nearly full — emit and start fresh
-        GX_WRAP_EMIT_LINE();
+        if (lineLen > 0) GX_WRAP_EMIT_LINE();
         ws = NULL;
         GX_WRAP_APPEND(segStart, segEnd);
     }
     GX_WRAP_EMIT_LINE();
 gx_wrap_done:
+    if (truncated) *truncated = wasTruncated;
     return (gX_I32)outLen;
 }
 
+gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
+                                gX_GUI_TextMeasureFn measure, gX_I0 *userData,
+                                gX_I8 *out, gX_U32 outSize) {
+    return gX_GUI_Element_Text_WrapEx(text, maxWidth, measure, userData,
+                                      out, outSize, NULL);
+}
+
 //[ai: idea=GX-I326, reason="capacity-bounded ellipsis for wrapped-line truncation"]
+//[ai: idea=GX-I363, reason="back off ellipsis prefixes to a UTF-8 codepoint boundary"]
 gX_I32 gX_GUI_Element_Text_Ellipsize(gX_I8 *text, gX_U32 capacity, gX_I32 keep) {
     if (!text || capacity < 4) return 0;
     if (keep < 0) keep = 0;
     if ((gX_U32)keep > capacity - 4) keep = (gX_I32)(capacity - 4);
+    while (keep > 0 && ((gX_U8)text[keep] & 0xC0) == 0x80) keep--;
     text[keep] = '\0';
     memcpy(text + keep, "...", 4);
     return keep + 3;
+}
+
+//[ai: idea=GX-I363, reason="fit ellipsis on measured UTF-8 codepoint boundaries instead of byte-average width"]
+gX_I32 gX_GUI_Element_Text_EllipsizeFit(const gX_I8 *text, gX_F32 maxWidth,
+                                        gX_GUI_TextMeasureFn measure,
+                                        gX_I0 *userData,
+                                        gX_I8 *out, gX_U32 outSize) {
+    if (!text || !measure || !out || outSize < 4) return -1;
+    out[0] = '\0';
+    if (measure("...", userData) > maxWidth) return 0;
+    gX_U32 maxPrefix = outSize - 4;
+    gX_U32 boundaries[gX_GUI_ELEMENT_TEXT_MAX];
+    boundaries[0] = 0;
+    gX_U32 count = 0;
+    const gX_I8 *scan = text;
+    while (*scan) {
+        const gX_I8 *next = scan;
+        gX_GUI_Utf8_Decode(&next);
+        if (next <= scan) break;
+        gX_U32 pos = (gX_U32)(next - text);
+        if (pos > maxPrefix || count + 1 >= gX_GUI_ELEMENT_TEXT_MAX) break;
+        boundaries[++count] = pos;
+        scan = next;
+    }
+    gX_U32 lo = 1;
+    gX_U32 hi = count;
+    gX_U32 best = 0;
+    while (lo <= hi) {
+        gX_U32 mid = lo + (hi - lo) / 2;
+        gX_U32 plen = boundaries[mid];
+        memcpy(out, text, plen);
+        memcpy(out + plen, "...", 4);
+        if (measure(out, userData) <= maxWidth) {
+            best = mid;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    gX_U32 bestLen = boundaries[best];
+    memcpy(out, text, bestLen);
+    memcpy(out + bestLen, "...", 4);
+    return (gX_I32)(bestLen + 3);
+}
+
+//[ai: idea=GX-I363, reason="fit every overwide wrapped line on measured UTF-8 boundaries"]
+gX_I32 gX_GUI_Element_Text_EllipsizeWrapped(const gX_I8 *text, gX_F32 maxWidth,
+                                            gX_GUI_TextMeasureFn measure,
+                                            gX_I0 *userData,
+                                            gX_I8 *out, gX_U32 outSize) {
+    if (!text || !measure || !out || outSize == 0) return -1;
+    out[0] = '\0';
+    gX_U32 outLen = 0;
+    gX_I1 firstLine = true;
+    const gX_I8 *src = text;
+    for (;;) {
+        const gX_I8 *end = strchr(src, '\n');
+        gX_U32 len = end ? (gX_U32)(end - src) : (gX_U32)strlen(src);
+        if (len >= gX_GUI_ELEMENT_TEXT_MAX) {
+            len = gX_GUI_ELEMENT_TEXT_MAX - 1;
+            while (len > 0 && ((gX_U8)src[len] & 0xC0) == 0x80) len--;
+        }
+        gX_I8 lineBuf[gX_GUI_ELEMENT_TEXT_MAX];
+        gX_I8 fit[gX_GUI_ELEMENT_TEXT_MAX];
+        memcpy(lineBuf, src, len);
+        lineBuf[len] = '\0';
+        const gX_I8 *lineOut = lineBuf;
+        gX_U32 lineLen = len;
+        if (measure(lineBuf, userData) > maxWidth) {
+            gX_I32 fitLen = gX_GUI_Element_Text_EllipsizeFit(lineBuf, maxWidth,
+                measure, userData, fit, (gX_U32)sizeof(fit));
+            if (fitLen < 0) return -1;
+            lineOut = fit;
+            lineLen = (gX_U32)fitLen;
+        }
+        gX_U32 extra = firstLine ? 0 : 1;
+        if (lineLen + extra + 1 > outSize - outLen) break;
+        if (!firstLine) out[outLen++] = '\n';
+        if (lineLen > 0) memcpy(out + outLen, lineOut, lineLen);
+        outLen += lineLen;
+        out[outLen] = '\0';
+        firstLine = false;
+        if (!end) break;
+        src = end + 1;
+    }
+    return (gX_I32)outLen;
 }
 
 //opencode: v0.6.0 — font-backed wrap entry for the draw path
@@ -206,11 +337,63 @@ static gX_F32 gX_GUI_Wrap_MeasureCb(const gX_I8 *segment, gX_I0 *userData) {
     return gX_RawString_Measure(segment, ctx->font, ctx->fontsize, ctx->spacing).x;
 }
 
+//[ai: idea=GX-I363, reason="use maximum measured line width for multiline fit and overflow analysis"]
+static gX_F32v2 gX_GUI_Element_Text_MeasureText(const gX_I8 *text,
+    gX_Font font, gX_F32 fontsize, gX_F32 spacing) {
+    gX_F32v2 measured = gX_RawString_Measure(text, font, fontsize, spacing);
+    if (!text || strchr(text, '\n') == NULL) return measured;
+    gX_F32 maxWidth = 0.0f;
+    const gX_I8 *src = text;
+    for (;;) {
+        const gX_I8 *end = strchr(src, '\n');
+        gX_U32 len = end ? (gX_U32)(end - src) : (gX_U32)strlen(src);
+        if (len >= gX_GUI_ELEMENT_TEXT_MAX) len = gX_GUI_ELEMENT_TEXT_MAX - 1;
+        gX_I8 lineBuf[gX_GUI_ELEMENT_TEXT_MAX];
+        memcpy(lineBuf, src, len);
+        lineBuf[len] = '\0';
+        gX_F32 lineWidth = gX_RawString_Measure(lineBuf, font, fontsize, spacing).x;
+        if (lineWidth > maxWidth) maxWidth = lineWidth;
+        if (!end) break;
+        src = end + 1;
+    }
+    measured.x = maxWidth;
+    return measured;
+}
+
 gX_I32 gX_GUI_Element_Text_WrapText(const gX_I8 *text, gX_F32 maxWidth,
                                     gX_Font font, gX_F32 fontsize, gX_F32 spacing,
-                                    gX_I8 *out, gX_U32 outSize) {
+                                    gX_I8 *out, gX_U32 outSize, gX_I1 *truncated) {
     gX_GUI_WrapMeasureCtx ctx = { font, fontsize, spacing };
-    return gX_GUI_Element_Text_Wrap(text, maxWidth, gX_GUI_Wrap_MeasureCb, &ctx, out, outSize);
+    return gX_GUI_Element_Text_WrapEx(text, maxWidth, gX_GUI_Wrap_MeasureCb, &ctx,
+                                      out, outSize, truncated);
+}
+
+static gX_I32 gX_GUI_Element_Text_EllipsizeWidth(const gX_I8 *text,
+    gX_F32 maxWidth, gX_Font font, gX_F32 fontsize, gX_F32 spacing,
+    gX_I8 *out, gX_U32 outSize) {
+    gX_GUI_WrapMeasureCtx ctx = { font, fontsize, spacing };
+    return gX_GUI_Element_Text_EllipsizeFit(text, maxWidth,
+        gX_GUI_Wrap_MeasureCb, &ctx, out, outSize);
+}
+
+static gX_I32 gX_GUI_Element_Text_EllipsizeLinesWidth(const gX_I8 *text,
+    gX_F32 maxWidth, gX_Font font, gX_F32 fontsize, gX_F32 spacing,
+    gX_I8 *out, gX_U32 outSize) {
+    gX_GUI_WrapMeasureCtx ctx = { font, fontsize, spacing };
+    return gX_GUI_Element_Text_EllipsizeWrapped(text, maxWidth,
+        gX_GUI_Wrap_MeasureCb, &ctx, out, outSize);
+}
+
+//[ai: idea=GX-I363, reason="ellipsize every overwide wrapped line in place with measured UTF-8-safe fits"]
+static gX_I1 gX_GUI_Element_Text_FitWrappedLines(gX_I8 *text, gX_F32 maxWidth,
+    gX_Font font, gX_F32 fontsize, gX_F32 spacing) {
+    if (!text) return false;
+    gX_I8 result[gX_GUI_ELEMENT_TEXT_MAX];
+    gX_I32 len = gX_GUI_Element_Text_EllipsizeLinesWidth(text, maxWidth,
+        font, fontsize, spacing, result, (gX_U32)sizeof(result));
+    if (len < 0 || strcmp(result, text) == 0) return false;
+    memcpy(text, result, (gX_U32)len + 1);
+    return true;
 }
 
 //opencode: shared draw-time preparation — font/scale resolution, opt-in
@@ -247,6 +430,7 @@ typedef struct gX_GUI_Element_Text_Geometry {
     gX_I1        multiline;
 } gX_GUI_Element_Text_Geometry;
 
+//[ai: idea=GX-I363, reason="shared prepare path applies measured UTF-8-safe ellipsis to single and wrapped text"]
 static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
     gX_GUI_Element_Text *text, const gX_GUI_Element *element, gX_I1 measureNatural) {
     gX_GUI_Element_Text_Prepared p;
@@ -296,7 +480,8 @@ static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
     const gX_I8 *drawText = text->text;
     if (strcmp(text->text, "\0")) {
         if (measureNatural || text->autoShrink) {
-            p.natural = gX_RawString_Measure(text->text, p.font, p.fontsize, p.spacing);
+            p.natural = gX_GUI_Element_Text_MeasureText(text->text, p.font,
+                p.fontsize, p.spacing);
         }
         //opencode: opt-in shrink-to-fit — reduce the font size until the
         //   single-line text fits (floor at the min scale), before wrap and
@@ -315,13 +500,17 @@ static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
         //opencode: v0.6.0 — word-wrap to the rect width (opt-in; fixed width only —
         //   RECT_AUTO_WIDTH already sizes to the text, so wrapping is moot)
         if (text->wrap && !element->stateRendering.RECT_AUTO_WIDTH) {
-            if (gX_GUI_Element_Text_WrapText(text->text, p.rect.width, p.font, p.fontsize, p.spacing,
-                                             p.drawBuf, sizeof(p.drawBuf)) > 0) {
+            gX_I1 wrapTruncated = false;
+            if (gX_GUI_Element_Text_WrapText(text->text, p.rect.width, p.font,
+                    p.fontsize, p.spacing, p.drawBuf, (gX_U32)sizeof(p.drawBuf),
+                    &wrapTruncated) >= 0) {
                 drawText = p.drawBuf;
                 p.wrapped = true;
+                if (wrapTruncated) p.truncated = true;
             }
         }
-        p.measure = gX_RawString_Measure(drawText, p.font, p.fontsize, p.spacing);
+        p.measure = gX_GUI_Element_Text_MeasureText(drawText, p.font,
+            p.fontsize, p.spacing);
         //opencode: auto-size element to text content when RECT_AUTO_WIDTH/HEIGHT is set.
         //   Measured text size becomes the element rect size so the container
         //   tight-fits the text. This must run before centering calculations.
@@ -338,42 +527,32 @@ static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
             gX_TraceLog(gX_LOG_NOTICE, "[GUI_OVERFLOW] text=\"%s\" exceeds rect (%.0fx%.0f) by %.0fpx",
                 text->text, p.rect.width, p.rect.height, p.measure.x - p.rect.width);
         }
-        if (needsTruncation && !p.wrapped) {
-            gX_U32 len = (gX_U32)strlen(text->text);
-            gX_F32 avgCharW = (len > 0) ? p.measure.x / (gX_F32)len : 1.0f;
-            gX_I32 maxChars = (gX_I32)((p.rect.width - 8.0f) / avgCharW);
-            if (maxChars < 1) maxChars = 1;
-            if (maxChars > (gX_I32)len - 3) maxChars = (gX_I32)len - 3;
-            if (maxChars < 0) maxChars = 0;
-            if (maxChars > (gX_I32)sizeof(p.drawBuf) - 4) maxChars = (gX_I32)sizeof(p.drawBuf) - 4;
-            strncpy(p.drawBuf, text->text, (gX_U32)maxChars);
-            p.drawBuf[maxChars] = '\0';
-            strcat(p.drawBuf, "...");
-            drawText = p.drawBuf;
-            p.truncated = true;
-            //opencode: re-measure for centering
-            p.measure = gX_RawString_Measure(drawText, p.font, p.fontsize, p.spacing);
+        if (needsTruncation && !p.wrapped && strchr(text->text, '\n') != NULL) {
+            gX_I32 fitLen = gX_GUI_Element_Text_EllipsizeLinesWidth(text->text,
+                p.rect.width, p.font, p.fontsize, p.spacing,
+                p.drawBuf, (gX_U32)sizeof(p.drawBuf));
+            if (fitLen >= 0 && strcmp(p.drawBuf, text->text) != 0) {
+                drawText = p.drawBuf;
+                p.truncated = true;
+                p.measure = gX_GUI_Element_Text_MeasureText(drawText, p.font,
+                    p.fontsize, p.spacing);
+            }
+        } else if (needsTruncation && !p.wrapped) {
+            if (gX_GUI_Element_Text_EllipsizeWidth(text->text, p.rect.width,
+                    p.font, p.fontsize, p.spacing,
+                    p.drawBuf, (gX_U32)sizeof(p.drawBuf)) >= 0) {
+                drawText = p.drawBuf;
+                p.truncated = true;
+                //opencode: re-measure for centering
+                p.measure = gX_GUI_Element_Text_MeasureText(drawText, p.font,
+                    p.fontsize, p.spacing);
+            }
         } else if (needsTruncation && p.wrapped) {
-            //opencode: v0.6.0 — wrap fits every line except an overwide single
-            //   segment; ellipsize that last line in place
-            const gX_I8 *lastLf = strrchr(drawText, '\n');
-            const gX_I8 *lastLine = lastLf ? lastLf + 1 : drawText;
-            gX_F32v2 lastLen = gX_RawString_Measure(lastLine, p.font, p.fontsize, p.spacing);
-            if (lastLen.x > p.rect.width) {
-                gX_U32 llen = (gX_U32)strlen(lastLine);
-                gX_F32 avgCharW = (llen > 0) ? lastLen.x / (gX_F32)llen : 1.0f;
-                gX_I32 maxChars = (gX_I32)((p.rect.width - 8.0f) / avgCharW);
-                if (maxChars < 1) maxChars = 1;
-                if ((gX_I32)llen > 3 && maxChars > (gX_I32)llen - 3)
-                    maxChars = (gX_I32)llen - 3;
-                if (maxChars < 0) maxChars = 0;
-                gX_U32 cap = (gX_U32)((p.drawBuf + sizeof(p.drawBuf))
-                    - (gX_I8*)lastLine);
-                if (gX_GUI_Element_Text_Ellipsize((gX_I8*)lastLine, cap,
-                        maxChars) > 0) {
-                    p.truncated = true;
-                    p.measure = gX_RawString_Measure(drawText, p.font, p.fontsize, p.spacing);
-                }
+            if (gX_GUI_Element_Text_FitWrappedLines(p.drawBuf, p.rect.width,
+                    p.font, p.fontsize, p.spacing)) {
+                p.truncated = true;
+                p.measure = gX_GUI_Element_Text_MeasureText(drawText, p.font,
+                    p.fontsize, p.spacing);
             }
         }
         p.textFromBuf = (drawText == p.drawBuf);
