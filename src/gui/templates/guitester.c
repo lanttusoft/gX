@@ -71,6 +71,7 @@ gX_I32 gX_GUI_Template_GuiTester_CommitCount(gX_I0) {
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex);
 //[ai: idea=GX-I355, reason="development-only row-4b shape-off control for paint-order witness"]
 //[ai: idea=GX-I356, reason="development-only overlapping shape/model occlusion and picking probe"]
+//[ai: idea=GX-I360, reason="development-only long initial text input probe for field/canvas clip witness"]
 gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
     gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasindex);
     gX_GUI_Builder b = gX_GUI_Builder_New(canvas, "GuiTester", "GUI test suite", gX_GUI_TEMPLATE_GUITESTER);
@@ -432,6 +433,18 @@ gX_I0 gX_GUI_Template_GuiTester(gX_I32 canvasindex) {
         gX_GUI_Builder_Name(&b, "inlined");
         gX_GUI_Builder_Style(&b, "background-color: #00ff00;");
     gX_GUI_Builder_Element_End(&b);
+
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *longText = getenv("GX_GUI_TEST_TEXT_LONG");
+        if (longText && strcmp((const char *)longText, "1") == 0) {
+            strncpy((char *)g_textInputBuf,
+                "Long field value clips inside its box and never outside",
+                sizeof(g_textInputBuf) - 1);
+            g_textInputBuf[sizeof(g_textInputBuf) - 1] = '\0';
+        }
+    }
+#endif
 
     // Row 13: text input widget — editable text field (default "Hello") plus
     //   a password field. The buffer is read back by the harness/DOM scripts.

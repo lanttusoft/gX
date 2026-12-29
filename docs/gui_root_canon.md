@@ -538,6 +538,21 @@ live `gui_interaction_check` rows) for every invariant they claim.
     and match within mean `0.5` / centre `1.5` (closed pair) and `2.0` / `4.0`
     (menu baseline, allowing the post-close focus highlight), alongside the
     dialog-open vs menu pixel check.
+<!-- [ai: idea=GX-I360, reason="record text-input field clipping and canvas clip restoration witness in canon gaps"] -->
+19. **Text-input field clipping and focus scroll:** GX-I360 clips text-input
+    selection/text/cursor drawing to the element rect intersected with the
+    canvas clip, restores the enclosing canvas clip after the nested field
+    scissor, clamps padding for narrow fields so the caret fits, and scrolls
+    focused text horizontally so the caret remains inside the field. The live
+    `textinput-clip` row types a long value through `GX_AI_INPUT` into
+    GuiTester `tiText` and requires no changed pixels outside the field,
+    a single right-edge white caret column (scroll proof), later elements
+    matching a tiny-clip control (canvas clip restored), enclosed glass/SDF
+    elements differing from that control and matching the unclipped frame
+    inside a larger enclosing canvas clip, and a partial-field clip
+    intersection with `GX_GUI_TEST_TEXT_LONG=1` staying inside the
+    intersection with a glyph-level change; disabling field clip, restore or
+    scroll fails the row.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

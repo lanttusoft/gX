@@ -660,3 +660,42 @@ highlight), alongside the existing dialog-open vs menu pixel delta check.
 Existing live Cancel flow stays green; mutation changing the probe event name
 fails `renderer dialog OK dispatch wrong` (`clicks=[...] callbacks=[]`), and
 the fixed row passes.
+
+<!-- [ai: idea=GX-I360, reason="record text-input field clipping, focus scroll and live pixel witness"] -->
+**GX-I360 text-input clipping live witness (branch `fix/gui-textinput-clip`):**
+`gX_GUI_Element_TextInput_Draw` previously queued selection, text and cursor
+draws with no scissor, so a long value spilled past the field into neighboring
+controls (the source comment called width overflow inherent). The draw now
+clips to the element rect intersected with `canvas->clipRect`, restores the
+enclosing canvas clip after the field scissor (or disables it when the canvas
+has no clip), clamps padding for narrow fields so the caret fits, and
+horizontally scrolls focused text so the caret remains inside the content
+width. `src/gui/templates/guitester.c` adds the development-only
+`GX_GUI_TEST_TEXT_LONG=1` probe (exact `1`; other values ignored, compiled out
+of `GX_LEAN_RELEASE`) that seeds `tiText` with a long unfocused value. The
+live `gui-interaction-check` `textinput-clip` row clicks `tiText`, types
+twelve `W`s via `GX_AI_INPUT` (1.10–1.98s), and captures at pinned frame 125
+(`GX_SHOT_READY_FRAMES=140`): click-only and long-focused frames must have
+identical pixels outside the `115x24` field (max delta `<=2.0`, zero
+over-threshold pixels) and change at least 40 pixels inside; a single
+right-edge caret column must span a contiguous white run of at least 16 rows
+(proving horizontal scroll). A field-clipped typed run must keep later
+elements (`x>=700`: wrap, SDF text, glass panel) matching a tiny-clip
+move-only control within max delta `2.0`; the clipped field must remain
+visible (interior mean delta `>=5.0`). An enclosing clip
+(`2,400,300,624,468`) containing the field and later glass/SDF elements must
+keep pixels outside that clip matching the tiny-clip control (max `<=2.0`)
+while the later glass and SDF regions differ from that tiny-clip control
+(mean `>=5.0`, proving the reference actually contains them) and still match
+the unclipped long frame (mean delta `<=2.0`), proving the enclosing canvas
+clip is restored rather than left at the field rect. A partial-field
+intersection clip (left half) with `GX_GUI_TEST_TEXT_LONG=1` must match the
+tiny-clip control outside the half-field intersection (max `<=2.0`), remain
+visible inside (mean `>=5.0`), and differ glyph-wise from the same partial
+clip without the long probe (at least 20 changed pixels); invalid
+`GX_GUI_TEST_TEXT_LONG=2` must match the default field ROI directly (mean
+`<=0.75`, max `<=2.0`). Temporary mutations fail as expected: removing the
+field scissor gives outside max `237.0`/26 over-threshold pixels; removing
+enclosing restore leaks later elements outside the canvas clip (max `248.0`);
+disabling horizontal scroll leaves only a `7`-row white caret run instead of
+`20`. The fixed row passes (`GUI_INTERACTION_CHECK` 40/40).

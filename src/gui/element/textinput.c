@@ -549,15 +549,43 @@ gX_I0 gX_GUI_Element_TextInput_SyncExternalBuffer(gX_GUI_Element_TextInput *ti) 
 // draw
 //=============================================================================
 
+//[ai: idea=GX-I360, reason="clip text input drawing to its field and restore the enclosing canvas clip; keep the focused cursor visible"]
 static gX_I0 gX_GUI_Element_TextInput_Draw(gX_GUI_Element_TextInput *ti,
     gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
-    (void)canvas;
     if (!ti || !element) return;
+    gX_Rectangle rect = element->rect;
+    if (rect.width <= 0.0f || rect.height <= 0.0f) return;
+    gX_I1 canvasClipped = (canvas && canvas->clipRect.width > 0.0f) ? 1 : 0;
+    gX_Rectangle clip = rect;
+    if (canvasClipped) {
+        gX_F32 left = rect.x > canvas->clipRect.x
+            ? rect.x : canvas->clipRect.x;
+        gX_F32 top = rect.y > canvas->clipRect.y
+            ? rect.y : canvas->clipRect.y;
+        gX_F32 right = rect.x + rect.width
+                < canvas->clipRect.x + canvas->clipRect.width
+            ? rect.x + rect.width
+            : canvas->clipRect.x + canvas->clipRect.width;
+        gX_F32 bottom = rect.y + rect.height
+                < canvas->clipRect.y + canvas->clipRect.height
+            ? rect.y + rect.height
+            : canvas->clipRect.y + canvas->clipRect.height;
+        clip.x = left;
+        clip.y = top;
+        clip.width = right - left;
+        clip.height = bottom - top;
+        if (clip.width <= 0.0f || clip.height <= 0.0f) return;
+    }
+    gX_F32 logicalW = (gX_F32)maindata.screenWidth;
+    gX_F32 logicalH = (gX_F32)maindata.screenHeight;
+    if (canvas && canvas->buffer.loadingState.loaded) {
+        logicalW = (gX_F32)canvas->buffer.width;
+        logicalH = (gX_F32)canvas->buffer.height;
+    }
 
     //opencode: engine UI font like every other text — the hardcoded default
     //   clashed with the UI face (mono swap made it obvious).
     gX_Font font = gui.style.uiFontLoaded ? gui.style.uiFont : gX_Font_GetDefault();
-    gX_Rectangle rect = element->rect;
 
     //opencode: explicit legacy math — identical bits to the old bare-macro
     //   division ((SW/1024)*mult), but context-free.
@@ -566,12 +594,16 @@ static gX_I0 gX_GUI_Element_TextInput_Draw(gX_GUI_Element_TextInput *ti,
     if (resScale > 4.0f) resScale = 4.0f;
     gX_F32 fontsize = gX_GUI_FONT_SIZE_DEFAULT * resScale;
     //opencode: fit the field — 32px type in a 0.34-unit field dwarfs the box
-    //   and spills over neighbors (theme-lab audit). Width overflow while
-    //   typing is inherent (no scissor); height fit is not.
+    //   and spills over neighbors (theme-lab audit).
     gX_F32 maxF = rect.height * resScale * 0.5f;
     if (maxF > 8.0f && fontsize > maxF) fontsize = maxF;
     gX_F32 spacing = 1.0f * resScale;
+    gX_F32 cursorW = 2.0f;
+    if (cursorW > rect.width) cursorW = rect.width;
     gX_F32 padding = 6.0f;
+    if (rect.width - padding * 2.0f < cursorW)
+        padding = (rect.width - cursorW) * 0.5f;
+    if (padding < 0.0f) padding = 0.0f;
 
     gX_I8 display[gX_GUI_ELEMENT_TEXT_MAX];
     if (ti->passwordMode && ti->length > 0) {
@@ -584,6 +616,33 @@ static gX_I0 gX_GUI_Element_TextInput_Draw(gX_GUI_Element_TextInput *ti,
     }
 
     gX_F32v2 pos = { rect.x + padding, rect.y + (rect.height - fontsize) * 0.5f };
+    gX_F32 contentW = rect.width - padding * 2.0f;
+    if (contentW < 0.0f) contentW = 0.0f;
+    gX_F32 cursorAdvance = 0.0f;
+    gX_F32 scrollX = 0.0f;
+    if (element->state.FOCUSED) {
+        gX_I8 cursorPrefix[gX_GUI_ELEMENT_TEXT_MAX];
+        gX_U32 cursorBytes = ti->cursorPos > ti->length
+            ? ti->length : ti->cursorPos;
+        if (ti->passwordMode) {
+            gX_U32 out = 0;
+            for (gX_U32 i = 0; i < cursorBytes; i += gX_TI_SeqLenAt(ti->text, i, cursorBytes)) cursorPrefix[out++] = '*';
+            cursorPrefix[out] = '\0';
+        } else {
+            memcpy(cursorPrefix, ti->text, cursorBytes);
+            cursorPrefix[cursorBytes] = '\0';
+        }
+        cursorAdvance = gX_RawString_Measure(cursorPrefix, font, fontsize, spacing).x;
+        if (contentW > 0.0f) {
+            gX_F32 maxAdvance = contentW - cursorW;
+            if (maxAdvance < 0.0f) maxAdvance = 0.0f;
+            if (cursorAdvance > maxAdvance)
+                scrollX = cursorAdvance - maxAdvance;
+        }
+    }
+    gX_F32 drawX = pos.x - scrollX;
+
+    gX_Drawing_BeginScissor(clip, logicalW, logicalH);
 
     // selection highlight
     if (ti->hasSelection && !ti->passwordMode) {
@@ -596,13 +655,13 @@ static gX_I0 gX_GUI_Element_TextInput_Draw(gX_GUI_Element_TextInput *ti,
         memcpy(sel, &ti->text[npre], nsel); sel[nsel] = '\0';
         gX_F32v2 preLen = gX_RawString_Measure(pre, font, fontsize, spacing);
         gX_F32v2 selLen = gX_RawString_Measure(sel, font, fontsize, spacing);
-        gX_Rectangle selRect = { pos.x + preLen.x, rect.y, selLen.x + 2, rect.height };
+        gX_Rectangle selRect = { drawX + preLen.x, rect.y, selLen.x + 2, rect.height };
         gX_Rectangle_Draw(selRect, (gX_Color){60, 120, 255, 120});
     }
 
     // text / placeholder
     if (ti->length > 0) {
-        gX_RawString_Draw(display, font, pos, (gX_F32v2){0, 0}, 0.0f, fontsize, spacing,
+        gX_RawString_Draw(display, font, (gX_F32v2){drawX, pos.y}, (gX_F32v2){0, 0}, 0.0f, fontsize, spacing,
             ti->passwordMode ? (gX_Color){200, 200, 200, 255} : gX_WHITE);
     } else if (element->state.FOCUSED || ti->placeholder[0]) {
         gX_I8 ph[gX_GUI_ELEMENT_TEXT_MAX];
@@ -615,25 +674,22 @@ static gX_I0 gX_GUI_Element_TextInput_Draw(gX_GUI_Element_TextInput *ti,
             strncpy(ph, ti->placeholder, sizeof(ph) - 1);
             ph[sizeof(ph) - 1] = '\0';
         }
-        gX_RawString_Draw(ph, font, pos, (gX_F32v2){0, 0}, 0.0f, fontsize, spacing,
+        gX_RawString_Draw(ph, font, (gX_F32v2){drawX, pos.y}, (gX_F32v2){0, 0}, 0.0f, fontsize, spacing,
             (gX_Color){140, 140, 140, 255});
     }
 
     // cursor bar (when focused)
     if (element->state.FOCUSED && ti->cursorVisible) {
-        gX_I8 pre[gX_GUI_ELEMENT_TEXT_MAX];
-        gX_U32 n = ti->cursorPos > ti->length ? ti->length : ti->cursorPos;
-        if (ti->passwordMode) {
-            gX_U32 out = 0;
-            for (gX_U32 i = 0; i < n; i += gX_TI_SeqLenAt(ti->text, i, n)) pre[out++] = '*';
-            pre[out] = '\0';
-        } else {
-            memcpy(pre, ti->text, n); pre[n] = '\0';
-        }
-        gX_F32v2 preLen = gX_RawString_Measure(pre, font, fontsize, spacing);
-        gX_Rectangle cur = { pos.x + preLen.x, rect.y + 2, 2.0f, rect.height - 4 };
+        gX_F32 insetY = rect.height > 8.0f ? 2.0f : rect.height * 0.25f;
+        gX_Rectangle cur = { drawX + cursorAdvance, rect.y + insetY,
+            cursorW, rect.height - insetY * 2.0f };
         gX_Rectangle_Draw(cur, (gX_Color){255, 255, 255, 255});
     }
+
+    if (canvasClipped)
+        gX_Drawing_BeginScissor(canvas->clipRect, logicalW, logicalH);
+    else
+        gX_Drawing_EndScissor();
 }
 
 gX_GUI_ELEMENT_MODULE_FUNCDEF_CLEAR( TextInput,textinput)

@@ -1730,6 +1730,225 @@ def row_native_text_dispatch(rows):
     return True, "native typing commits 'Hello! HI', Ctrl+A replaces with 'X', unfocused input dropped"
 
 
+#ai: idea=GX-I360 — long text input clips to its field and restores canvas clip.
+def row_textinput_clip(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 100)
+    if code != 0:
+        return False, f"textinput clip discovery exited {code}"
+    field = find_named(parse_elements(log), "tiText", canvas=2)
+    if not field or not field["clickable"] or not field["focusable"]:
+        return False, "guitester text input target missing"
+    x, y, width, height = field["rect"]
+    if width < 40.0 or height < 12.0:
+        return False, f"guitester text input too small: {width}x{height}"
+    x0 = int(round(x))
+    y0 = int(round(y))
+    x1 = int(round(x + width))
+    y1 = int(round(y + height))
+    cx = int(round(x + width * 0.5))
+    cy = int(round(y + height * 0.5))
+    click = f"0.8 move {cx} {cy} 100; 1.0 click {cx} {cy}"
+    typing = click
+    t = 1.10
+    for _ in range(12):
+        typing += f"; {t:.2f} key 87 1"
+        t += 0.08
+    base = {"GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+            "GX_SHOT_READY_FRAMES": "140"}
+    try:
+        with tempfile.TemporaryDirectory(prefix="gx360_textinput_") as tmp:
+            root = Path(tmp)
+            focus_img, focus_log = trace_run_shot(
+                "--title", {**base, "GX_AI_INPUT": click}, 135, 125,
+                root / "focused")
+            long_img, long_log = trace_run_shot(
+                "--title", {**base, "GX_AI_INPUT": typing}, 135, 125,
+                root / "long")
+            for label, capture_log in (("focused", focus_log),
+                                       ("long", long_log)):
+                if "AI_SCREENSHOT: capturing at frame 125 (" not in capture_log:
+                    return False, (f"textinput {label} capture not pinned "
+                                   f"to 125")
+            if focus_img.shape != long_img.shape:
+                return False, "textinput focus/long screenshot extent mismatch"
+            diff = np.abs(long_img.astype(np.float32)
+                          - focus_img.astype(np.float32))
+            outside = np.ones(long_img.shape[:2], dtype=bool)
+            outside[y0:y1, x0:x1] = False
+            outside_max = float(diff[outside].max()) if outside.any() else 0.0
+            outside_over = int((diff[outside].sum(axis=1) > 30).sum())
+            inside_change = int((diff[~outside].sum(axis=1) > 30).sum())
+            caret_x0 = max(x0, x1 - 10)
+            caret_x1 = max(caret_x0 + 1, x1 - 4)
+            caret = long_img[y0 + 2:y1 - 2, caret_x0:caret_x1].astype(np.int32)
+            white_rows = np.all(caret >= 240, axis=2)
+            best_run = 0
+            for column in range(white_rows.shape[1]):
+                run = 0
+                for white in white_rows[:, column]:
+                    run = run + 1 if white else 0
+                    best_run = max(best_run, run)
+            if best_run < 16:
+                return False, (f"textinput scrolled caret missing at right edge "
+                               f"(white run {best_run})")
+            if outside_max > 2.0 or outside_over != 0:
+                return False, (f"textinput overflow escaped field (outside "
+                               f"max {outside_max:.1f}, pixels {outside_over})")
+            if inside_change < 40:
+                return False, (f"textinput typing did not change clipped field "
+                               f"({inside_change} pixels)")
+            clip = f"2,{x0},{y0},{x1 - x0},{y1 - y0}"
+            clip_img, clip_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_TEST_CLIP": clip,
+                            "GX_AI_INPUT": typing}, 135, 125, root / "clip")
+            enclosing = f"2,400,300,{1024 - 400},{768 - 300}"
+            enclosed_img, enclosed_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_TEST_CLIP": enclosing,
+                            "GX_AI_INPUT": typing}, 135, 125,
+                root / "enclosed")
+            control_img, control_log = trace_run_shot(
+                "--title", {**base, "GX_GUI_TEST_CLIP": "2,64,10,1,1",
+                            "GX_AI_INPUT": f"0.8 move {cx} {cy} 100"},
+                135, 125, root / "control")
+            for label, capture_log in (("clip", clip_log),
+                                       ("enclosed", enclosed_log),
+                                       ("control", control_log)):
+                if "AI_SCREENSHOT: capturing at frame 125 (" not in capture_log:
+                    return False, (f"textinput {label} capture not pinned "
+                                   f"to 125")
+            for label, image in (("clip", clip_img),
+                                 ("enclosed", enclosed_img),
+                                 ("control", control_img)):
+                if image.shape != long_img.shape:
+                    return False, (f"textinput {label} screenshot extent "
+                                   f"mismatch")
+            clip_diff = np.abs(clip_img.astype(np.float32)
+                               - control_img.astype(np.float32))
+            later = clip_diff[:, 700:]
+            later_max = float(later.max()) if later.size else 0.0
+            if later_max > 2.0:
+                return False, (f"textinput clip leaked later elements outside "
+                               f"canvas clip (max {later_max:.1f})")
+            inside_mean = float(clip_diff[y0:y1, x0:x1].mean())
+            if inside_mean < 5.0:
+                return False, (f"textinput clipped field not visible "
+                               f"(inside mean {inside_mean:.2f})")
+            enclosed_diff = np.abs(enclosed_img.astype(np.float32)
+                                   - control_img.astype(np.float32))
+            outside_enclosed = np.ones(long_img.shape[:2], dtype=bool)
+            outside_enclosed[300:768, 400:1024] = False
+            enclosed_max = float(enclosed_diff[outside_enclosed].max())
+            if enclosed_max > 2.0:
+                return False, (f"textinput enclosing clip leaked outside "
+                               f"canvas clip (max {enclosed_max:.1f})")
+            glass = long_img[670:710, 900:960]
+            glass_target = enclosed_img[670:710, 900:960]
+            glass_control = control_img[670:710, 900:960]
+            glass_visible = float(np.abs(
+                glass.astype(np.float32)
+                - glass_control.astype(np.float32)).mean())
+            if glass_visible < 5.0:
+                return False, (f"textinput reference glass region not visible "
+                               f"against tiny clip (delta {glass_visible:.2f})")
+            glass_delta = float(np.abs(
+                glass.astype(np.float32) - glass_target.astype(np.float32)).mean())
+            if glass_delta > 2.0:
+                return False, (f"textinput enclosing clip hid later element "
+                               f"(glass delta {glass_delta:.2f})")
+            sdf_target = enclosed_img[350:430, 820:980]
+            sdf_full = long_img[350:430, 820:980]
+            sdf_control = control_img[350:430, 820:980]
+            sdf_visible = float(np.abs(
+                sdf_full.astype(np.float32)
+                - sdf_control.astype(np.float32)).mean())
+            if sdf_visible < 5.0:
+                return False, (f"textinput reference SDF region not visible "
+                               f"against tiny clip (delta {sdf_visible:.2f})")
+            sdf_delta = float(np.abs(
+                sdf_target.astype(np.float32) - sdf_full.astype(np.float32)).mean())
+            if sdf_delta > 2.0:
+                return False, (f"textinput enclosing clip hid later SDF "
+                               f"(delta {sdf_delta:.2f})")
+            long_base = {"GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+                         "GX_SHOT_READY_FRAMES": "60",
+                         "GX_GUI_TEST_TEXT_LONG": "1"}
+            partial_clip = (f"2,{x0},{y0},{max(8, (x1 - x0) // 2)},"
+                            f"{y1 - y0}")
+            partial_img, partial_log = trace_run_shot(
+                "--title", {**long_base, "GX_GUI_TEST_CLIP": partial_clip},
+                40, 30, root / "partial")
+            partial_ref, partial_ref_log = trace_run_shot(
+                "--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+                            "GX_SHOT_READY_FRAMES": "60",
+                            "GX_GUI_TEST_CLIP": partial_clip},
+                40, 30, root / "partial-default")
+            partial_ctrl, partial_ctrl_log = trace_run_shot(
+                "--title", {**long_base, "GX_GUI_TEST_CLIP": "2,64,10,1,1"},
+                40, 30, root / "partial-control")
+            for label, capture_log in (("partial", partial_log),
+                                       ("partial-default", partial_ref_log),
+                                       ("partial-control", partial_ctrl_log)):
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in capture_log:
+                    return False, (f"textinput {label} capture not pinned "
+                                   f"to 30")
+            if (partial_img.shape != long_img.shape
+                    or partial_ref.shape != long_img.shape
+                    or partial_ctrl.shape != long_img.shape):
+                return False, "textinput partial clip extent mismatch"
+            partial_diff = np.abs(partial_img.astype(np.float32)
+                                  - partial_ctrl.astype(np.float32))
+            partial_x1 = min(x1, x0 + max(8, (x1 - x0) // 2))
+            outside_partial = np.ones(long_img.shape[:2], dtype=bool)
+            outside_partial[y0:y1, x0:partial_x1] = False
+            partial_max = float(partial_diff[outside_partial].max())
+            if partial_max > 2.0:
+                return False, (f"textinput partial clip escaped intersection "
+                               f"(max {partial_max:.1f})")
+            partial_inside = float(partial_diff[y0:y1, x0:partial_x1].mean())
+            if partial_inside < 5.0:
+                return False, (f"textinput partial clip field invisible "
+                               f"(inside mean {partial_inside:.2f})")
+            partial_text_diff = np.abs(
+                partial_img[y0:y1, x0:partial_x1].astype(np.float32)
+                - partial_ref[y0:y1, x0:partial_x1].astype(np.float32))
+            partial_text_pixels = int(
+                (partial_text_diff.sum(axis=2) > 30).sum())
+            if partial_text_pixels < 20:
+                return False, (f"textinput long probe produced no glyph-level "
+                               f"difference ({partial_text_pixels} pixels)")
+            default_img, default_log = trace_run_shot(
+                "--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+                            "GX_SHOT_READY_FRAMES": "60"},
+                40, 30, root / "default")
+            invalid_img, invalid_log = trace_run_shot(
+                "--title", {**long_base, "GX_GUI_TEST_TEXT_LONG": "2"},
+                40, 30, root / "invalid-long")
+            for label, capture_log in (("default", default_log),
+                                       ("invalid-long", invalid_log)):
+                if "AI_SCREENSHOT: capturing at frame 30 (" not in capture_log:
+                    return False, (f"textinput {label} capture not pinned "
+                                   f"to 30")
+            if default_img.shape != long_img.shape or invalid_img.shape != long_img.shape:
+                return False, "textinput default/invalid extent mismatch"
+            invalid_roi_diff = np.abs(
+                default_img[y0:y1, x0:x1].astype(np.float32)
+                - invalid_img[y0:y1, x0:x1].astype(np.float32))
+            invalid_roi_mean = float(invalid_roi_diff.mean())
+            invalid_roi_max = float(invalid_roi_diff.max())
+            if invalid_roi_mean > 0.75 or invalid_roi_max > 2.0:
+                return False, (f"textinput invalid long probe altered field "
+                               f"(mean {invalid_roi_mean:.3f}, max "
+                               f"{invalid_roi_max:.1f})")
+    except ValueError as error:
+        return False, str(error)
+    return True, (f"text input clips to {int(width)}x{int(height)} field, "
+                  f"scrolls caret (run {best_run}), restores enclosing canvas "
+                  f"clip (outside {outside_max:.1f}, inside {inside_change} px, "
+                  f"clip inside {inside_mean:.1f}, partial {partial_inside:.1f})")
+
+
+
 def row_guitester_checkbox(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
     if code != 0:
@@ -3137,6 +3356,7 @@ ROWS = [
     ("shape-paint", row_shape_paint),
     ("occlusion-picking", row_occlusion_picking),
     ("native-text-dispatch", row_native_text_dispatch),
+    ("textinput-clip", row_textinput_clip),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
     ("settings-toggle", row_settings_toggle),

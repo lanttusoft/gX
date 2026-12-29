@@ -28,7 +28,9 @@ The GUI has four complementary test paths:
   (default off, compiled out of `GX_LEAN_RELEASE`). It also drives native text dispatch
   (`native-text-dispatch`) through `GX_AI_INPUT` into GuiTester's text field,
   asserting typed insertion, scripted Ctrl+A replacement, commit-buffer sync
-  and unfocused-input discard, compares docked direct-canvas SDF against flat
+  and unfocused-input discard, checks text-input field clipping and canvas
+  clip restoration (`textinput-clip`) while typing a long value into
+  `tiText`, compares docked direct-canvas SDF against flat
   screenshots for mapped swatch interiors, edges, exteriors and cursor light
   (`direct-sdf-docked`), and checks an asymmetric top-inset viewport across
   direct/buffered flat+SDF swatches and clipped-half paint/pick
@@ -427,6 +429,31 @@ closed frames must match each other within whole-frame mean delta `<=0.5` and
 dialog-centre delta `<=1.5` and the menu-only baseline within `<=2.0` / `<=4.0`
 (the baseline allows the post-close focus highlight difference), alongside the
 existing dialog-open vs menu pixel-delta check.
+
+<!-- [ai: idea=GX-I360, reason="document text-input clipping, focus scroll and live canvas-clip witness"] -->
+The `textinput-clip` row clicks GuiTester's `tiText` field and types twelve
+`W`s through the native `GX_AI_INPUT` path, capturing at pinned frame 125
+(`GX_SHOT_READY_FRAMES=140`). Click-only and long-typed frames must match
+pixel-for-pixel outside the `115x24` field (max delta `<=2.0`, zero
+over-threshold pixels) and change at least 40 inside pixels; a single
+right-edge white caret column must span a contiguous run of at least 16 rows
+(proving horizontal focus scroll). A field-clipped typed run must keep later
+elements (`x>=700`: wrap, SDF text, glass panel) matching a tiny-clip
+move-only control within max `2.0`, and the clipped field interior must stay
+visible (mean `>=5.0`). An enclosing clip (`2,400,300,624,468`) must keep
+outside pixels matching the tiny-clip control (max `<=2.0`) while later glass
+and SDF regions both differ from the tiny-clip control (mean `>=5.0`) and
+match the unclipped typed frame (mean delta `<=2.0`), proving restoration to
+the enclosing canvas clip rather than the field rect. A left-half
+partial-field clip with the development-only `GX_GUI_TEST_TEXT_LONG=1` probe
+(exact `1`; invalid `2` matches the default field ROI within mean `0.75` and
+max `2.0`) must match the tiny-clip control outside that intersection (max
+`<=2.0`), stay visible inside (mean `>=5.0`), and show at least 20 changed
+glyph pixels versus the same partial clip without the probe. Temporary
+mutations fail as expected: removing the field scissor overflows outside the
+field, removing enclosing restore leaks later elements (max `248.0`), and
+disabling horizontal scroll leaves a `7`-row caret run instead of `20`. The
+fixed row passes (`GUI_INTERACTION_CHECK` 40/40 rows).
 
 ## Generic image review tools
 
