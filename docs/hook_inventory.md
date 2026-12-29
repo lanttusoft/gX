@@ -414,7 +414,7 @@ tests are excluded from references to avoid self-references.
 | `GX_PROBE_SIZE` | `documented` | `src/renderer/gfx/update.c:2202` | `scripts/gfx_benchmark.py`, `scripts/gfx_feature_matrix.py` (+4) | `docs/reflection_pack.md` |
 | `GX_PROBE_SWEEP` | `internal-unreferenced` | `src/renderer/gfx/scene.c:1763` | - | - |
 | `GX_PROBE_TRACE_MODE` | `diagnostic` | `src/renderer/gfx/model.c:2281` | - | - |
-| `GX_PROFILE_DUMP` | `diagnostic` | `src/common/profiler.c:360` | `scripts/editor_host_check.py`, `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` |
+| `GX_PROFILE_DUMP` | `diagnostic` | `src/common/profiler.c:360` | `scripts/editor_host_check.py`, `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` (+1) |
 | `GX_PROFILE_TRACE` | `diagnostic` | `src/common/profiler.c:159` | `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_PROFILE_TRACE_EVENTS` | `diagnostic` | `src/common/profiler.c:163` | - | `docs/debugging.md` |
 | `GX_PROJECTION_CLIP_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1431` | `scripts/projection_clipping_check.py` | `docs/math_pass.md` |

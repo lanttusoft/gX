@@ -116,6 +116,32 @@ cluster-light fixture captures were pixel-identical; the headless active-span
 and slot-bank probes live in `scripts/test_light_bounds_contract.py`. No
 default, preset or quality policy changed.
 
+<!-- [ai: idea=GX-I349] profiler-led background oscillator shortcut measurement. -->
+### Measured optimization: zero-amplitude background oscillators (2026-12-29)
+
+Callgrind on the same Debug `--title` 1024x768 recipe found ~5,900 `sinf`
+calls/frame from background parameter updates; the TITLE preset animates only
+`transform.translate.velocity`, so every oscillator amplitude is zero while
+all scalar/vector/SSE update loops still evaluated trig. The slice skips
+`sinf` for zero-amplitude finite lanes in `gX_RenBG_ParamScalar/V2/V3_Update`
+and uses an SSE all-zero-row fast path in `gX_RenBG_ParamV4_Update`; non-finite
+frequency/phase/time arguments still evaluate so NaN propagation stays
+unchanged. Finite zero-amplitude lanes canonicalize their result to `+0.0f`.
+Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 4,828,340 -> 4,574,958
+Ir/frame (-5.25%), with `sinf` work 263,956 -> 1,204 Ir/frame (-99.5%).
+Timing recipe: nine snapshots from three 320-frame `GX_PROFILE_DUMP=100` runs
+at frames 100/200/300 (32-frame rolling window) gave
+`module:background:update` p50/p95 0.08/0.09 -> 0.05/0.07 ms and
+`renderer:background` p50 0.12 -> 0.10 ms; five 600-frame CPU CSV runs
+discarding frame 1-60 gave median-of-five medians 1.1827 -> 1.1355 ms (host
+noise remains; deterministic counters are the primary evidence). Before/after
+title, background and palette-mode-7 captures were pixel-identical (max delta
+0.0). Headless zero/mixed/negative-time/NaN/overflow coverage lives in
+`src/renderer/background/tests.c`; the shortcut contract lives in
+`scripts/test_param_json_contract.py`. No default, preset or quality policy
+changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

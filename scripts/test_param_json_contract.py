@@ -84,6 +84,29 @@ class ParamJsonContract(unittest.TestCase):
         self.assertIn("gX_RendererParamJson_ReadV2", self.tests)
         self.assertIn("src/renderer/param_json.c", self.cmake)
 
+    #ai: GX-I349 — pin zero-amplitude trig shortcut and its native coverage.
+    def test_zero_amplitude_trig_shortcut_contract(self):
+        param = (ROOT / "src/renderer/background/param.c").read_text()
+        self.assertIn("#define BG_PARAM_OSC_VALUE(amp, arg)", param)
+        self.assertIn(
+            "((amp) != 0.0f || !isfinite(arg))", param)
+        self.assertIn("? ((amp) * sinf(arg)) : 0.0f", param)
+        self.assertEqual(param.count("sinf("), 1)
+        self.assertGreaterEqual(param.count("BG_PARAM_OSC_VALUE("), 7)
+        self.assertIn("_mm_cmpeq_ps(amp, zero)", param)
+        self.assertIn("_mm_cmplt_ps(_mm_and_ps(in, absMask)", param)
+        for token in ("bg_test_param_zero_amplitude",
+                      "scalar zero-amp NaN lane",
+                      "scalar zero-amp canonical +0",
+                      "scalar negative-zero amp canonical +0",
+                      "v2 negative-zero amp canonical +0",
+                      "v3 negative-zero amp canonical +0",
+                      "v4 mixed negative-zero amp canonical +0",
+                      "v4 negative-zero amp canonical +0",
+                      "v4 all-zero nonfinite lane",
+                      "v4 zero-amp overflow lane"):
+            self.assertIn(token, self.tests)
+
 
 if __name__ == "__main__":
     unittest.main()

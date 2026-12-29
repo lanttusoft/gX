@@ -56,7 +56,7 @@
     do { \
         gX_F32 _a = (a), _b = (b); \
         gX_F32 _d = fabsf(_a - _b); \
-        if (_d > (eps)) { \
+        if (!(_d <= (eps))) { \
             gX_TraceLog(gX_LOG_ERROR, "BG_TEST FAIL: %s=%f vs %f (line %d)", #a, _a, _b, __LINE__); \
             errors++; \
         } \
@@ -153,6 +153,329 @@ static gX_I32 bg_test_param_v4(void) {
     BG_TEST_CLOSE(p.value.y, 2.0f + 2.0f*dt, 1e-4f);
     BG_TEST_CLOSE(p.value.z, 3.0f + 3.0f*dt, 1e-4f);
     BG_TEST_CLOSE(p.value.w, 4.0f + 4.0f*dt, 1e-4f);
+    return errors;
+}
+
+//ai: GX-I349 — zero-amplitude lane coverage: clearing, mixed lanes, negative
+//    time and non-finite all-zero rows.
+// ---------------------------------------------------------------------------
+// 4b. Zero-amplitude lanes skip trig, clear stale values and keep NaN lanes
+// ---------------------------------------------------------------------------
+static gX_F32 *bg_param_test_v4_lane(gX_F32v4 *value, gX_U32 lane)
+{
+    switch (lane)
+    {
+        case 0: return &value->x;
+        case 1: return &value->y;
+        case 2: return &value->z;
+        default: return &value->w;
+    }
+}
+
+static gX_I32 bg_test_param_zero_amplitude(void)
+{
+    gX_I32 errors = 0;
+    const gX_F64 savedTime = maindata.timeElapsed;
+    const gX_F32 time = 0.375f;
+    const gX_F32 tau = 2.0f * (gX_F32)gX_PI;
+    gX_U32 i;
+    maindata.timeElapsed = time;
+
+    gX_RenBG_ParamScalar s;
+    gX_RenBG_ParamScalar_Init(&s, 2.0f);
+    s.frequency[0] = 0.25f;
+    s.phase[0] = 0.1f;
+    gX_RenBG_ParamScalar_Update(&s);
+    BG_TEST_CLOSE(s.oscillator[0], 0.0f, 1e-6f);
+    BG_TEST_CLOSE(s.oscillatorTotal, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(s.value, 2.0f, 1e-6f);
+    BG_TEST_ASSERT(!signbit(s.oscillator[0]), "scalar zero-amp canonical +0");
+    s.amplitude[0] = -0.0f;
+    gX_RenBG_ParamScalar_Update(&s);
+    BG_TEST_CLOSE(s.oscillator[0], 0.0f, 1e-6f);
+    BG_TEST_ASSERT(!signbit(s.oscillator[0]),
+        "scalar negative-zero amp canonical +0");
+
+    s.amplitude[0] = 2.0f;
+    gX_RenBG_ParamScalar_Update(&s);
+    BG_TEST_CLOSE(s.oscillator[0],
+        2.0f * sinf((0.25f * time - 0.1f) * tau), 1e-5f);
+    s.amplitude[0] = 0.0f;
+    gX_RenBG_ParamScalar_Update(&s);
+    BG_TEST_CLOSE(s.oscillator[0], 0.0f, 1e-6f);
+    BG_TEST_CLOSE(s.oscillatorTotal, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(s.value, 2.0f, 1e-6f);
+
+    s.frequency[0] = NAN;
+    gX_RenBG_ParamScalar_Update(&s);
+    BG_TEST_ASSERT(isnan(s.oscillator[0]), "scalar zero-amp NaN lane");
+    BG_TEST_ASSERT(isnan(s.oscillatorTotal), "scalar zero-amp NaN total");
+    BG_TEST_ASSERT(isnan(s.value), "scalar zero-amp NaN value");
+
+    maindata.timeElapsed = time;
+    gX_RenBG_ParamV2 v2;
+    gX_RenBG_ParamV2_Init(&v2, (gX_F32v2){1, 2});
+    v2.frequency[0] = (gX_F32v2){0.5f, 0.25f};
+    v2.amplitude[0] = (gX_F32v2){0.0f, 3.0f};
+    gX_RenBG_ParamV2_Update(&v2);
+    const gX_F32 sineY = sinf(0.25f * time * tau);
+    BG_TEST_CLOSE(v2.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.oscillator[0].y, 3.0f * sineY, 1e-5f);
+    BG_TEST_CLOSE(v2.value.x, 1.0f, 1e-5f);
+    BG_TEST_CLOSE(v2.value.y, 2.0f + 3.0f * sineY, 1e-5f);
+
+    v2.amplitude[0] = (gX_F32v2){-0.0f, -0.0f};
+    v2.oscillator[0] = (gX_F32v2){7.0f, 8.0f};
+    v2.oscillator[1] = (gX_F32v2){9.0f, 10.0f};
+    gX_RenBG_ParamV2_Update(&v2);
+    for (i = 0; i < gX_BG_OSCAMOUNT; i++)
+    {
+        BG_TEST_CLOSE(v2.oscillator[i].x, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v2.oscillator[i].y, 0.0f, 1e-6f);
+    }
+    BG_TEST_CLOSE(v2.oscillatorTotal.x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.oscillatorTotal.y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.value.y, 2.0f, 1e-6f);
+    BG_TEST_ASSERT(!signbit(v2.oscillator[0].x),
+        "v2 negative-zero amp canonical +0");
+
+    maindata.timeElapsed = -time;
+    v2.amplitude[0] = (gX_F32v2){1.5f, 0.0f};
+    gX_RenBG_ParamV2_Update(&v2);
+    const gX_F32 negSineV2X = sinf(0.5f * -time * tau);
+    BG_TEST_CLOSE(v2.oscillator[0].x, 1.5f * negSineV2X, 1e-5f);
+    BG_TEST_CLOSE(v2.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.oscillatorTotal.x, 1.5f * negSineV2X, 1e-5f);
+    BG_TEST_CLOSE(v2.oscillatorTotal.y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v2.value.x, 1.0f + 1.5f * negSineV2X, 1e-5f);
+    BG_TEST_CLOSE(v2.value.y, 2.0f, 1e-6f);
+
+    maindata.timeElapsed = time;
+    gX_RenBG_ParamV3 v3;
+    gX_RenBG_ParamV3_Init(&v3, (gX_F32v3){4, 5, 6});
+    v3.frequency[0] = (gX_F32v3){0.5f, 0.25f, 0.75f};
+    v3.amplitude[0] = (gX_F32v3){0.0f, 2.0f, 0.0f};
+    gX_RenBG_ParamV3_Update(&v3);
+    BG_TEST_CLOSE(v3.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.oscillator[0].y, 2.0f * sineY, 1e-5f);
+    BG_TEST_CLOSE(v3.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.value.x, 4.0f, 1e-5f);
+    BG_TEST_CLOSE(v3.value.y, 5.0f + 2.0f * sineY, 1e-5f);
+    BG_TEST_CLOSE(v3.value.z, 6.0f, 1e-5f);
+
+    v3.amplitude[0] = (gX_F32v3){-0.0f, -0.0f, -0.0f};
+    v3.oscillator[0] = (gX_F32v3){7.0f, 8.0f, 9.0f};
+    v3.oscillator[1] = (gX_F32v3){10.0f, 11.0f, 12.0f};
+    gX_RenBG_ParamV3_Update(&v3);
+    BG_TEST_ASSERT(!signbit(v3.oscillator[0].x),
+        "v3 negative-zero amp canonical +0");
+    for (i = 0; i < gX_BG_OSCAMOUNT; i++)
+    {
+        BG_TEST_CLOSE(v3.oscillator[i].x, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v3.oscillator[i].y, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v3.oscillator[i].z, 0.0f, 1e-6f);
+    }
+    BG_TEST_CLOSE(v3.oscillatorTotal.x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.oscillatorTotal.y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.oscillatorTotal.z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.value.x, 4.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.value.y, 5.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.value.z, 6.0f, 1e-6f);
+
+    maindata.timeElapsed = -time;
+    v3.amplitude[0] = (gX_F32v3){1.5f, 0.0f, -2.0f};
+    gX_RenBG_ParamV3_Update(&v3);
+    const gX_F32 negSineV3X = sinf(0.5f * -time * tau);
+    const gX_F32 negSineV3Z = sinf(0.75f * -time * tau);
+    BG_TEST_CLOSE(v3.oscillator[0].x, 1.5f * negSineV3X, 1e-5f);
+    BG_TEST_CLOSE(v3.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.oscillator[0].z, -2.0f * negSineV3Z, 1e-5f);
+    BG_TEST_CLOSE(v3.value.x, 4.0f + 1.5f * negSineV3X, 1e-5f);
+    BG_TEST_CLOSE(v3.value.y, 5.0f, 1e-6f);
+    BG_TEST_CLOSE(v3.value.z, 6.0f - 2.0f * negSineV3Z, 1e-5f);
+
+    maindata.timeElapsed = time;
+    gX_RenBG_ParamV4 v4;
+    gX_RenBG_ParamV4_Init(&v4, (gX_F32v4){1, 2, 3, 4});
+    v4.frequency[0] = (gX_F32v4){0.25f, 0.5f, 0.75f, 1.0f};
+    v4.amplitude[0] = (gX_F32v4){-0.0f, 2.0f, 0.0f, -1.5f};
+    gX_RenBG_ParamV4_Update(&v4);
+    const gX_F32 sineV4Y = sinf(0.5f * time * tau);
+    const gX_F32 sineW = sinf(1.0f * time * tau);
+    BG_TEST_CLOSE(v4.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_ASSERT(!signbit(v4.oscillator[0].x),
+        "v4 mixed negative-zero amp canonical +0");
+    BG_TEST_CLOSE(v4.oscillator[0].y, 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, -1.5f * sineW, 1e-5f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-5f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f + 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-5f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f - 1.5f * sineW, 1e-5f);
+
+    v4.amplitude[0] = (gX_F32v4){1.25f, 0.0f, 0.0f, 0.0f};
+    gX_RenBG_ParamV4_Update(&v4);
+    const gX_F32 sineV4X = sinf(0.25f * time * tau);
+    BG_TEST_CLOSE(v4.oscillator[0].x, 1.25f * sineV4X, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f + 1.25f * sineV4X, 1e-5f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+
+    v4.amplitude[0] = (gX_F32v4){0.0f, 0.0f, -2.0f, 0.0f};
+    gX_RenBG_ParamV4_Update(&v4);
+    const gX_F32 sineV4Z = sinf(0.75f * time * tau);
+    BG_TEST_CLOSE(v4.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, -2.0f * sineV4Z, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f - 2.0f * sineV4Z, 1e-5f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+
+    v4.amplitude[0] = (gX_F32v4){0.0f, 2.0f, 0.0f, 0.0f};
+    gX_RenBG_ParamV4_Update(&v4);
+    BG_TEST_CLOSE(v4.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f + 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+
+    v4.amplitude[0] = (gX_F32v4){0.0f, 0.0f, 0.0f, -1.5f};
+    gX_RenBG_ParamV4_Update(&v4);
+    BG_TEST_CLOSE(v4.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, -1.5f * sineW, 1e-5f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f - 1.5f * sineW, 1e-5f);
+
+    v4.amplitude[0] = (gX_F32v4){-0.0f, -0.0f, -0.0f, -0.0f};
+    v4.frequency[0] = (gX_F32v4){0.25f, 0.5f, 0.75f, 1.0f};
+    v4.oscillator[0] = (gX_F32v4){7, 8, 9, 10};
+    v4.oscillator[1] = (gX_F32v4){11, 12, 13, 14};
+    gX_RenBG_ParamV4_Update(&v4);
+    for (i = 0; i < gX_BG_OSCAMOUNT; i++)
+    {
+        BG_TEST_CLOSE(v4.oscillator[i].x, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v4.oscillator[i].y, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v4.oscillator[i].z, 0.0f, 1e-6f);
+        BG_TEST_CLOSE(v4.oscillator[i].w, 0.0f, 1e-6f);
+    }
+    BG_TEST_CLOSE(v4.oscillatorTotal.x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillatorTotal.y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillatorTotal.z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillatorTotal.w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+    BG_TEST_ASSERT(!signbit(v4.oscillator[0].x),
+        "v4 negative-zero amp canonical +0 x");
+    BG_TEST_ASSERT(!signbit(v4.oscillator[0].w),
+        "v4 negative-zero amp canonical +0 w");
+
+    maindata.timeElapsed = -time;
+    v4.amplitude[0] = (gX_F32v4){1.0f, 0.0f, 0.0f, 0.0f};
+    gX_RenBG_ParamV4_Update(&v4);
+    const gX_F32 negSineV4X = sinf(0.25f * -time * tau);
+    BG_TEST_CLOSE(v4.oscillator[0].x, negSineV4X, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f + negSineV4X, 1e-5f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+    maindata.timeElapsed = time;
+
+    v4.amplitude[0] = (gX_F32v4){0.0f, 2.0f, 0.0f, -1.5f};
+    v4.frequency[0].x = NAN;
+    gX_RenBG_ParamV4_Update(&v4);
+    BG_TEST_ASSERT(isnan(v4.oscillator[0].x), "v4 zero-amp NaN lane");
+    BG_TEST_ASSERT(isnan(v4.oscillatorTotal.x), "v4 zero-amp NaN total");
+    BG_TEST_ASSERT(isnan(v4.value.x), "v4 zero-amp NaN value");
+    BG_TEST_CLOSE(v4.oscillator[0].y, 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.oscillator[0].z, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, -1.5f * sineW, 1e-5f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f + 2.0f * sineV4Y, 1e-5f);
+    BG_TEST_CLOSE(v4.value.z, 3.0f, 1e-5f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f - 1.5f * sineW, 1e-5f);
+
+    for (gX_U32 source = 0; source < 2; source++)
+    {
+        for (gX_U32 lane = 0; lane < 4; lane++)
+        {
+            gX_RenBG_ParamV4_Init(&v4, (gX_F32v4){1, 2, 3, 4});
+            gX_F32v4 *field = source == 0
+                ? &v4.frequency[0] : &v4.phase[0];
+            *bg_param_test_v4_lane(field, lane) =
+                source == 0 ? NAN : INFINITY;
+            gX_RenBG_ParamV4_Update(&v4);
+            for (gX_U32 c = 0; c < 4; c++)
+            {
+                gX_F32 got = *bg_param_test_v4_lane(&v4.oscillator[0], c);
+                gX_F32 total = *bg_param_test_v4_lane(
+                    &v4.oscillatorTotal, c);
+                gX_F32 value = *bg_param_test_v4_lane(&v4.value, c);
+                if (c == lane)
+                {
+                    BG_TEST_ASSERT(isnan(got), "v4 all-zero nonfinite lane");
+                    BG_TEST_ASSERT(isnan(total), "v4 all-zero nonfinite total");
+                    BG_TEST_ASSERT(isnan(value), "v4 all-zero nonfinite value");
+                }
+                else
+                {
+                    BG_TEST_CLOSE(got, 0.0f, 1e-6f);
+                    BG_TEST_CLOSE(total, 0.0f, 1e-6f);
+                    BG_TEST_CLOSE(value, (gX_F32)(c + 1), 1e-6f);
+                }
+            }
+        }
+    }
+
+    gX_RenBG_ParamV4_Init(&v4, (gX_F32v4){1, 2, 3, 4});
+    maindata.timeElapsed = 1.0e38f;
+    for (i = 0; i < gX_BG_OSCAMOUNT; i++)
+    {
+        v4.frequency[i] = (gX_F32v4){
+            1.0e-10f, 1.0e-10f, 1.0e-10f, 1.0e-10f};
+    }
+    v4.frequency[0].z = 1.0f;
+    gX_RenBG_ParamV4_Update(&v4);
+    BG_TEST_ASSERT(isnan(v4.oscillator[0].z), "v4 zero-amp overflow lane");
+    BG_TEST_ASSERT(isnan(v4.oscillatorTotal.z), "v4 zero-amp overflow total");
+    BG_TEST_ASSERT(isnan(v4.value.z), "v4 zero-amp overflow value");
+    BG_TEST_CLOSE(v4.oscillator[0].x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].y, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.oscillator[0].w, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.x, 1.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.y, 2.0f, 1e-6f);
+    BG_TEST_CLOSE(v4.value.w, 4.0f, 1e-6f);
+    maindata.timeElapsed = time;
+
+    gX_RenBG_Sinusoid sin;
+    gX_RenBG_Sinusoid_Init(&sin);
+    sin.amplitude.constant = (gX_F32v4){1, 2, 3, 4};
+    gX_RenBG_Sinusoid_Update(&sin);
+    BG_TEST_CLOSE(sin.amplitude.value.x, 1.0f, 1e-5f);
+    BG_TEST_CLOSE(sin.amplitude.value.y, 2.0f, 1e-5f);
+    BG_TEST_CLOSE(sin.amplitude.value.z, 3.0f, 1e-5f);
+    BG_TEST_CLOSE(sin.amplitude.value.w, 4.0f, 1e-5f);
+    BG_TEST_CLOSE(sin.amplitude.oscillatorTotal.x, 0.0f, 1e-6f);
+    BG_TEST_CLOSE(sin.amplitude.oscillatorTotal.w, 0.0f, 1e-6f);
+
+    maindata.timeElapsed = savedTime;
     return errors;
 }
 
@@ -365,12 +688,19 @@ static gX_I32 bg_test_param_json_v2(void) {
     return errors;
 }
 
+//ai: GX-I349 — normalize headless target FPS before param integration tests.
 gX_I32 gX_Tests_Background(gX_I0) {
+    const gX_F32 savedTargetFPS = maindata.targetFPS;
+    if (maindata.targetFPS <= 0.0f)
+    {
+        maindata.targetFPS = 60.0f;
+    }
     gX_I32 errors = 0;
     errors += bg_test_param_constant_only();
     errors += bg_test_param_velocity();
     errors += bg_test_param_oscillator();
     errors += bg_test_param_v4();
+    errors += bg_test_param_zero_amplitude();
     errors += bg_test_transition_ease();
     errors += bg_test_transition_lerp();
     errors += bg_test_floyd_steinberg_weights();
@@ -378,6 +708,7 @@ gX_I32 gX_Tests_Background(gX_I0) {
     errors += bg_test_blend_math();
     errors += bg_test_matrix_lerp();
     errors += bg_test_param_json_v2();
+    maindata.targetFPS = savedTargetFPS;
     gX_TraceLog(gX_LOG_INFO, "BG_TESTS: %d errors", errors);
     return errors;
 }

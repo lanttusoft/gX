@@ -115,10 +115,17 @@ gX_BG_PARAM_RESET(V4)
 
 //param update
 
+//ai: GX-I349 — zero-amplitude finite lanes skip sinf and yield +0.0f;
+//    non-finite arguments still evaluate so NaN propagation stays unchanged.
+#define BG_PARAM_OSC_VALUE(amp, arg) \
+    (((amp) != 0.0f || !isfinite(arg)) \
+        ? ((amp) * sinf(arg)) : 0.0f)
+
 //opencode: per-component macros to compress V2/V3/V4 oscillator math
 #define BG_PARAM_OSC_COMP(c) \
-    insidesine.c = param->frequency[i].c * time - param->phase[i].c; \
-    oscillator_result.c = param->amplitude[i].c * sinf(insidesine.c * tau); \
+    insidesine.c = (param->frequency[i].c * time - param->phase[i].c) * tau; \
+    oscillator_result.c = BG_PARAM_OSC_VALUE(param->amplitude[i].c, \
+        insidesine.c); \
     param->oscillator[i].c = oscillator_result.c; \
     oscillator_sum.c += oscillator_result.c;
 
@@ -139,8 +146,9 @@ gX_I0 gX_RenBG_ParamScalar_Update( gX_RenBG_ParamScalar *param) {
     //opencode: SIMD hint — ivdep tells compiler iterations are independent
     #pragma GCC ivdep
     for (unsigned i = 0; i < gX_BG_OSCAMOUNT; i++) {
-        insidesine = param->frequency[i]*time - param->phase[i];
-        oscillator_result = param->amplitude[i]*sinf(insidesine*tau);
+        const gX_F32 amplitude = param->amplitude[i];
+        insidesine = (param->frequency[i]*time - param->phase[i])*tau;
+        oscillator_result = BG_PARAM_OSC_VALUE(amplitude, insidesine);
         param->oscillator[i] = oscillator_result;
         oscillator_sum += oscillator_result;
     }
@@ -194,26 +202,37 @@ gX_I0 gX_RenBG_ParamV4_Update( gX_RenBG_ParamV4 *param) {
     const gX_F32 time = (gX_F32)maindata.timeElapsed;
     const gX_F32 invfps = 1.0f/maindata.targetFPS;
     const gX_F32 tau = 2.0f*gX_PI;
+    const __m128 zero = _mm_setzero_ps();
+    const __m128 timeVec = _mm_set1_ps(time);
+    const __m128 tauVec = _mm_set1_ps(tau);
+    const __m128 absMask = _mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
+    const __m128 infVec = _mm_set1_ps(INFINITY);
     
-    __m128 osc_sum = _mm_setzero_ps();
+    __m128 osc_sum = zero;
     
     for (unsigned i = 0; i < gX_BG_OSCAMOUNT; i++) {
-        __m128 fre = _mm_loadu_ps(&param->frequency[i].x);
-        __m128 pha = _mm_loadu_ps(&param->phase[i].x);
-        __m128 amp = _mm_loadu_ps(&param->amplitude[i].x);
+        const __m128 fre = _mm_loadu_ps(&param->frequency[i].x);
+        const __m128 pha = _mm_loadu_ps(&param->phase[i].x);
+        const __m128 amp = _mm_loadu_ps(&param->amplitude[i].x);
         
-        __m128 in = _mm_sub_ps(_mm_mul_ps(fre, _mm_set1_ps(time)), pha);
-        in = _mm_mul_ps(in, _mm_set1_ps(tau));
+        __m128 in = _mm_sub_ps(_mm_mul_ps(fre, timeVec), pha);
+        in = _mm_mul_ps(in, tauVec);
+        if (_mm_movemask_ps(_mm_cmpeq_ps(amp, zero)) == 0xF
+            && _mm_movemask_ps(_mm_cmplt_ps(_mm_and_ps(in, absMask),
+                infVec)) == 0xF)
+        {
+            _mm_storeu_ps(&param->oscillator[i].x, zero);
+            continue;
+        }
         
         // Scalar sinf for each component (no _mm_sin_ps without SVML)
         float comp[4];
         _mm_storeu_ps(comp, in);
-        comp[0] = sinf(comp[0]);
-        comp[1] = sinf(comp[1]);
-        comp[2] = sinf(comp[2]);
-        comp[3] = sinf(comp[3]);
+        comp[0] = BG_PARAM_OSC_VALUE(param->amplitude[i].x, comp[0]);
+        comp[1] = BG_PARAM_OSC_VALUE(param->amplitude[i].y, comp[1]);
+        comp[2] = BG_PARAM_OSC_VALUE(param->amplitude[i].z, comp[2]);
+        comp[3] = BG_PARAM_OSC_VALUE(param->amplitude[i].w, comp[3]);
         __m128 res = _mm_loadu_ps(comp);
-        res = _mm_mul_ps(amp, res);
         
         _mm_storeu_ps(&param->oscillator[i].x, res);
         osc_sum = _mm_add_ps(osc_sum, res);
