@@ -71,6 +71,28 @@ static gX_I32 gX_GUI_Canvas_Load_ElementHeap(gX_GUI_Canvas *canvas) {
     return errors;
 }
 
+//[ai: idea=GX-I362, reason="positive-area half-open canvas clip admission shared by picking, focus and scroll input"]
+gX_I1 gX_GUI_Canvas_ClipContainsPoint(const gX_GUI_Canvas *canvas, gX_F32v2 point) {
+    if (!canvas) return true;
+    gX_Rectangle clip = canvas->clipRect;
+    if (clip.width <= 0.0f) return true;
+    if (clip.height <= 0.0f) return false;
+    return point.x >= clip.x && point.x < clip.x + clip.width
+        && point.y >= clip.y && point.y < clip.y + clip.height;
+}
+
+gX_I1 gX_GUI_Canvas_ClipOverlapsRect(const gX_GUI_Canvas *canvas, gX_Rectangle rect) {
+    if (!canvas) return true;
+    gX_Rectangle clip = canvas->clipRect;
+    if (clip.width <= 0.0f) return true;
+    if (clip.height <= 0.0f || rect.width <= 0.0f || rect.height <= 0.0f)
+        return false;
+    return rect.x < clip.x + clip.width
+        && rect.x + rect.width > clip.x
+        && rect.y < clip.y + clip.height
+        && rect.y + rect.height > clip.y;
+}
+
 gX_I32 gX_GUI_Canvas_Load(gX_GUI_Canvas *canvas) {
     gX_I32 errors = 0;
     gX_TRACELOG_PROLOGUE_MODULE(gX_LOG_MODULE_GUI, gX_LOG_TRACE,"GUI_Canvas_Load","Loading canvas")

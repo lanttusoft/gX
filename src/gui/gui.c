@@ -118,6 +118,9 @@ gX_I1 gX_GUI_Focus_Admitted(gX_I32 canvasID, gX_I32 elementID) {
     if (canvas->editLock || !gX_GUI_Canvas_Element_Eligible(canvas, (gX_U32)elementID)) return false;
     gX_GUI_Element *element = &((gX_GUI_Element*)canvas->elements.data)[elementID];
     if (!element->state.FOCUSABLE) return false;
+    //[ai: idea=GX-I362, reason="fully clipped or zero-area elements are not keyboard-focusable, matching pointer picking"]
+    if (!gX_GUI_Canvas_ClipOverlapsRect(canvas, element->rect))
+        return false;
     return true;
 }
 

@@ -409,8 +409,8 @@ static gX_I0 gX_GUI_OcclusionCheck_Update(gX_GUI_OcclusionCheck *oc) {
             if (!gX_Rectangle_Point_CheckCollision(bufferBounds, testCoord)) continue;
         }
         //[ai: idea=GX-I304, reason="same enabled clip bounds picking and flat/SDF painting"]
-        if (canvas->clipRect.width > 0.0f
-            && !gX_Rectangle_Point_CheckCollision(canvas->clipRect, testCoord)) continue;
+        //[ai: idea=GX-I362, reason="shared positive-area half-open clip predicate matches painted scissor"]
+        if (!gX_GUI_Canvas_ClipContainsPoint(canvas, testCoord)) continue;
 
         //opencode: drawing uses stable layer order, not raw heap order. Pick
         //   in its reverse order so the visually topmost eligible element wins.
@@ -429,6 +429,8 @@ static gX_I0 gX_GUI_OcclusionCheck_Update(gX_GUI_OcclusionCheck *oc) {
             gX_Rectangle rect = element->rect;
             
             if (element->state.IGNORE_OCCLUSION) continue;
+            //[ai: idea=GX-I362, reason="touching clip edges with zero overlap are not visible and not pickable"]
+            if (!gX_GUI_Canvas_ClipOverlapsRect(canvas, rect)) continue;
             //opencode: hit test in canvas buffer space — the inverse composite
             //   transform keeps SLIDE/ZOOM/SKEW visuals and their targets aligned
             insideRect = gX_Rectangle_Point_CheckCollision(rect,testCoord);
@@ -837,6 +839,25 @@ gX_I0 gX_GUI_Test_ApplyPendingFocus(gX_I0) {
 }
 #endif
 
+//[ai: idea=GX-I362, reason="clear stale focus when the active canvas clip no longer shows the focused element"]
+static gX_I0 gX_GUI_Update_PruneClippedFocus(gX_I0) {
+    if (gui.focusCanvasID < 0 || gui.focusElementID < 0) return;
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(gui.focusCanvasID);
+    if (!canvas || !canvas->elements.data
+        || (gX_U32)gui.focusElementID >= canvas->elements.amount) return;
+    gX_GUI_Element *element =
+        &((gX_GUI_Element*)canvas->elements.data)[gui.focusElementID];
+    if (!gX_GUI_Canvas_ClipOverlapsRect(canvas, element->rect))
+        gX_GUI_Focus_Clear();
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I362, reason="headless control for stale clipped-focus pruning"]
+gX_I0 gX_GUI_Test_PruneClippedFocus(gX_I0) {
+    gX_GUI_Update_PruneClippedFocus();
+}
+#endif
+
 //ai: the east face button closes the gX-240 pause overlay through the shared Back path.
 //opencode: an active ImGui tool owns native GUI input to avoid key and click-through.
 gX_I0 gX_GUI_Update(gX_I0) {
@@ -1168,11 +1189,13 @@ gX_I0 gX_GUI_Update(gX_I0) {
     gX_GUI_TestApplyEnv();
 #endif
 
-    //ai: a label refresh restores its own row before the first-focus fallback.
-    gX_GUI_Update_ApplyPendingFocus();
-
     //[ai: idea=GX-I295, reason="resolve CSS/layout before picking so hit tests match paint"]
     gX_GUI_Update_ResolveLayouts();
+
+    //[ai: idea=GX-I362, reason="pending-focus restore and clip pruning must use resolved layout geometry"]
+    //ai: a label refresh restores its own row before the first-focus fallback.
+    gX_GUI_Update_ApplyPendingFocus();
+    gX_GUI_Update_PruneClippedFocus();
 
     GX_PROFILE_ZONE_BEGIN("gui:occlusion");
     gX_GUI_OcclusionCheck_Update(&gui.occlusion);

@@ -31,7 +31,9 @@ The GUI has four complementary test paths:
   and unfocused-input discard, checks text-input field clipping and canvas
   clip restoration (`textinput-clip`) while typing a long value into
   `tiText`, checks pointer caret placement and drag selection
-  (`textinput-caret`), compares docked direct-canvas SDF against flat
+  (`textinput-caret`), checks clipRect admission for keyboard focus cycles and
+  scroll-list wheel/thumb input (`clip-focus-scroll`), compares docked
+  direct-canvas SDF against flat
   screenshots for mapped swatch interiors, edges, exteriors and cursor light
   (`direct-sdf-docked`), and checks an asymmetric top-inset viewport across
   direct/buffered flat+SDF swatches and clipped-half paint/pick
@@ -220,11 +222,14 @@ Headless regressions pin persistence and failure behavior:
   load/save helpers return nonzero on missing/failing I/O and recover on the
   next valid write;
   focus traversal and activation share `gX_GUI_Focus_Admitted` (a locked or
-  hidden canvas cannot stall Tab), modal close restores focus only to the
-  same element generation, partial canvas rebuilds invalidate only that
-  canvas's scroll geometry, and a modal taking input ownership cancels an
-  underlying scroll drag; `clipRect` is logical top-left and applies to
-  picking (with buffer bounds when buffered) and to flat/direct/SDF paint
+  hidden canvas cannot stall Tab; a fully clipped element is rejected while a
+  partially visible one stays admitted, and stale clipped focus is pruned),
+  modal close restores focus only to the same element generation, partial
+  canvas rebuilds invalidate only that canvas's scroll geometry, a modal taking
+  input ownership cancels an underlying scroll drag, and scroll-list wheel /
+  thumb-press hits require the pointer inside an enabled `clipRect`;
+  `clipRect` is logical top-left and applies to picking (with buffer bounds
+  when buffered), focus admission, scroll-list input and flat/direct/SDF paint
   through the same viewport-mapped scissor (SDF surfaces inherit the canvas
   scissor), while renderer-direct draw includes the active modal above the
   menu; and
@@ -476,6 +481,33 @@ drag guard (`Long field vas inside it`). Initial press also requires current
 occlusion canvas/element ownership; unfocused/SetText reset scroll and drag
 state while blocked paths reset drag state. The fixed row passes
 (`GUI_INTERACTION_CHECK` 41/41 rows).
+
+<!-- [ai: idea=GX-I362, reason="document canvas clipRect focus admission and scroll-list input witness"] -->
+The `clip-focus-scroll` row first clips GuiTester canvas 2 to `tiText`, clicks
+the field and presses Tab ten times: focus must wrap through title controls
+and never enter any other clipped canvas-2 control. It then opens ThemLab and
+checks scroll-list wheel and thumb-drag rows both unclipped and under canvas
+clips that exclude/include the list/thumb region: unclipped and clipped-visible
+runs must scroll to `new game`/`load game`/`settings` or
+`extras`/`credits`/`quit`, while clipped-away runs must remain
+`continue`/`new game`/`load game`. Shared `gX_GUI_Canvas_ClipContainsPoint` /
+`ClipOverlapsRect` require positive area and treat enabled clips as half-open
+in picking, focus admission and scroll hits; list/thumb and picking candidates
+also require positive clip overlap so touching edges with zero overlap are not
+hittable. Headless `GUI CORE FOCUS MODAL` pins zero-overlap rejection,
+zero-area element rejection, 1px partial-overlap admission, zero-height/empty
+clip rejection, backward cycle skip and stale clipped-focus pruning (partial
+focus retained); `GUI CORE CLIP` adds right-edge half-open and touching-edge
+zero-overlap picking; `GUI CORE SCROLL` pins clipped-away/visible wheel and
+thumb press/release plus zero-height, right-edge, touching-clip and inside-clip
+hits. Layout resolution runs before pending-focus restore and clip pruning so
+CSS movement cannot leave a newly clipped child active for that frame.
+Mutations removing focus clip admission fail unit `GUI CORE FOCUS FAIL` and
+live focus leaked ids; removing scroll-list clip checks fails unit `GUI CORE
+SCROLL FAIL` and live clipped-away wheel rows; reverting the shared point test
+to inclusive edges fails right-edge unit checks; removing candidate/scroll
+overlap checks fails touching-edge unit checks. The fixed row passes
+(`GUI_INTERACTION_CHECK` 42/42 rows).
 
 ## Generic image review tools
 

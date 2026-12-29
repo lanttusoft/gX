@@ -135,6 +135,10 @@ gX_I0 gX_GUI_Canvas_Draw(   gX_GUI_Canvas *canvas);
 //   can never be hovered, clicked, focused, or activated.
 gX_I1 gX_GUI_Canvas_Element_Eligible(const gX_GUI_Canvas *canvas, gX_U32 index);
 
+//[ai: idea=GX-I362, reason="one positive-area half-open clip predicate for picking, focus admission and scroll input"]
+gX_I1 gX_GUI_Canvas_ClipContainsPoint(const gX_GUI_Canvas *canvas, gX_F32v2 point);
+gX_I1 gX_GUI_Canvas_ClipOverlapsRect(const gX_GUI_Canvas *canvas, gX_Rectangle rect);
+
 //opencode: audit — build the per-frame render-order index list (stable, by
 //   layer, live slots only). The owning element array is never permuted, so
 //   heap metadata (USED/UPDATE/DRAW) and element->id stay aligned to their

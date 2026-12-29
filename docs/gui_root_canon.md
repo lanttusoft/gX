@@ -566,6 +566,18 @@ live `gui_interaction_check` rows) for every invariant they claim.
     long-text suffix deletion, shrink clamp and stationary scrolled edge
     clicks; disabling pointer handling, scroll-aware mapping, scroll clamp,
     release sampling or the stationary guard fails the row.
+<!-- [ai: idea=GX-I362, reason="record canvas clipRect focus admission and scroll-list input gating in canon gaps"] -->
+21. **ClipRect focus and scroll-list admission:** GX-I362 rejects fully
+    clipped elements from keyboard focus admission and cycles, prunes stale
+    clipped focus, and requires wheel/thumb-press pointers inside an enabled
+    half-open positive-area canvas clipRect plus positive overlap on candidate
+    list/thumb and picking rects; layouts resolve before pending-focus restore
+    and pruning. The live
+    `clip-focus-scroll` row verifies clipped-away GuiTester controls are
+    skipped during Tab cycling and ThemLab wheel/thumb runs stay put when
+    clipped away while visible and unclipped runs scroll; headless `GUI CORE
+    FOCUS MODAL`, `GUI CORE CLIP` and `GUI CORE SCROLL` pin admission,
+    zero-area/edge rejection, partial overlap, pruning and wheel/thumb hits.
 
 The [ideas ledger](ideas.md) tracks slice authorization, verification and
 remaining decisions. This canon does not authorize publishing, default/theme

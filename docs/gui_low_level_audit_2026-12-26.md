@@ -740,3 +740,48 @@ clips inside it`); scroll-width clamp disabled (`Long X` instead of `XLong `); f
 sampling disabled (`Qo` instead of `Q`); stationary-drag guard disabled
 (`Long field vas inside it` on the edge click). Fixed row passes
 (`GUI_INTERACTION_CHECK` 41/41).
+
+<!-- [ai: idea=GX-I362, reason="record canvas clipRect focus admission and scroll-list input gating"] -->
+**GX-I362 clipRect focus admission and scroll-list input (branch `fix/gui-clip-focus-scroll`):**
+Pointer picking and flat/direct/SDF paint already honored canvas `clipRect`,
+but keyboard focus and scroll-list wheel/thumb paths did not. Shared canvas
+predicates `gX_GUI_Canvas_ClipContainsPoint` / `gX_GUI_Canvas_ClipOverlapsRect`
+now require positive area and treat enabled clips as half-open, matching the
+painted scissor. `gX_GUI_Focus_Admitted` rejects an element with no positive
+overlap with an enabled clip (and zero-area elements under a clip), so
+Tab/arrow/D-pad cycles, `Focus_First`, `Focus_Set`, modal focus restore,
+slider/list keyboard checks and keyboard confirm activation skip fully clipped
+controls while partially visible controls remain admitted. Layout resolution
+runs before pending-focus restoration and `gX_GUI_Update_PruneClippedFocus`, so
+CSS/flex movement cannot leave stale focus on a newly clipped child; pruning
+clears stale focus (also preventing clipped text-input/native activation
+consumption). `gX_GUI_ScrollList_UpdateWheel` / `UpdateDrag` now require the
+buffer-space pointer inside the shared positive-area half-open clip predicate
+and positive clip overlap for both the list rect and thumb candidate (as does
+picking for element candidates), so clipped-away or zero-overlap touching
+targets do not scroll, capture or pick while unclipped and clipped-visible
+targets do. Headless `GUI CORE FOCUS MODAL` checks clip admission (zero
+overlap excluded, zero-area element excluded, 1px partial overlap admitted,
+zero-height intersecting clip rejected, backward cycle wrap skips clipped
+rows) and stale clipped-focus pruning including partial-focus retention; `GUI
+CORE CLIP` adds right-edge half-open and touching-edge zero-overlap picking
+checks; `GUI CORE SCROLL` checks clipped-away/visible wheel and thumb
+press/release plus zero-height, right-edge, touching-clip and inside-clip
+cases. The live `gui-interaction-check` `clip-focus-scroll` row
+clips GuiTester canvas 2 to `tiText`, clicks it and cycles ten Tabs: focus must
+wrap through title controls and never enter clipped canvas-2 controls; it then
+clips ThemLab canvas 2 away from/over the list and verifies unclipped and
+clipped-visible wheel/drag scroll to `new game/load game/settings` or
+`extras/credits/quit`, while clipped-away wheel/drag stay at
+`continue/new game/load game`. Mutations fail as expected: removing focus clip
+admission fails unit `GUI CORE FOCUS FAIL: clip admission accepted clipped
+element` plus live `clip focus cycle entered clipped canvas-2 control`;
+removing scroll-list clip hit checks fails `GUI CORE SCROLL FAIL: clipped-away
+wheel moved (3)` (9 unit errors including touching cases) plus live
+clipped-away wheel rows; reverting `ClipContainsPoint` to inclusive edge checks
+fails right-edge unit checks (`GUI CORE CLIP FAIL: buffered clip right edge`,
+`GUI CORE SCROLL FAIL: right-edge clip wheel moved (3)`, `right-edge thumb
+captured (1)`, `touching-clip thumb captured (1)`), and removing
+candidate/scroll overlap checks fails touching-edge unit checks (`GUI CORE CLIP
+FAIL: buffered touch clip left edge`, `GUI CORE SCROLL FAIL: touching-clip
+wheel moved (3)`). Fixed row passes (`GUI_INTERACTION_CHECK` 42/42).

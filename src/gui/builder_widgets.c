@@ -1258,7 +1258,10 @@ static gX_I1 gX_ScrollList_Hit(const gX_GUI_Canvas *canvas, gX_Rectangle rect) {
     if (canvas->buffer.loadingState.loaded) {
         if (!gX_GUI_Canvas_ToBufferPoint(canvas, input.mouse.coord, &buf)) return false;
     }
-    return gX_Rectangle_Point_CheckCollision(rect, buf);
+    if (!gX_Rectangle_Point_CheckCollision(rect, buf)) return false;
+    //[ai: idea=GX-I362, reason="clipped-away wheel hits must not scroll the list"]
+    if (!gX_GUI_Canvas_ClipOverlapsRect(canvas, rect)) return false;
+    return gX_GUI_Canvas_ClipContainsPoint(canvas, buf);
 }
 
 //opencode: wheel over the topmost list scrolls it (up decreases the offset).
@@ -1349,6 +1352,12 @@ gX_I1 gX_GUI_ScrollList_UpdateDrag(gX_I0) {
             }
             if (!gX_Rectangle_Point_CheckCollision(g_scrollLists[li].thumbRect,
                     buf)) continue;
+            //[ai: idea=GX-I362, reason="clipped-away thumb presses must not capture drag"]
+            if (!gX_GUI_Canvas_ClipOverlapsRect(canvas,
+                    g_scrollLists[li].thumbRect))
+                continue;
+            if (!gX_GUI_Canvas_ClipContainsPoint(canvas, buf))
+                continue;
             if (canvasIndex > bestCanvas
                 || (canvasIndex == bestCanvas && (gX_I32)li > best)) {
                 best = (gX_I32)li;

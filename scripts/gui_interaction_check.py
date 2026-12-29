@@ -2133,6 +2133,133 @@ def row_clip_picking_sdf(rows):
                   "visible half clicks (" + ", ".join(notes) + ")")
 
 
+
+#ai: idea=GX-I362 — clipRect gates keyboard focus cycles and scroll-list wheel/thumb input.
+def row_clip_focus_scroll(rows):
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "GUITESTER"}, 90)
+    if code != 0:
+        return False, f"clip focus discovery exited {code}"
+    field = find_named(parse_elements(log), "tiText", canvas=2)
+    if not field or not field["clickable"] or not field["focusable"]:
+        return False, "guitester text input target missing"
+    x, y, width, height = field["rect"]
+    fx0 = int(round(x))
+    fy0 = int(round(y))
+    fx1 = int(round(x + width))
+    fy1 = int(round(y + height))
+    cx = int(round(x + width * 0.5))
+    cy = int(round(y + height * 0.5))
+    clip = f"2,{fx0},{fy0},{fx1 - fx0},{fy1 - fy0}"
+    script = click_point(1.0, cx, cy)
+    for i in range(10):
+        script += f";{1.8 + i * 0.20:.2f} key 258"
+    code, log = trace_run(
+        "--title",
+        {"GX_GUI_TEMPLATE_FORCE": "GUITESTER",
+         "GX_GUI_TEST_CLIP": clip, "GX_AI_INPUT": script},
+        frames_for(3.7))
+    if code != 0:
+        return False, f"clip focus cycle run exited {code}"
+    focus_events = [event for event in parse_events(log)
+                    if event["type"] in ("focus", "focus-clear")]
+    first_field = next((index for index, event in enumerate(focus_events)
+                        if event["type"] == "focus"
+                        and event["canvas"] == 2
+                        and event["element"] == field["element"]), -1)
+    if first_field < 0:
+        return False, "clipped field click did not focus tiText"
+    after = focus_events[first_field:]
+    leaked = [event for event in after
+              if event["type"] == "focus"
+              and event["canvas"] == 2
+              and event["element"] != field["element"]]
+    if leaked:
+        return False, (f"clip focus cycle entered clipped canvas-2 control: "
+                       f"{leaked[:3]}")
+    field_focus = sum(1 for event in after
+                      if event["type"] == "focus"
+                      and event["canvas"] == 2
+                      and event["element"] == field["element"])
+    if (field_focus < 2
+            or not any(event["type"] == "focus" and event["canvas"] == 0
+                       for event in after)):
+        return False, (f"clip focus cycle did not wrap through title "
+                       f"controls (field_focus={field_focus})")
+
+    code, log = trace_run("--title",
+                          {"GX_GUI_TEMPLATE_FORCE": "THEMLAB"}, 90)
+    if code != 0:
+        return False, f"clip scroll discovery exited {code}"
+    elements = latest_canvas_elements(log)
+    list_items = sorted(
+        (item for item in elements
+         if item["canvas"] == 2 and item["clickable"]
+         and 420.0 <= item["rect"][1] <= 600.0
+         and item["rect"][0] < 100.0),
+        key=lambda item: item["rect"][1])
+    initial = ["continue", "new game", "load game"]
+    if [item["text"].strip() for item in list_items] != initial:
+        return False, ("themlab scroll list initial rows unexpected: "
+                       f"{[item['text'] for item in list_items]}")
+    thumb = next((item for item in elements
+                  if item["canvas"] == 2 and not item["clickable"]
+                  and 200.0 <= item["rect"][0] <= 230.0
+                  and 420.0 <= item["rect"][1] <= 500.0
+                  and item["rect"][2] >= 40.0
+                  and 40.0 < item["rect"][3] < 120.0), None)
+    if not thumb:
+        return False, "themlab scrollbar thumb missing"
+    wx = int(round(list_items[0]["rect"][0]
+                   + list_items[0]["rect"][2] * 0.5))
+    wy = int(round(list_items[0]["rect"][1]
+                   + list_items[0]["rect"][3] * 0.5))
+    tx = int(round(thumb["rect"][0] + thumb["rect"][2] * 0.5))
+    ty = int(round(thumb["rect"][1] + thumb["rect"][3] * 0.5))
+    list_bottom = int(round(max(item["rect"][1] + item["rect"][3]
+                                for item in list_items)))
+    wheel_script = f"1.0 move {wx} {wy} 100; 1.295 wheel -1"
+    drag_script = (f"1.0 drag {tx} {ty} {tx} {list_bottom - 8} "
+                   f"300 LMB")
+    wheel_rows = ["new game", "load game", "settings"]
+    drag_rows = ["extras", "credits", "quit"]
+
+    def scroll_rows(label, extra, script):
+        run_code, run_log = trace_run(
+            "--title",
+            {"GX_GUI_TEMPLATE_FORCE": "THEMLAB",
+             "GX_AI_INPUT": script, **extra}, 160)
+        if run_code != 0:
+            return None, f"clip scroll {label} run exited {run_code}"
+        latest = latest_canvas_elements(run_log)
+        items = sorted(
+            (item for item in latest
+             if item["canvas"] == 2 and item["clickable"]
+             and 420.0 <= item["rect"][1] <= 600.0
+             and item["rect"][0] < 100.0),
+            key=lambda item: item["rect"][1])
+        return [item["text"].strip() for item in items], ""
+
+    clip_away = {"GX_GUI_TEST_CLIP": "2,0,0,1024,300"}
+    clip_in = {"GX_GUI_TEST_CLIP": "2,0,400,1024,368"}
+    for label, extra, script, expected in (
+        ("wheel unclipped", {}, wheel_script, wheel_rows),
+        ("wheel clipped-away", clip_away, wheel_script, initial),
+        ("wheel clipped-in", clip_in, wheel_script, wheel_rows),
+        ("thumb drag unclipped", {}, drag_script, drag_rows),
+        ("thumb drag clipped-away", clip_away, drag_script, initial),
+        ("thumb drag clipped-in", clip_in, drag_script, drag_rows),
+    ):
+        got, message = scroll_rows(label, extra, script)
+        if message:
+            return False, message
+        if got != expected:
+            return False, (f"clip scroll {label} rows {got!r}, "
+                           f"expected {expected!r}")
+    return True, ("clipRect gates keyboard focus cycles and scroll-list "
+                  "wheel/thumb input (clipped-away runs stay, visible and "
+                  "unclipped runs scroll)")
+
 def row_settings_toggle(rows):
     code, log = trace_run("--title", {"GX_GUI_TEMPLATE_FORCE": "SETTINGS"}, 90)
     if code != 0:
@@ -3453,6 +3580,7 @@ ROWS = [
     ("textinput-caret", row_textinput_caret),
     ("guitester-checkbox", row_guitester_checkbox),
     ("clip-picking-sdf", row_clip_picking_sdf),
+    ("clip-focus-scroll", row_clip_focus_scroll),
     ("settings-toggle", row_settings_toggle),
     ("settings-bind-reset", row_settings_bind_reset),
     ("settings-reset-exit", row_settings_reset_exit),

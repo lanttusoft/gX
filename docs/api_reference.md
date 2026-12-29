@@ -742,7 +742,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   element to its live resource-manager slot from the stable path; call before
   draw after heap growth instead of caching the returned pointer.
 - `gX_GUI_Canvas_*` — canvas boxes, buffers, composites; `clipRect` is a
-  logical top-left clip shared by picking and flat/direct/SDF paint;
+  logical top-left clip shared by picking, focus admission, scroll-list input
+  and flat/direct/SDF paint, with `gX_GUI_Canvas_ClipContainsPoint` /
+  `gX_GUI_Canvas_ClipOverlapsRect` providing the positive-area half-open clip
+  predicates;
   `gX_GUI_Focus_Admitted` shares focus admission, modal close validates the
   saved element generation, `gX_GUI_Builder_Widget_ScrollList_InvalidateCanvas`
   drops one canvas's scroll geometry on rebuild while `gX_GUI_Builder_Widget_ScrollList_CancelCanvas`

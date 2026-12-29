@@ -181,6 +181,7 @@ extern gX_I1 gX_GUI_Test_ToastNeedsRefresh(gX_I1 wasVisible,
 extern gX_I1 gX_GUI_Test_KeyboardFocusInputAllowed(gX_I0);
 //[ai: idea=GX-I304] headless controls for focus admission, scroll ownership and renderer-direct modal order.
 extern gX_I1 gX_GUI_Test_FocusCycle(gX_I1 previous);
+extern gX_I0 gX_GUI_Test_PruneClippedFocus(gX_I0);
 extern gX_I0 gX_GUI_Test_ScrollListSeed(gX_GUI_Canvas *canvas,
     gX_I32 *scrollPtr, gX_I32 totalItems, gX_I32 visibleItems,
     gX_Rectangle listRect, gX_Rectangle thumbRect);
@@ -7451,6 +7452,67 @@ static gX_I32 gX_Tests_GUI_FocusModalResiduals(gX_I0)
                 gui.modalCanvasID, gui.focusCanvasID, gui.focusElementID);
             errors++;
         }
+        //[ai: idea=GX-I362, reason="clipRect excludes fully clipped elements from focus admission and cycling"]
+        {
+            gX_GUI_Element *clip0 = &((gX_GUI_Element*)c0->elements.data)[0];
+            gX_GUI_Element *clip1 = &((gX_GUI_Element*)c0->elements.data)[1];
+            clip0->rect = (gX_Rectangle){10, 10, 50, 40};
+            clip1->rect = (gX_Rectangle){100, 10, 50, 40};
+            c0->clipRect = (gX_Rectangle){60, 0, 60, 100};
+            if (gX_GUI_Focus_Admitted(0, 0) || !gX_GUI_Focus_Admitted(0, 1)
+                || gX_GUI_Focus_Set(0, 0) || !gX_GUI_Focus_Set(0, 1)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: clip admission accepted clipped element");
+                errors++;
+            }
+            clip1->rect = (gX_Rectangle){100, 10, 0, 40};
+            if (gX_GUI_Focus_Admitted(0, 1) || gX_GUI_Focus_Set(0, 1)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: zero-area element admitted focus");
+                errors++;
+            }
+            clip1->rect = (gX_Rectangle){100, 10, 50, 40};
+            if (!gX_GUI_Test_FocusCycle(true)
+                || gui.focusCanvasID != 1 || gui.focusElementID != 1) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: clip cycle entered clipped element (%d,%d)",
+                    gui.focusCanvasID, gui.focusElementID);
+                errors++;
+            }
+            c0->clipRect = (gX_Rectangle){59, 0, 60, 100};
+            if (!gX_GUI_Focus_Admitted(0, 0)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: partial clip admission rejected");
+                errors++;
+            }
+            c0->clipRect = (gX_Rectangle){0, 20, 60, 0};
+            if (gX_GUI_Focus_Admitted(0, 0) || gX_GUI_Focus_Admitted(0, 1)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: empty clip admitted focus");
+                errors++;
+            }
+            c0->clipRect = (gX_Rectangle){60, 0, 60, 100};
+            if (!gX_GUI_Focus_Set(0, 1)) errors++;
+            c0->clipRect = (gX_Rectangle){0, 0, 60, 100};
+            gX_GUI_Test_PruneClippedFocus();
+            if (gui.focusCanvasID != -1 || gui.focusElementID != -1
+                || clip1->state.FOCUSED) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: clipped stale focus survived prune");
+                errors++;
+            }
+            c0->clipRect = (gX_Rectangle){59, 0, 60, 100};
+            if (!gX_GUI_Focus_Set(0, 0)) errors++;
+            gX_GUI_Test_PruneClippedFocus();
+            if (gui.focusCanvasID != 0 || gui.focusElementID != 0
+                || !clip0->state.FOCUSED) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI CORE FOCUS FAIL: partially clipped focus pruned");
+                errors++;
+            }
+            gX_GUI_Focus_Clear();
+            c0->clipRect = (gX_Rectangle){0, 0, 0, 0};
+        }
         for (gX_U32 i = 0; i < gui.canvases.amount; i++)
             gX_GUI_Canvas_Unload(&canvases[i]);
         gX_Heap_DeInit(&gui.canvases);
@@ -7527,9 +7589,15 @@ static gX_I32 gX_Tests_GUI_ClipPicking(gX_I0)
             canvas->clipRect = (gX_Rectangle){60, 0, 80, 100};
             errors += gX_Test_ClipPick(30, 30, false, "buffered left clip");
             errors += gX_Test_ClipPick(100, 30, true, "buffered visible center");
+            errors += gX_Test_ClipPick(140, 30, false, "buffered clip right edge");
             errors += gX_Test_ClipPick(150, 30, false, "buffered right clip");
             errors += gX_Test_ClipPick(70, 5, false, "buffered above element");
             errors += gX_Test_ClipPick(70, 75, false, "buffered below element");
+            element->rect = (gX_Rectangle){10, 10, 50, 40};
+            canvas->clipRect = (gX_Rectangle){60, 0, 60, 100};
+            errors += gX_Test_ClipPick(60, 20, false, "buffered touch clip left edge");
+            element->rect = (gX_Rectangle){20, 10, 120, 60};
+            canvas->clipRect = (gX_Rectangle){60, 0, 80, 100};
             element->stateRendering.RECT_SDF_SURFACE = 1;
             errors += gX_Test_ClipPick(30, 30, false, "SDF left clip");
             errors += gX_Test_ClipPick(100, 30, true, "SDF visible center");
@@ -7544,7 +7612,13 @@ static gX_I32 gX_Tests_GUI_ClipPicking(gX_I0)
             element->rect = (gX_Rectangle){20, 10, 120, 60};
             errors += gX_Test_ClipPick(30, 30, false, "direct left clip");
             errors += gX_Test_ClipPick(100, 30, true, "direct visible center");
+            errors += gX_Test_ClipPick(140, 30, false, "direct clip right edge");
             errors += gX_Test_ClipPick(150, 30, false, "direct right clip");
+            element->rect = (gX_Rectangle){10, 10, 50, 40};
+            canvas->clipRect = (gX_Rectangle){60, 0, 60, 100};
+            errors += gX_Test_ClipPick(60, 20, false, "direct touch clip left edge");
+            element->rect = (gX_Rectangle){20, 10, 120, 60};
+            canvas->clipRect = (gX_Rectangle){60, 0, 80, 100};
             element->stateRendering.RECT_SDF_SURFACE = 1;
             errors += gX_Test_ClipPick(30, 30, false, "direct SDF left clip");
             errors += gX_Test_ClipPick(100, 30, true, "direct SDF visible center");
@@ -7618,6 +7692,104 @@ static gX_I32 gX_Tests_GUI_ScrollRegistry(gX_I0)
             gX_TraceLog(gX_LOG_INFO, "GUI CORE SCROLL FAIL: seed count");
             errors++;
         }
+        //[ai: idea=GX-I362, reason="canvas clipRect gates scroll-list wheel and thumb press hits"]
+        canvases[0].clipRect = (gX_Rectangle){0, 0, 20, 20};
+        scroll0 = 2;
+        input = (gX_Input){0};
+        input.mouse.coord = (gX_F32v2){50, 50};
+        input.mouse.scroll = -1.0f;
+        if (gX_GUI_ScrollList_UpdateWheel() || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: clipped-away wheel moved (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){40, 40, 20, 20};
+        if (!gX_GUI_ScrollList_UpdateWheel() || scroll0 != 3) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: clipped-visible wheel blocked (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){0, 20, 100, 0};
+        scroll0 = 2;
+        input.mouse.coord = (gX_F32v2){50, 20};
+        input.mouse.scroll = -1.0f;
+        if (gX_GUI_ScrollList_UpdateWheel() || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: zero-height clip wheel moved (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){0, 0, 50, 50};
+        input.mouse.coord = (gX_F32v2){50, 25};
+        if (gX_GUI_ScrollList_UpdateWheel() || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: right-edge clip wheel moved (%d)", scroll0);
+            errors++;
+        }
+        input.mouse.coord = (gX_F32v2){49, 25};
+        if (!gX_GUI_ScrollList_UpdateWheel() || scroll0 != 3) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: inside-clip wheel blocked (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){100, 0, 50, 50};
+        scroll0 = 2;
+        input.mouse.coord = (gX_F32v2){100, 10};
+        input.mouse.scroll = -1.0f;
+        if (gX_GUI_ScrollList_UpdateWheel() || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: touching-clip wheel moved (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){0, 0, 20, 20};
+        scroll0 = 2;
+        input = (gX_Input){0};
+        input.mouse.coord = (gX_F32v2){95, 10};
+        input.mouse.leftButton.PRESSED = 1;
+        input.mouse.leftButton.DOWN = 1;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: clipped-away thumb captured (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){80, 0, 20, 20};
+        input.mouse.coord = (gX_F32v2){100, 10};
+        gX_GUI_ScrollList_UpdateDrag();
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: right-edge thumb captured (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){100, 0, 20, 20};
+        input.mouse.coord = (gX_F32v2){100, 10};
+        gX_GUI_ScrollList_UpdateDrag();
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || scroll0 != 2) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: touching-clip thumb captured (%d)", scroll0);
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){80, 0, 20, 20};
+        input.mouse.coord = (gX_F32v2){95, 10};
+        gX_GUI_ScrollList_UpdateDrag();
+        if (!gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)
+            || scroll0 != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: clipped-visible thumb blocked (%d, dragging=%d)",
+                scroll0, gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0));
+            errors++;
+        }
+        input.mouse.leftButton.DOWN = 0;
+        gX_GUI_ScrollList_UpdateDrag();
+        if (gX_GUI_Test_ScrollListDragging(&canvases[0], &scroll0)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GUI CORE SCROLL FAIL: clipped thumb release kept capture");
+            errors++;
+        }
+        canvases[0].clipRect = (gX_Rectangle){0, 0, 0, 0};
+        scroll0 = 0;
         input = (gX_Input){0};
         input.mouse.coord = (gX_F32v2){95, 10};
         input.mouse.leftButton.PRESSED = 1;
