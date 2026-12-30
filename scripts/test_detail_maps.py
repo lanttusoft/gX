@@ -384,7 +384,9 @@ int main(void)
         instanced = model_c[model_c.index(
             "static gX_I1 gfx_model_draw_instanced"):model_c.index(
             "gX_I0 gX_RendererGFX_Model_DrawInstanced")]
-        for token in ("GX_T_INSTANCED_TRACE", "instancedMeshes++",
+        self.assertIn('getenv("GX_T_INSTANCED_TRACE")', model_c)
+        self.assertIn("env->instancedTrace = hook != NULL;", model_c)
+        for token in ("gfx_model_env_get()->instancedTrace", "instancedMeshes++",
                       "INSTANCED_DRAW: frame=%llu model=%s instances=%u "
                       "meshes=%u"):
             self.assertIn(token, instanced)

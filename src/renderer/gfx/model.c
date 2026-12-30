@@ -83,6 +83,207 @@
 
 static gX_I32 gfx_model_bone_upload_cap(gX_I0);
 
+//ai: GX-I349 — hot model draw paths cache launch-time diagnostic env hooks
+//    once per process. These hooks are set before engine start (including gate
+//    child processes), not mutated at runtime; parsing matches the old reads.
+#ifndef GX_LEAN_RELEASE
+typedef struct gfx_model_frame_hook
+{
+    gX_U64 start;
+    gX_U64 end;
+    gX_I1 active;
+    gX_I1 range;
+} gfx_model_frame_hook;
+
+static gfx_model_frame_hook gfx_model_frame_parse(const gX_I8 *hook)
+{
+    gfx_model_frame_hook parsed = {0};
+    if (!hook || !hook[0]) return parsed;
+    parsed.active = 1;
+    parsed.start = strtoull((const char *)hook, NULL, 10);
+    const gX_I8 *sep = strchr((const char *)hook, ':');
+    if (sep)
+    {
+        parsed.range = 1;
+        parsed.end = strtoull((const char *)sep + 1, NULL, 10);
+    }
+    return parsed;
+}
+#endif
+
+typedef struct gfx_model_env_cache
+{
+    gX_I1 ready;
+    gX_I1 oracleMatteOn;
+    gX_I1 planarAdmitTrace;
+    gX_I1 oracleGgxOn;
+    gX_I1 oracleBounceOn;
+    gX_I1 oracleSeedOn;
+    gX_I1 oraclePathOn;
+    gX_I1 oracleEstOn;
+    gX_I32 oracleRays;
+    gX_I1 planarBounceLegacy;
+    gX_I1 planarCaptureTrace;
+    gX_I1 planarWeightDebug;
+    gX_I1 curvedNormalWeight;
+    gX_I1 curvedDirDebug;
+    gX_I1 curvedLegacyBox;
+    gX_I1 probeBlendOn;
+    gX_I1 dynamicLegacyOrigin;
+    gX_I1 dynamicOriginTrace;
+    gX_I1 reflectionTraceActive;
+    gX_U64 reflectionTraceFrame;
+    gX_I1 planarBindTrace;
+    gX_I1 skinTrace;
+    gX_I1 materialDebugEnabled;
+    gX_I32 probeTraceMode;
+    gX_I1 probeTraceBoxCorrect;
+    gX_I1 probeDebugActive;
+    gX_U64 probeDebugStart;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 dynamicBindTrace;
+    gX_I1 ssrReceiverTrace;
+    gX_I32 planarOwnerOffset;
+    gX_I1 reflectionPrepassTrace;
+    gX_I1 materialUniformTrace;
+    gX_I1 transparentDepthTrace;
+    gX_I1 instancedTrace;
+    gfx_model_frame_hook zeroVaoMaterialFrame;
+    gfx_model_frame_hook zeroVaoGlassFrame;
+    gfx_model_frame_hook zeroVaoOwnerFrame;
+    gfx_model_frame_hook zeroVaoCoverageFrame;
+    gfx_model_frame_hook zeroVaoAnyFrame;
+    gfx_model_frame_hook zeroVaoFrame;
+#endif
+} gfx_model_env_cache;
+
+static gfx_model_env_cache gfx_model_env;
+
+static gX_I0 gfx_model_env_init(void)
+{
+    gfx_model_env_cache *env = &gfx_model_env;
+    const gX_I8 *hook = NULL;
+
+    memset(env, 0, sizeof(*env));
+    hook = getenv("GX_T_ORACLE_MATTE");
+    env->oracleMatteOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_PLANAR_ADMIT_TRACE");
+    env->planarAdmitTrace = hook != NULL;
+    hook = getenv("GX_T_ORACLE_GGX");
+    env->oracleGgxOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_ORACLE_BOUNCE");
+    env->oracleBounceOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_ORACLESEED");
+    env->oracleSeedOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_ORACLEPATH");
+    env->oraclePathOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_ORACLEEST");
+    env->oracleEstOn = hook && hook[0] != '0';
+    hook = getenv("GX_T_ORACLERAYS");
+    env->oracleRays = 1;
+    if (hook)
+    {
+        gX_I64 rays = (gX_I64)strtol((const char *)hook, NULL, 10);
+        if (rays < 1) rays = 1;
+        if (rays > 4) rays = 4;
+        env->oracleRays = (gX_I32)rays;
+    }
+    hook = getenv("GX_T_PLANAR_BOUNCE_LEGACY");
+    env->planarBounceLegacy = hook && hook[0] == '1';
+    hook = getenv("GX_T_PLANAR_CAPTURE_TRACE");
+    env->planarCaptureTrace = hook != NULL;
+    hook = getenv("GX_T_PLANAR_WEIGHT_DEBUG");
+    env->planarWeightDebug = hook && hook[0]
+        && strcmp((const char *)hook, "0") != 0;
+    hook = getenv("GX_T_CURVED_NORMAL_WEIGHT");
+    env->curvedNormalWeight = hook && hook[0]
+        && strcmp((const char *)hook, "0") != 0;
+    hook = getenv("GX_T_CURVED_DIR_DEBUG");
+    env->curvedDirDebug = hook && hook[0]
+        && strcmp((const char *)hook, "0") != 0;
+    hook = getenv("GX_T_CURVED_LEGACY_BOX");
+    env->curvedLegacyBox = hook && hook[0]
+        && strcmp((const char *)hook, "0") != 0;
+    hook = getenv("GX_PROBE_BLEND");
+    env->probeBlendOn = !(hook && hook[0] == '0');
+    hook = getenv("GX_PROBE_BOX_CORRECT");
+    env->probeTraceBoxCorrect = hook && strcmp((const char *)hook, "1") == 0;
+    hook = getenv("GX_T_DYNAMIC_LEGACY_ORIGIN");
+    env->dynamicLegacyOrigin = hook && hook[0] == '1';
+    hook = getenv("GX_DYNAMIC_ORIGIN_TRACE");
+    env->dynamicOriginTrace = hook != NULL;
+    hook = getenv("GX_T_REFLECTION_TRACE");
+    env->reflectionTraceActive = hook && hook[0];
+    if (env->reflectionTraceActive)
+    {
+        env->reflectionTraceFrame =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_PLANAR_BIND_TRACE");
+    env->planarBindTrace = hook != NULL;
+    hook = getenv("GX_SKIN_TRACE");
+    env->skinTrace = hook && hook[0] && hook[0] != '0';
+    hook = getenv("GX_MATERIAL_DEBUG_MODE");
+    if (hook && strcmp((const char *)hook, "baseColorMap") == 0)
+        env->materialDebugEnabled = 1;
+    hook = getenv("GX_PROBE_TRACE_MODE");
+    if (hook && hook[0] >= '1' && hook[0] <= '9' && hook[1] == '\0')
+        env->probeTraceMode = (gX_I32)(hook[0] - '0');
+    else if (hook && hook[0] == '1' && hook[1] >= '0'
+        && hook[1] <= '5' && hook[2] == '\0')
+        env->probeTraceMode = 10 + (gX_I32)(hook[1] - '0');
+    hook = getenv("GX_PROBE_DEBUG_INDEX");
+    if (hook && hook[0] >= '0' && hook[0] <= '3' && hook[1] == '\0')
+    {
+        env->probeDebugActive = 1;
+        env->probeDebugStart = (gX_U64)(hook[0] - '0');
+    }
+#ifndef GX_LEAN_RELEASE
+    hook = getenv("GX_T_DYNAMIC_BIND_TRACE");
+    env->dynamicBindTrace = hook != NULL;
+    hook = getenv("GX_T_SSR_RECEIVER_TRACE");
+    env->ssrReceiverTrace = hook != NULL;
+    hook = getenv("GX_T_PLANAR_OWNER_ID_OFFSET");
+    if (hook && hook[0])
+    {
+        gX_I64 offset = (gX_I64)strtol((const char *)hook, NULL, 10);
+        if (offset < -16) offset = -16;
+        if (offset > 16) offset = 16;
+        env->planarOwnerOffset = (gX_I32)offset;
+    }
+    hook = getenv("GX_T_REFLECTION_PREPASS_TRACE");
+    env->reflectionPrepassTrace = hook != NULL;
+    hook = getenv("GX_MATERIAL_UNIFORM_TRACE");
+    env->materialUniformTrace = hook != NULL;
+    hook = getenv("GX_T_TRANSPARENT_DEPTH_TRACE");
+    env->transparentDepthTrace = hook != NULL;
+    hook = getenv("GX_T_INSTANCED_TRACE");
+    env->instancedTrace = hook != NULL;
+    env->zeroVaoMaterialFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME"));
+    env->zeroVaoGlassFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_GLASS_FRAME"));
+    env->zeroVaoOwnerFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_OWNER_FRAME"));
+    env->zeroVaoCoverageFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME"));
+    env->zeroVaoAnyFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_ANY_FRAME"));
+    env->zeroVaoFrame =
+        gfx_model_frame_parse(getenv("GX_T_MODEL_ZERO_VAO_FRAME"));
+#endif
+    env->ready = 1;
+}
+
+static const gfx_model_env_cache *gfx_model_env_get(void)
+{
+    if (!gfx_model_env.ready)
+    {
+        gfx_model_env_init();
+    }
+    return &gfx_model_env;
+}
+
 //opencode: material override sidecar loader. The sidecar sits next to the
 //   model file, keyed by stem ("fixture.glb" -> "fixture.materials.json").
 //   Format: { "materials": [ { material, emissiveColor, emissive,
@@ -578,8 +779,8 @@ static const gX_RendererGFX_GLB_Material *gfx_model_glb_material_for_mesh(
 static gX_I32 gfx_model_material_debug_mode(
     const gX_RendererGFX_Model *model, gX_I32 meshIndex)
 {
-    const gX_I8 *mode = getenv("GX_MATERIAL_DEBUG_MODE");
-    if (!mode || strcmp((const char *)mode, "baseColorMap") != 0) return -1;
+    const gfx_model_env_cache *env = gfx_model_env_get();
+    if (!env->materialDebugEnabled) return -1;
     const gX_I8 *resource = getenv("GX_MATERIAL_DEBUG_RESOURCE");
     const gX_I8 *material = getenv("GX_MATERIAL_DEBUG_MATERIAL");
     const gX_I8 *materialIndex = getenv("GX_MATERIAL_DEBUG_MATERIAL_INDEX");
@@ -2278,15 +2479,9 @@ static gX_I0 gfx_probe_proxy_upload(gX_Shader shader, gX_RendererGFX *gfx)
 //ai: trace activation remains independent of the compile-isolated proxy fixture.
 static gX_I0 gfx_probe_trace_upload(gX_Shader shader)
 {
-    const gX_I8 *hook = getenv("GX_PROBE_TRACE_MODE");
-    const gX_I8 *correctHook = getenv("GX_PROBE_BOX_CORRECT");
-    gX_I1 correctOn = correctHook && strcmp((const char *)correctHook, "1") == 0;
-    gX_I32 mode = 0;
-    if (hook && hook[0] >= '1' && hook[0] <= '9' && hook[1] == '\0')
-        mode = (gX_I32)(hook[0] - '0');
-    else if (hook && hook[0] == '1' && hook[1] >= '0'
-        && hook[1] <= '5' && hook[2] == '\0')
-        mode = 10 + (gX_I32)(hook[1] - '0');
+    const gfx_model_env_cache *env = gfx_model_env_get();
+    gX_I1 correctOn = env->probeTraceBoxCorrect ? 1 : 0;
+    gX_I32 mode = env->probeTraceMode;
     if (mode == 0 && !correctOn) return;
     if (maindata.renderWidth <= 609 || maindata.renderHeight <= 142) mode = 0;
     gX_I32 modeLoc = gX_RHI_GetUniformLocation(shader.id,
@@ -2341,9 +2536,9 @@ static gX_I0 gfx_probe_sky_upload(gX_Shader shader, gX_RendererGFX *gfx,
 //ai: opt-in capture hook pins reflection consumers to one baked probe without affecting default selection.
 static gX_RendererGFX_Probe *gfx_probe_debug_select(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_PROBE_DEBUG_INDEX");
-    if (!hook || hook[0] < '0' || hook[0] > '3' || hook[1] != '\0') return 0;
-    gX_U32 index = (gX_U32)(hook[0] - '0');
+    const gfx_model_env_cache *env = gfx_model_env_get();
+    if (!env->probeDebugActive) return 0;
+    gX_U32 index = (gX_U32)env->probeDebugStart;
     if (!gfx->reflection.probesReady || index >= gfx->reflection.probeCount) return 0;
     gX_RendererGFX_Probe *probe = &gfx->reflection.probes[index];
     if (!probe->baked || probe->cube.id == 0) return 0;
@@ -2374,41 +2569,36 @@ static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
 #ifndef GX_LEAN_RELEASE
 //ai: GX-I241 — fault witnesses for zero-VAO prepasses; GX-I283 adds
 //   model-return witness scopes for cubemap/probe and producer passes.
-static gX_I1 gfx_frame_hook_matches(const gX_I8 *hook)
+static gX_I1 gfx_frame_hook_matches(const gfx_model_frame_hook *hook)
 {
-    if (!hook || !hook[0]) return 0;
-    gX_U64 start = strtoull((const char *)hook, NULL, 10);
-    const gX_I8 *sep = strchr((const char *)hook, ':');
-    if (sep) {
-        gX_U64 end = strtoull((const char *)sep + 1, NULL, 10);
-        return maindata.frameCount >= start && maindata.frameCount < end;
-    }
-    return maindata.frameCount == start;
+    if (!hook || !hook->active) return 0;
+    if (hook->range)
+        return maindata.frameCount >= hook->start
+            && maindata.frameCount < hook->end;
+    return maindata.frameCount == hook->start;
 }
 
 static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
 {
+    const gfx_model_env_cache *env = gfx_model_env_get();
     if (gfx && gfx->ssr.materialPass
-        && gfx_frame_hook_matches(
-            getenv("GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME"))) return 1;
+        && gfx_frame_hook_matches(&env->zeroVaoMaterialFrame)) return 1;
     if (gfx && gfx->state.glassRecordPass
-        && gfx_frame_hook_matches(
-            getenv("GX_T_MODEL_ZERO_VAO_GLASS_FRAME"))) return 1;
+        && gfx_frame_hook_matches(&env->zeroVaoGlassFrame)) return 1;
     if (gfx && gfx->reflection.planarOwnerPass
-        && gfx_frame_hook_matches(
-            getenv("GX_T_MODEL_ZERO_VAO_OWNER_FRAME"))) return 1;
+        && gfx_frame_hook_matches(&env->zeroVaoOwnerFrame)) return 1;
     if (gfx && gfx->reflection.planarCoveragePass
-        && gfx_frame_hook_matches(
-            getenv("GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME"))) return 1;
-    if (gfx_frame_hook_matches(getenv("GX_T_MODEL_ZERO_VAO_ANY_FRAME")))
+        && gfx_frame_hook_matches(&env->zeroVaoCoverageFrame)) return 1;
+    if (gfx_frame_hook_matches(&env->zeroVaoAnyFrame))
         return 1;
     if (!depthMode && !(gfx && gfx->ssr.normalPass)) return 0;
-    return gfx_frame_hook_matches(getenv("GX_T_MODEL_ZERO_VAO_FRAME"));
+    return gfx_frame_hook_matches(&env->zeroVaoFrame);
 }
 #endif
 
 gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
     gX_I1 accepted = 1;
+    const gfx_model_env_cache *env = gfx_model_env_get();
     //opencode: per-draw detail sits at TRACE2 — `trace` keeps the coarse
     //   flow, TRACE2 adds the per-model granularity
     gX_TraceLog(gX_LOG_TRACE2, "DRAW: model '%s' meshes=%d depth=%d",
@@ -2459,7 +2649,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         if (meshmaterial && meshmaterial->maps)
             modelCubemap = meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture;
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_DYNAMIC_BIND_TRACE"))
+        if (env->dynamicBindTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DYNAMIC_MATERIAL: frame=%llu model=%s matCube=%u "
                 "dynamic=%u current=%d",
@@ -2475,8 +2665,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //    has* flags remain the authoring toggles after that. Forcing them
         //    here made the editor checkbox impossible to turn off.
         gX_I1 oracleGpuOn = gX_RendererGFX_OracleGPU_Enabled();
-        gX_I1 oracleMatteOn = getenv("GX_T_ORACLE_MATTE")
-            && getenv("GX_T_ORACLE_MATTE")[0] != '0';
+        gX_I1 oracleMatteOn = env->oracleMatteOn ? 1 : 0;
 
         //opencode: opt-in SSR normal pass reuses the production vertex path,
         //   so its interpolated model normals match the visible geometry.
@@ -2521,8 +2710,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (rshader->locations.planarOwnerCurvedLoc >= 0)
                 gX_Shader_SetValue_Int(shaderProg,
                     rshader->locations.planarOwnerCurvedLoc, ownerCurved);
-            if (gfx->reflection.planarOwnerPass
-                && getenv("GX_T_PLANAR_ADMIT_TRACE"))
+            if (gfx->reflection.planarOwnerPass && env->planarAdmitTrace)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "PLANAR_OWNER_ID: path=%s planar=%d gate=%d admit=%d id=%d",
                     model->path, model->params.planarReflection ? 1 : 0,
@@ -2539,10 +2727,9 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleDiffuseOnlyLoc,
             (oracleMatteOn || oracleGpuOn) ? 1 : 0);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleGgxLoc,
-            (getenv("GX_T_ORACLE_GGX") && getenv("GX_T_ORACLE_GGX")[0] != '0') ? 1 : 0);
+            env->oracleGgxOn ? 1 : 0);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleBounceLoc,
-            (getenv("GX_T_ORACLE_BOUNCE") && getenv("GX_T_ORACLE_BOUNCE")[0] != '0'
-            && !oracleGpuOn) ? 1 : 0);
+            (env->oracleBounceOn && !oracleGpuOn) ? 1 : 0);
         //ai: invert the shaded normal only; winding/culling stay authored.
         if (!depthMode && rshader->locations.flipNormalsLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg,
@@ -2639,13 +2826,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   Hook-gated (GX_T_ORACLESEED or GX_T_ORACLEPATH); default off =
         //   unrotated taps.
         {
-            const gX_I8 *seedHook = getenv("GX_T_ORACLESEED");
-            const gX_I8 *pathHook = getenv("GX_T_ORACLEPATH");
-            const gX_I8 *bounceHook = getenv("GX_T_ORACLE_BOUNCE");
-            gX_I1 bounceOn = (bounceHook && bounceHook[0] != '0'
-                && !oracleGpuOn) ? 1 : 0;
-            gX_I1 seedOn = ((seedHook && seedHook[0] != '0')
-                || (pathHook && pathHook[0] != '0')) ? 1 : 0;
+            gX_I1 bounceOn = (env->oracleBounceOn && !oracleGpuOn) ? 1 : 0;
+            gX_I1 seedOn = (env->oracleSeedOn || env->oraclePathOn) ? 1 : 0;
             if (rshader->locations.oracleSeedLoc >= 0)
                 gX_Shader_SetValue_Float(shaderProg, rshader->locations.oracleSeedLoc,
                     bounceOn ? 0.0f : (gX_F32)maindata.frameCount);
@@ -2656,28 +2838,20 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             //   M1 path hook also enables this direct-light estimator so one
             //   oracle capture exercises both transport terms.
             {
-                const gX_I8 *estHook = getenv("GX_T_ORACLEEST");
-                const gX_I8 *pathHook = getenv("GX_T_ORACLEPATH");
-                gX_I1 estOn = ((estHook && estHook[0] != '0')
-                    || (pathHook && pathHook[0] != '0')) ? 1 : 0;
+                gX_I1 estOn = (env->oracleEstOn || env->oraclePathOn) ? 1 : 0;
                 if (rshader->locations.oracleEstimateActiveLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleEstimateActiveLoc, estOn);
             }
             //opencode: oracle multi-ray (Paper 1) - rays per pixel 1..4
             //   (GX_T_ORACLERAYS). Default 1 = original single-ray output.
             {
-                const gX_I8 *rayHook = getenv("GX_T_ORACLERAYS");
-                gX_I32 rays = rayHook ? atoi((const char *)rayHook) : 1;
-                if (rays < 1) rays = 1;
-                if (rays > 4) rays = 4;
                 if (rshader->locations.oracleRayCountLoc >= 0)
-                    gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleRayCountLoc, rays);
+                    gX_Shader_SetValue_Int(shaderProg, rshader->locations.oracleRayCountLoc, env->oracleRays);
             }
             //opencode: Paper 1 M1 - cosine-hemisphere environment transport
             //   replaces only the diffuse IBL integral; default is unchanged.
             {
-                const gX_I8 *pathHook = getenv("GX_T_ORACLEPATH");
-                gX_I1 pathOn = (pathHook && pathHook[0] != '0') ? 1 : 0;
+                gX_I1 pathOn = env->oraclePathOn ? 1 : 0;
                 if (rshader->locations.oraclePathActiveLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg, rshader->locations.oraclePathActiveLoc, pathOn);
             }
@@ -2802,9 +2976,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //ai: GX-I176 C02 — the second bounce binds its own current D24; the
         //    legacy control pairs the bounce color with the first-bounce
         //    depth for an A/B witness.
-        const gX_I8 *bounceLegacyHook = getenv(
-            "GX_T_PLANAR_BOUNCE_LEGACY");
-        gX_I1 bounceLegacyDepth = bounceLegacyHook && bounceLegacyHook[0] == '1';
+        gX_I1 bounceLegacyDepth = env->planarBounceLegacy ? 1 : 0;
         gX_I1 planarBounceActive = planarPlane >= 0
             && planarPlane == gfx->reflection.planarBounceIndex
             && gfx->reflection.planarBounceFilled
@@ -2817,7 +2989,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && (planarPairActive || planarBounceActive || planarCaptureValid);
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_SSR_RECEIVER_TRACE")
+        if (env->ssrReceiverTrace
             && model->params.planarReflection)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "SSR_RECEIVER: frame=%llu path=%s receive=%d own=%d "
@@ -2826,7 +2998,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 receiveSSR, receiverPlanarValid, planarActive,
                 gX_RendererGFX_Model_LightingModel(gfx, model));
 #endif
-        if (getenv("GX_T_PLANAR_CAPTURE_TRACE")
+        if (env->planarCaptureTrace
             && model->params.planarReflection)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PLANAR_BIND: path=%s plane=%d capture=%d pair=%d bounce=%d "
@@ -2855,16 +3027,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (rshader->locations.planarOwnerIdLoc >= 0) {
                 gX_I32 ownerUpload = ownerId;
 #ifndef GX_LEAN_RELEASE
-                //ai: GX-I202 — bound the diagnostic offset; atoi overflow is
-                //    undefined and the gate only needs adjacent-id probes.
-                const gX_I8 *offsetHook = getenv(
-                    "GX_T_PLANAR_OWNER_ID_OFFSET");
-                if (offsetHook && offsetHook[0]) {
-                    long offset = strtol((const char *)offsetHook, NULL, 10);
-                    if (offset < -16) offset = -16;
-                    if (offset > 16) offset = 16;
-                    ownerUpload += (gX_I32)offset;
-                }
+                ownerUpload += env->planarOwnerOffset;
 #endif
                 gX_Shader_SetValue_Int(shaderProg,
                     rshader->locations.planarOwnerIdLoc, ownerUpload);
@@ -2894,27 +3057,18 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Float(shaderProg,
                 rshader->locations.planarReflectionStrengthLoc,
                 model->params.planarReflectionStrength);
-        if (rshader->locations.planarWeightDebugLoc >= 0) {
-            const gX_I8 *weightDebug = getenv("GX_T_PLANAR_WEIGHT_DEBUG");
-            gX_I1 debugOn = weightDebug && weightDebug[0]
-                && strcmp((const char *)weightDebug, "0") != 0;
+        if (rshader->locations.planarWeightDebugLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg,
-                rshader->locations.planarWeightDebugLoc, debugOn ? 1 : 0);
-        }
-        if (rshader->locations.curvedNormalWeightLoc >= 0) {
-            const gX_I8 *normalWeight = getenv("GX_T_CURVED_NORMAL_WEIGHT");
-            gX_I1 weightOn = normalWeight && normalWeight[0]
-                && strcmp((const char *)normalWeight, "0") != 0;
+                rshader->locations.planarWeightDebugLoc,
+                env->planarWeightDebug ? 1 : 0);
+        if (rshader->locations.curvedNormalWeightLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg,
-                rshader->locations.curvedNormalWeightLoc, weightOn ? 1 : 0);
-        }
-        if (rshader->locations.curvedDirDebugLoc >= 0) {
-            const gX_I8 *dirDebug = getenv("GX_T_CURVED_DIR_DEBUG");
-            gX_I1 debugOn = dirDebug && dirDebug[0]
-                && strcmp((const char *)dirDebug, "0") != 0;
+                rshader->locations.curvedNormalWeightLoc,
+                env->curvedNormalWeight ? 1 : 0);
+        if (rshader->locations.curvedDirDebugLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg,
-                rshader->locations.curvedDirDebugLoc, debugOn ? 1 : 0);
-        }
+                rshader->locations.curvedDirDebugLoc,
+                env->curvedDirDebug ? 1 : 0);
         //opencode: non-planar reflection — per-fragment local plane + the
         //   global mirror plane the RT was rendered from. Uploaded for
         //   every planar-reflection model (its own plane matches the
@@ -2924,9 +3078,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 (planarActive && model->params.nonPlanarReflection) ? 1 : 0);
         //ai: GX-I173 — the explicit curved path always gets the exact env
         //    projection; the hook is the gate's legacy-control witness only.
-        const gX_I8 *curvedLegacyHook = getenv("GX_T_CURVED_LEGACY_BOX");
-        gX_I1 curvedLegacyBox = curvedLegacyHook && curvedLegacyHook[0]
-            && strcmp((const char *)curvedLegacyHook, "0") != 0;
+        gX_I1 curvedLegacyBox = env->curvedLegacyBox ? 1 : 0;
         gX_I1 curvedExactActive = planarActive
             && model->params.nonPlanarReflection && !curvedLegacyBox;
         if (rshader->locations.curvedExactBoxLoc >= 0) {
@@ -3074,8 +3226,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 }
                 //opencode: crossfade width in meters (probe spacing is 6m):
                 //   0.5/0.5 at equidistance, pure nearest beyond the width.
-                const gX_I8 *blendHook = getenv("GX_PROBE_BLEND");
-                gX_I1 blendOn = (!blendHook || blendHook[0] == '\0' || blendHook[0] != '0') ? 1 : 0;
+                gX_I1 blendOn = env->probeBlendOn ? 1 : 0;
                 if (blendOn && !debugProbeOverride && useProbe
                     && bestD2 >= 0.0f && probeCubeB.id > 0) {
                     gX_F32 t = (bestD2 - bestD) / 3.0f;
@@ -3097,13 +3248,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 //    the producer's origin. Use that origin for every consumer;
                 //    GX_T_DYNAMIC_LEGACY_ORIGIN=1 keeps the old per-receiver
                 //    gameplay-camera reconstruction as the control.
-                const gX_I8 *correctHook = getenv("GX_PROBE_BOX_CORRECT");
-                gX_I1 globalCorrect = correctHook
-                    && strcmp((const char *)correctHook, "1") == 0;
-                const gX_I8 *legacyOriginHook = getenv(
-                    "GX_T_DYNAMIC_LEGACY_ORIGIN");
-                gX_I1 legacyOrigin = legacyOriginHook
-                    && legacyOriginHook[0] == '1';
+                gX_I1 globalCorrect = env->probeTraceBoxCorrect ? 1 : 0;
+                gX_I1 legacyOrigin = env->dynamicLegacyOrigin ? 1 : 0;
                 gX_F32v3 cubeCenter;
                 gX_I1 usedLegacy = 0;
                 if (curvedExactActive || globalCorrect || !legacyOrigin) {
@@ -3118,7 +3264,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 }
                 gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubePosLoc,
                     cubeCenter);
-                if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
+                if (env->dynamicOriginTrace)
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "DYNAMIC_ORIGIN: frame=%llu model=%s current=%d "
                         "legacy=%d recorded=(%.4f,%.4f,%.4f) "
@@ -3129,7 +3275,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         gfx->reflection.dynamicCapturePosition.y,
                         gfx->reflection.dynamicCapturePosition.z,
                         cubeCenter.x, cubeCenter.y, cubeCenter.z);
-            } else if (getenv("GX_DYNAMIC_ORIGIN_TRACE")) {
+            } else if (env->dynamicOriginTrace)
+            {
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "DYNAMIC_ORIGIN: frame=%llu model=%s current=0 "
                     "legacy=0 recorded=(%.4f,%.4f,%.4f) used=(0,0,0)",
@@ -3167,10 +3314,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.reflectionSourceLoc, reflectionSource);
         {
-            const gX_I8 *reflectionTrace = getenv("GX_T_REFLECTION_TRACE");
-            if (reflectionTrace && reflectionTrace[0]
-                && maindata.frameCount == (gX_U64)strtoull(
-                    (const char *)reflectionTrace, NULL, 10))
+            if (env->reflectionTraceActive
+                && maindata.frameCount == env->reflectionTraceFrame)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "REFLECTION_SOURCE: frame=%llu model=%s source=%s blend=%.3f",
                     (unsigned long long)maindata.frameCount,
@@ -3226,7 +3371,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     planeDepth.width = (gX_I32)planarCapture.width;
                     planeDepth.height = (gX_I32)planarCapture.height;
                 }
-                if (getenv("GX_T_PLANAR_BIND_TRACE"))
+                if (env->planarBindTrace)
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_BIND_DEPTH: frame=%llu plane=%d pair=%d "
                         "bounce=%d color=%u depth=%u first=%u legacy=%d",
@@ -3420,14 +3565,12 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 //   let unskinned scene models consume the budget before the
                 //   rigged model was drawn.
                 if (maindata.frameCount >= 60 && maindata.frameCount <= 62
-                    && sourceBones > 0) {
-                    const char *trace = getenv("GX_SKIN_TRACE");
+                    && sourceBones > 0 && env->skinTrace)
+                {
                     const char *name = (const char *)gX_Path_Basename(model->path);
-                    if (trace && trace[0] && trace[0] != '0') {
-                        gX_TraceLog(gX_LOG_INFO,
-                            "GX_SKIN_TRACE: pass=depth model=%s bones=%d uploaded=%d cap=%d",
-                            name, sourceBones, boneCount, uploadCap);
-                    }
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GX_SKIN_TRACE: pass=depth model=%s bones=%d uploaded=%d cap=%d",
+                        name, sourceBones, boneCount, uploadCap);
                 }
                 if (boneCount > 0 && model->model.boneMatrices)
                     gX_RHI_UniformMatrix(cachedBoneMatricesLoc,
@@ -3457,15 +3600,13 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 //opencode: per-model trace at a settled frame (see the depth
                 //   path note); the gate keys on model=skinprobe80.glb.
                 if (maindata.frameCount >= 60 && maindata.frameCount <= 62
-                    && sourceBones > 0) {
-                    const char *trace = getenv("GX_SKIN_TRACE");
+                    && sourceBones > 0 && env->skinTrace)
+                {
                     const char *name = strrchr((const char *)model->path, '/');
-                    if (trace && trace[0] && trace[0] != '0') {
-                        gX_TraceLog(gX_LOG_INFO,
-                            "GX_SKIN_TRACE: pass=main model=%s bones=%d uploaded=%d cap=%d",
-                            name ? name + 1 : (const char *)model->path,
-                            sourceBones, boneCount, uploadCap);
-                    }
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GX_SKIN_TRACE: pass=main model=%s bones=%d uploaded=%d cap=%d",
+                        name ? name + 1 : (const char *)model->path,
+                        sourceBones, boneCount, uploadCap);
                 }
                 if (boneCount > 0 && model->model.boneMatrices)
                     gX_RHI_UniformMatrix(rshader->locations.boneMatricesLoc,
@@ -3651,7 +3792,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (prepassSkip && primitiveBlend) {
 #ifndef GX_LEAN_RELEASE
                 if (gfx && (gfx->ssr.normalPass || gfx->ssr.materialPass)
-                    && getenv("GX_T_REFLECTION_PREPASS_TRACE"))
+                    && env->reflectionPrepassTrace)
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "REFLECTION_PREPASS_EXCLUDE: frame=%llu path=%s "
                         "mesh=%d pass=%s",
@@ -3679,7 +3820,7 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 rshader->locations.emissiveFactorLoc, rshader->locations.emissiveColorLoc, mi);
 #ifndef GX_LEAN_RELEASE
             //ai: read-only opt-in draw-state diagnostic; no uniform uploads or shader changes.
-            if (!depthMode && maindata.frameCount == 60 && getenv("GX_MATERIAL_UNIFORM_TRACE"))
+            if (!depthMode && maindata.frameCount == 60 && env->materialUniformTrace)
             {
                 const gX_I8 *Names[] = {"emissiveFactor", "emissiveColor", "enablePhong",
                     "usePBR", "hasLightmap", "enableReflections", "enableRefraction",
@@ -3779,8 +3920,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (gfx && gfx->state.glassRecordPass)
                 gX_RHI_Depth_Write(0);
 #ifndef GX_LEAN_RELEASE
-            if (repairBlend
-                && getenv("GX_T_TRANSPARENT_DEPTH_TRACE")) {
+            if (repairBlend && env->transparentDepthTrace)
+            {
                 gX_I1 blendNow = gX_RHI_IsEnabled(gX_RHI_BLEND);
                 gX_I1 depthNow = 1;
                 gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &depthNow);
@@ -4147,7 +4288,8 @@ static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
         gX_RHI_VAO_Bind(0);
     }
 #ifndef GX_LEAN_RELEASE
-    if (instancedMeshes > 0 && getenv("GX_T_INSTANCED_TRACE")) {
+    if (instancedMeshes > 0 && gfx_model_env_get()->instancedTrace)
+    {
         const gX_I8 *base = strrchr((const gX_I8 *)model->path, '/');
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "INSTANCED_DRAW: frame=%llu model=%s instances=%u meshes=%u",

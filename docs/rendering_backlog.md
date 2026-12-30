@@ -142,6 +142,36 @@ title, background and palette-mode-7 captures were pixel-identical (max delta
 `scripts/test_param_json_contract.py`. No default, preset or quality policy
 changed.
 
+<!-- [ai: idea=GX-I349] profiler-led model draw env-hook cache measurement. -->
+### Measured optimization: model draw diagnostic environment caches (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe, run with a shared warm
+`GX_SHADER_CACHE_DIR` so one-time driver shader compilation cancels from the
+180-minus-60 frame subtraction, found `getenv`, `strncmp`, `strcmp` and
+`strlen` work concentrated in per-model draw diagnostics. `model.c` now
+snapshots the hot launch-time hooks once into a small compact cache: boolean
+and clamped numeric values for oracle, planar, curved, probe, dynamic-origin,
+reflection, material-uniform, skin and instanced trace flags; material debug
+activation still requires exact `baseColorMap` while its resource/name/index
+strings stay live on the enabled diagnostic branch; the six zero-VAO frame
+hooks pre-parse into active/range/start/end records. No environment pointers
+are retained, and dev-only fields, reads, parser and matcher are guarded by
+`GX_LEAN_RELEASE`. Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 7,428,527 -> 7,127,442
+Ir/frame (-4.05%, -301,085 Ir/frame); `getenv` self 557,869 -> 354,964
+(-36.4%), `__strncmp_avx2` 247,744 -> 165,657 (-33.1%), `__strcmp_avx2`
+69,255 -> 63,516 and `__strlen_avx2` 13,160 -> 9,652. Nine rolling snapshots
+from three 320-frame `GX_PROFILE_DUMP=100` runs gave `gfx:opaque_pass`
+p50/p95 0.70/0.94 -> 0.66/0.77 ms and `gfx:sky_and_opaque` 0.71/0.95 ->
+0.67/0.77 ms; `section:draw` p50 1.76 -> 1.73 ms. Five interleaved 600-frame
+CPU CSV runs (frame 61-600 median, median of five) were 2.0082 -> 1.9896 ms
+(host noise remains; deterministic counters are the primary evidence).
+Before/after `--gfx` and `--showcase --seed 1` 1024x768 frame-60 captures were
+pixel-identical (max delta 0.0). The compiled default/populated/edge/reuse and
+frame-matcher probe lives in `scripts/test_lighting_model_contract.py`;
+`scripts/test_detail_maps.py` pins the cached instancing trace hook. No
+default, preset or quality policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 
