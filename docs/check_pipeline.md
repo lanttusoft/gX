@@ -117,6 +117,27 @@ authoritative. `code-lookup` and `code-lookup-check` are report-only:
 `--write` regenerates only the two generated docs, and the display-free tests
 are registered in the CPU test manifest.
 
+<!-- [ai: idea=GX-I349] temporal-capture launch consolidation for paired gate states. -->
+## Temporal capture launch consolidation
+
+`scripts/transparent_shadow_check.py` pairs each shadow-off/on capture in one
+debug-only `GX_TEMPORAL_CAPTURE` launch, extending the GX-I261 cutout-shadow
+pilot to the transparent-shadow policy gate. The existing `GX_T_SHADOWS_FROM`
+or `GX_T_POINT_SHADOWS_FROM` hook enables shadows after the off frame, and
+`GX_T_AUTOEXPOSURE_RESET_FROM` replays cold auto-exposure adaptation before
+the on frame. The runner checks the toggle/reset witnesses and temporal
+manifest frame list, crops both captures with the producer dock viewport, and
+still evaluates every baseline/glass and sun/point/layered assertion. The
+default gate remains fresh: no cache, plan, receipt, gate membership or
+strictness policy changed.
+
+Measured on the same Debug binary/display: three-run median gate wall time
+28.621 -> 20.577 s (-28.11%, -8.044 s), process count 14 -> 8 (12 -> 6
+engine launches); stdout log sha256 was byte-identical
+(`6ce66acbd844f367b0d09f5b92fa50c19edf038fbf64523a306071c1930ba1d2`) and
+all 12 baseline-vs-paired captures were pixel-identical (max delta 0.0,
+changed pixels 0).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

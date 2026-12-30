@@ -7,6 +7,7 @@
 #   must not cast opaque sun or point shadows; the fixture keeps a large glass
 #   plane visible outside the measured floor ROI while an opaque caster proves
 #   the shadow path is live.
+# [ai: idea=GX-I349] pair shadow-off/on captures in one temporal launch.
 """Check that post-capture transparent models do not cast opaque shadows."""
 
 import argparse
@@ -29,6 +30,9 @@ TEMPLATE = ROOT / "resources" / "tools" / "gfx_editor.json"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 40
+PAIR_OFF_FRAME = FRAME
+PAIR_ON_FRAME = PAIR_OFF_FRAME + FRAME - 1
+PAIR_TOGGLE_FRAME = PAIR_OFF_FRAME
 SHADOW_DELTA = 15.0
 ROI_TOP = 0.30
 ROI_BOTTOM = 0.95
@@ -158,11 +162,14 @@ def fixture(glass, shadows, point, layered=False):
     return document
 
 
-def capture(run, tag, document, binary, layered=False):
+def capture_pair(run, tag, document, binary, point, layered=False):
     directory = run / tag
     directory.mkdir()
-    preset = run / f"{tag}.json"
+    (directory / "frames").mkdir()
+    preset = directory / "input.json"
     preset.write_text(json.dumps(document))
+    toggle_hook = ("GX_T_POINT_SHADOWS_FROM" if point
+                   else "GX_T_SHADOWS_FROM")
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
@@ -174,21 +181,58 @@ def capture(run, tag, document, binary, layered=False):
         "GX_T_BLOOM": "0",
         "GX_T_FOG": "0",
         "GX_NO_SETTINGS_SAVE": "1",
+        "GX_TEMPORAL_CAPTURE": str(directory),
+        "GX_CAPTURE_START": str(PAIR_OFF_FRAME),
+        "GX_CAPTURE_FRAMES": "2",
+        "GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME),
+        toggle_hook: str(PAIR_TOGGLE_FRAME),
+        "GX_T_AUTOEXPOSURE_RESET_FROM": str(PAIR_TOGGLE_FRAME),
         **({"GX_GL43_CONTEXT": "1", "GX_LAYERED_SHADOWS": "1"}
            if layered else {}),
     }, clean=True)
+    if not layered:
+        environment.pop("GX_GL43_CONTEXT", None)
+        environment.pop("GX_LAYERED_SHADOWS", None)
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
-        frames=FRAME + 1, shot_frame=FRAME, screenshot_dir=directory,
-        timeout=180, check=True, extra_args=("--gfx-editor",))
+        frames=PAIR_ON_FRAME + 1, shot_frame=PAIR_OFF_FRAME,
+        screenshot_dir=directory, screenshot_after=True, timeout=180,
+        check=True, extra_args=("--gfx-editor",),
+        profile_label=f"transparent-shadow:{tag}")
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
-    shot = audit.newest_shot(directory)
-    if shot is None:
-        raise RuntimeError(f"{tag}: no screenshot")
-    image = audit.load_rgb(shot)
-    x, y, width, height = audit.dock_viewport(log, image.shape[1], image.shape[0])
-    return image[y:y + height, x:x + width]
+    marker = (f"SHADOW_TEST_ON: frame={PAIR_TOGGLE_FRAME} "
+              f"sun={int(not point)} point={int(point)}")
+    if marker not in log:
+        raise RuntimeError(f"{tag}: shadow toggle witness missing")
+    reset_marker = f"AUTOEXPOSURE_RESET: frame={PAIR_TOGGLE_FRAME}"
+    if reset_marker not in log:
+        raise RuntimeError(f"{tag}: auto-exposure reset witness missing")
+    manifest_path = directory / "capture.json"
+    if not manifest_path.is_file():
+        raise RuntimeError(f"{tag}: temporal capture manifest missing")
+    manifest = json.loads(manifest_path.read_text())
+    entries = manifest.get("frames", [])
+    if ([entry.get("frame") for entry in entries]
+            != [PAIR_OFF_FRAME, PAIR_ON_FRAME]):
+        raise RuntimeError(
+            f"{tag}: capture frames did not match "
+            f"{[PAIR_OFF_FRAME, PAIR_ON_FRAME]}")
+    if [entry.get("index") for entry in entries] != [0, 1]:
+        raise RuntimeError(f"{tag}: capture indices did not match")
+    expected_paths = [f"frames/{index:06d}.png" for index in range(2)]
+    if [entry.get("path") for entry in entries] != expected_paths:
+        raise RuntimeError(f"{tag}: capture paths did not match")
+    images = []
+    for expected in expected_paths:
+        shot = directory / expected
+        if not shot.is_file():
+            raise RuntimeError(f"{tag}: capture frame missing: {shot}")
+        image = audit.load_rgb(shot)
+        x, y, width, height = audit.dock_viewport(
+            log, image.shape[1], image.shape[0])
+        images.append(image[y:y + height, x:x + width])
+    return images[0], images[1]
 
 
 def shadow_metrics(base_off, base_on, glass_off, glass_on):
@@ -278,20 +322,14 @@ def checks(out, binary):
     arms = (("point", True, False), ("point_layered", True, True),
             ("sun", False, False))
     for label, point, layered in arms:
-        base_off = capture(run, f"{label}_base_off",
-                           fixture(False, False, point, layered), binary,
-                           layered)
-        base_on = capture(run, f"{label}_base_on",
-                          fixture(False, True, point, layered), binary,
-                          layered)
-        glass_off = capture(run, f"{label}_glass_off",
-                            fixture(True, False, point, layered), binary,
-                            layered)
-        glass_on = capture(run, f"{label}_glass_on",
-                           fixture(True, True, point, layered), binary,
-                           layered)
+        base_off, base_on = capture_pair(
+            run, f"{label}_base_pair",
+            fixture(False, False, point, layered), binary, point, layered)
+        glass_off, glass_on = capture_pair(
+            run, f"{label}_glass_pair",
+            fixture(True, False, point, layered), binary, point, layered)
         if layered:
-            log = (run / f"{label}_base_on" / "renderer.log").read_text()
+            log = (run / f"{label}_base_pair" / "renderer.log").read_text()
             if "LAYERED_SHADOWS: active" not in log:
                 raise RuntimeError(
                     f"{label}: layered path did not activate")

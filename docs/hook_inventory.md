@@ -68,9 +68,9 @@ tests are excluded from references to avoid self-references.
 | `GX_CAM_ROLL` | `documented` | `src/renderer/gfx/showcase.c:676` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | `docs/capture_camera_audit_2026-11.md`, `docs/ideas.md` (+1) |
 | `GX_CAM_SPIN` | `documented` | `src/renderer/gfx/showcase.c:531` | `scripts/aov_bundle_check.py`, `scripts/dof_resolution_check.py` (+21) | `docs/debug_colors.md`, `docs/papers/paper_2_gbuffer_terrain.md` (+1) |
 | `GX_CAM_YAW` | `gate-only` | `src/renderer/gfx/showcase.c:557` | `scripts/bloom_audit.py`, `scripts/console_shell_check.py` (+31) | - |
-| `GX_CAPTURE_EVERY` | `documented` | `src/main_update.c:467` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+2) | `docs/temporal_capture.md` |
-| `GX_CAPTURE_FRAMES` | `documented` | `src/main_update.c:466` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+2) | `docs/temporal_capture.md` |
-| `GX_CAPTURE_START` | `documented` | `src/main_update.c:468` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` | `docs/temporal_capture.md` |
+| `GX_CAPTURE_EVERY` | `documented` | `src/main_update.c:467` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+4) | `docs/temporal_capture.md` |
+| `GX_CAPTURE_FRAMES` | `documented` | `src/main_update.c:466` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+4) | `docs/temporal_capture.md` |
+| `GX_CAPTURE_START` | `documented` | `src/main_update.c:468` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+2) | `docs/temporal_capture.md` |
 | `GX_CARTRIDGE_DIFFRACTION` | `documented` | `src/renderer/gfx/showcase.c:214` | `scripts/audit_cache.py`, `scripts/cartridge_check.py` (+3) | `docs/console_240p.md`, `docs/gate_determinism_audit_2026-12.md` |
 | `GX_COLOR_CODE_FRAME_TICKS` | `documented` | `src/tools/color_code_present.c:94` | - | `docs/color_code_format.md` |
 | `GX_COLOR_CODE_SHOT` | `documented` | `src/tools/color_code_present.c:138` | `scripts/color_code_present_check.py` | `docs/color_code_format.md` |
@@ -243,7 +243,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GL30_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:62` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL31_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:63` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL32_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:64` | `scripts/gl_legacy_native_check.py` | - |
-| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:61` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+8) | `docs/backends.md`, `docs/hardware.md` (+3) |
+| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:61` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+9) | `docs/backends.md`, `docs/hardware.md` (+3) |
 | `GX_GLASS_TEST_MOVE` | `gate-only` | `src/renderer/gfx/update.c:286` | `scripts/test_view_effect_contract.py` | - |
 | `GX_GLB_TRS_TRACE` | `diagnostic` | `src/renderer/gfx/glb_loader.c:469` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` (+1) | - |
 | `GX_GLSL130` | `gate-only` | `src/main_load.c:560`, `src/rhi/rhi_caps.c:606` | `scripts/gl_legacy_native_check.py`, `scripts/glsl130_check.py` | - |
@@ -293,7 +293,7 @@ tests are excluded from references to avoid self-references.
 | `GX_IBL_SOURCE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:247` | `scripts/pbr_night_check.py`, `scripts/test_pbr_night_contract.py` (+1) | `docs/ideas.md` |
 | `GX_IBL_STATE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:270` | `scripts/cubemap_state_check.py`, `scripts/ibl_pair_acceptance_check.py` (+1) | - |
 | `GX_LABEL_DUMP` | `diagnostic` | `src/common/utils/billboard.c:271` | `scripts/gfx_label_font_check.py` | - |
-| `GX_LAYERED_SHADOWS` | `documented` | `src/renderer/gfx/draw.c:790` | `scripts/gfx_layered_shadows_check.py`, `scripts/shadow_admission_check.py` (+1) | `docs/layered_shadows.md` |
+| `GX_LAYERED_SHADOWS` | `documented` | `src/renderer/gfx/draw.c:790` | `scripts/gfx_layered_shadows_check.py`, `scripts/shadow_admission_check.py` (+2) | `docs/layered_shadows.md` |
 | `GX_LAYOUT_DUMP` | `diagnostic` | `src/renderer/gfx/layout.c:141` | - | - |
 | `GX_LAYOUT_LIGHT_CONFIG` | `gate-only` | `src/renderer/gfx/scene.c:141` | `scripts/gfx_light_check.py` | - |
 | `GX_LAYOUT_LIGHT_MODEL` | `gate-only` | `src/renderer/gfx/scene.c:178,179,267` | `scripts/gfx_light_check.py` | - |
@@ -534,7 +534,7 @@ tests are excluded from references to avoid self-references.
 | `GX_TAA_REPROJECTION_DEBUG` | `diagnostic` | `src/renderer/gfx/taa.c:547` | `scripts/gfx_raymarch_temporal_check.py` | `docs/raymarch.md` |
 | `GX_TAA_REPROJECTION_DEBUG_FRAME` | `diagnostic` | `src/renderer/gfx/taa.c:548` | `scripts/gfx_raymarch_temporal_check.py` | `docs/raymarch.md` |
 | `GX_TAA_UNSAFE_REPROJECTION` | `gate-only` | `src/renderer/gfx/taa.c:457` | `scripts/gfx_raymarch_temporal_check.py` | - |
-| `GX_TEMPORAL_CAPTURE` | `documented` | `src/main_update.c:462` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+2) | `docs/ideas.md`, `docs/temporal_capture.md` |
+| `GX_TEMPORAL_CAPTURE` | `documented` | `src/main_update.c:462` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+4) | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
 | `GX_TEXTURE_PROBE` | `documented` | `src/main_load.c:592` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` (+1) | `docs/texture_compression.md` |
 | `GX_TEXTURE_PROBE_SRGB` | `gate-only` | `src/main_load.c:602` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` | - |
 | `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:972` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
@@ -578,7 +578,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_AGENT_PROVIDER_TIMEOUT_MS` | `diagnostic` | `src/scripting/provider.cpp:1392` | `scripts/scripting_check.py` | `docs/agent_protocol.md`, `docs/api_reference.md` (+2) |
 | `GX_T_AOV_DUMP` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:309` | `scripts/aov_bundle_check.py`, `scripts/temporal_capture.py` (+3) | `docs/pass_bundles.md`, `docs/temporal_capture.md` |
 | `GX_T_AO_LEGACY_JITTER` | `diagnostic` | `src/renderer/gfx/contact.c:88`, `src/renderer/gfx/draw.c:1220,1432` | `scripts/jitter_boundary_check.py`, `scripts/test_jitter_boundary_contract.py` (+1) | `docs/capture_camera_audit_2026-11.md`, `docs/reflection_pack.md` |
-| `GX_T_AUTOEXPOSURE_RESET_FROM` | `diagnostic` | `src/renderer/gfx/update.c:345` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+1) | `docs/ideas.md` |
+| `GX_T_AUTOEXPOSURE_RESET_FROM` | `diagnostic` | `src/renderer/gfx/update.c:345` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+3) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_T_AUXFLIP` | `diagnostic` | `src/renderer/gfx/showcase.c:370` | - | - |
 | `GX_T_BIAS` | `diagnostic` | `src/renderer/gfx/showcase.c:342,342` | `scripts/ssr_lab.py` | - |
 | `GX_T_BLEND_INHERIT` | `diagnostic` | `src/renderer/gfx/draw.c:155` | `scripts/ssr_hiz_route_check.py`, `scripts/test_view_effect_contract.py` (+1) | `docs/ideas.md` |
@@ -848,7 +848,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_PLANAR_WEIGHT_DEBUG` | `diagnostic` | `src/renderer/gfx/model.c:195` | `scripts/planar_owner_gate_check.py`, `scripts/test_lighting_model_contract.py` (+1) | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
 | `GX_T_PLANAR_ZERO_VAO` | `diagnostic` | `src/renderer/gfx/draw.c:2293` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` | `docs/ideas.md` |
 | `GX_T_POINT_SHADOWS` | `diagnostic` | `src/renderer/gfx/showcase.c:497,497` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+37) | - |
-| `GX_T_POINT_SHADOWS_FROM` | `diagnostic` | `src/renderer/gfx/update.c:338` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+1) | `docs/ideas.md` |
+| `GX_T_POINT_SHADOWS_FROM` | `diagnostic` | `src/renderer/gfx/update.c:338` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+3) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_T_POINT_SHADOW_FOV_LEGACY` | `diagnostic` | `src/renderer/gfx/light.c:415` | `scripts/cube_projection_check.py`, `scripts/test_cube_projection_contract.py` | `docs/capture_camera_audit_2026-11.md`, `docs/ideas.md` (+3) |
 | `GX_T_POINT_SHADOW_FOV_TRACE` | `diagnostic` | `src/renderer/gfx/light.c:434` | `scripts/cube_projection_check.py` | - |
 | `GX_T_POINT_SHADOW_MAX_LAYERS` | `diagnostic` | `src/renderer/gfx/light.c:205` | `scripts/hw_report_check.py`, `scripts/shadow_admission_check.py` (+2) | - |
@@ -909,7 +909,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_SHADER_WATCH_FRAG` | `diagnostic` | `src/common/shader_compiler.c:1966` | `scripts/gfx_shader_reload_check.py`, `scripts/test_gfx_state_machine.py` | - |
 | `GX_T_SHADER_WATCH_VERT` | `diagnostic` | `src/common/shader_compiler.c:1965` | `scripts/gfx_shader_reload_check.py`, `scripts/test_gfx_state_machine.py` | - |
 | `GX_T_SHADOWS` | `diagnostic` | `src/renderer/gfx/showcase.c:496,496` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+46) | `docs/graphics_patchwork.md` |
-| `GX_T_SHADOWS_FROM` | `diagnostic` | `src/renderer/gfx/update.c:331` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+1) | `docs/ideas.md` |
+| `GX_T_SHADOWS_FROM` | `diagnostic` | `src/renderer/gfx/update.c:331` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+3) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_T_SHADOW_ADMIT_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:117` | `scripts/shadow_admission_check.py`, `scripts/test_view_effect_contract.py` | `docs/ideas.md` |
 | `GX_T_SHADOW_BUILD_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:1852,1895` | `scripts/shadow_admission_check.py` | - |
 | `GX_T_SHADOW_UNIFORM_TRACE` | `diagnostic` | `src/renderer/gfx/shader.c:100` | `scripts/capture_screen_space_check.py`, `scripts/test_capture_screen_space_contract.py` (+1) | - |
