@@ -113,7 +113,7 @@ tests are excluded from references to avoid self-references.
 | `GX_DOF_TEX_STATS` | `diagnostic` | `src/renderer/gfx/dof.c:304` | - | - |
 | `GX_DRAW_TARGET_TRACE` | `diagnostic` | `src/wrappers/drawing.c:112` | `scripts/gui_interaction_check.py`, `scripts/planar_scope_check.py` (+1) | `docs/capture_camera_audit_2026-11.md`, `docs/gfx_pipeline_contract.md` (+1) |
 | `GX_DUMP_CAPS` | `diagnostic` | `src/main_load.c:572` | `scripts/hw_report_check.py`, `scripts/test_rhi_boundary_contract.py` | `docs/api_reference.md`, `docs/backends.md` (+5) |
-| `GX_DUMP_SHADER` | `diagnostic` | `src/rhi/gl_draw.c:516`, `src/wrappers/shader.c:343` | `scripts/editor_host_check.py`, `scripts/test_editor_host_check.py` | `docs/check_pipeline.md`, `docs/error_hints.md` |
+| `GX_DUMP_SHADER` | `diagnostic` | `src/rhi/gl_draw.c:516`, `src/wrappers/shader.c:343` | `scripts/editor_host_check.py`, `scripts/test_editor_host_check.py` | `docs/check_pipeline.md`, `docs/error_hints.md` (+1) |
 | `GX_DYNAMIC_ORIGIN_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:142`, `src/renderer/gfx/model.c:213` | `scripts/dynamic_origin_check.py`, `scripts/test_lighting_model_contract.py` (+2) | - |
 | `GX_EDITOR_CLOSE` | `documented` | `src/tools/editor_host.cpp:1077` | `scripts/editor_input_check.py`, `scripts/gfx_editor_layout_check.py` | `docs/release_candidate.md` |
 | `GX_EDITOR_CLOSE_TRACE` | `diagnostic` | `src/tools/editor/editor_closeguard.c:47` | `scripts/editor_host_check.py`, `scripts/editor_input_check.py` (+1) | `docs/api_reference.md` |
@@ -306,7 +306,7 @@ tests are excluded from references to avoid self-references.
 | `GX_LOG_CONSOLE_LEVEL` | `documented` | `src/common/log.c:756` | `scripts/test_logging_contract.py` | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_LOG_DEDUP` | `documented` | `src/common/log.c:910` | `scripts/debug_check.py` | `docs/debugging.md` |
 | `GX_LOG_ERROR_REPORT` | `documented` | `src/common/log.c:466` | `scripts/debug_check.py`, `scripts/test_logging_contract.py` | `docs/debugging.md`, `docs/ideas.md` |
-| `GX_LOG_FILE` | `documented` | `src/common/log.c:729` | `scripts/debug_check.py`, `scripts/editor_host_check.py` (+2) | `docs/check_pipeline.md`, `docs/debugging.md` |
+| `GX_LOG_FILE` | `documented` | `src/common/log.c:729` | `scripts/debug_check.py`, `scripts/editor_host_check.py` (+2) | `docs/check_pipeline.md`, `docs/debugging.md` (+1) |
 | `GX_LOG_FILE_BUFFERED` | `documented` | `src/common/log.c:739` | `scripts/debug_check.py`, `scripts/editor_host_check.py` (+2) | `docs/debugging.md`, `docs/disk_budget.md` (+1) |
 | `GX_LOG_FILE_LEVEL` | `documented` | `src/common/log.c:754` | `scripts/debug_check.py`, `scripts/editor_host_check.py` (+2) | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_LOG_JSON` | `documented` | `src/common/log.c:757` | `scripts/debug_check.py`, `scripts/test_logging_contract.py` | `docs/debugging.md`, `docs/ideas.md` |
