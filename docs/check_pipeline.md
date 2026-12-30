@@ -138,6 +138,44 @@ engine launches); stdout log sha256 was byte-identical
 all 12 baseline-vs-paired captures were pixel-identical (max delta 0.0,
 changed pixels 0).
 
+<!-- [ai: idea=GX-I349] bounded parallel editor-input scenario launches. -->
+## Parallel editor-input scenarios
+
+`scripts/editor_input_check.py` submits its 58 independent engine launches
+(45 scene `run()` probes and 13 `run_markup()` fixtures) to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching the default `CapturePool`
+nested bound) and resolves every result in the original assertion order.
+`ScenarioPool` rejects duplicate or unknown keys, and the unit contract pins
+the ordered 58-key sequence, normalized launch arguments and negative controls
+for changed actions, frames, scene, screenshot and paired replacements. Each
+worker creates its own private missing `GX_SETTINGS_PATH` in a per-call
+`SceneEnvironment` rather than mutating process-global `os.environ`,
+preserving `engine_default_settings()` isolation and `clean=True` ambient-hook
+stripping. Ambient editor-specific hooks (`GX_THEME_*`, `GX_SKY_*`,
+`GX_WAVETABLE_*`, `GX_SYNTH_*`, `GX_BG_*`, `GX_PHYSICS_*`,
+`GX_TEXTWRITER_*`) are stripped before explicit scenario overrides so
+inherited save paths cannot race across parallel launches. Read-only reload,
+solo and scene-response probes each share one fixture copy within their own
+group so displayed-path pixels match the serial gate; save-writing fixtures
+use private paths, and originals for saved-markup comparisons are captured
+before workers start.
+
+All scenario environments, actions, assertions, metrics, output order/text
+and the strict fresh gate/plan/receipt/cache policy remain unchanged; the
+check-fast recipe and outer display/GPU scheduler bounds are unchanged, while
+this gate itself now issues up to four nested launches instead of one.
+
+Measured on the same Debug binary/display: three-run median gate wall time
+144.152 -> 36.977 s (-74.35%, -107.175 s), with the same 58 launches and 45
+profile-instrumented process events (the 13 `run_markup` processes remain
+direct, as before); profiled process seconds median 106.467 -> 107.876
+(+1.3% contention) show the wall saving comes from overlap. Gate stdout was
+byte-identical across all baseline/final runs
+(`089a409ee6ab1bde1fbff5cabf66b31c0e6d7774deea21043b4a06dbc76a1f95`),
+including a polluted ambient-hook/settings run; all eight reload-solo and
+scene-response screenshots were pixel-identical (1024x768, max delta 0.0,
+0 changed pixels).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

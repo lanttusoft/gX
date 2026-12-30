@@ -6,6 +6,10 @@
 #ai: editor-input gate — ImGui owns the pointer/keys over its windows, while
 #   canvas wheel zoom and middle-drag pan only run inside the free viewport.
 #ai: GX-I255 — derive per-script frame budgets from deterministic input times.
+#ai: GX-I349 — run independent editor-input engine scenarios through a bounded
+#   worker pool while evaluating and printing them in the original order.
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
@@ -26,6 +30,67 @@ MIN_FRAMES = 40
 SETTLE_SECONDS = 1.0
 #ai: GX-I257 — state-only palette open has no scripted input; hook fires at frame 2.
 PALETTE_FRAMES = 60
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_PHYSICS_", "GX_SKY_", "GX_SYNTH_", "GX_TEXTWRITER_",
+    "GX_THEME_", "GX_WAVETABLE_",
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if key.startswith(SCENARIO_HOOK_PREFIXES):
+            environment.pop(key, None)
+
+
+@contextlib.contextmanager
+def private_settings():
+    scratch = audit.SCRATCH
+    scratch.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="gx_settings_", dir=scratch))
+    try:
+        yield directory / "settings.json"
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def _submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def run(self, key, *args, **kwargs):
+        self._submit(key, run, *args, **kwargs)
+
+    def markup(self, key, *args, **kwargs):
+        self._submit(key, run_markup, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def script_last_seconds(script):
@@ -65,9 +130,15 @@ def run(environment, frames=None, shot_frame=180, screenshot=None,
         "GX_UI_SCALE": "1.00",
     }
     base.update(environment)
-    with audit.engine_default_settings():
+    with private_settings() as settings_path:
+        scene_environment = audit.scene_env({}, clean=True)
+        strip_scenario_hooks(scene_environment)
+        scene_environment.update({
+            key: str(value) for key, value in base.items()
+            if value is not None})
+        scene_environment["GX_SETTINGS_PATH"] = str(settings_path)
         result = audit.run_scene(
-            scene, base, width=1024, height=768, fps=None,
+            scene, scene_environment, width=1024, height=768, fps=None,
             frames=frames, shot_frame=shot_frame,
             screenshot_dir=screenshot, timeout=180, clean=True)
     return audit.strip_ansi(result.stdout or "")
@@ -80,7 +151,7 @@ def run_markup(markup, actions, extra=None, frames=240, screenshot=None,
     if screenshot is not None:
         Path(screenshot).mkdir(parents=True, exist_ok=True)
         command.append("--ai-screenshot-final")
-    with audit.engine_default_settings():
+    with private_settings() as settings_path:
         environment = audit.scene_env({
             "GX_NO_SETTINGS_SAVE": "1",
             "GX_SKIP_TESTS": "1",
@@ -94,6 +165,8 @@ def run_markup(markup, actions, extra=None, frames=240, screenshot=None,
             "GX_DOCK_DISABLE": "1",
             "GX_AI_INPUT": actions,
         }, clean=True)
+        strip_scenario_hooks(environment)
+        environment["GX_SETTINGS_PATH"] = str(settings_path)
         if extra:
             environment.update({
                 key: str(value) for key, value in extra.items()})
@@ -116,13 +189,17 @@ def after(log, marker):
     return log.split(marker, 1)[1] if marker in log else ""
 
 
-def editor(script):
-    return run({
+def editor_env(script):
+    return {
         "GX_TOOLS_OPEN": "editor",
         "GX_TOUR": "0",
         "GX_DOCK_DISABLE": "1",
         "GX_AI_INPUT": script,
-    })
+    }
+
+
+def editor(script):
+    return run(editor_env(script))
 
 
 def main():
@@ -132,11 +209,492 @@ def main():
         return 1
     failures = []
     try:
-        with tempfile.TemporaryDirectory(prefix="editor_input_",
-                                         dir="/tmp/opencode") as root:
-            root = Path(root)
+        with contextlib.ExitStack() as stack:
+            root = Path(stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="editor_input_",
+                                            dir="/tmp/opencode")))
+            tools_demo = audit.ROOT / "resources/tools/tools_demo.json"
+            sky_dir = root / "sky-save"
+            wt_dir = root / "wt-save"
+            synth_dir = root / "synth-save"
+            theme_dir = root / "theme-open"
+            for directory in (sky_dir, wt_dir, synth_dir, theme_dir):
+                directory.mkdir(parents=True, exist_ok=True)
+            sky_savepath = sky_dir / "preset.json"
+            sky_failpath = sky_dir / "missing" / "preset.json"
+            wt_savepath = wt_dir / "slot0.f32"
+            wt_failpath = wt_dir / "missing" / "slot0.f32"
+            wt_siblingpath = wt_dir / "slot0-sibling.f32"
+            synth_savepath = synth_dir / "patch.json"
+            synth_failpath = synth_dir / "missing" / "patch.json"
 
-            panel = editor("0.3 move 850 400 100; 0.5 wheel 1.0")
+            def fresh_markup(name):
+                destination = root / f"{name}.json"
+                shutil.copyfile(tools_demo, destination)
+                return destination
+
+            # Read-only reload/solo/scene probes share one fixture path; none
+            # saves, and matching the serial path keeps displayed UI pixels equal.
+            reload_pan_markup = fresh_markup("reload-pan")
+            reload_solo_markup = fresh_markup("reload-solo")
+            scene_response_markup = fresh_markup("scene-response")
+            m8_report_markup = fresh_markup("m8-report")
+            m8_redo_markup = fresh_markup("m8-redo")
+            m8_palette_reference = fresh_markup("m8-palette-ref")
+            m8_palette_markup = fresh_markup("m8-palette")
+            m8_report_original = json.loads(
+                m8_report_markup.read_text(encoding="utf-8"))
+            m8_report_orig_gx = next(
+                item["gx"] for item in m8_report_original["elements"]
+                if item.get("name") == "hello")
+            m8_redo_original = json.loads(
+                m8_redo_markup.read_text(encoding="utf-8"))
+            m8_redo_orig_gx = next(
+                item["gx"] for item in m8_redo_original["elements"]
+                if item.get("name") == "hello")
+            m8_palette_original = json.loads(
+                m8_palette_markup.read_text(encoding="utf-8"))
+            m8_palette_orig_gx = next(
+                item["gx"] for item in m8_palette_original["elements"]
+                if item.get("name") == "hello")
+            source_theme = audit.ROOT / "resources/style/theme_blueprint.json"
+            source_bytes = source_theme.read_bytes()
+            theme_b = theme_dir / "theme_b.json"
+            theme_b.write_bytes(source_bytes)
+            default_theme = audit.ROOT / "resources/style/theme.json"
+            default_before = hashlib.sha256(
+                default_theme.read_bytes()).hexdigest()
+            scene_common = {
+                "GX_GUI_TRACE": "1",
+                "GX_SHOT_READY_FRAMES": "160",
+                "GX_TOOLS_TEST_SCENE_RESPONSE_FRAME": "50",
+            }
+            scenarios = stack.enter_context(ScenarioPool())
+            scenarios.run("wheel_panel", editor_env("0.3 move 850 400 100; 0.5 wheel 1.0"))
+            scenarios.run("wheel_canvas", editor_env("0.3 move 500 400 100; 0.5 wheel 1.0"))
+            scenarios.run("pan_panel", editor_env("0.3 move 850 400 100; "
+                           "0.5 drag 850 400 910 440 300 MMB"))
+            scenarios.run("pan_canvas", editor_env("0.3 move 500 400 100; "
+                            "0.5 drag 500 400 560 440 300 MMB"))
+            scenarios.markup("reload_pan",
+                reload_pan_markup,
+                "0.6 drag 470 380 560 440 1200 MMB; "
+                "2.4 drag 480 380 530 410 300 MMB",
+                {"GX_TOOLS_LAYOUT_TRACE": "1",
+                 "GX_TOOLS_TEST_REPLACE_FRAME": "75"},
+                frames=225)
+            scenarios.markup("reload_solo_pre_clean",
+                reload_solo_markup, "",
+                {}, frames=30, screenshot=root / "reload-solo-pre-clean",
+                shot_frame=20)
+            scenarios.markup("reload_solo_pre_solo",
+                reload_solo_markup, "",
+                {"GX_TOOLS_SOLO": "1"}, frames=30,
+                screenshot=root / "reload-solo-pre-solo", shot_frame=20)
+            scenarios.markup("reload_solo_clean_hidden",
+                reload_solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
+                 "GX_TOOLS_TEST_REPLACE_HIDE": "0"},
+                frames=120, screenshot=root / "reload-solo-clean-hidden",
+                shot_frame=100)
+            scenarios.markup("reload_solo_clean_shown",
+                reload_solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50"},
+                frames=120, screenshot=root / "reload-solo-clean-shown",
+                shot_frame=100)
+            scenarios.markup("reload_solo_masked",
+                reload_solo_markup, "",
+                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
+                 "GX_TOOLS_TEST_REPLACE_HIDE": "0", "GX_TOOLS_SOLO": "1"},
+                frames=120, screenshot=root / "reload-solo-masked",
+                shot_frame=100)
+            scenarios.markup("scene_response_shown",
+                scene_response_markup, "", scene_common,
+                frames=160, screenshot=root / "scene-response-shown",
+                shot_frame=130)
+            scenarios.markup("scene_response_hidden",
+                scene_response_markup, "",
+                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0"),
+                frames=160, screenshot=root / "scene-response-hidden",
+                shot_frame=130)
+            scenarios.markup("scene_response_stale",
+                scene_response_markup, "0.6 drag 470 380 560 440 1200 MMB",
+                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0",
+                     GX_TOOLS_SOLO="1", GX_TOOLS_VIEW_ZOOM="1.50"),
+                frames=160, screenshot=root / "scene-response-stale",
+                shot_frame=130)
+            scenarios.run("editor_x", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GUI_TRACE": "1",
+                "GX_AI_INPUT": "1.2 move 290 30 100; 1.5 click 290 30; "
+                               "2.2 move 350 415 100; 2.5 click 350 415",
+            })
+            scenarios.run("host_close", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GUI_TRACE": "1",
+                "GX_AI_INPUT": "1.2 move 224 10 100; 1.5 click 224 10; "
+                               "1.8 move 250 31 100; 2.1 click 250 31; "
+                               "2.7 move 350 415 100; 3.0 click 350 415",
+            })
+            scenarios.run("esc_close", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("esc_twice", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256; 2.0 key 256",
+            })
+            scenarios.run("bg_restore", {
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("theme_dirty", {
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("bg_dirty", {
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_BG_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("physics_dirty", {
+                "GX_TOOLS_OPEN": "physics",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_PHYSICS_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("tw_dirty", {
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("sky_dirty", {
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("sky_clock", {
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_CLOCK": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("sky_save", {
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_EDIT": "1",
+                "GX_SKY_TEST_SAVE": str(sky_savepath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "2.0 key 256",
+            })
+            scenarios.run("sky_save_fail", {
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_EDIT": "1",
+                "GX_SKY_TEST_SAVE": str(sky_failpath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.5 key 256",
+            })
+            scenarios.run("wt_dirty", {
+                "GX_TOOLS_OPEN": "wavetable",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_WAVETABLE_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("wt_save", {
+                "GX_TOOLS_OPEN": "wavetable",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_WAVETABLE_TEST_EDIT": "1",
+                "GX_WAVETABLE_TEST_SAVE": str(wt_savepath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "2.0 key 256",
+            })
+            scenarios.run("wt_save_fail", {
+                "GX_TOOLS_OPEN": "wavetable",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_WAVETABLE_TEST_EDIT": "1",
+                "GX_WAVETABLE_TEST_SAVE": str(wt_failpath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.5 key 256",
+            })
+            scenarios.run("wt_sibling", {
+                "GX_TOOLS_OPEN": "wavetable",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_WAVETABLE_TEST_EDIT": "1",
+                "GX_WAVETABLE_TEST_SAVE": str(wt_siblingpath),
+                "GX_WAVETABLE_TEST_SIBLING": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "2.0 key 256",
+            })
+            scenarios.run("synth_dirty", {
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            scenarios.run("synth_save", {
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_SYNTH_TEST_SAVE": str(synth_savepath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "2.0 key 256",
+            })
+            scenarios.run("synth_save_fail", {
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_SYNTH_TEST_SAVE": str(synth_failpath),
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.5 key 256",
+            })
+            scenarios.run("gui_noop", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "GUI",
+            }, frames=55)
+            scenarios.run("gui_dirty", {
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TOOLS_ADD": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Theme",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            scenarios.markup("m8_report", m8_report_markup,
+                "1.0 move 500 450 200; 1.5 key 262; 2.0 key 299 1; "
+                "2.8 key 90 0 1",
+                {"GX_EDITOR_HOST": "1",
+                 "GX_EDITOR_COMMAND_SEQUENCE": "220:editor.save"},
+                frames=235)
+            scenarios.markup("m8_redo", m8_redo_markup,
+                "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
+                "2.3 key 299 1; 2.8 key 90 0 1",
+                {"GX_EDITOR_HOST": "1",
+                 "GX_EDITOR_COMMAND_SEQUENCE":
+                     "200:editor.redo; 210:editor.save"},
+                frames=225)
+            scenarios.markup("m8_palette_ref", m8_palette_reference,
+                "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1",
+                {"GX_EDITOR_HOST": "1",
+                 "GX_EDITOR_COMMAND_SEQUENCE": "160:editor.save"},
+                frames=175)
+            scenarios.markup("m8_palette", m8_palette_markup,
+                "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1; "
+                "2.1 key 90 0 1; 2.8 key 90 0 1",
+                {"GX_EDITOR_HOST": "1",
+                 "GX_EDITOR_PALETTE": "150",
+                 "GX_EDITOR_MODAL_TRACE": "1",
+                 "GX_EDITOR_INPUT_TRACE": "1",
+                 "GX_EDITOR_COMMAND_SEQUENCE":
+                     "220:editor.redo; 230:editor.save"},
+                frames=245)
+            scenarios.run("tw_noop", {
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Textwriter",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=80)
+            scenarios.run("tw_command", {
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_COMMAND": "editor.open.gui",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            scenarios.run("gfx_switch", {
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GFX_PRESET_TOUCH": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "Theme",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, scene="--gfx", frames=60)
+            scenarios.run("synth_switch", {
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_EDITOR_SWITCH_EDITOR": "GUI",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=55)
+            scenarios.run("gfx_modal", {
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GFX_PRESET_TOUCH": "1",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_PALETTE": "70",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, scene="--gfx", frames=110)
+            scenarios.run("theme_open", {
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_GUI_THEME": str(theme_b),
+                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_THEME_TEST_SAVE_ACTIVE": "1",
+                "GX_EDITOR_STATE_DIR": str(theme_dir),
+            }, frames=70)
+            scenarios.run("theme_undo", {
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_THEME_EDIT_FRAME": "20",
+                "GX_THEME_PROBE": "core.buttonBase",
+                "GX_AI_INPUT": "1.0 key 90 0 1",
+            }, frames=120)
+            scenarios.run("theme_modal", {
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
+                "GX_THEME_EDIT_FRAME": "20",
+                "GX_THEME_PROBE": "core.buttonBase",
+                "GX_AI_INPUT": "1.0 key 299 1; 1.5 key 90 0 1",
+            }, frames=150)
+            scenarios.run("f9_dirty", {
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_THEME_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 298 1",
+            }, frames=90)
+            scenarios.run("ws_default", {
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_EDITOR_SUITE_SWITCH": "Default",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+            }, frames=140)
+            scenarios.run("palette_open", {
+                "GX_EDITOR_PALETTE": "1",
+                "GX_EDITOR_PICKER_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+            }, frames=PALETTE_FRAMES)
+            scenarios.run("palette_run", {
+                "GX_EDITOR_PALETTE": "1",
+                "GX_EDITOR_PICKER_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_AI_INPUT": "1.2 move 400 277 100; 1.35 click 400 277; "
+                               "1.55 click 400 277",
+            })
+            scenarios.run("modal_close", {
+                "GX_EDITOR_HOST": "1",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 299 1",
+            }, frames=90)
+            scenarios.run("report_mouse", {
+                "GX_GUI_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 299 1; 1.0 move 350 425 100; "
+                               "1.5 click 350 425",
+            })
+            scenarios.run("report_keys", {
+                "GX_GUI_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 299 1; 1.0 move 300 128 100; "
+                               "1.5 click 300 128; 2.0 key 264",
+            })
+            scenarios.run("owner_title", {"GX_EDITOR_INPUT_TRACE": "1"}, frames=40)
+            scenarios.run("owner_gfx", {
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_EDITOR_INPUT_TRACE": "1",
+            }, frames=40)
+            scenarios.run("owner_report", {
+                "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 299 1",
+            }, frames=70)
+            scenarios.run("owner_picker", {
+                "GX_TOOLS_OPEN": "gfx",
+                "GX_EDITOR_HOST": "1",
+                "GX_GFX_PRESET_PICKER": "1",
+                "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+            }, frames=50)
+
+            panel = scenarios.result("wheel_panel")
             wheel_event = "INPUT: ai wheel=1.00" in panel
             panel_wheel_ok = wheel_event and "EDITOR_SYSTEM: view zoom=" not in panel
             print(f"{'wheel':<12} {'PASS' if panel_wheel_ok else 'FAIL'}  "
@@ -145,7 +703,7 @@ def main():
             if not panel_wheel_ok:
                 failures.append("wheel: a properties-panel scroll zoomed the canvas")
 
-            canvas = editor("0.3 move 500 400 100; 0.5 wheel 1.0")
+            canvas = scenarios.result("wheel_canvas")
             canvas_wheel_ok = ("INPUT: ai wheel=1.00" in canvas
                                and "EDITOR_SYSTEM: view zoom=1.10" in canvas)
             print(f"{'wheel':<12} {'PASS' if canvas_wheel_ok else 'FAIL'}  "
@@ -153,16 +711,14 @@ def main():
             if not canvas_wheel_ok:
                 failures.append("wheel: the canvas wheel did not zoom 1.10x")
 
-            panel = editor("0.3 move 850 400 100; "
-                           "0.5 drag 850 400 910 440 300 MMB")
+            panel = scenarios.result("pan_panel")
             panel_pan_ok = "EDITOR_SYSTEM: view pan=" not in panel
             print(f"{'pan':<12} {'PASS' if panel_pan_ok else 'FAIL'}  "
                   f"panel no-pan={int(panel_pan_ok)}")
             if not panel_pan_ok:
                 failures.append("pan: a properties-panel middle-drag moved the canvas")
 
-            canvas = editor("0.3 move 500 400 100; "
-                            "0.5 drag 500 400 560 440 300 MMB")
+            canvas = scenarios.result("pan_canvas")
             pan = re.search(r"EDITOR_SYSTEM: view pan=(-?\d+),(-?\d+)", canvas)
             canvas_pan_ok = bool(pan) and (pan.group(1), pan.group(2)) != ("0", "0")
             print(f"{'pan':<12} {'PASS' if canvas_pan_ok else 'FAIL'}  "
@@ -172,16 +728,7 @@ def main():
 
             #ai: idea=GX-I348 — replacement must cancel a held pan, reset the view
             #   and admit a fresh gesture only after release/press.
-            pan_markup = root / "reload-pan.json"
-            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                            pan_markup)
-            reload_pan = run_markup(
-                pan_markup,
-                "0.6 drag 470 380 560 440 1200 MMB; "
-                "2.4 drag 480 380 530 410 300 MMB",
-                {"GX_TOOLS_LAYOUT_TRACE": "1",
-                 "GX_TOOLS_TEST_REPLACE_FRAME": "75"},
-                frames=225)
+            reload_pan = scenarios.result("reload_pan")
             forced_at = reload_pan.find(
                 "EDITOR_SYSTEM: canvas replacement forced canvas=0")
             reset_search = reload_pan[forced_at:] if forced_at >= 0 else ""
@@ -227,36 +774,13 @@ def main():
             #   generation, leaving replacement pixels equal to the clean
             #   replacement while a deliberately hidden replacement region
             #   proves the mask difference is observable.
-            solo_markup = root / "reload-solo.json"
-            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                            solo_markup)
-            pre_clean = run_markup(
-                solo_markup, "",
-                {}, frames=30, screenshot=root / "reload-solo-pre-clean",
-                shot_frame=20)
-            pre_solo = run_markup(
-                solo_markup, "",
-                {"GX_TOOLS_SOLO": "1"}, frames=30,
-                screenshot=root / "reload-solo-pre-solo", shot_frame=20)
+            pre_clean = scenarios.result("reload_solo_pre_clean")
+            pre_solo = scenarios.result("reload_solo_pre_solo")
             pre_clean_shot = audit.newest_shot(root / "reload-solo-pre-clean")
             pre_solo_shot = audit.newest_shot(root / "reload-solo-pre-solo")
-            clean_hidden = run_markup(
-                solo_markup, "",
-                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
-                 "GX_TOOLS_TEST_REPLACE_HIDE": "0"},
-                frames=120, screenshot=root / "reload-solo-clean-hidden",
-                shot_frame=100)
-            clean_shown = run_markup(
-                solo_markup, "",
-                {"GX_TOOLS_TEST_REPLACE_FRAME": "50"},
-                frames=120, screenshot=root / "reload-solo-clean-shown",
-                shot_frame=100)
-            solo_reload = run_markup(
-                solo_markup, "",
-                {"GX_TOOLS_TEST_REPLACE_FRAME": "50",
-                 "GX_TOOLS_TEST_REPLACE_HIDE": "0", "GX_TOOLS_SOLO": "1"},
-                frames=120, screenshot=root / "reload-solo-masked",
-                shot_frame=100)
+            clean_hidden = scenarios.result("reload_solo_clean_hidden")
+            clean_shown = scenarios.result("reload_solo_clean_shown")
+            solo_reload = scenarios.result("reload_solo_masked")
             clean_hidden_shot = audit.newest_shot(root / "reload-solo-clean-hidden")
             clean_shown_shot = audit.newest_shot(root / "reload-solo-clean-shown")
             solo_shot = audit.newest_shot(root / "reload-solo-masked")
@@ -307,29 +831,9 @@ def main():
             #ai: idea=GX-I350 — a real runtime scene response (GUIPLAYGROUND ->
             #   TITLE) must run the same replacement ownership and pixel reset
             #   as a partial refresh, dropping stale solo/view state.
-            scene_markup = root / "scene-response.json"
-            shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                            scene_markup)
-            scene_common = {
-                "GX_GUI_TRACE": "1",
-                "GX_SHOT_READY_FRAMES": "160",
-                "GX_TOOLS_TEST_SCENE_RESPONSE_FRAME": "50",
-            }
-            scene_shown = run_markup(
-                scene_markup, "", scene_common,
-                frames=160, screenshot=root / "scene-response-shown",
-                shot_frame=130)
-            scene_hidden = run_markup(
-                scene_markup, "",
-                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0"),
-                frames=160, screenshot=root / "scene-response-hidden",
-                shot_frame=130)
-            scene_stale = run_markup(
-                scene_markup, "0.6 drag 470 380 560 440 1200 MMB",
-                dict(scene_common, GX_TOOLS_TEST_REPLACE_HIDE="0",
-                     GX_TOOLS_SOLO="1", GX_TOOLS_VIEW_ZOOM="1.50"),
-                frames=160, screenshot=root / "scene-response-stale",
-                shot_frame=130)
+            scene_shown = scenarios.result("scene_response_shown")
+            scene_hidden = scenarios.result("scene_response_hidden")
+            scene_stale = scenarios.result("scene_response_stale")
             scene_shown_shot = audit.newest_shot(root / "scene-response-shown")
             scene_hidden_shot = audit.newest_shot(root / "scene-response-hidden")
             scene_stale_shot = audit.newest_shot(root / "scene-response-stale")
@@ -447,30 +951,14 @@ def main():
 
             #ai: closing the GUI editor must not leave the host bar or an
             #   orphaned ImGui popup capturing native GUI clicks.
-            editor_x = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_GUI_TRACE": "1",
-                "GX_AI_INPUT": "1.2 move 290 30 100; 1.5 click 290 30; "
-                               "2.2 move 350 415 100; 2.5 click 350 415",
-            })
+            editor_x = scenarios.result("editor_x")
             x_ok = 'GUITRACE: click canvas=0 element=51 detail="OPEN GFX"' in editor_x
             print(f"{'editor-x':<12} {'PASS' if x_ok else 'FAIL'}  "
                   f"title click after X close")
             if not x_ok:
                 failures.append("editor-x: title input stayed inert after X close")
 
-            host_close = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_GUI_TRACE": "1",
-                "GX_AI_INPUT": "1.2 move 224 10 100; 1.5 click 224 10; "
-                               "1.8 move 250 31 100; 2.1 click 250 31; "
-                               "2.7 move 350 415 100; 3.0 click 350 415",
-            })
+            host_close = scenarios.result("host_close")
             host_ok = (
                 "EDITOR_HOST: open=0" in host_close
                 and 'GUITRACE: click canvas=0 element=51 detail="OPEN GFX"'
@@ -482,13 +970,7 @@ def main():
 
             #ai: X2-01 — one Esc closes the active editor (and hides chrome);
             #   a second eligible press must not close it again.
-            esc_close = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            esc_close = scenarios.result("esc_close")
             esc_ok = (
                 "TOOLS_SESSION: end" in esc_close
                 and "EDITOR_HOST: open=0" in esc_close
@@ -498,13 +980,7 @@ def main():
             if not esc_ok:
                 failures.append("esc-close: Esc did not close the active editor")
 
-            esc_twice = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_AI_INPUT": "1.0 key 256; 2.0 key 256",
-            })
+            esc_twice = scenarios.result("esc_twice")
             esc_twice_ok = (
                 esc_twice.count("Tools: runtime tools closed") == 1
                 and esc_twice.count("TOOLS_SESSION: end") == 1)
@@ -515,13 +991,7 @@ def main():
 
             #ai: X2-01 — a guarded editor's clean close returns to the scene
             #   it was opened from. Background -> Title is the first round trip.
-            bg_close = run({
-                "GX_TOOLS_OPEN": "background",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            bg_close = scenarios.result("bg_restore")
             bg_ok = (
                 "TOOLS_SESSION: end restore=1 target=TITLE" in bg_close
                 and "TOOLS_SESSION: restoring scene=TITLE" in bg_close
@@ -534,15 +1004,7 @@ def main():
 
             #ai: X2-01 — a dirty Theme editor must veto the close and show a
             #   return-to-editing decision, not tear down or write a file.
-            theme_dirty = run({
-                "GX_TOOLS_OPEN": "theme",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_THEME_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            theme_dirty = scenarios.result("theme_dirty")
             theme_dirty_ok = (
                 "THEME_EDITOR: test dirty" in theme_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=theme.preset" in theme_dirty
@@ -557,15 +1019,7 @@ def main():
 
             #ai: X2-01 — the concrete Background palette loss path: an edited
             #   Background must veto close instead of returning over the edit.
-            bg_dirty = run({
-                "GX_TOOLS_OPEN": "background",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_BG_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            bg_dirty = scenarios.result("bg_dirty")
             bg_dirty_ok = (
                 "BG_EDITOR_UI: test dirty" in bg_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=bg.preset" in bg_dirty
@@ -580,15 +1034,7 @@ def main():
 
             #ai: X2-01 — Physics tuning is an authored draft; dirty close must
             #   veto and offer return to editing.
-            physics_dirty = run({
-                "GX_TOOLS_OPEN": "physics",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_PHYSICS_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            physics_dirty = scenarios.result("physics_dirty")
             physics_dirty_ok = (
                 "PHYSICS_EDITOR: test dirty" in physics_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=physics.tuning"
@@ -605,15 +1051,7 @@ def main():
 
             #ai: X2-01 — Textwriter line edits are a draft; dirty close must
             #   veto and offer return to editing.
-            textwriter_dirty = run({
-                "GX_TOOLS_OPEN": "textwriter",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_TEXTWRITER_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            textwriter_dirty = scenarios.result("tw_dirty")
             textwriter_dirty_ok = (
                 "TEXTWRITER_EDITOR: test dirty" in textwriter_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc"
@@ -630,15 +1068,7 @@ def main():
 
             #ai: X2-01 — Sky edits and a deliberate clock scrub are authored;
             #   close must veto and offer return to editing.
-            sky_dirty = run({
-                "GX_TOOLS_OPEN": "sky",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_SKY_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            sky_dirty = scenarios.result("sky_dirty")
             sky_dirty_ok = (
                 "SKY_EDITOR: test dirty" in sky_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=sky.preset" in sky_dirty
@@ -652,15 +1082,7 @@ def main():
                 failures.append(
                     "sky-dirty: Sky closed over unsaved look edits")
 
-            sky_clock = run({
-                "GX_TOOLS_OPEN": "sky",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_SKY_TEST_CLOCK": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            sky_clock = scenarios.result("sky_clock")
             sky_clock_ok = (
                 "SKY_EDITOR: test clock" in sky_clock
                 and "EDITOR_CLOSE_GUARD: veto id=sky.preset" in sky_clock
@@ -676,67 +1098,38 @@ def main():
 
             #ai: X2-01 — a checked Sky save is the way out: success clears the
             #   guard and permits close, while a failed write keeps it dirty.
-            with tempfile.TemporaryDirectory(prefix="gx-sky-save-") as tmpdir:
-                savepath = Path(tmpdir) / "preset.json"
-                sky_saved = run({
-                    "GX_TOOLS_OPEN": "sky",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_SKY_TEST_EDIT": "1",
-                    "GX_SKY_TEST_SAVE": str(savepath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "2.0 key 256",
-                })
-                saved_text = savepath.read_text() if savepath.exists() else ""
-                sky_saved_ok = (
-                    "SKY_EDITOR: test dirty" in sky_saved
-                    and "Sky: saved preset to" in sky_saved
-                    and '"sky_preset"' in saved_text
-                    and "Tools: runtime tools closed" in sky_saved
-                    and "EDITOR_CLOSE_GUARD: veto" not in sky_saved)
-                print(f"{'sky-save':<12} "
-                      f"{'PASS' if sky_saved_ok else 'FAIL'}  "
-                      f"checked Sky save clears the guard")
-                if not sky_saved_ok:
-                    failures.append(
-                        "sky-save: a successful Sky save did not permit close")
+            sky_saved = scenarios.result("sky_save")
+            saved_text = sky_savepath.read_text() if sky_savepath.exists() else ""
+            sky_saved_ok = (
+                "SKY_EDITOR: test dirty" in sky_saved
+                and "Sky: saved preset to" in sky_saved
+                and '"sky_preset"' in saved_text
+                and "Tools: runtime tools closed" in sky_saved
+                and "EDITOR_CLOSE_GUARD: veto" not in sky_saved)
+            print(f"{'sky-save':<12} "
+                  f"{'PASS' if sky_saved_ok else 'FAIL'}  "
+                  f"checked Sky save clears the guard")
+            if not sky_saved_ok:
+                failures.append(
+                    "sky-save: a successful Sky save did not permit close")
 
-                failpath = Path(tmpdir) / "missing" / "preset.json"
-                sky_save_failed = run({
-                    "GX_TOOLS_OPEN": "sky",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_SKY_TEST_EDIT": "1",
-                    "GX_SKY_TEST_SAVE": str(failpath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "1.5 key 256",
-                })
-                sky_failed_ok = (
-                    "SKY_EDITOR: test dirty" in sky_save_failed
-                    and "Sky: failed to save preset" in sky_save_failed
-                    and "EDITOR_CLOSE_GUARD: veto id=sky.preset"
-                    in sky_save_failed
-                    and "Tools: runtime tools closed" not in sky_save_failed)
-                print(f"{'sky-save-fail':<12} "
-                      f"{'PASS' if sky_failed_ok else 'FAIL'}  "
-                      f"failed Sky save keeps the editor dirty")
-                if not sky_failed_ok:
-                    failures.append(
-                        "sky-save-fail: a failed Sky save cleared the guard")
+            sky_save_failed = scenarios.result("sky_save_fail")
+            sky_failed_ok = (
+                "SKY_EDITOR: test dirty" in sky_save_failed
+                and "Sky: failed to save preset" in sky_save_failed
+                and "EDITOR_CLOSE_GUARD: veto id=sky.preset"
+                in sky_save_failed
+                and "Tools: runtime tools closed" not in sky_save_failed)
+            print(f"{'sky-save-fail':<12} "
+                  f"{'PASS' if sky_failed_ok else 'FAIL'}  "
+                  f"failed Sky save keeps the editor dirty")
+            if not sky_failed_ok:
+                failures.append(
+                    "sky-save-fail: a failed Sky save cleared the guard")
 
             #ai: X2-01 — Wavetable slots save independently. A dirty slot
             #   vetoes close; a checked slot save clears only that slot.
-            wavetable_dirty = run({
-                "GX_TOOLS_OPEN": "wavetable",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_WAVETABLE_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            wavetable_dirty = scenarios.result("wt_dirty")
             wt_dirty_ok = (
                 "WAVETABLE_EDITOR: test dirty" in wavetable_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
@@ -751,94 +1144,53 @@ def main():
                 failures.append(
                     "wt-dirty: Wavetable closed over an unsaved slot")
 
-            with tempfile.TemporaryDirectory(prefix="gx-wt-save-") as tmpdir:
-                savepath = Path(tmpdir) / "slot0.f32"
-                wt_saved = run({
-                    "GX_TOOLS_OPEN": "wavetable",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_WAVETABLE_TEST_EDIT": "1",
-                    "GX_WAVETABLE_TEST_SAVE": str(savepath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "2.0 key 256",
-                })
-                wt_saved_ok = (
-                    "WAVETABLE_EDITOR: test dirty" in wt_saved
-                    and "SYNTH: saved wavetable 0 to" in wt_saved
-                    and savepath.exists() and savepath.stat().st_size > 0
-                    and "Tools: runtime tools closed" in wt_saved
-                    and "EDITOR_CLOSE_GUARD: veto" not in wt_saved)
-                print(f"{'wt-save':<12} "
-                      f"{'PASS' if wt_saved_ok else 'FAIL'}  "
-                      f"checked Wavetable save clears the guard")
-                if not wt_saved_ok:
-                    failures.append(
-                        "wt-save: a successful Wavetable save did not permit close")
+            wt_saved = scenarios.result("wt_save")
+            wt_saved_ok = (
+                "WAVETABLE_EDITOR: test dirty" in wt_saved
+                and "SYNTH: saved wavetable 0 to" in wt_saved
+                and wt_savepath.exists() and wt_savepath.stat().st_size > 0
+                and "Tools: runtime tools closed" in wt_saved
+                and "EDITOR_CLOSE_GUARD: veto" not in wt_saved)
+            print(f"{'wt-save':<12} "
+                  f"{'PASS' if wt_saved_ok else 'FAIL'}  "
+                  f"checked Wavetable save clears the guard")
+            if not wt_saved_ok:
+                failures.append(
+                    "wt-save: a successful Wavetable save did not permit close")
 
-                failpath = Path(tmpdir) / "missing" / "slot0.f32"
-                wt_save_failed = run({
-                    "GX_TOOLS_OPEN": "wavetable",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_WAVETABLE_TEST_EDIT": "1",
-                    "GX_WAVETABLE_TEST_SAVE": str(failpath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "1.5 key 256",
-                })
-                wt_failed_ok = (
-                    "WAVETABLE_EDITOR: test dirty" in wt_save_failed
-                    and "SYNTH: failed to open wavetable file for write"
-                    in wt_save_failed
-                    and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
-                    in wt_save_failed
-                    and "Tools: runtime tools closed" not in wt_save_failed)
-                print(f"{'wt-save-fail':<12} "
-                      f"{'PASS' if wt_failed_ok else 'FAIL'}  "
-                      f"failed Wavetable save keeps the slot dirty")
-                if not wt_failed_ok:
-                    failures.append(
-                        "wt-save-fail: a failed Wavetable save cleared the guard")
+            wt_save_failed = scenarios.result("wt_save_fail")
+            wt_failed_ok = (
+                "WAVETABLE_EDITOR: test dirty" in wt_save_failed
+                and "SYNTH: failed to open wavetable file for write"
+                in wt_save_failed
+                and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
+                in wt_save_failed
+                and "Tools: runtime tools closed" not in wt_save_failed)
+            print(f"{'wt-save-fail':<12} "
+                  f"{'PASS' if wt_failed_ok else 'FAIL'}  "
+                  f"failed Wavetable save keeps the slot dirty")
+            if not wt_failed_ok:
+                failures.append(
+                    "wt-save-fail: a failed Wavetable save cleared the guard")
 
-                siblingpath = Path(tmpdir) / "slot0-sibling.f32"
-                wt_sibling = run({
-                    "GX_TOOLS_OPEN": "wavetable",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_WAVETABLE_TEST_EDIT": "1",
-                    "GX_WAVETABLE_TEST_SAVE": str(siblingpath),
-                    "GX_WAVETABLE_TEST_SIBLING": "1",
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "2.0 key 256",
-                })
-                wt_sibling_ok = (
-                    "SYNTH: saved wavetable 0 to" in wt_sibling
-                    and "WAVETABLE_EDITOR: sibling dirty slot=1"
-                    in wt_sibling
-                    and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
-                    in wt_sibling
-                    and "Tools: runtime tools closed" not in wt_sibling)
-                print(f"{'wt-sibling':<12} "
-                      f"{'PASS' if wt_sibling_ok else 'FAIL'}  "
-                      f"slot save keeps a dirty sibling guarded")
-                if not wt_sibling_ok:
-                    failures.append(
-                        "wt-sibling: a single-slot save cleared sibling work")
+            wt_sibling = scenarios.result("wt_sibling")
+            wt_sibling_ok = (
+                "SYNTH: saved wavetable 0 to" in wt_sibling
+                and "WAVETABLE_EDITOR: sibling dirty slot=1"
+                in wt_sibling
+                and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
+                in wt_sibling
+                and "Tools: runtime tools closed" not in wt_sibling)
+            print(f"{'wt-sibling':<12} "
+                  f"{'PASS' if wt_sibling_ok else 'FAIL'}  "
+                  f"slot save keeps a dirty sibling guarded")
+            if not wt_sibling_ok:
+                failures.append(
+                    "wt-sibling: a single-slot save cleared sibling work")
 
             #ai: X2-01 — Synth Lab patch fields are the saved document. Dirty
             #   close vetoes; checked patch save clears; failed save does not.
-            synth_dirty = run({
-                "GX_TOOLS_OPEN": "synth",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_SYNTH_MUTE": "1",
-                "GX_SYNTH_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "1.0 key 256",
-            })
+            synth_dirty = scenarios.result("synth_dirty")
             synth_dirty_ok = (
                 "SYNTH_LAB: test dirty" in synth_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=synth.patch" in synth_dirty
@@ -852,67 +1204,37 @@ def main():
                 failures.append(
                     "synth-dirty: Synth Lab closed over an unsaved patch")
 
-            with tempfile.TemporaryDirectory(prefix="gx-synth-save-") as tmpdir:
-                savepath = Path(tmpdir) / "patch.json"
-                synth_saved = run({
-                    "GX_TOOLS_OPEN": "synth",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_SYNTH_MUTE": "1",
-                    "GX_SYNTH_TEST_EDIT": "1",
-                    "GX_SYNTH_TEST_SAVE": str(savepath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "2.0 key 256",
-                })
-                synth_saved_ok = (
-                    "SYNTH_LAB: test dirty" in synth_saved
-                    and "SYNTH: patch 'synth edit' saved to" in synth_saved
-                    and savepath.exists() and savepath.stat().st_size > 0
-                    and "Tools: runtime tools closed" in synth_saved
-                    and "EDITOR_CLOSE_GUARD: veto" not in synth_saved)
-                print(f"{'synth-save':<12} "
-                      f"{'PASS' if synth_saved_ok else 'FAIL'}  "
-                      f"checked Synth save clears the guard")
-                if not synth_saved_ok:
-                    failures.append(
-                        "synth-save: a successful Synth save did not permit close")
+            synth_saved = scenarios.result("synth_save")
+            synth_saved_ok = (
+                "SYNTH_LAB: test dirty" in synth_saved
+                and "SYNTH: patch 'synth edit' saved to" in synth_saved
+                and synth_savepath.exists() and synth_savepath.stat().st_size > 0
+                and "Tools: runtime tools closed" in synth_saved
+                and "EDITOR_CLOSE_GUARD: veto" not in synth_saved)
+            print(f"{'synth-save':<12} "
+                  f"{'PASS' if synth_saved_ok else 'FAIL'}  "
+                  f"checked Synth save clears the guard")
+            if not synth_saved_ok:
+                failures.append(
+                    "synth-save: a successful Synth save did not permit close")
 
-                failpath = Path(tmpdir) / "missing" / "patch.json"
-                synth_failed = run({
-                    "GX_TOOLS_OPEN": "synth",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_SYNTH_MUTE": "1",
-                    "GX_SYNTH_TEST_EDIT": "1",
-                    "GX_SYNTH_TEST_SAVE": str(failpath),
-                    "GX_EDITOR_CLOSE_TRACE": "1",
-                    "GX_AI_INPUT": "1.5 key 256",
-                })
-                synth_failed_ok = (
-                    "SYNTH_LAB: test dirty" in synth_failed
-                    and "SYNTH_LAB: SAVE FAILED" in synth_failed
-                    and "EDITOR_CLOSE_GUARD: veto id=synth.patch"
-                    in synth_failed
-                    and "Tools: runtime tools closed" not in synth_failed)
-                print(f"{'synth-save-fail':<12} "
-                      f"{'PASS' if synth_failed_ok else 'FAIL'}  "
-                      f"failed Synth save keeps the guard")
-                if not synth_failed_ok:
-                    failures.append(
-                        "synth-save-fail: a failed Synth save cleared the guard")
+            synth_failed = scenarios.result("synth_save_fail")
+            synth_failed_ok = (
+                "SYNTH_LAB: test dirty" in synth_failed
+                and "SYNTH_LAB: SAVE FAILED" in synth_failed
+                and "EDITOR_CLOSE_GUARD: veto id=synth.patch"
+                in synth_failed
+                and "Tools: runtime tools closed" not in synth_failed)
+            print(f"{'synth-save-fail':<12} "
+                  f"{'PASS' if synth_failed_ok else 'FAIL'}  "
+                  f"failed Synth save keeps the guard")
+            if not synth_failed_ok:
+                failures.append(
+                    "synth-save-fail: a failed Synth save cleared the guard")
 
             #ai: GX-I297 H1/H2 — dirty GUI edits guard editor switches; selecting
             #   the same editor is a no-op, and switching to Theme cannot wipe it.
-            gui_noop = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_TOOLS_ADD": "1",
-                "GX_EDITOR_SWITCH_EDITOR": "GUI",
-            }, frames=55)
+            gui_noop = scenarios.result("gui_noop")
             gui_noop_ok = (
                 "Tools: GUI editor modified" in gui_noop
                 and "TOOLS_EDITOR: active=0 switch=noop" in gui_noop
@@ -922,15 +1244,7 @@ def main():
             if not gui_noop_ok:
                 failures.append("gui-noop: selecting the active GUI editor reset it")
 
-            gui_dirty = run({
-                "GX_TOOLS_OPEN": "editor",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_TOOLS_ADD": "1",
-                "GX_EDITOR_SWITCH_EDITOR": "Theme",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, frames=55)
+            gui_dirty = scenarios.result("gui_dirty")
             gui_dirty_ok = (
                 "Tools: GUI editor modified" in gui_dirty
                 and "EDITOR_CLOSE_GUARD: veto id=gui.document" in gui_dirty
@@ -944,30 +1258,17 @@ def main():
 
             #ai: GX-I299 M8 — Ctrl+Z behind the global report modal must not
             #   undo the GUI edit; the scheduled host Save still writes the edit.
-            with tempfile.TemporaryDirectory(prefix="gx-m8-report-",
-                                             dir="/tmp/opencode") as m8root:
-                markup = Path(m8root) / "m8-report.json"
-                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                                markup)
-                original = json.loads(markup.read_text(encoding="utf-8"))
-                orig_gx = next(item["gx"] for item in original["elements"]
-                               if item.get("name") == "hello")
-                report_log = run_markup(markup,
-                    "1.0 move 500 450 200; 1.5 key 262; 2.0 key 299 1; "
-                    "2.8 key 90 0 1",
-                    {"GX_EDITOR_HOST": "1",
-                     "GX_EDITOR_COMMAND_SEQUENCE": "220:editor.save"},
-                    frames=235)
-                saved = json.loads(markup.read_text(encoding="utf-8"))
-                saved_gx = next(item["gx"] for item in saved["elements"]
-                                if item.get("name") == "hello")
-                report_ok = (
-                    "BUG_REPORT: open global" in report_log
-                    and "EDITOR_HOST: command frame=220 id=editor.save ok=1"
-                    in report_log
-                    and "Tools: markup saved" in report_log
-                    and "Tools: undo canvas=" not in report_log
-                    and saved_gx != orig_gx)
+            report_log = scenarios.result("m8_report")
+            saved = json.loads(m8_report_markup.read_text(encoding="utf-8"))
+            saved_gx = next(item["gx"] for item in saved["elements"]
+                            if item.get("name") == "hello")
+            report_ok = (
+                "BUG_REPORT: open global" in report_log
+                and "EDITOR_HOST: command frame=220 id=editor.save ok=1"
+                in report_log
+                and "Tools: markup saved" in report_log
+                and "Tools: undo canvas=" not in report_log
+                and saved_gx != m8_report_orig_gx)
             print(f"{'m8-report':<12} {'PASS' if report_ok else 'FAIL'}  "
                   f"Ctrl+Z muted behind report modal")
             if not report_ok:
@@ -976,34 +1277,20 @@ def main():
 
             #ai: GX-I299 M8 — opening/report interaction must preserve an
             #   existing redo entry; only the pre-report undo runs.
-            with tempfile.TemporaryDirectory(prefix="gx-m8-redo-",
-                                             dir="/tmp/opencode") as m8root:
-                markup = Path(m8root) / "m8-redo.json"
-                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                                markup)
-                original = json.loads(markup.read_text(encoding="utf-8"))
-                orig_gx = next(item["gx"] for item in original["elements"]
-                               if item.get("name") == "hello")
-                redo_log = run_markup(markup,
-                    "1.0 move 500 450 200; 1.5 key 262; 2.0 key 90 0 1; "
-                    "2.3 key 299 1; 2.8 key 90 0 1",
-                    {"GX_EDITOR_HOST": "1",
-                     "GX_EDITOR_COMMAND_SEQUENCE":
-                         "200:editor.redo; 210:editor.save"},
-                    frames=225)
-                saved = json.loads(markup.read_text(encoding="utf-8"))
-                saved_gx = next(item["gx"] for item in saved["elements"]
-                                if item.get("name") == "hello")
-                redo_ok = (
-                    "BUG_REPORT: open global" in redo_log
-                    and redo_log.count("Tools: undo canvas=") == 1
-                    and "EDITOR_HOST: command frame=200 id=editor.redo ok=1"
-                    in redo_log
-                    and "Tools: redo canvas=0" in redo_log
-                    and "EDITOR_HOST: command frame=210 id=editor.save ok=1"
-                    in redo_log
-                    and "Tools: markup saved" in redo_log
-                    and abs(saved_gx - orig_gx) > 1e-6)
+            redo_log = scenarios.result("m8_redo")
+            saved = json.loads(m8_redo_markup.read_text(encoding="utf-8"))
+            saved_gx = next(item["gx"] for item in saved["elements"]
+                            if item.get("name") == "hello")
+            redo_ok = (
+                "BUG_REPORT: open global" in redo_log
+                and redo_log.count("Tools: undo canvas=") == 1
+                and "EDITOR_HOST: command frame=200 id=editor.redo ok=1"
+                in redo_log
+                and "Tools: redo canvas=0" in redo_log
+                and "EDITOR_HOST: command frame=210 id=editor.save ok=1"
+                in redo_log
+                and "Tools: markup saved" in redo_log
+                and abs(saved_gx - m8_redo_orig_gx) > 1e-6)
             print(f"{'m8-redo':<12} {'PASS' if redo_ok else 'FAIL'}  "
                   f"redo survives report modal")
             if not redo_ok:
@@ -1013,52 +1300,29 @@ def main():
             #ai: GX-I299 M8 — palette picker owns input, Ctrl+Z behind it is
             #   muted, and an existing redo entry survives to restore the exact
             #   two-nudge geometry saved by the host command.
-            with tempfile.TemporaryDirectory(prefix="gx-m8-palette-",
-                                             dir="/tmp/opencode") as m8root:
-                reference = Path(m8root) / "m8-palette-ref.json"
-                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                                reference)
-                run_markup(reference,
-                    "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1",
-                    {"GX_EDITOR_HOST": "1",
-                     "GX_EDITOR_COMMAND_SEQUENCE": "160:editor.save"},
-                    frames=175)
-                expected = json.loads(reference.read_text(encoding="utf-8"))
-                expected_gx = next(item["gx"] for item in expected["elements"]
-                                   if item.get("name") == "hello")
-                markup = Path(m8root) / "m8-palette.json"
-                shutil.copyfile(audit.ROOT / "resources/tools/tools_demo.json",
-                                markup)
-                original = json.loads(markup.read_text(encoding="utf-8"))
-                orig_gx = next(item["gx"] for item in original["elements"]
+            scenarios.result("m8_palette_ref")
+            expected = json.loads(
+                m8_palette_reference.read_text(encoding="utf-8"))
+            expected_gx = next(item["gx"] for item in expected["elements"]
                                if item.get("name") == "hello")
-                palette_log = run_markup(markup,
-                    "1.0 move 500 450 200; 1.5 key 262 1; 1.8 key 262 1; "
-                    "2.1 key 90 0 1; 2.8 key 90 0 1",
-                    {"GX_EDITOR_HOST": "1",
-                     "GX_EDITOR_PALETTE": "150",
-                     "GX_EDITOR_MODAL_TRACE": "1",
-                     "GX_EDITOR_INPUT_TRACE": "1",
-                     "GX_EDITOR_COMMAND_SEQUENCE":
-                         "220:editor.redo; 230:editor.save"},
-                    frames=245)
-                saved = json.loads(markup.read_text(encoding="utf-8"))
-                saved_gx = next(item["gx"] for item in saved["elements"]
-                                if item.get("name") == "hello")
-                palette_ok = (
-                    "EDITOR_MODAL: open id=picker" in palette_log
-                    and "EDITOR_PALETTE: open" in palette_log
-                    and "EDITOR_INPUT: owner=modal reason=picker mouse=1 "
-                        "keyboard=1 text=0" in palette_log
-                    and palette_log.count("Tools: undo canvas=") == 1
-                    and "EDITOR_HOST: command frame=220 id=editor.redo ok=1"
-                    in palette_log
-                    and "Tools: redo canvas=0" in palette_log
-                    and "EDITOR_HOST: command frame=230 id=editor.save ok=1"
-                    in palette_log
-                    and "Tools: markup saved" in palette_log
-                    and abs(saved_gx - expected_gx) < 1e-4
-                    and abs(saved_gx - orig_gx) > 1e-4)
+            palette_log = scenarios.result("m8_palette")
+            saved = json.loads(m8_palette_markup.read_text(encoding="utf-8"))
+            saved_gx = next(item["gx"] for item in saved["elements"]
+                            if item.get("name") == "hello")
+            palette_ok = (
+                "EDITOR_MODAL: open id=picker" in palette_log
+                and "EDITOR_PALETTE: open" in palette_log
+                and "EDITOR_INPUT: owner=modal reason=picker mouse=1 "
+                    "keyboard=1 text=0" in palette_log
+                and palette_log.count("Tools: undo canvas=") == 1
+                and "EDITOR_HOST: command frame=220 id=editor.redo ok=1"
+                in palette_log
+                and "Tools: redo canvas=0" in palette_log
+                and "EDITOR_HOST: command frame=230 id=editor.save ok=1"
+                in palette_log
+                and "Tools: markup saved" in palette_log
+                and abs(saved_gx - expected_gx) < 1e-4
+                and abs(saved_gx - m8_palette_orig_gx) > 1e-4)
             print(f"{'m8-palette':<12} {'PASS' if palette_ok else 'FAIL'}  "
                   f"Ctrl+Z muted and redo preserved behind palette modal")
             if not palette_ok:
@@ -1067,16 +1331,7 @@ def main():
 
             #ai: GX-I297 H1 — palette command dispatch and current-editor
             #   selection preserve dirty Textwriter state.
-            tw_noop = run({
-                "GX_TOOLS_OPEN": "textwriter",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_TEXTWRITER_TEST_EDIT": "1",
-                "GX_EDITOR_SWITCH_EDITOR": "Textwriter",
-                "GX_EDITOR_CLOSE": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, frames=80)
+            tw_noop = scenarios.result("tw_noop")
             tw_noop_ok = (
                 "TOOLS_EDITOR: active=6 switch=noop" in tw_noop
                 and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc" in tw_noop
@@ -1087,15 +1342,7 @@ def main():
             if not tw_noop_ok:
                 failures.append("tw-noop: selecting Textwriter cleared its dirty state")
 
-            tw_command = run({
-                "GX_TOOLS_OPEN": "textwriter",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_TEXTWRITER_TEST_EDIT": "1",
-                "GX_EDITOR_SWITCH_COMMAND": "editor.open.gui",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, frames=55)
+            tw_command = scenarios.result("tw_command")
             tw_command_ok = (
                 "EDITOR_COMMAND: run editor.open.gui" in tw_command
                 and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc" in tw_command
@@ -1106,15 +1353,7 @@ def main():
             if not tw_command_ok:
                 failures.append("tw-command: palette command bypassed Textwriter guard")
 
-            gfx_switch = run({
-                "GX_TOOLS_OPEN": "gfx",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_GFX_PRESET_TOUCH": "1",
-                "GX_EDITOR_SWITCH_EDITOR": "Theme",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, scene="--gfx", frames=60)
+            gfx_switch = scenarios.result("gfx_switch")
             gfx_switch_ok = (
                 "GFX_PRESET: document touched" in gfx_switch
                 and "EDITOR_CLOSE_GUARD: veto id=gfx.preset" in gfx_switch
@@ -1125,16 +1364,7 @@ def main():
             if not gfx_switch_ok:
                 failures.append("gfx-switch: dirty GFX preset was not protected")
 
-            synth_switch = run({
-                "GX_TOOLS_OPEN": "synth",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_SYNTH_MUTE": "1",
-                "GX_SYNTH_TEST_EDIT": "1",
-                "GX_EDITOR_SWITCH_EDITOR": "GUI",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, frames=55)
+            synth_switch = scenarios.result("synth_switch")
             synth_switch_ok = (
                 "SYNTH_LAB: test dirty" in synth_switch
                 and "EDITOR_CLOSE_GUARD: veto id=synth.patch" in synth_switch
@@ -1147,18 +1377,7 @@ def main():
 
             #ai: GX-I297 H3 — a global palette request while the GFX dirty-close
             #   modal owns input must be rejected, not replace the popup.
-            gfx_modal = run({
-                "GX_TOOLS_OPEN": "gfx",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_GFX_PRESET_TOUCH": "1",
-                "GX_EDITOR_CLOSE": "1",
-                "GX_EDITOR_PALETTE": "70",
-                "GX_EDITOR_MODAL_TRACE": "1",
-                "GX_EDITOR_INPUT_TRACE": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, scene="--gfx", frames=110)
+            gfx_modal = scenarios.result("gfx_modal")
             gfx_modal_ok = (
                 "EDITOR_MODAL: open id=gfx.close" in gfx_modal
                 and "EDITOR_INPUT: owner=modal reason=gfx.close" in gfx_modal
@@ -1173,34 +1392,16 @@ def main():
 
             #ai: GX-I297 H4 — reopening Theme binds to the active style path;
             #   saving the reopened document leaves the default theme untouched.
-            with tempfile.TemporaryDirectory(prefix="gx-theme-open-",
-                                             dir="/tmp/opencode") as theme_root:
-                theme_dir = Path(theme_root)
-                theme_b = theme_dir / "theme_b.json"
-                source_theme = audit.ROOT / "resources/style/theme_blueprint.json"
-                source_bytes = source_theme.read_bytes()
-                theme_b.write_bytes(source_bytes)
-                default_theme = audit.ROOT / "resources/style/theme.json"
-                default_before = hashlib.sha256(default_theme.read_bytes()).hexdigest()
-                theme_log = run({
-                    "GX_TOOLS_OPEN": "theme",
-                    "GX_EDITOR_HOST": "1",
-                    "GX_TOUR": "0",
-                    "GX_DOCK_DISABLE": "1",
-                    "GX_GUI_THEME": str(theme_b),
-                    "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
-                    "GX_THEME_TEST_SAVE_ACTIVE": "1",
-                    "GX_EDITOR_STATE_DIR": str(theme_dir),
-                }, frames=70)
-                default_after = hashlib.sha256(default_theme.read_bytes()).hexdigest()
-                theme_b_bytes = theme_b.read_bytes()
-                theme_ok = (
-                    f"Tools: theme editor open — theme '{theme_b}'" in theme_log
-                    and f"THEME_EDITOR: open displayed={theme_b} active={theme_b} ready=1"
-                    in theme_log
-                    and f"Tools: theme saved '{theme_b}'" in theme_log
-                    and default_before == default_after
-                    and theme_b_bytes != source_bytes)
+            theme_log = scenarios.result("theme_open")
+            default_after = hashlib.sha256(default_theme.read_bytes()).hexdigest()
+            theme_b_bytes = theme_b.read_bytes()
+            theme_ok = (
+                f"Tools: theme editor open — theme '{theme_b}'" in theme_log
+                and f"THEME_EDITOR: open displayed={theme_b} active={theme_b} ready=1"
+                in theme_log
+                and f"Tools: theme saved '{theme_b}'" in theme_log
+                and default_before == default_after
+                and theme_b_bytes != source_bytes)
             print(f"{'theme-open':<12} {'PASS' if theme_ok else 'FAIL'}  "
                   f"reopened Theme saves active path only")
             if not theme_ok:
@@ -1211,16 +1412,7 @@ def main():
             theme_probe_re = re.compile(
                 r"THEME_EDITOR: probe key=core\.buttonBase "
                 r"value=(\d+),(\d+),(\d+),(\d+) dirty=(\d)")
-            theme_ctrl = run({
-                "GX_TOOLS_OPEN": "theme",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
-                "GX_THEME_EDIT_FRAME": "20",
-                "GX_THEME_PROBE": "core.buttonBase",
-                "GX_AI_INPUT": "1.0 key 90 0 1",
-            }, frames=120)
+            theme_ctrl = scenarios.result("theme_undo")
             theme_ctrl_probes = theme_probe_re.findall(theme_ctrl)
             edited_probe = ("210", "120", "80", "255", "1")
             theme_ctrl_ok = (
@@ -1235,16 +1427,7 @@ def main():
             if not theme_ctrl_ok:
                 failures.append(
                     "theme-undo: Theme Ctrl+Z did not restore token/dirty state")
-            theme_modal = run({
-                "GX_TOOLS_OPEN": "theme",
-                "GX_EDITOR_HOST": "1",
-                "GX_TOUR": "0",
-                "GX_DOCK_DISABLE": "1",
-                "GX_THEME_EDIT": "core.buttonBase=210,120,80,255",
-                "GX_THEME_EDIT_FRAME": "20",
-                "GX_THEME_PROBE": "core.buttonBase",
-                "GX_AI_INPUT": "1.0 key 299 1; 1.5 key 90 0 1",
-            }, frames=150)
+            theme_modal = scenarios.result("theme_modal")
             theme_modal_probes = theme_probe_re.findall(theme_modal)
             theme_modal_ok = (
                 "BUG_REPORT: open global" in theme_modal
@@ -1259,13 +1442,7 @@ def main():
 
             #ai: GX-I297 F9 — leaving the open toolbar with a dirty editor
             #   consults the guard instead of hiding chrome under the editor.
-            f9_dirty = run({
-                "GX_TOOLS_OPEN": "theme",
-                "GX_EDITOR_HOST": "1",
-                "GX_THEME_TEST_EDIT": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_AI_INPUT": "0.5 key 298 1",
-            }, frames=90)
+            f9_dirty = scenarios.result("f9_dirty")
             f9_dirty_ok = (
                 "EDITOR_CLOSE_GUARD: veto id=theme.preset" in f9_dirty
                 and "EDITOR_HOST: close decision label=Theme editor" in f9_dirty
@@ -1278,12 +1455,7 @@ def main():
 
             #ai: GX-I297 M3 — switching a captured editor workspace to Default
             #   ends the session and restores the origin scene.
-            default_switch = run({
-                "GX_TOOLS_OPEN": "background",
-                "GX_EDITOR_HOST": "1",
-                "GX_EDITOR_SUITE_SWITCH": "Default",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-            }, frames=140)
+            default_switch = scenarios.result("ws_default")
             default_switch_ok = (
                 "TOOLS_SESSION: end restore=1 target=TITLE" in default_switch
                 and "TOOLS_SESSION: restoring scene=TITLE" in default_switch
@@ -1294,11 +1466,7 @@ def main():
             if not default_switch_ok:
                 failures.append("ws-default: switching to Default stranded the session")
 
-            palette = run({
-                "GX_EDITOR_PALETTE": "1",
-                "GX_EDITOR_PICKER_TRACE": "1",
-                "GX_EDITOR_MODAL_TRACE": "1",
-            }, frames=PALETTE_FRAMES)
+            palette = scenarios.result("palette_open")
             palette_ok = (
                 "EDITOR_PALETTE: open commands=" in palette
                 and "EDITOR_PICKER: open id=editor.palette" in palette
@@ -1309,13 +1477,7 @@ def main():
             if not palette_ok:
                 failures.append("palette: Ctrl+P did not open the command list")
 
-            palette_run = run({
-                "GX_EDITOR_PALETTE": "1",
-                "GX_EDITOR_PICKER_TRACE": "1",
-                "GX_EDITOR_MODAL_TRACE": "1",
-                "GX_AI_INPUT": "1.2 move 400 277 100; 1.35 click 400 277; "
-                               "1.55 click 400 277",
-            })
+            palette_run = scenarios.result("palette_run")
             palette_run_ok = (
                 "EDITOR_COMMAND: run editor.open.gui" in palette_run
                 and "EDITOR_MODAL: close id=picker" in palette_run)
@@ -1324,13 +1486,7 @@ def main():
             if not palette_run_ok:
                 failures.append("palette: command did not run from the palette")
 
-            modal_close = run({
-                "GX_EDITOR_HOST": "1",
-                "GX_EDITOR_CLOSE": "1",
-                "GX_EDITOR_CLOSE_TRACE": "1",
-                "GX_EDITOR_MODAL_TRACE": "1",
-                "GX_AI_INPUT": "0.5 key 299 1",
-            }, frames=90)
+            modal_close = scenarios.result("modal_close")
             modal_close_ok = (
                 "EDITOR_MODAL: open id=report" in modal_close
                 and "EDITOR_CLOSE_GUARD: veto id=report" in modal_close
@@ -1341,11 +1497,7 @@ def main():
             if not modal_close_ok:
                 failures.append("modal-close: a modal did not veto host close")
 
-            click = run({
-                "GX_GUI_TRACE": "1",
-                "GX_AI_INPUT": "0.5 key 299 1; 1.0 move 350 425 100; "
-                               "1.5 click 350 425",
-            })
+            click = scenarios.result("report_mouse")
             tail = after(click, "BUG_REPORT: open global")
             mouse_ok = ("GUITRACE: input-captured mouse" in tail
                         and "GUITRACE: click" not in tail
@@ -1356,11 +1508,7 @@ def main():
             if not mouse_ok:
                 failures.append("report: a click passed through the ImGui form")
 
-            keys = run({
-                "GX_GUI_TRACE": "1",
-                "GX_AI_INPUT": "0.5 key 299 1; 1.0 move 300 128 100; "
-                               "1.5 click 300 128; 2.0 key 264",
-            })
+            keys = scenarios.result("report_keys")
             tail = after(keys, "BUG_REPORT: open global")
             keys_ok = ("GUITRACE: input-captured keyboard" in tail
                        and "GUITRACE: focus " not in tail)
@@ -1373,18 +1521,14 @@ def main():
             #ai: the per-frame owner makes the precedence observable: gameplay
             #   on the title, tool chrome over the GFX editor, and modals over
             #   both the report and the shared picker.
-            owner_title = run({"GX_EDITOR_INPUT_TRACE": "1"}, frames=40)
+            owner_title = scenarios.result("owner_title")
             title_owner_ok = "EDITOR_INPUT: owner=game reason=game" in owner_title
             print(f"{'owner':<12} {'PASS' if title_owner_ok else 'FAIL'}  "
                   f"title=game")
             if not title_owner_ok:
                 failures.append("owner: title did not start at game")
 
-            owner_gfx = run({
-                "GX_TOOLS_OPEN": "gfx",
-                "GX_EDITOR_HOST": "1",
-                "GX_EDITOR_INPUT_TRACE": "1",
-            }, frames=40)
+            owner_gfx = scenarios.result("owner_gfx")
             gfx_owner_ok = ("EDITOR_INPUT: owner=imgui reason=tools"
                             in owner_gfx)
             print(f"{'owner':<12} {'PASS' if gfx_owner_ok else 'FAIL'}  "
@@ -1392,11 +1536,7 @@ def main():
             if not gfx_owner_ok:
                 failures.append("owner: GFX chrome did not own input")
 
-            owner_report = run({
-                "GX_EDITOR_INPUT_TRACE": "1",
-                "GX_EDITOR_MODAL_TRACE": "1",
-                "GX_AI_INPUT": "0.5 key 299 1",
-            }, frames=70)
+            owner_report = scenarios.result("owner_report")
             report_owner_ok = (
                 "EDITOR_INPUT: owner=modal reason=report" in owner_report
                 and "EDITOR_MODAL: open id=report" in owner_report)
@@ -1405,13 +1545,7 @@ def main():
             if not report_owner_ok:
                 failures.append("owner: report did not raise the modal owner")
 
-            owner_picker = run({
-                "GX_TOOLS_OPEN": "gfx",
-                "GX_EDITOR_HOST": "1",
-                "GX_GFX_PRESET_PICKER": "1",
-                "GX_EDITOR_INPUT_TRACE": "1",
-                "GX_EDITOR_MODAL_TRACE": "1",
-            }, frames=50)
+            owner_picker = scenarios.result("owner_picker")
             picker_owner_ok = (
                 "EDITOR_INPUT: owner=modal reason=picker" in owner_picker
                 and "EDITOR_MODAL: open id=picker" in owner_picker)

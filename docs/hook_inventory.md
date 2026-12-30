@@ -26,8 +26,8 @@ tests are excluded from references to avoid self-references.
 | `diagnostic` | 488 |
 | `documented` | 270 |
 | `failure-injection` | 70 |
-| `gate-only` | 167 |
-| `internal-unreferenced` | 20 |
+| `gate-only` | 168 |
+| `internal-unreferenced` | 19 |
 
 ## Hooks
 
@@ -55,7 +55,7 @@ tests are excluded from references to avoid self-references.
 | `GX_BENCHMARK_CPU_CSV` | `documented` | `src/main_loop.c:251` | `scripts/console_prism_check.py`, `scripts/gfx_benchmark.py` (+6) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
 | `GX_BENCHMARK_NO_FLUSH` | `gate-only` | `src/renderer/gfx/profile.c:121`, `src/renderer/raymarch.c:1611` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+8) | - |
 | `GX_BENCHMARK_UNCAPPED` | `documented` | `src/main_load.c:323` | `scripts/console_prism_check.py`, `scripts/console_ssaa4x_probe.py` (+9) | `docs/minimum_hardware.md`, `docs/rendering_backlog.md` |
-| `GX_BG_TEST_EDIT` | `gate-only` | `src/tools/background/background_editor.cpp:129` | `scripts/editor_input_check.py` | - |
+| `GX_BG_TEST_EDIT` | `gate-only` | `src/tools/background/background_editor.cpp:129` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_BUFFER_TRACE` | `diagnostic` | `src/rhi/rhi_buf.c:111` | - | `docs/debugging.md`, `docs/error_hints.md` (+3) |
 | `GX_BURST` | `documented` | `src/main_update.c:517` | `scripts/audit_common.py`, `scripts/gfx_buffer_audit.py` (+10) | `docs/temporal_capture.md` |
 | `GX_CAM_CUT_DIST` | `gate-only` | `src/renderer/gfx/showcase.c:544` | `scripts/console_shell_check.py` | - |
@@ -151,7 +151,7 @@ tests are excluded from references to avoid self-references.
 | `GX_FOG_NEAR` | `gate-only` | `src/renderer/gfx/showcase.c:404` | `scripts/fog_sky_check.py` | - |
 | `GX_FOG_SCATTER` | `gate-only` | `src/renderer/gfx/showcase.c:399` | `scripts/fog_light_check.py` | - |
 | `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:109` | `scripts/gx_diagnose.py`, `scripts/startup_failure_check.py` (+1) | - |
-| `GX_FRAMES` | `documented` | `src/input.c:503`, `src/main_loop.c:250`, (+1 files) | `scripts/analog_reduced_check.py`, `scripts/audit_cache.py` (+104) | `docs/dogfooding.md`, `docs/engine_frontend_contract.md` (+10) |
+| `GX_FRAMES` | `documented` | `src/input.c:503`, `src/main_loop.c:250`, (+1 files) | `scripts/analog_reduced_check.py`, `scripts/audit_cache.py` (+105) | `docs/dogfooding.md`, `docs/engine_frontend_contract.md` (+10) |
 | `GX_FRAME_WATCHDOG_ABORT` | `documented` | `src/common/profiler.c:412` | `scripts/debug_check.py` | `docs/debugging.md` |
 | `GX_FRAME_WATCHDOG_MS` | `documented` | `src/common/profiler.c:372` | `scripts/debug_check.py` | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_GAMEPAD_DPAD_AXES` | `documented` | `src/input.c:207` | - | `docs/console_240p.md`, `docs/ideas.md` (+1) |
@@ -342,7 +342,7 @@ tests are excluded from references to avoid self-references.
 | `GX_NO_CLUSTER` | `documented` | `src/renderer/gfx/load.c:407` | `scripts/compute_feature_check.py`, `scripts/gl_level_check.py` (+4) | `docs/architecture.md`, `docs/light_culling_research.md` (+1) |
 | `GX_NO_COMPUTE` | `gate-only` | `src/renderer/gfx/clusters.c:90` | `scripts/cluster_radius_check.py`, `scripts/compute_feature_check.py` (+3) | - |
 | `GX_NO_IMMUTABLE_STORAGE` | `documented` | `src/rhi/rhi_tex.c:315` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/gl_legacy_native_check.py` (+1) | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
-| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+86) | `docs/console_240p.md`, `docs/dogfooding.md` (+14) |
+| `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+87) | `docs/console_240p.md`, `docs/dogfooding.md` (+14) |
 | `GX_NO_SHADER_CACHE` | `documented` | `src/wrappers/shader.c:125` | `scripts/audit_common.py`, `scripts/gfx_color_decode_check.py` (+4) | `docs/gate_determinism_audit_2026-12.md`, `docs/ideas.md` (+1) |
 | `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` | `docs/texture_compression.md` |
 | `GX_OFFSCREEN_HIDE` | `gate-only` | `src/renderer/gfx/scene.c:1357` | `scripts/offscreen_reflection_check.py`, `scripts/test_offscreen_reflection_check.py` | - |
@@ -374,7 +374,7 @@ tests are excluded from references to avoid self-references.
 | `GX_PHYSICS_SPARKS` | `documented` | `src/scene/physics.c:2701` | - | `docs/physics.md` |
 | `GX_PHYSICS_TARGET` | `documented` | `src/scene/physics.c:2787` | - | `docs/api_reference.md`, `docs/architecture.md` (+1) |
 | `GX_PHYSICS_TEMP` | `documented` | `src/scene/physics.c:2678` | - | `docs/physics.md` |
-| `GX_PHYSICS_TEST_EDIT` | `gate-only` | `src/tools/physics/physics_editor.cpp:440` | `scripts/editor_input_check.py` | - |
+| `GX_PHYSICS_TEST_EDIT` | `gate-only` | `src/tools/physics/physics_editor.cpp:440` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_PHYSICS_THERMAL` | `documented` | `src/scene/physics.c:2688` | - | `docs/physics.md` |
 | `GX_PHYSICS_TUNE` | `documented` | `src/physics/physics.c:91`, `src/physics/physics_tests.c:1007` | - | `docs/physics.md`, `docs/physics_systems_audit_2026-11.md` |
 | `GX_PHYSICS_WADER` | `documented` | `src/scene/physics.c:762,2845` | `scripts/physics_water_entry_check.py` | `docs/ideas.md`, `docs/release_candidate.md` (+1) |
@@ -461,7 +461,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SCRIPT_MOD_DIR` | `documented` | `src/scripting.cpp:195` | `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_SCAN` | `documented` | `src/scripting.cpp:185` | `scripts/debug_check.py`, `scripts/scripting_check.py` (+1) | `docs/agent_protocol.md`, `docs/api_reference.md` (+2) |
 | `GX_SCRIPT_STATE` | `documented` | `src/scripting/api_state.cpp:143` | `scripts/scripting_check.py` | `docs/feature_owner_index.md`, `docs/ideas.md` (+1) |
-| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:1528,15079`, `src/settings.c:593` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+11) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
+| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:1528,15079`, `src/settings.c:593` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+13) | `docs/api_reference.md`, `docs/check_pipeline.md` (+5) |
 | `GX_SETTINGS_SAVE_TEST` | `gate-only` | `src/settings.c:926` | `scripts/gfx_ui_domains_check.py` | - |
 | `GX_SHADER_CACHE_DIR` | `documented` | `src/wrappers/shader.c:149` | `scripts/audit_common.py`, `scripts/gfx_performance_audit.py` (+5) | `docs/disk_budget.md`, `docs/ideas.md` (+2) |
 | `GX_SHADER_TIME` | `documented` | `src/wrappers/shader.c:135` | `scripts/shader_cache_check.py` | `docs/shader_cache.md` |
@@ -481,7 +481,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SKY_SUNINTENSITY` | `gate-only` | `src/renderer/gfx/showcase.c:450` | `scripts/sky_azimuth_check.py` | - |
 | `GX_SKY_TEST_CLOCK` | `gate-only` | `src/tools/sky/sky_editor.cpp:270` | `scripts/editor_input_check.py` | - |
 | `GX_SKY_TEST_EDIT` | `gate-only` | `src/tools/sky/sky_editor.cpp:257` | `scripts/editor_input_check.py` | - |
-| `GX_SKY_TEST_SAVE` | `gate-only` | `src/tools/sky/sky_editor.cpp:282` | `scripts/editor_input_check.py` | - |
+| `GX_SKY_TEST_SAVE` | `gate-only` | `src/tools/sky/sky_editor.cpp:282` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_SKY_TIME` | `documented` | `src/renderer/sky.c:180` | `scripts/sky_render_check.py` | `docs/sky_render_tests.md` |
 | `GX_SKY_TURBIDITY` | `gate-only` | `src/renderer/gfx/showcase.c:452` | `scripts/sky_azimuth_check.py` | - |
 | `GX_SNOWFALL_ALPHA` | `gate-only` | `src/renderer/gfx/weather.c:247` | `scripts/snowfall_check.py`, `scripts/test_weather_editor_persistence.py` | - |
@@ -527,7 +527,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SYNTH_LAB_TRANSPOSE` | `gate-only` | `src/tools/synth/synth_lab.cpp:442` | `scripts/synth_lab_check.py` | - |
 | `GX_SYNTH_MUTE` | `documented` | `src/audio/synth.c:476`, `src/audio/synth_tests.c:108` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` (+6) | `docs/api_reference.md`, `docs/audio.md` (+1) |
 | `GX_SYNTH_TEST_EDIT` | `gate-only` | `src/tools/synth/synth_lab.cpp:494` | `scripts/editor_input_check.py` | - |
-| `GX_SYNTH_TEST_SAVE` | `gate-only` | `src/tools/synth/synth_lab.cpp:506` | `scripts/editor_input_check.py` | - |
+| `GX_SYNTH_TEST_SAVE` | `gate-only` | `src/tools/synth/synth_lab.cpp:506` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_TAA_BLEND_TRACE` | `diagnostic` | `src/renderer/gfx/taa.c:378` | `scripts/gfx_temporal_check.py` | `docs/ideas.md` |
 | `GX_TAA_FEATURE_TRACE` | `diagnostic` | `src/renderer/gfx/taa.c:231` | `scripts/gfx_planar_material_check.py` | - |
 | `GX_TAA_HISTORY_GAP` | `gate-only` | `src/renderer/gfx/taa.c:315` | `scripts/gfx_raymarch_temporal_check.py` | - |
@@ -539,14 +539,14 @@ tests are excluded from references to avoid self-references.
 | `GX_TEXTURE_PROBE_SRGB` | `gate-only` | `src/main_load.c:602` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` | - |
 | `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:972` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
 | `GX_TEXTWRITER_LINE` | `documented` | `src/renderer/textwriter.c:978` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
-| `GX_TEXTWRITER_TEST_EDIT` | `gate-only` | `src/tools/textwriter/textwriter_editor.cpp:159` | `scripts/editor_input_check.py` | - |
+| `GX_TEXTWRITER_TEST_EDIT` | `gate-only` | `src/tools/textwriter/textwriter_editor.cpp:159` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_THEME` | `documented` | `src/main_parse.c:1130` | - | `docs/dogfooding.md` |
 | `GX_THEME_EDIT` | `documented` | `src/main_tests.c:5410,5883`, `src/tools/theme/theme_editor.cpp:606` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/theme_editor_tutorial.md` (+1) |
 | `GX_THEME_EDIT_FRAME` | `documented` | `src/tools/theme/theme_editor.cpp:617,694` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_THEME_PROBE` | `documented` | `src/tools/theme/theme_editor.cpp:824` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
-| `GX_THEME_SAVE` | `internal-unreferenced` | `src/main_tests.c:5884`, `src/tools/theme/theme_editor.cpp:629` | - | - |
+| `GX_THEME_SAVE` | `gate-only` | `src/main_tests.c:5884`, `src/tools/theme/theme_editor.cpp:629` | `scripts/test_editor_input_frames.py` | - |
 | `GX_THEME_TEST_EDIT` | `gate-only` | `src/tools/theme/theme_editor.cpp:685` | `scripts/editor_input_check.py` | - |
-| `GX_THEME_TEST_SAVE_ACTIVE` | `documented` | `src/main_tests.c:5885`, `src/tools/theme/theme_editor.cpp:634` | `scripts/editor_input_check.py` | `docs/editors.md`, `docs/ideas.md` |
+| `GX_THEME_TEST_SAVE_ACTIVE` | `documented` | `src/main_tests.c:5885`, `src/tools/theme/theme_editor.cpp:634` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | `docs/editors.md`, `docs/ideas.md` |
 | `GX_TINT` | `internal-unreferenced` | `src/renderer/gfx/model.c:1377,2129` | - | - |
 | `GX_TONEMAP_OP` | `documented` | `src/renderer/gfx/bloom.c:79` | `scripts/bloom_audit.py`, `scripts/test_bloom_intensity.py` (+1) | `docs/architecture.md`, `docs/bloom_audit.md` (+2) |
 | `GX_TONEMAP_TRACE` | `diagnostic` | `src/renderer/gfx/bloom.c:99`, `src/renderer/gfx/fog_volume.c:865` | `scripts/fog_sky_check.py`, `scripts/fog_volume_check.py` (+3) | `docs/bloom_audit.md`, `docs/gfx_display_invariant_audit_2026-11.md` |
@@ -1045,7 +1045,7 @@ tests are excluded from references to avoid self-references.
 | `GX_WATER_WADE_TRACE` | `diagnostic` | `src/renderer/water.c:1389` | `scripts/water_wade_check.py` | - |
 | `GX_WATER_WADE_Z` | `gate-only` | `src/renderer/water.c:1367` | `scripts/water_wade_check.py` | - |
 | `GX_WAVETABLE_TEST_EDIT` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:170` | `scripts/editor_input_check.py` | - |
-| `GX_WAVETABLE_TEST_SAVE` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:181` | `scripts/editor_input_check.py` | - |
+| `GX_WAVETABLE_TEST_SAVE` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:181` | `scripts/editor_input_check.py`, `scripts/test_editor_input_frames.py` | - |
 | `GX_WAVETABLE_TEST_SIBLING` | `gate-only` | `src/tools/synth/wavetable_editor.cpp:192` | `scripts/editor_input_check.py` | - |
 | `GX_WINDOW_TRACE` | `diagnostic` | `src/main_load.c:199` | `scripts/cartridge_check.py`, `scripts/editor_host_check.py` (+2) | `docs/ideas.md`, `docs/rendering_backlog.md` |
 

@@ -481,8 +481,8 @@ user settings remain the authority.
 | `diagnostic` | 488 |
 | `documented` | 270 |
 | `failure-injection` | 70 |
-| `gate-only` | 167 |
-| `internal-unreferenced` | 20 |
+| `gate-only` | 168 |
+| `internal-unreferenced` | 19 |
 
 ## Checked-in fixture index
 
