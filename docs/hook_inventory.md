@@ -293,7 +293,7 @@ tests are excluded from references to avoid self-references.
 | `GX_IBL_SOURCE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:247` | `scripts/pbr_night_check.py`, `scripts/test_pbr_night_contract.py` (+1) | `docs/ideas.md` |
 | `GX_IBL_STATE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:270` | `scripts/cubemap_state_check.py`, `scripts/ibl_pair_acceptance_check.py` (+1) | - |
 | `GX_LABEL_DUMP` | `diagnostic` | `src/common/utils/billboard.c:271` | `scripts/gfx_label_font_check.py` | - |
-| `GX_LAYERED_SHADOWS` | `documented` | `src/renderer/gfx/draw.c:790` | `scripts/gfx_layered_shadows_check.py`, `scripts/shadow_admission_check.py` (+2) | `docs/layered_shadows.md` |
+| `GX_LAYERED_SHADOWS` | `documented` | `src/renderer/gfx/draw.c:790` | `scripts/gfx_layered_shadows_check.py`, `scripts/shadow_admission_check.py` (+2) | `docs/ideas.md`, `docs/layered_shadows.md` |
 | `GX_LAYOUT_DUMP` | `diagnostic` | `src/renderer/gfx/layout.c:141` | - | - |
 | `GX_LAYOUT_LIGHT_CONFIG` | `gate-only` | `src/renderer/gfx/scene.c:141` | `scripts/gfx_light_check.py` | - |
 | `GX_LAYOUT_LIGHT_MODEL` | `gate-only` | `src/renderer/gfx/scene.c:178,179,267` | `scripts/gfx_light_check.py` | - |
