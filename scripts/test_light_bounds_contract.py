@@ -138,8 +138,8 @@ int main(void)
 
     #ai: GX-I349 — each light writes only its own bank inside the requested tile rectangle.
     def test_tile_rect_writes_only_matching_bank(self):
-        self.assertIn("Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,",
-                      self.clusters_c)
+        self.assertNotIn("Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,",
+                         self.clusters_c)
         self.assertIn(
             "Cluster_OrTileRect(grid, tilesX, x0, x1, y0, y1, slot);",
             self.clusters_c)
@@ -232,6 +232,443 @@ int main(void)
             result = subprocess.run([str(path / "probe")], check=True,
                                     capture_output=True, text=True)
             self.assertIn("CLUSTER_TILE_RECT: PASS", result.stdout)
+
+    # [ai: idea=GX-I349] full-coverage lights batch both banks over active tiles.
+    def test_full_coverage_masks_batch_active_grid(self):
+        grid_start = self.clusters_c.index(
+            "static gX_U32 Cluster_BuildCpuGrid")
+        grid_end = self.clusters_c.index(
+            "static gX_I0 Cluster_CheckParity", grid_start)
+        build = self.clusters_c[grid_start:grid_end]
+        for token in (
+                "gX_U32 fullLow = 0;", "gX_U32 fullHigh = 0;",
+                "gX_I1 cleared = 0;",
+                "        if (coverage == 2)\n        {\n            if (slot < 32u)\n                fullLow |= 1u << slot;\n            else if (slot < 64u)\n                fullHigh |= 1u << (slot - 32u);\n            continue;\n        }\n        if (!cleared)\n        {\n            Cluster_ClearActiveGrid(grid, tilesX, tilesY);\n            cleared = 1;\n        }",
+                "if (fullLow || fullHigh || !cleared)\n    {\n        Cluster_ApplyAllTiles(grid, tilesX, tilesY, fullLow, fullHigh,\n            (gX_I1)!cleared);\n    }"):
+            self.assertIn(token, build)
+        self.assertNotIn("Cluster_OrTileRect(grid, tilesX, 0,", build)
+
+        def extract(start_marker):
+            start = self.clusters_c.index(start_marker)
+            end = self.clusters_c.index("\n}\n", start) + 3
+            return self.clusters_c[start:end]
+
+        probe = r'''
+#include <assert.h>
+#include <math.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+typedef unsigned long long gX_U64;
+typedef float gX_F32;
+typedef double gX_F64;
+typedef struct { gX_F32 x, y, z; } gX_F32v3;
+typedef struct { gX_F32 m[16]; } gX_Matrix;
+#define GX_CLUSTER_GRID_SIDE 256
+#define GX_CLUSTER_TILE 16
+#define gX_GFX_MAX_LIGHTS_SSBO 64u
+#define gX_DEG2RAD 0.0174532925f
+#define gX_LOG_NOTICE 0
+typedef struct {
+    gX_I32 type;
+    gX_F32v3 pos;
+    gX_F32 brightness;
+    gX_F32 attenConst;
+    gX_F32 attenLinear;
+    gX_F32 attenQuad;
+} gX_RendererGFX_ShadeLight;
+typedef struct {
+    gX_RendererGFX_ShadeLight lights[65];
+    gX_I1 used[65];
+    gX_U32 span;
+} gX_RendererGFX_ShadeLights;
+typedef struct { gX_RendererGFX_ShadeLights shadeLights; } gX_RendererGFX;
+typedef struct {
+    gX_I1 radiusTrace;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 nonfiniteSet;
+    gX_U32 nonfiniteSlot;
+#endif
+} ClusterEnv;
+static ClusterEnv probeEnv;
+static const ClusterEnv *Cluster_Env(void) { return &probeEnv; }
+typedef struct {
+    gX_I32 renderWidth;
+    gX_I32 renderHeight;
+    gX_U64 frameCount;
+} ProbeMainData;
+static ProbeMainData maindata = { 128, 96, 0 };
+typedef struct {
+    gX_Matrix renderView;
+    struct { gX_F32 fovy; gX_F32v3 position; } render3D;
+    struct { gX_F32 near; gX_F32 far; } frustum;
+} ProbeCamera;
+static ProbeCamera camera;
+typedef struct {
+    gX_I32 kind;
+    gX_F64 distance;
+} gX_RendererGFX_ClusterRadiusResult;
+static gX_RendererGFX_ClusterRadiusResult
+gX_RendererGFX_ClusterRadius_Policy(gX_F32 brightness,
+    gX_F32 attenConst, gX_F32 attenLinear, gX_F32 attenQuad)
+{
+    gX_RendererGFX_ClusterRadiusResult result = {0, 0.0};
+    (void)brightness;
+    (void)attenConst;
+    (void)attenLinear;
+    (void)attenQuad;
+    return result;
+}
+static gX_Matrix gX_Matrix_Perspective(gX_F32 fovy, gX_F32 aspect,
+    gX_F32 nearPlane, gX_F32 farPlane)
+{
+    gX_Matrix matrix = {{0}};
+    (void)fovy;
+    (void)aspect;
+    (void)nearPlane;
+    (void)farPlane;
+    return matrix;
+}
+static void probe_trace(gX_I32 level, const char *format, ...)
+{
+    (void)level;
+    (void)format;
+}
+#define gX_TraceLog_GFX(...) probe_trace(__VA_ARGS__)
+static gX_I32 Cluster_LightScreen(const gX_RendererGFX_ShadeLight *light,
+    gX_F32v3 cameraPos, gX_F32 nearPlane,
+    const gX_Matrix *view, const gX_Matrix *proj,
+    gX_F32 projScaleY, gX_I32 width, gX_I32 height,
+    gX_F32 *screenX, gX_F32 *screenY, gX_F32 *screenRadius)
+{
+    (void)cameraPos;
+    (void)nearPlane;
+    (void)view;
+    (void)proj;
+    (void)projScaleY;
+    (void)width;
+    (void)height;
+    *screenX = light->pos.x;
+    *screenY = light->pos.y;
+    *screenRadius = light->pos.z;
+    return light->type;
+}
+''' + extract("static gX_I0 Cluster_ClearActiveGrid(") + "\n" + extract(
+    "static gX_I0 Cluster_OrTileRect(") + "\n" + extract(
+    "static gX_I0 Cluster_ApplyAllTiles(") + "\n" + extract(
+    "static gX_U32 Cluster_BuildCpuGrid(") + r'''
+static gX_U32 refBuild(gX_RendererGFX *gfx, gX_U32 *grid,
+    gX_I32 tilesX, gX_I32 tilesY)
+{
+    gX_U32 usedCount = 0;
+    Cluster_ClearActiveGrid(grid, tilesX, tilesY);
+    gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
+    gX_U32 slotLimit = shade->span;
+#ifdef GX_COMPUTE
+    if (slotLimit > gX_GFX_MAX_LIGHTS_SSBO)
+        slotLimit = gX_GFX_MAX_LIGHTS_SSBO;
+#else
+    if (slotLimit > 32u) slotLimit = 32u;
+#endif
+    for (gX_U32 slot = 0; slot < slotLimit; slot++)
+    {
+        if (!shade->used[slot]) continue;
+        gX_RendererGFX_ShadeLight light = shade->lights[slot];
+        gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
+        gX_I32 coverage = Cluster_LightScreen(&light, camera.render3D.position,
+            camera.frustum.near, &camera.renderView, &camera.renderView,
+            1.0f, maindata.renderWidth, maindata.renderHeight, &cx, &cy, &sr);
+        usedCount++;
+        if (coverage == 0) continue;
+        if (coverage == 2)
+        {
+            Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,
+                0, tilesY - 1, slot);
+            continue;
+        }
+        gX_I32 x0 = (gX_I32)floorf((cx - sr) / GX_CLUSTER_TILE);
+        gX_I32 x1 = (gX_I32)floorf((cx + sr) / GX_CLUSTER_TILE);
+        gX_I32 y0 = (gX_I32)floorf((cy - sr) / GX_CLUSTER_TILE);
+        gX_I32 y1 = (gX_I32)floorf((cy + sr) / GX_CLUSTER_TILE);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 >= tilesX ? tilesX - 1 : x1;
+        y1 = y1 >= tilesY ? tilesY - 1 : y1;
+        Cluster_OrTileRect(grid, tilesX, x0, x1, y0, y1, slot);
+    }
+    return usedCount;
+}
+static gX_U32 actual[8u * 6u * 2u + 4u];
+static gX_U32 expected[8u * 6u * 2u + 4u];
+static void resetGrids(gX_U32 value)
+{
+    size_t i;
+    for (i = 0; i < sizeof(actual) / sizeof(actual[0]); i++)
+    {
+        actual[i] = value;
+        expected[i] = value;
+    }
+}
+static void compareBuild(gX_RendererGFX *gfx)
+{
+    size_t i;
+    gX_U32 actualCount = Cluster_BuildCpuGrid(gfx, actual, 8, 6);
+    gX_U32 expectedCount = refBuild(gfx, expected, 8, 6);
+    assert(actualCount == expectedCount);
+    for (i = 0; i < sizeof(actual) / sizeof(actual[0]); i++)
+        assert(actual[i] == expected[i]);
+}
+static void clearLights(gX_RendererGFX *gfx)
+{
+    memset(gfx, 0, sizeof(*gfx));
+}
+static void setLight(gX_RendererGFX *gfx, gX_U32 slot, gX_I32 kind,
+    gX_F32 cx, gX_F32 cy, gX_F32 radius)
+{
+    gfx->shadeLights.used[slot] = 1;
+    gfx->shadeLights.lights[slot].type = kind;
+    gfx->shadeLights.lights[slot].pos.x = cx;
+    gfx->shadeLights.lights[slot].pos.y = cy;
+    gfx->shadeLights.lights[slot].pos.z = radius;
+}
+int main(void)
+{
+    gX_RendererGFX gfx;
+    size_t i;
+    camera.render3D.fovy = 60.0f;
+    camera.frustum.near = 0.1f;
+    camera.frustum.far = 1000.0f;
+    clearLights(&gfx);
+    resetGrids(0xFEEDBEEFu);
+    compareBuild(&gfx);
+    assert(actual[0] == 0u && actual[1] == 0u);
+    assert(actual[8u * 6u * 2u] == 0xFEEDBEEFu);
+    assert(actual[8u * 6u * 2u + 3u] == 0xFEEDBEEFu);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 2;
+    setLight(&gfx, 0, 1, 20.0f, 20.0f, 5.0f);
+    resetGrids(0x12345670u);
+    compareBuild(&gfx);
+    for (i = 0; i < 48u; i++)
+    {
+        gX_U32 low = (i == 0u || i == 1u || i == 8u || i == 9u) ? 1u : 0u;
+        assert(actual[2u * i] == low);
+        assert(actual[2u * i + 1u] == 0u);
+    }
+    assert(actual[96] == 0x12345670u);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 1;
+    setLight(&gfx, 0, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0xFFFFFFFFu);
+    compareBuild(&gfx);
+    for (i = 0; i < 48u; i++)
+    {
+        assert(actual[2u * i] == 1u);
+        assert(actual[2u * i + 1u] == 0u);
+    }
+    assert(actual[96] == 0xFFFFFFFFu);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 32;
+    setLight(&gfx, 0, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 31, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0xA5A5A5A5u);
+    compareBuild(&gfx);
+    for (i = 0; i < 48u; i++)
+    {
+        assert(actual[2u * i] == 0x80000001u);
+        assert(actual[2u * i + 1u] == 0u);
+    }
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 4;
+    setLight(&gfx, 0, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 1, 1, 20.0f, 20.0f, 5.0f);
+    setLight(&gfx, 2, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 3, 1, 100.0f, 80.0f, 1.0f);
+    resetGrids(0x0F0F0F0Fu);
+    compareBuild(&gfx);
+    assert(actual[2u * 0] == 0x07u);
+    assert(actual[2u * 0 + 1u] == 0x00u);
+    assert(actual[96] == 0x0F0F0F0Fu);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 2;
+    setLight(&gfx, 0, 1, 20.0f, 20.0f, 5.0f);
+    setLight(&gfx, 1, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0xFFFFFF00u);
+    compareBuild(&gfx);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 2;
+    setLight(&gfx, 0, 0, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 1, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0x01010101u);
+    compareBuild(&gfx);
+
+    clearLights(&gfx);
+    gfx.shadeLights.span = 2;
+    setLight(&gfx, 0, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0xFFFFFFFFu);
+    compareBuild(&gfx);
+    clearLights(&gfx);
+    gfx.shadeLights.span = 1;
+    setLight(&gfx, 0, 1, 20.0f, 20.0f, 5.0f);
+    compareBuild(&gfx);
+    clearLights(&gfx);
+    gfx.shadeLights.span = 0;
+    compareBuild(&gfx);
+    assert(actual[96] == 0xFFFFFFFFu);
+#ifdef GX_COMPUTE
+    clearLights(&gfx);
+    gfx.shadeLights.span = 35;
+    setLight(&gfx, 5, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 32, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 33, 1, 20.0f, 20.0f, 5.0f);
+    resetGrids(0x33333333u);
+    compareBuild(&gfx);
+    for (i = 0; i < 48u; i++)
+    {
+        gX_U32 high = (i == 0u || i == 1u || i == 8u || i == 9u)
+            ? 0x03u : 0x01u;
+        assert(actual[2u * i] == 0x20u);
+        assert(actual[2u * i + 1u] == high);
+    }
+    assert(actual[96] == 0x33333333u);
+    clearLights(&gfx);
+    gfx.shadeLights.span = 35;
+    setLight(&gfx, 5, 2, 0.0f, 0.0f, 0.0f);
+    setLight(&gfx, 32, 2, 0.0f, 0.0f, 0.0f);
+    resetGrids(0x55555555u);
+    compareBuild(&gfx);
+    for (i = 0; i < 48u; i++)
+    {
+        assert(actual[2u * i] == 0x20u);
+        assert(actual[2u * i + 1u] == 0x01u);
+    }
+    assert(actual[96] == 0x55555555u);
+#endif
+    puts("CLUSTER_CPU_BUILD: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_COMPUTE",),
+                        ("-DGX_COMPUTE", "-DGX_LEAN_RELEASE")):
+            with tempfile.TemporaryDirectory(
+                    prefix="gx_cluster_build_",
+                    dir="/tmp/opencode") as directory:
+                path = Path(directory)
+                (path / "probe.c").write_text(probe)
+                subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                                "-Wextra", "-Werror", *defines,
+                                str(path / "probe.c"),
+                                "-o", str(path / "probe"), "-lm"], check=True)
+                result = subprocess.run([str(path / "probe")], check=True,
+                                        capture_output=True, text=True)
+                self.assertIn("CLUSTER_CPU_BUILD: PASS", result.stdout)
+
+        helper = extract("static gX_I0 Cluster_ApplyAllTiles(")
+        probe = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+#define GX_CLUSTER_GRID_SIDE 256
+''' + helper + r'''
+static gX_U32 grid[5u * 3u * 2u];
+static void fill_grid(gX_U32 value)
+{
+    size_t i;
+    for (i = 0; i < sizeof(grid) / sizeof(grid[0]); i++)
+        grid[i] = value;
+}
+static void check_tiles(gX_U32 low, gX_U32 high)
+{
+    size_t i;
+    for (i = 0; i < 12u; i++)
+    {
+        assert(grid[2u * i] == low);
+        assert(grid[2u * i + 1u] == high);
+    }
+    for (i = 24u; i < 30u; i++)
+        assert(grid[i] == 0x12345670u);
+}
+int main(void)
+{
+    static gX_U32 edge[257u * 2u];
+    size_t i;
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0x1u, 0x2u, 1);
+    check_tiles(0x1u, 0x2u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0x1u, 0u, 1);
+    check_tiles(0x1u, 0u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0u, 0x2u, 1);
+    check_tiles(0u, 0x2u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0x1u, 0u, 0);
+    check_tiles(0x12345671u, 0x12345670u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0u, 0x2u, 0);
+    check_tiles(0x12345670u, 0x12345672u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0x1u, 0x2u, 0);
+    check_tiles(0x12345671u, 0x12345672u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0u, 0u, 0);
+    check_tiles(0x12345670u, 0x12345670u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 4, 3, 0u, 0u, 1);
+    check_tiles(0u, 0u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(grid, 1, 1, 0x11u, 0x22u, 1);
+    assert(grid[0] == 0x11u && grid[1] == 0x22u);
+    for (i = 2u; i < sizeof(grid) / sizeof(grid[0]); i++)
+        assert(grid[i] == 0x12345670u);
+    for (i = 0; i < sizeof(edge) / sizeof(edge[0]); i++)
+        edge[i] = 0x11111111u;
+    Cluster_ApplyAllTiles(edge, GX_CLUSTER_GRID_SIDE, 1, 0xAAu, 0x55u, 1);
+    for (i = 0; i < GX_CLUSTER_GRID_SIDE; i++)
+    {
+        assert(edge[2u * i] == 0xAAu);
+        assert(edge[2u * i + 1u] == 0x55u);
+    }
+    assert(edge[GX_CLUSTER_GRID_SIDE * 2u] == 0x11111111u);
+    assert(edge[GX_CLUSTER_GRID_SIDE * 2u + 1u] == 0x11111111u);
+    fill_grid(0x12345670u);
+    Cluster_ApplyAllTiles(NULL, 4, 3, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, 0, 3, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, 4, 0, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, -1, 3, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, 4, -1, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, GX_CLUSTER_GRID_SIDE + 1, 3, 1u, 2u, 1);
+    Cluster_ApplyAllTiles(grid, 4, GX_CLUSTER_GRID_SIDE + 1, 1u, 2u, 1);
+    for (i = 0; i < sizeof(grid) / sizeof(grid[0]); i++)
+        assert(grid[i] == 0x12345670u);
+    puts("CLUSTER_FULL_MASKS: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_cluster_masks_", dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("CLUSTER_FULL_MASKS: PASS", result.stdout)
 
     def test_point_shadow_slot_is_rejected_not_clamped(self):
         self.assertIn("gX_RendererGFX_PointShadow_SlotAdmit", self.light_h)

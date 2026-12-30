@@ -201,6 +201,55 @@ static gX_I0 Cluster_OrTileRect(gX_U32 *grid, gX_I32 tilesX,
     }
 }
 
+//[ai: idea=GX-I349] batch full-coverage light masks over the compact active span.
+static gX_I0 Cluster_ApplyAllTiles(gX_U32 *grid, gX_I32 tilesX,
+    gX_I32 tilesY, gX_U32 lowMask, gX_U32 highMask, gX_I1 replace)
+{
+    if (!grid || tilesX <= 0 || tilesY <= 0
+        || tilesX > GX_CLUSTER_GRID_SIDE || tilesY > GX_CLUSTER_GRID_SIDE)
+    {
+        return;
+    }
+    if (!replace && !lowMask && !highMask) return;
+    const size_t count = (size_t)tilesX * (size_t)tilesY;
+    gX_U32 *cell = grid;
+    if (replace)
+    {
+        for (size_t i = 0; i < count; i++)
+        {
+            cell[0] = lowMask;
+            cell[1] = highMask;
+            cell += 2;
+        }
+        return;
+    }
+    if (lowMask && highMask)
+    {
+        for (size_t i = 0; i < count; i++)
+        {
+            cell[0] |= lowMask;
+            cell[1] |= highMask;
+            cell += 2;
+        }
+    }
+    else if (lowMask)
+    {
+        for (size_t i = 0; i < count; i++)
+        {
+            cell[0] |= lowMask;
+            cell += 2;
+        }
+    }
+    else
+    {
+        for (size_t i = 0; i < count; i++)
+        {
+            cell[1] |= highMask;
+            cell += 2;
+        }
+    }
+}
+
 //opencode: CPU reference for the compute kernel — keep projection and tile
 //   bound math in one place so the parity hook compares the actual fallback.
 static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
@@ -213,7 +262,9 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
     const gX_F32 projScaleY = (gX_F32)maindata.renderHeight
         / (2.0f * tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f));
     gX_U32 usedCount = 0;
-    Cluster_ClearActiveGrid(grid, tilesX, tilesY);
+    gX_U32 fullLow = 0;
+    gX_U32 fullHigh = 0;
+    gX_I1 cleared = 0;
     gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
     gX_U32 slotLimit = shade->span;
 #ifdef GX_COMPUTE
@@ -251,10 +302,18 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
                 (gX_F64)probe.attenLinear, (gX_F64)probe.attenQuad);
         }
         if (coverage == 0) continue;
-        if (coverage == 2) {
-            Cluster_OrTileRect(grid, tilesX, 0, tilesX - 1,
-                0, tilesY - 1, slot);
+        if (coverage == 2)
+        {
+            if (slot < 32u)
+                fullLow |= 1u << slot;
+            else if (slot < 64u)
+                fullHigh |= 1u << (slot - 32u);
             continue;
+        }
+        if (!cleared)
+        {
+            Cluster_ClearActiveGrid(grid, tilesX, tilesY);
+            cleared = 1;
         }
         gX_I32 x0 = (gX_I32)floorf((cx - sr) / GX_CLUSTER_TILE);
         gX_I32 x1 = (gX_I32)floorf((cx + sr) / GX_CLUSTER_TILE);
@@ -264,6 +323,11 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
         x1 = x1 >= tilesX ? tilesX - 1 : x1;
         y1 = y1 >= tilesY ? tilesY - 1 : y1;
         Cluster_OrTileRect(grid, tilesX, x0, x1, y0, y1, slot);
+    }
+    if (fullLow || fullHigh || !cleared)
+    {
+        Cluster_ApplyAllTiles(grid, tilesX, tilesY, fullLow, fullHigh,
+            (gX_I1)!cleared);
     }
     return usedCount;
 }

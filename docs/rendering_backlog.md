@@ -339,6 +339,39 @@ non-creating lookup without allocation, overlong no-create and capacity-full
 no-disable behavior, allocation-failure fallback, and Shutdown free/re-enable
 with repeated calls. No default, preset, schema or quality policy changed.
 
+<!-- [ai: idea=GX-I349] profiler-led full-coverage cluster mask batching measurement. -->
+### Measured optimization: full-coverage cluster light masks (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache still showed `Cluster_OrTileRect` at 138,419 Ir/frame (2.2% of the
+frame). All 716 cluster light calls in the profile were full-screen
+`coverage == 2` lights, so each light walked all 3,072 active tiles and ORed
+the same bit across the grid. `clusters.c` now accumulates full-coverage bits
+into low/high bank masks and applies them once over the compact active span
+with `Cluster_ApplyAllTiles`; partial lights defer `Cluster_ClearActiveGrid`
+until the first partial rect, and a full-coverage-only frame writes both bank
+words directly instead of clearing first. Active-span guards, slot 0-63
+bank mapping, out-of-range slot rejection, partial-rect OR order, zero-light
+clearing, tail preservation and compute-CPU parity are unchanged. Same-
+configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 6,303,243.3 -> 6,168,461.5
+Ir/frame (-2.14%, -134,781.8 Ir/frame); `Cluster_OrTileRect` 138,418.7 -> 0
+(no full-grid calls in this profile), new `Cluster_ApplyAllTiles` 36,699.0,
+`__memset_avx2_unaligned_erms` 202,780.8 -> 178,322.2 (-24,458.6) and
+`Cluster_ClearActiveGrid` self 29.8 -> 0. Nine rolling snapshots from three
+320-frame `GX_PROFILE_DUMP=100` runs gave `pass:clusters` p50/p95 0.030/0.040
+-> 0.010/0.020 ms; `module:gfx:draw` p50 1.14 -> 1.11 ms and other zones
+stayed within run-to-run noise. Five 600-frame CPU CSV runs (frame 61-600
+median, median of five) were 1.9733 -> 1.9846 ms within host noise.
+Before/after `--gfx` and `--showcase --seed 1` 1024x768 frame-60 captures were
+pixel-identical (max delta 0.0). `scripts/test_light_bounds_contract.py`
+(13 tests) now extracts and compiles the production builder with deterministic
+coverage stubs in default, `GX_COMPUTE` and `GX_COMPUTE`+Lean variants,
+comparing against the original clear-plus-rectangle reference across
+zero/partial/full/mixed/reused-grid/tail cases; a native probe also covers
+all `Cluster_ApplyAllTiles` replace/OR bank branches and guards. No default,
+preset, schema or quality policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

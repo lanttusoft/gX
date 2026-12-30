@@ -601,7 +601,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_CAPTURE_SCREEN_SPACE_TRACE` | `diagnostic` | `src/renderer/gfx/shader.c:123` | `scripts/capture_screen_space_check.py`, `scripts/cubemap_cache_audit_check.py` (+3) | - |
 | `GX_T_CARTRIDGE_OSD` | `diagnostic` | `src/renderer/gfx/showcase.c:786` | `scripts/console_grain_check.py`, `scripts/console_particle_check.py` (+5) | `docs/console_240p.md` |
 | `GX_T_CLUSTER_NONFINITE_SLOT` | `diagnostic` | `src/renderer/gfx/clusters.c:94` | `scripts/cluster_radius_check.py`, `scripts/test_cluster_radius_contract.py` (+1) | - |
-| `GX_T_CLUSTER_PARITY` | `diagnostic` | `src/renderer/gfx/clusters.c:278` | `scripts/compute_feature_check.py` | `docs/light_culling_research.md` |
+| `GX_T_CLUSTER_PARITY` | `diagnostic` | `src/renderer/gfx/clusters.c:342` | `scripts/compute_feature_check.py` | `docs/light_culling_research.md` |
 | `GX_T_CLUSTER_RADIUS_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:85` | `scripts/cluster_radius_check.py`, `scripts/test_view_effect_contract.py` | - |
 | `GX_T_CLUSTER_TRACE` | `diagnostic` | `src/renderer/gfx/clusters.c:86` | `scripts/cluster_schedule_check.py`, `scripts/test_light_cluster_schedule_contract.py` (+1) | `docs/ideas.md` |
 | `GX_T_CONTACT` | `diagnostic` | `src/renderer/gfx/contact.c:77`, `src/renderer/gfx/gfx_pipeline.c:212`, (+1 files) | `scripts/contact_freshness_check.py`, `scripts/jitter_boundary_check.py` (+2) | `docs/ideas.md` |
