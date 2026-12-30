@@ -63,6 +63,9 @@ gX_I1 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount);
 //opencode: activate a shader program — glUseProgram. Sets the current program
 //   for the batch flush; does NOT touch the backend's shader tracker (raylib's
 //   rlSetShader is deliberately avoided to prevent a batch flush).
+//[ai: idea=GX-I349] repeated requests may skip glUseProgram only after live
+//    GL confirms the same program and validation is disabled; assumes the
+//    engine-managed linked-program lifecycle with no active transform feedback.
 gX_I0 gX_RHI_Shader_Use(gX_U32 programId);
 
 //opencode: compile a shader program from preprocessed source strings.

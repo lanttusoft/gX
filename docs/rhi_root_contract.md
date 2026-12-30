@@ -44,6 +44,7 @@ not templates for new general-purpose GL access.
 
 ### Context and backend transitions
 
+<!-- [ai: idea=GX-I349] live-program verification bounds repeat-bind skipping. -->
 - The main thread owns the current GL context, including creation, uploads,
   compilation/linking, drawing, readback and destruction. Workers may prepare
   CPU data; completion of a CPU job does not transfer context ownership.
@@ -53,9 +54,15 @@ not templates for new general-purpose GL access.
 - Flush pending native and gX batches before changing state on which queued
   work depends. At a native/raw transition, reconcile or invalidate every
   affected cache before relying on a cached bind.
-- `gX_RHI_Shader_Use` changes GL's program without changing raylib's shader
-  tracker. Raw-program registration selects the mesh/uniform dispatch path;
-  it does not transfer ownership or set up material maps.
+- `gX_RHI_Shader_Use` makes the requested engine program active without
+  changing raylib's shader tracker. When a request repeats and live GL reports
+  the same active program (and validation is disabled), it may skip a
+  redundant `glUseProgram`; direct GL and raylib program changes are still
+  read back and repaired on the next request. The skip assumes the supported
+  engine-managed shader lifecycle (successfully linked programs, no active
+  transform feedback) and is not an error/relink probe. Raw-program
+  registration selects the mesh/uniform dispatch path; it does not transfer
+  ownership or set up material maps.
 - Current non-lean thread assertions reject foreign calls on instrumented
   paths. They are neither a context lock nor coverage of every GL entry point.
 

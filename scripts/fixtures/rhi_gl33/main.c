@@ -663,6 +663,76 @@ static void test_nan_injection_typing(void)
     g_rhiValidateEnabled = 0;
 }
 
+//[ai: idea=GX-I349] live GL program-use cache, desync recovery and reset witness.
+static void test_shader_program_use_cache(void)
+{
+    gX_U32 program = make_nan_test_program();
+    gX_U32 expectedIds[7] = {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+    GLint current = -1;
+    gX_U32 i;
+    EXPECT(program != 0, "shader-use cache fixture program failed");
+    setenv("GX_GL_CALL_TRACE", "1", 1);
+    gX_RHI_Debug_TraceInit();
+    gX_RHI_EventLog_Clear();
+    gX_RHI_ResetAllCounters();
+    gX_RHI_Shader_Use(program);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT((gX_U32)current == program,
+        "shader-use cache did not bind program");
+    gX_RHI_Shader_Use(program);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT((gX_U32)current == program,
+        "shader-use cache lost repeated program");
+    glUseProgram(0);
+    gX_RHI_Shader_Use(program);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT((gX_U32)current == program,
+        "shader-use cache did not recover external program change");
+    gX_RHI_Shader_Use(0);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT(current == 0, "shader-use cache did not bind zero program");
+    gX_RHI_Shader_Use(0);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT(current == 0,
+        "shader-use cache repeated zero bind failed");
+    EXPECT(gX_RHI_GetAndResetProgramSwitches() == 2,
+        "shader-use cache changed switch count");
+    gX_RHI_Shader_Use(program);
+    gX_RHI_ResetAllCounters();
+    gX_RHI_Shader_Use(0);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT(current == 0,
+        "shader-use cache did not clear before counter reset bind");
+    EXPECT(gX_RHI_GetAndResetProgramSwitches() == 0,
+        "shader-use cache changed reset switch count");
+    EXPECT(gX_RHI_EventLog_Count() == 7,
+        "shader-use cache emitted %u trace events, want 7",
+        (unsigned)gX_RHI_EventLog_Count());
+    if (gX_RHI_EventLog_Count() == 7)
+    {
+        expectedIds[0] = program;
+        expectedIds[1] = program;
+        expectedIds[2] = program;
+        expectedIds[5] = program;
+        for (i = 0; i < 7; i++)
+        {
+            const gX_RHI_Event *event = gX_RHI_EventLog_At(i);
+            EXPECT(event && event->type == GX_RHI_EVENT_CALL
+                && strcmp(event->label, "UseProgram") == 0
+                && event->id0 == expectedIds[i]
+                && event->id1 == 0 && event->id2 == 0,
+                "shader-use cache trace event %u mismatch", (unsigned)i);
+        }
+    }
+    unsetenv("GX_GL_CALL_TRACE");
+    gX_RHI_Debug_TraceInit();
+    gX_RHI_EventLog_Clear();
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "shader-use cache raised a GL error");
+    gX_RHI_Shader_Delete(program);
+    puts("RHI_SHADER_USE_CACHE: PASS");
+}
+
 static void test_sampler_validation(void)
 {
     gX_U32 rgba = gX_RHI_Tex_Create2D_Immutable(4, 4, GL_RGBA8,
@@ -1373,6 +1443,7 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
+    test_shader_program_use_cache();
     test_buffer_ownership();
     test_buffer_validation();
     test_nan_injection_typing();

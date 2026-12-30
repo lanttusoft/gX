@@ -889,11 +889,15 @@ gX_I0 gX_Shader_Trace_Shutdown(gX_I0) {
     s_uniformTraceEnabled = -1;
 }
 
+//[ai: idea=GX-I349] skip uniform trace checks once the lazy probe resolves disabled.
 gX_I0 gX_Shader_SetValue(gX_Shader shader, gX_I32 location, gX_I0 *ptr, gX_I32 format) {
     //opencode: deferred shader wrappers expose locations before their GPU
     //   program is ready; never upload uniforms through program 0.
     if (location < 0 || shader.id == 0) return;
-    gX_UniformTrace_Check(shader, location, format);
+    if (s_uniformTraceEnabled != 0)
+    {
+        gX_UniformTrace_Check(shader, location, format);
+    }
     if (gX_GL_IsRawProgram(shader.id)) {
         gX_RHI_Shader_Use(shader.id);
         switch (format) {

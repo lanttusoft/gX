@@ -394,23 +394,30 @@ gX_I1 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
 }
 
 //opencode: activate shader — binds via GL directly (raylib's rlEnableShader
-//   is literally glUseProgram; no rlgl needed).
-gX_I0 gX_RHI_Shader_Use(gX_U32 programId) {
-    //opencode: no skip-on-cache — raylib's rlgl batch flush and other code call
-    //   glUseProgram directly, desyncing g_lastProgramId. A skipped glUseProgram
-    //   then left a stale program active (e.g. point shadow pass uploaded
-    //   uniforms into program 3 instead of the depth shader, silently failing
-    //   with GL_INVALID_OPERATION). Always call glUseProgram — cheap and correct.
-    if (programId != g_lastProgramId) g_programSwitchCount++;
-    g_lastProgramId = programId;
+//   is literally glUseProgram; no rlgl needed). Never call rlSetShader here:
+//   it flushes the rlgl batch and corrupts pending texture draws.
+//[ai: idea=GX-I349] verify the live GL program before skipping a redundant
+//    bind so raylib batch and direct-GL program changes stay coherent.
+gX_I0 gX_RHI_Shader_Use(gX_U32 programId)
+{
+    gX_I1 bind = 1;
+    if (programId != g_lastProgramId)
+    {
+        g_programSwitchCount++;
+        g_lastProgramId = programId;
+    }
+    else if (!g_rhiValidateEnabled)
+    {
+        GLint current = -1;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+        if ((gX_U32)current == programId) bind = 0;
+    }
     GX_RHI_CALL_BEGIN("UseProgram", programId, 0, 0);
-    glUseProgram((GLuint)programId);
+    if (bind)
+    {
+        glUseProgram((GLuint)programId);
+    }
     GX_RHI_CALL_END();
-    //opencode: do NOT call rlSetShader here — it would flush the rlgl batch
-    //   (via rlDrawRenderBatch on shader change), corrupting accumulated
-    //   vertex data from pending texture draws. glUseProgram alone is
-    //   sufficient; the batch flush uses RLGL.State.currentShaderId which
-    //   remains the default shader from rlInit (set by rlSetShader at init).
 }
 
 //opencode: compile a shader program from preprocessed source strings.
@@ -710,6 +717,8 @@ gX_I0 gX_RHI_Shader_Delete(gX_U32 programId) {
 //   machine-parseable GX_UNITRACE lines on stderr. scripts/gfx_unitrace.py
 //   joins them per program to flag stale/hardcoded locs, dead queries,
 //   -1 misses, and overlapping mat4 ranges. Zero cost when unset.
+//[ai: idea=GX-I349] hot uniform wrappers skip disabled unitrace checks after
+//    lazy initialization; enabled traces keep every upload witness.
 static gX_I1 s_unitraceInit = 0;
 static gX_I1 s_unitraceOn = 0;
 static void Unitrace_Check(void)
@@ -751,7 +760,10 @@ gX_I0 gX_RHI_UniformMatrix(gX_I32 location, gX_U32 count,
     if (location < 0) return;
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaNv(value, count * 16))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in mat4[%u] uniform loc %d", count, location);
-    Unitrace_Up(location, 4u * count, "mat4");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, 4u * count, "mat4");
+    }
     GX_RHI_CALL_BEGIN("UniformMatrix4fv", (gX_U32)location, count,
         (gX_U32)transpose);
     glUniformMatrix4fv((GLint)location, (GLsizei)count,
@@ -789,7 +801,10 @@ gX_I0 gX_RHI_UniformInt(gX_I32 location, gX_I32 value)
 {
     if (location < 0) return;
     gX_RHI_Validate_SamplerUniformChanged(location, 1);
-    Unitrace_Up(location, 1u, "int");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, 1u, "int");
+    }
     GX_RHI_CALL_BEGIN("UniformInt", (gX_U32)location, (gX_U32)value, 0);
     glUniform1i((GLint)location, (GLint)value);
     GX_RHI_CALL_END();
@@ -801,7 +816,10 @@ gX_I0 gX_RHI_UniformVec4(gX_I32 location, gX_U32 count, const gX_F32 *value)
     if (location < 0 || !value) return;
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaNv(value, count * 4))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in vec4[%u] uniform loc %d", count, location);
-    Unitrace_Up(location, count, "vec4");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, count, "vec4");
+    }
     GX_RHI_CALL_BEGIN("Uniform4fv", (gX_U32)location, count, 0);
     glUniform4fv((GLint)location, (GLsizei)count, (const GLfloat *)value);
     GX_RHI_CALL_END();
@@ -892,7 +910,10 @@ gX_I0 gX_RHI_Uniform_Float(gX_I32 location, gX_F32 value) {
     if (location < 0) return;
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaN(value))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN uploaded to uniform loc %d", location);
-    Unitrace_Up(location, 1u, "float");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, 1u, "float");
+    }
     GX_RHI_CALL_BEGIN("Uniform1f", (gX_U32)location, 0, 0);
     glUniform1f((GLint)location, (GLfloat)value);
     GX_RHI_CALL_END();
@@ -902,7 +923,10 @@ gX_I0 gX_RHI_Uniform_Vec2(gX_I32 location, gX_F32 x, gX_F32 y) {
     if (location < 0) return;
     if (g_rhiValidateEnabled && (gX_RHI_Validate_IsNaN(x) || gX_RHI_Validate_IsNaN(y)))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in vec2 uniform loc %d", location);
-    Unitrace_Up(location, 1u, "vec2");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, 1u, "vec2");
+    }
     glUniform2f((GLint)location, (GLfloat)x, (GLfloat)y);
 }
 
@@ -910,32 +934,47 @@ gX_I0 gX_RHI_Uniform_Vec3(gX_I32 location, gX_F32 x, gX_F32 y, gX_F32 z) {
     if (location < 0) return;
     if (g_rhiValidateEnabled && (gX_RHI_Validate_IsNaN(x) || gX_RHI_Validate_IsNaN(y) || gX_RHI_Validate_IsNaN(z)))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in vec3 uniform loc %d", location);
-    Unitrace_Up(location, 1u, "vec3");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, 1u, "vec3");
+    }
     glUniform3f((GLint)location, (GLfloat)x, (GLfloat)y, (GLfloat)z);
 }
 
 gX_I0 gX_RHI_Uniform_IntArray(gX_I32 location, gX_U32 count, const gX_I32 *values) {
     if (location < 0 || !values) return;
     gX_RHI_Validate_SamplerUniformChanged(location, (gX_I32)count);
-    Unitrace_Up(location, count, "intarr");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, count, "intarr");
+    }
     glUniform1iv((GLint)location, (GLsizei)count, (const GLint *)values);
 }
 
 gX_I0 gX_RHI_Uniform_FloatArray(gX_I32 location, gX_U32 count, const gX_F32 *values) {
     if (location < 0 || !values) return;
-    Unitrace_Up(location, count, "floatarr");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, count, "floatarr");
+    }
     glUniform1fv((GLint)location, (GLsizei)count, (const GLfloat *)values);
 }
 
 gX_I0 gX_RHI_Uniform_Vec2Array(gX_I32 location, gX_U32 count, const gX_F32 *values) {
     if (location < 0 || !values) return;
-    Unitrace_Up(location, count, "vec2arr");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, count, "vec2arr");
+    }
     glUniform2fv((GLint)location, (GLsizei)count, (const GLfloat *)values);
 }
 
 gX_I0 gX_RHI_Uniform_Vec3Array(gX_I32 location, gX_U32 count, const gX_F32 *values) {
     if (location < 0 || !values) return;
-    Unitrace_Up(location, count, "vec3arr");
+    if (!s_unitraceInit || s_unitraceOn)
+    {
+        Unitrace_Up(location, count, "vec3arr");
+    }
     glUniform3fv((GLint)location, (GLsizei)count, (const GLfloat *)values);
 }
 

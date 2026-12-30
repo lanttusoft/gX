@@ -6,6 +6,8 @@
 #ai: GX-I349 slice 6 — IBL state trace hook is cached in Update_Env.
 #ai: GX-I171 — source contract for the GL state round-trip, the borrowed
 #   default shader and the two RHI boundary fixtures.
+import subprocess
+import tempfile
 import unittest
 
 from gfx_editor_sources import editor_source_text
@@ -369,6 +371,440 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_rhi_call_trace", gl33)
         self.assertIn("gX_RHI_Debug_TraceInit", gl33)
         self.assertIn("RHI_TRACE_FIRST", GL33_GATE.read_text())
+
+    #[ai: idea=GX-I349] verify live program before skipping redundant binds.
+    def test_shader_program_use_cache_and_trace_guards(self):
+        start = GL_DRAW.index("gX_I0 gX_RHI_Shader_Use(gX_U32 programId)")
+        end = GL_DRAW.index("\n}\n", start) + 3
+        helper = GL_DRAW[start:end]
+        for token in (
+                "if (programId != g_lastProgramId)",
+                "g_programSwitchCount++;",
+                "else if (!g_rhiValidateEnabled)",
+                "glGetIntegerv(GL_CURRENT_PROGRAM, &current);",
+                "if ((gX_U32)current == programId) bind = 0;",
+                "GX_RHI_CALL_BEGIN(\"UseProgram\"",
+                "if (bind)",
+                "glUseProgram((GLuint)programId);"):
+            self.assertIn(token, helper)
+        self.assertEqual(
+            GL_DRAW.count("if (!s_unitraceInit || s_unitraceOn)"), 10)
+        self.assertIn(
+            "if (s_uniformTraceEnabled != 0)\n    {\n"
+            "        gX_UniformTrace_Check(shader, location, format);\n    }",
+            SHADER_WRAPPER)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_shader_program_use_cache", gl33)
+        self.assertIn("RHI_SHADER_USE_CACHE: PASS", gl33)
+        gate = GL33_GATE.read_text()
+        self.assertIn("RHI_SHADER_USE_CACHE: PASS", gate)
+        probe = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef unsigned int gX_U32;
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef unsigned int GLenum;
+#define GL_CURRENT_PROGRAM 0x8B8D
+static gX_U32 g_programSwitchCount;
+static gX_U32 g_lastProgramId;
+static gX_I1 g_rhiValidateEnabled;
+static unsigned int probeCurrent;
+static int probeGlUseCalls;
+static int probeQueryCalls;
+static int probeCallBegin;
+static int probeCallEnd;
+static gX_U32 probeTracePrograms[16];
+static void glUseProgram(GLuint program)
+{
+    probeGlUseCalls++;
+    probeCurrent = program;
+}
+static void glGetIntegerv(GLenum pname, GLint *data)
+{
+    assert(pname == GL_CURRENT_PROGRAM);
+    probeQueryCalls++;
+    *data = (GLint)probeCurrent;
+}
+#define GX_RHI_CALL_BEGIN(label, a, b, c) \
+    do { assert((b) == 0 && (c) == 0); \
+        assert(strcmp((label), "UseProgram") == 0); \
+        probeTracePrograms[probeCallBegin++] = (gX_U32)(a); } while (0)
+#define GX_RHI_CALL_END() \
+    do { probeCallEnd++; } while (0)
+''' + helper + r'''
+int main(void)
+{
+    int i;
+    const gX_U32 expectedTrace[] = {7u, 7u, 7u, 9u, 0u, 0u, 0u, 0u, 7u};
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 1 && probeCurrent == 7u);
+    assert(probeQueryCalls == 0 && g_programSwitchCount == 1);
+    assert(g_lastProgramId == 7u);
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 1 && probeQueryCalls == 1);
+    assert(g_programSwitchCount == 1);
+    probeCurrent = 9u;
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 2 && probeQueryCalls == 2
+        && probeCurrent == 7u);
+    assert(g_programSwitchCount == 1);
+    gX_RHI_Shader_Use(9u);
+    assert(probeGlUseCalls == 3 && probeQueryCalls == 2
+        && probeCurrent == 9u && g_programSwitchCount == 2);
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 4 && probeQueryCalls == 2
+        && probeCurrent == 0u && g_programSwitchCount == 3);
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 4 && probeQueryCalls == 3);
+    probeCurrent = 5u;
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 5 && probeQueryCalls == 4
+        && probeCurrent == 0u);
+    g_lastProgramId = 0u;
+    g_programSwitchCount = 0;
+    probeCurrent = 5u;
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 6 && probeQueryCalls == 5
+        && probeCurrent == 0u && g_programSwitchCount == 0);
+    g_rhiValidateEnabled = 1;
+    g_lastProgramId = 7u;
+    probeCurrent = 7u;
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 7 && probeQueryCalls == 5);
+    assert(probeCurrent == 7u);
+    g_rhiValidateEnabled = 0;
+    assert(probeCallBegin == 9 && probeCallEnd == 9);
+    for (i = 0; i < 9; i++)
+        assert(probeTracePrograms[i] == expectedTrace[i]);
+    puts("RHI_SHADER_USE_CACHE: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_rhi_shader_use_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("RHI_SHADER_USE_CACHE: PASS", result.stdout)
+
+    #[ai: idea=GX-I349] uniform trace guard first-use and shutdown behavior.
+    def test_uniform_trace_guard_native(self):
+        def take(marker):
+            start = SHADER_WRAPPER.index(marker)
+            end = SHADER_WRAPPER.index("\n}\n", start) + 3
+            return SHADER_WRAPPER[start:end]
+
+        state_start = SHADER_WRAPPER.index(
+            "static gX_UniformTraceEntry *s_uniformTrace;")
+        state_end = SHADER_WRAPPER.index(
+            "static gX_I32 s_uniformTraceEnabled = -1;", state_start)
+        state_end += len("static gX_I32 s_uniformTraceEnabled = -1;") + 1
+        state = SHADER_WRAPPER[state_start:state_end]
+        check_start = SHADER_WRAPPER.index(
+            "static gX_I0 gX_UniformTrace_Check(")
+        check_end = SHADER_WRAPPER.index("\n}\n", check_start) + 3
+        check_impl = SHADER_WRAPPER[check_start:check_end].replace(
+            "static gX_I0 gX_UniformTrace_Check(",
+            "static gX_I0 gX_UniformTrace_CheckImpl(", 1)
+        expected = take("static gX_U32 gX_UniformTrace_Expected(")
+        compatible = take("static gX_I1 gX_UniformTrace_Compatible(")
+        probe = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef char gX_I8;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+typedef float gX_F32;
+typedef struct { gX_U32 id; } gX_Shader;
+typedef struct { gX_I32 id; } Shader;
+typedef struct gX_UniformTraceEntry {
+    gX_U32 shader;
+    gX_I32 location;
+    gX_I32 size;
+    gX_U32 type;
+    gX_I8 name[96];
+    gX_I1 valid;
+} gX_UniformTraceEntry;
+#define GX_UNIFORM_TRACE_CAPACITY 256
+#define gX_LOG_WARNING 0
+#define gX_LOG_ERROR 1
+#define gX_LOG_NOTICE 2
+#define GL_FLOAT 1
+#define GL_FLOAT_VEC2 2
+#define GL_FLOAT_VEC3 3
+#define GL_FLOAT_VEC4 4
+#define GL_INT 5
+#define GL_INT_VEC2 6
+#define GL_INT_VEC3 7
+#define GL_INT_VEC4 8
+#define GL_SAMPLER_2D 9
+#define GL_BOOL 10
+#define GL_SAMPLER_CUBE 11
+#define GL_SAMPLER_2D_ARRAY 12
+#define RL_SHADER_UNIFORM_FLOAT 0
+#define RL_SHADER_UNIFORM_VEC2 1
+#define RL_SHADER_UNIFORM_VEC3 2
+#define RL_SHADER_UNIFORM_VEC4 3
+#define RL_SHADER_UNIFORM_INT 4
+static int probeWarnings;
+static int probeErrors;
+static int probeMismatchLogged;
+static int probeEnabledLogged;
+static int probeNotices;
+static int probeChecks;
+static int probeEntryCalls;
+static int probeEntryValid;
+static gX_UniformTraceEntry probeEntry = {7u, 0, 1, 1u, "u", 1};
+static void gX_TraceLog(gX_I32 logType, const gX_I8 *text, ...)
+{
+    if (logType == gX_LOG_WARNING) probeWarnings++;
+    else if (logType == gX_LOG_ERROR)
+    {
+        probeErrors++;
+        if (strncmp(text, "UNIFORM_MISMATCH ", 17) == 0)
+            probeMismatchLogged++;
+    }
+    else if (logType == gX_LOG_NOTICE)
+    {
+        probeNotices++;
+        if (strcmp(text, "UNIFORM_TRACE: enabled") == 0)
+            probeEnabledLogged++;
+    }
+}
+''' + state + expected + compatible + r'''
+static gX_UniformTraceEntry *gX_UniformTrace_Entry(gX_U32 shader,
+    gX_I32 location)
+{
+    (void)shader;
+    (void)location;
+    probeEntryCalls++;
+    return probeEntryValid ? &probeEntry : NULL;
+}
+''' + check_impl + r'''
+static gX_I0 gX_UniformTrace_Check(gX_Shader shader, gX_I32 location,
+    gX_I32 format)
+{
+    probeChecks++;
+    gX_UniformTrace_CheckImpl(shader, location, format);
+}
+''' + take("gX_I0 gX_Shader_Trace_Shutdown(gX_I0)") + r'''
+static gX_I1 gX_GL_IsRawProgram(gX_U32 programId)
+{
+    (void)programId;
+    return 1;
+}
+static gX_I0 gX_RHI_Shader_Use(gX_U32 programId)
+{
+    (void)programId;
+}
+static gX_I0 gX_RHI_UniformInt(gX_I32 location, gX_I32 value)
+{
+    (void)location;
+    (void)value;
+}
+static gX_I0 gX_RHI_Uniform_Float(gX_I32 location, gX_F32 value)
+{
+    (void)location;
+    (void)value;
+}
+static gX_I0 gX_RHI_Uniform_Vec2(gX_I32 location, gX_F32 x, gX_F32 y)
+{
+    (void)location;
+    (void)x;
+    (void)y;
+}
+static gX_I0 gX_RHI_Uniform_Vec3(gX_I32 location, gX_F32 x, gX_F32 y,
+    gX_F32 z)
+{
+    (void)location;
+    (void)x;
+    (void)y;
+    (void)z;
+}
+static gX_I0 gX_RHI_UniformVec4(gX_I32 location, gX_U32 count,
+    const gX_F32 *value)
+{
+    (void)location;
+    (void)count;
+    (void)value;
+}
+static Shader gX_Shader_ConvertToBackend(gX_Shader shader)
+{
+    Shader result = {(gX_I32)shader.id};
+    return result;
+}
+static gX_I0 SetShaderValue(Shader shader, gX_I32 location, gX_I0 *ptr,
+    gX_I32 format)
+{
+    (void)shader;
+    (void)location;
+    (void)ptr;
+    (void)format;
+}
+''' + take("gX_I0 gX_Shader_SetValue(gX_Shader shader,") + r'''
+int main(void)
+{
+    gX_Shader shader = {7u};
+    gX_I32 value = 42;
+    unsetenv("GX_UNIFORM_TRACE");
+    assert(s_uniformTraceEnabled == -1 && s_uniformTrace == NULL);
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 1 && s_uniformTraceEnabled == 0);
+    assert(s_uniformTrace == NULL && probeEntryCalls == 0);
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 1 && s_uniformTraceEnabled == 0);
+    gX_Shader_Trace_Shutdown();
+    assert(s_uniformTraceEnabled == -1 && s_uniformTrace == NULL);
+    setenv("GX_UNIFORM_TRACE", "1", 1);
+    probeEntryValid = 1;
+    probeEntry.type = GL_FLOAT;
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 2 && s_uniformTraceEnabled == 1);
+    assert(s_uniformTrace != NULL && probeNotices == 1);
+    assert(probeEnabledLogged == 1);
+    assert(probeEntryCalls == 1 && probeErrors == 1);
+    assert(probeMismatchLogged == 1);
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 3 && probeEntryCalls == 2 && probeErrors == 2);
+    assert(probeMismatchLogged == 2);
+    gX_Shader_Trace_Shutdown();
+    unsetenv("GX_UNIFORM_TRACE");
+    probeEntryValid = 0;
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 4 && s_uniformTraceEnabled == 0);
+    assert(s_uniformTrace == NULL && probeEntryCalls == 2);
+    gX_Shader_SetValue(shader, 0, &value, RL_SHADER_UNIFORM_INT);
+    assert(probeChecks == 4);
+    puts("SHADER_TRACE_GUARD: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_shader_trace_guard_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("SHADER_TRACE_GUARD: PASS", result.stdout)
+
+    #[ai: idea=GX-I349] unitrace guard first-use and enabled-wrapper behavior.
+    def test_unitrace_guard_native(self):
+        def take(source, marker):
+            start = source.index(marker)
+            end = source.index("\n}\n", start) + 3
+            return source[start:end]
+
+        state_start = GL_DRAW.index("static gX_I1 s_unitraceInit = 0;")
+        state_end = GL_DRAW.index("static void Unitrace_Check(void)",
+                                  state_start)
+        state = GL_DRAW[state_start:state_end]
+        check = take(GL_DRAW, "static void Unitrace_Check(void)")
+        up = take(GL_DRAW, "static void Unitrace_Up(gX_I32 loc,").replace(
+            "static void Unitrace_Up(gX_I32 loc,",
+            "static void Unitrace_UpImpl(gX_I32 loc,", 1)
+        wrapper = take(GL_DRAW, "gX_I0 gX_RHI_UniformInt(gX_I32 location,")
+        probe = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+typedef int GLint;
+typedef unsigned int GLenum;
+typedef int GLsizei;
+#define GL_CURRENT_PROGRAM 0x8B8D
+static int probeUpCalls;
+static int probeQueries;
+static int probeUniformCalls;
+static int probeCurrent;
+static void glGetIntegerv(GLenum pname, GLint *data)
+{
+    assert(pname == GL_CURRENT_PROGRAM);
+    probeQueries++;
+    *data = (GLint)probeCurrent;
+}
+static void glUniform1i(GLint location, GLint value)
+{
+    (void)location;
+    (void)value;
+    probeUniformCalls++;
+}
+''' + state + check + up + r'''
+static void Unitrace_Up(gX_I32 loc, gX_U32 locCount, const char *kind)
+{
+    probeUpCalls++;
+    Unitrace_UpImpl(loc, locCount, kind);
+}
+static void gX_RHI_Validate_SamplerUniformChanged(gX_I32 location,
+    gX_I32 count)
+{
+    (void)location;
+    (void)count;
+}
+#define GX_RHI_CALL_BEGIN(label, a, b, c) \
+    do { (void)(label); (void)(a); (void)(b); (void)(c); } while (0)
+#define GX_RHI_CALL_END() do { } while (0)
+''' + wrapper + r'''
+int main(void)
+{
+    unsetenv("GX_UNITRACE");
+    gX_RHI_UniformInt(3, 7);
+    assert(probeUpCalls == 1 && s_unitraceInit == 1
+        && s_unitraceOn == 0);
+    assert(probeQueries == 0 && probeUniformCalls == 1);
+    gX_RHI_UniformInt(3, 8);
+    assert(probeUpCalls == 1 && probeQueries == 0
+        && probeUniformCalls == 2);
+    s_unitraceInit = 0;
+    s_unitraceOn = 0;
+    probeCurrent = 9;
+    setenv("GX_UNITRACE", "1", 1);
+    gX_RHI_UniformInt(4, 10);
+    assert(probeUpCalls == 2 && s_unitraceInit == 1
+        && s_unitraceOn == 1);
+    assert(probeQueries == 1 && probeUniformCalls == 3);
+    gX_RHI_UniformInt(4, 11);
+    assert(probeUpCalls == 3 && probeQueries == 2
+        && probeUniformCalls == 4);
+    gX_RHI_UniformInt(-1, 0);
+    assert(probeUpCalls == 3 && probeQueries == 2
+        && probeUniformCalls == 4);
+    puts("RHI_UNITRACE_GUARD: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_rhi_unitrace_guard_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("RHI_UNITRACE_GUARD: PASS", result.stdout)
+            self.assertEqual(
+                [line for line in result.stderr.splitlines()
+                 if "GX_UNITRACE" in line],
+                ["GX_UNITRACE up prog=9 loc=4 end=5 kind=int",
+                 "GX_UNITRACE up prog=9 loc=4 end=5 kind=int"])
 
     def test_frame_and_pass_error_budgets(self):
         for token in ("GX_GL_ERROR_BUDGET", "RHI_BUDGET pass=%s",

@@ -372,6 +372,46 @@ zero/partial/full/mixed/reused-grid/tail cases; a native probe also covers
 all `Cluster_ApplyAllTiles` replace/OR bank branches and guards. No default,
 preset, schema or quality policy changed.
 
+<!-- [ai: idea=GX-I349] profiler-led shader program-use cache measurement. -->
+### Measured optimization: shader program-use cache and trace guards (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache found `gX_RHI_Shader_Use` inclusive 2,938,514 Ir/frame (~48% of the
+6.17M frame): 1,384 uniform uploads/frame issued `glUseProgram` every time at
+~1.9k driver Ir/call even when the same program was already active.
+`gl_draw.c::gX_RHI_Shader_Use` now reads live `GL_CURRENT_PROGRAM` before
+skipping a repeated bind when validation is disabled, preserving transition
+and switch-count semantics, unconditional binds in validation-enabled threads,
+RHI `UseProgram` call-trace events, and recovery after raylib batch or direct
+GL `glUseProgram` changes; `docs/rhi_root_contract.md` and `rhi.h` document
+the engine-managed linked-program/no-transform-feedback lifecycle limit. Hot
+uniform wrappers gate `Unitrace_Up` on cached init/on state, and
+`gX_Shader_SetValue` skips `gX_UniformTrace_Check` once the lazy
+`GX_UNIFORM_TRACE` probe resolves disabled, preserving enabled logging,
+mismatch reporting and Shutdown reinitialization. Same-configuration
+Callgrind `180-minus-60-frame` delta (`--collect-atstart=no
+--toggle-collect=gX_Loop`): 6,175,974.7 -> 3,568,891.1 Ir/frame (-42.21%,
+-2,607,083.6 Ir/frame); `gX_RHI_Shader_Use` inclusive 2,938,514 ->
+408,309.7 Ir/frame; `gX_UniformTrace_Check` self 32,272.0 -> 0.0;
+`Unitrace_Up` self 31,794.2 -> 0.0 and `Unitrace_Check` 16,168.2 -> 250.0;
+`gX_Shader_SetValue` 85,377.7 -> 75,630.0. Nine rolling snapshots from three
+320-frame `GX_PROFILE_DUMP=100` runs gave `gfx:opaque_pass` p50/p95
+0.680/0.870 -> 0.250/0.300 ms, `module:gfx:draw` 1.230/4.120 -> 0.680/3.990
+ms, `section:update` 0.220/0.360 -> 0.140/0.190 ms and `pass:present`
+0.100/0.190 -> 0.090/0.120 ms (`section:draw` 1.780/4.480 -> 1.810/4.200
+ms). Five 600-frame CPU CSV runs (frame 61-600 median, median of five) were
+2.0052 -> 1.9725 ms (slight improvement, host noise; profiler zones and
+Callgrind are the primary evidence). Before/after `--gfx` and
+`--showcase --seed 1` 1024x768 frame-60 captures were pixel-identical (max
+delta 0.0). `scripts/test_rhi_boundary_contract.py` grows to 38 tests with
+compiled live-program/validation/trace probes plus production uniform-trace
+and unitrace guard probes; `rhi_gl33` fixture adds live bind/skip, external
+desync recovery, zero-bind, actual `ResetAllCounters` with an active program
+and exact trace event IDs, and `scripts/rhi_gl33_check.py` requires the
+witness. `uniform_trace_check.py` PASS and a `GX_UNITRACE=1` run emitted
+21,796 up and 6,499 location lines. No default, preset, schema or quality
+policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 
