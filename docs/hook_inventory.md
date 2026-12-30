@@ -1013,7 +1013,7 @@ tests are excluded from references to avoid self-references.
 | `GX_UI_SCALE` | `documented` | `src/settings.c:347` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+10) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+7) |
 | `GX_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:76` | `scripts/editor_host_check.py`, `scripts/gfx_basic_mode_check.py` (+1) | `docs/gfx_feature_editor_map.md`, `docs/ui_maturity.md` |
 | `GX_UNIFORM_TRACE` | `diagnostic` | `src/wrappers/shader.c:862` | `scripts/test_rhi_boundary_contract.py`, `scripts/uniform_trace_check.py` | `docs/ideas.md`, `docs/lean_reassessment.md` (+2) |
-| `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:729`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py`, `scripts/test_rhi_boundary_contract.py` | `docs/rendering_backlog.md` |
+| `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:729`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py`, `scripts/test_rhi_boundary_contract.py` | `docs/ideas.md`, `docs/rendering_backlog.md` |
 | `GX_VALIDATE` | `documented` | `src/renderer/gfx/dof.c:186`, `src/renderer/gfx/scene.c:309,316` | `scripts/ssr_boundary_footprint_check.py`, `scripts/ssr_gap_check.py` (+1) | `docs/debugging.md`, `docs/error_hints.md` (+4) |
 | `GX_VIEW_EFFECT_TRACE` | `diagnostic` | `src/renderer/gfx/view_effect.c:143` | `scripts/test_view_effect_contract.py`, `scripts/view_effect_check.py` | - |
 | `GX_VIRTUAL_GPU` | `documented` | `src/rhi/rhi_caps.c:335` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+2) |
