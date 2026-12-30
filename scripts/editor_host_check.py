@@ -8,6 +8,10 @@
 #   open. The sky editor is the pilot panel. F9 is raylib KEY_F9 = 298.
 
 #ai: GX-I254 — label these UI/HDR engine captures in GX_GATE_PROFILE_JSON.
+#ai: GX-I349 — run independent editor-host scenarios through a bounded worker
+#   pool and resolve results in the original validation/print order.
+import contextlib
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 import re
 import shutil
 import sys
@@ -23,6 +27,79 @@ OUT = audit.SCRATCH / "editor_host_check"
 WIDTH = 1024
 HEIGHT = 768
 TOP = 46  # menu bar + workspace tab row
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_PHYSICS_", "GX_SKY_", "GX_SYNTH_", "GX_TEXTWRITER_",
+    "GX_THEME_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_LOG_FILE", "GX_LOG_FILE_BUFFERED", "GX_LOG_FILE_LEVEL",
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_PROFILE_TRACE",
+    "GX_PROFILE_TRACE_EVENTS",
+)
+
+
+@contextlib.contextmanager
+def private_settings():
+    scratch = audit.SCRATCH
+    scratch.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="gx_settings_", dir=scratch))
+    try:
+        yield directory / "settings.json"
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if key.startswith(SCENARIO_HOOK_PREFIXES) or key in SCENARIO_HOOK_KEYS:
+            environment.pop(key, None)
+
+
+def scenario_environment(overrides):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    for key, value in overrides.items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def wait(self):
+        if self._futures:
+            wait_futures(self._futures.values())
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 TAB_RE = re.compile(r'EDITOR_HOST: tab=Sky x=(\d+) y=(\d+) w=(\d+) h=(\d+)')
 TAB_ALL_RE = re.compile(r'EDITOR_HOST: tab=(\S+) x=(\d+) y=(\d+) w=(\d+) h=(\d+)')
 DOCK_RE = re.compile(r'GFX_DOCK:.*viewport=\(([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\)')
@@ -194,7 +271,7 @@ def check_console_max(tag, virtual, full=False):
     if virtual:
         environment["GX_VIRTUAL_WIDTH"] = "320"
         environment["GX_VIRTUAL_HEIGHT"] = "240"
-    env = audit.scene_env(environment, clean=True)
+    env = scenario_environment(environment)
     result = audit.run_scene("--gfx", env, width=WIDTH, height=HEIGHT,
         fps=None, frames=240, screenshot_dir=None, timeout=180, check=False,
         profile_label=f"editor-host:{tag}:--gfx")
@@ -315,7 +392,7 @@ def check_console_resize():
     for tag, environment in (("cold", cold_env), ("resize", resize_env)):
         shot_dir = directory / tag
         shot_dir.mkdir(parents=True, exist_ok=True)
-        env = audit.scene_env(environment, clean=True)
+        env = scenario_environment(environment)
         result = audit.run_scene("--gfx", env, width=WIDTH, height=HEIGHT,
             fps=None, frames=100, shot_frame=90, screenshot_dir=shot_dir,
             timeout=180, check=False,
@@ -351,27 +428,27 @@ def check_console_resize():
     if parity >= 2.0:
         raise RuntimeError(
             f"console resize: cold/resize parity {parity:.3f}")
-    print(f"CONSOLE_RESIZE: targets={len(cold)} parity={parity:.3f}")
-    return len(cold)
+    return len(cold), parity
 
 
 def run(tag, scene, extra, frames=30, shot=20, extra_args=(),
         capture_dir=None):
     directory = Path(capture_dir) if capture_dir is not None else OUT / tag
     directory.mkdir(parents=True, exist_ok=True)
-    overrides = {
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": str(frames),
-        "GX_NO_SETTINGS_SAVE": "1",
-        #ai: UI-level checks must not inherit persisted per-domain overrides.
-        "GX_SETTINGS_PATH": str(OUT / "missing-settings.json"),
-    }
-    overrides.update(extra)
-    environment = audit.scene_env(overrides, clean=True)
-    result = audit.run_scene(scene, environment, width=WIDTH, height=HEIGHT,
-        fps=None, frames=frames, shot_frame=shot, screenshot_dir=directory,
-        timeout=150, check=False, extra_args=extra_args,
-        profile_label=f"editor-host:{tag}:{scene}")
+    with private_settings() as settings_path:
+        overrides = {
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": str(frames),
+            "GX_NO_SETTINGS_SAVE": "1",
+            #ai: UI-level checks must not inherit persisted per-domain overrides.
+            "GX_SETTINGS_PATH": str(settings_path),
+        }
+        overrides.update(extra)
+        environment = scenario_environment(overrides)
+        result = audit.run_scene(scene, environment, width=WIDTH, height=HEIGHT,
+            fps=None, frames=frames, shot_frame=shot, screenshot_dir=directory,
+            timeout=150, check=False, extra_args=extra_args,
+            profile_label=f"editor-host:{tag}:{scene}")
     log = audit.strip_ansi(result.stdout or "")
     image = None
     shot_file = audit.newest_shot(directory)
@@ -477,10 +554,113 @@ def main():
     if not audit.BIN.is_file():
         print("EDITOR_HOST_CHECK: FAIL — missing binary", file=sys.stderr)
         return 1
+    scenarios = None
+    temporary_root = None
+    failed = False
     try:
-        base_code, base_log, base = run("base", "--title", {})
-        host_code, host_log, host = run("host", "--title",
+        OUT.mkdir(parents=True, exist_ok=True)
+        temporary_root = tempfile.TemporaryDirectory(
+            prefix="host-run-", dir=OUT)
+        root = Path(temporary_root.name)
+        state_dir = str(root / "state")
+        Path(state_dir).mkdir(parents=True, exist_ok=True)
+        (Path(state_dir) / "gx_editor_workspace.txt").write_text(
+            "GUI\n", encoding="utf-8")
+        presetDir = root / "presets"
+        guestDir = root / "guest"
+        presetDir.mkdir(parents=True, exist_ok=True)
+        (guestDir / "tools").mkdir(parents=True, exist_ok=True)
+        source = audit.ROOT / "resources/tools/gfx_showcase.json"
+        shutil.copyfile(source, presetDir / "custom.json")
+        shutil.copyfile(source, guestDir / "tools" / "guest.json")
+        presetRoot = str(presetDir)
+        guestRoot = str(guestDir)
+        scenarios = ScenarioPool()
+        scenarios.submit("base", run, "base", "--title", {})
+        scenarios.submit("host", run, "host", "--title",
             {"GX_EDITOR_HOST": "1"})
+        scenarios.submit("theme_cli", run, "theme-cli", "--theme-editor", {},
+            frames=90, shot=70,
+            extra_args=("resources/style/theme_blueprint.json",))
+        scenarios.submit("sky_editor_float", run, "sky-editor-float", "--sky-editor", {},
+            frames=90, shot=70)
+        scenarios.submit("toggle", run, "toggle", "--title", {
+            "GX_AI_INPUT": "1.0 key 298;2.0 key 298",
+        }, frames=200, shot=150)
+        scenarios.submit("f9_remembered", run, "f9-remembered", "--title", {
+            "GX_EDITOR_STATE_DIR": state_dir,
+            "GX_NO_SETTINGS_SAVE": "0",
+            "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
+        }, frames=150, shot=110)
+        scenarios.submit("f9_editor_close", run, "f9-editor-close", "--title", {
+            "GX_TOOLS_OPEN": "editor",
+            "GX_EDITOR_HOST": "1",
+            "GX_TOUR": "0",
+            "GX_DOCK_DISABLE": "1",
+            "GX_EDITOR_CLOSE_TRACE": "1",
+            "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
+        }, frames=160, shot=120)
+        scenarios.submit("gfx", run, "gfx", "--gfx", {"GX_EDITOR_HOST": "1"},
+                                   frames=30, shot=20)
+        scenarios.submit("sky", run, "sky", "--title",
+            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Sky"},
+            frames=90, shot=70)
+        scenarios.submit("background", run, "background", "--title",
+            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Background"},
+            frames=60, shot=40)
+        scenarios.submit("gfx_base", run, "gfx-base", "--gfx",
+            {"GX_TOOLS_OPEN": "gfx", "GX_DOCK_TRACE": "1"},
+            frames=80, shot=60)
+        scenarios.submit("gfx_host", run, "gfx-host", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_DOCK_TRACE": "1"}, frames=80, shot=60)
+        scenarios.submit("hosted_gfx_menu", check_hosted_gfx_menu)
+        scenarios.submit("gfx_focus", run, "gfx-focus", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_GFX_PANEL_SCENE": "0", "GX_DOCK_TRACE": "1"},
+            frames=80, shot=60)
+        scenarios.submit("gfx_noinsp", run, "gfx-noinsp", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_GFX_PANEL_INSPECTOR": "0", "GX_DOCK_TRACE": "1"},
+            frames=80, shot=60)
+        scenarios.submit("gfx_suite", run, "gfx-suite", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "GFX",
+             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
+        scenarios.submit("gfx_focus_suite", run, "gfx-focus-suite", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "GFX Focus",
+             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
+        scenarios.submit("gfx_aux", run, "gfx-aux", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_GFX_PANEL_ASSET": "1", "GX_GFX_PANEL_FOOTER": "0",
+             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
+        scenarios.submit("gfx_labs", run, "gfx-labs", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_GFX_PANEL_LABS": "3", "GX_DOCK_TRACE": "1"},
+            frames=90, shot=60)
+        scenarios.submit("gfx_rhi_panel", run, "gfx-rhi-panel", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_UI_LEVEL": "expert", "GX_GFX_PANEL_LABS": "1024"},
+            frames=90, shot=60)
+        scenarios.submit("ui_basic", check_ui_level, "ui-basic", "Basic",
+                         {"GX_TOOLS_OPEN": "gfx"})
+        scenarios.submit("ui_advanced", check_ui_level, "ui-advanced",
+                         "Advanced", {"GX_TOOLS_OPEN": "gfx"})
+        scenarios.submit("ui_expert", check_ui_level, "ui-expert",
+                         "Expert", {"GX_TOOLS_OPEN": "gfx"})
+        scenarios.submit("console_soft", check_console_240p, "console-soft", "soft")
+        scenarios.submit("console_sharp", check_console_240p, "console-sharp", "sharp")
+        scenarios.submit("console_resize", check_console_resize)
+        scenarios.submit("gfx_preset_dir", run, "gfx-preset-dir", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_GFX_PRESET_DIR": presetRoot,
+             "GX_ASSETS": guestRoot,
+             "GX_GFX_PRESET_SCAN": "1", "GX_DOCK_TRACE": "1"},
+            frames=60, shot=40)
+        scenarios.submit("default", run, "default", "--title",
+            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Default",
+             "GX_EDITOR_HOST_TAB_TRACE": "1"}, frames=60, shot=40)
+        base_code, base_log, base = scenarios.result("base")
+        host_code, host_log, host = scenarios.result("host")
         if base_code != 0 or host_code != 0:
             raise RuntimeError(f"title runs failed ({base_code}/{host_code})")
         if "EDITOR_HOST: open=1" not in host_log:
@@ -494,24 +674,19 @@ def main():
 
         #ai: the CLI theme-editor route must draw its panel, not only set the
         #   runtime flag (the runtime route is covered by ui-audit captures).
-        theme_code, theme_log, _ = run("theme-cli", "--theme-editor", {},
-            frames=90, shot=70,
-            extra_args=("resources/style/theme_blueprint.json",))
+        theme_code, theme_log, _ = scenarios.result("theme_cli")
         if theme_code != 0 or "THEME_EDITOR: panel=1" not in theme_log:
             raise RuntimeError("CLI theme editor did not draw its panel")
 
         #ai: floating tool windows keep the scene full-width; only the docked
         #   editor/GFX/theme panels may reserve the left gutter.
-        sky_code, sky_log, _ = run("sky-editor-float", "--sky-editor", {},
-            frames=90, shot=70)
+        sky_code, sky_log, _ = scenarios.result("sky_editor_float")
         if sky_code != 0 or "Tools: sky editor opened at runtime" not in sky_log:
             raise RuntimeError("floating sky editor did not open")
         if "GUI: dock engaged" in sky_log:
             raise RuntimeError("floating sky editor requested the viewport dock")
 
-        toggle_code, toggle_log, _ = run("toggle", "--title", {
-            "GX_AI_INPUT": "1.0 key 298;2.0 key 298",
-        }, frames=200, shot=150)
+        toggle_code, toggle_log, _ = scenarios.result("toggle")
         if toggle_code != 0:
             raise RuntimeError(f"F9 toggle run failed ({toggle_code})")
         if toggle_log.count("EDITOR_HOST: open=1") < 1:
@@ -530,15 +705,7 @@ def main():
 
         #ai: GX-I297 F9 — a remembered workspace must not auto-open an editor
         #   when F9 only summons the toolbar on the title.
-        with tempfile.TemporaryDirectory(prefix="editor_host_state_",
-                                         dir="/tmp/opencode") as state_dir:
-            (Path(state_dir) / "gx_editor_workspace.txt").write_text(
-                "GUI\n", encoding="utf-8")
-            remember_code, remember_log, _ = run("f9-remembered", "--title", {
-                "GX_EDITOR_STATE_DIR": state_dir,
-                "GX_NO_SETTINGS_SAVE": "0",
-                "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
-            }, frames=150, shot=110)
+        remember_code, remember_log, _ = scenarios.result("f9_remembered")
         if remember_code != 0:
             raise RuntimeError(f"F9 remembered-workspace run failed ({remember_code})")
         remember_ok = (
@@ -556,14 +723,7 @@ def main():
 
         #ai: GX-I297 F9 — leaving an open toolbar with an active editor closes
         #   it through the guarded terminal path and returns to a bare toolbar.
-        close_code, close_log, _ = run("f9-editor-close", "--title", {
-            "GX_TOOLS_OPEN": "editor",
-            "GX_EDITOR_HOST": "1",
-            "GX_TOUR": "0",
-            "GX_DOCK_DISABLE": "1",
-            "GX_EDITOR_CLOSE_TRACE": "1",
-            "GX_AI_INPUT": "0.5 key 298 1; 1.5 key 298 1",
-        }, frames=160, shot=120)
+        close_code, close_log, _ = scenarios.result("f9_editor_close")
         if close_code != 0:
             raise RuntimeError(f"F9 active-editor run failed ({close_code})")
         close_ok = (
@@ -579,14 +739,11 @@ def main():
             raise RuntimeError(
                 "F9 hid the toolbar while the active editor stayed running")
 
-        gfx_code, gfx_log, _ = run("gfx", "--gfx", {"GX_EDITOR_HOST": "1"},
-                                   frames=30, shot=20)
+        gfx_code, gfx_log, _ = scenarios.result("gfx")
         if gfx_code != 0 or "EDITOR_HOST: open=1" not in gfx_log:
             raise RuntimeError("host did not open in the gfx scene")
 
-        sky_code, sky_log, sky = run("sky", "--title",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Sky"},
-            frames=90, shot=70)
+        sky_code, sky_log, sky = scenarios.result("sky")
         if sky_code != 0:
             raise RuntimeError(f"sky host run failed ({sky_code})")
         if "EDITOR_HOST: open=1" not in sky_log:
@@ -607,9 +764,7 @@ def main():
         if sky_delta < 5.0:
             raise RuntimeError("toolbar bar missing in the sky capture")
 
-        bg_code, bg_log, _ = run("background", "--title",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Background"},
-            frames=60, shot=40)
+        bg_code, bg_log, _ = scenarios.result("background")
         if bg_code != 0:
             raise RuntimeError(f"background host run failed ({bg_code})")
         if "EDITOR_HOST: active=Background" not in bg_log:
@@ -621,12 +776,8 @@ def main():
 
         #opencode: the GFX editor is hosted now; its panels/viewport must start
         #   below the host menu bar + workspace tab strip.
-        base_gfx_code, base_gfx_log, _ = run("gfx-base", "--gfx",
-            {"GX_TOOLS_OPEN": "gfx", "GX_DOCK_TRACE": "1"},
-            frames=80, shot=60)
-        host_gfx_code, host_gfx_log, _ = run("gfx-host", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_DOCK_TRACE": "1"}, frames=80, shot=60)
+        base_gfx_code, base_gfx_log, _ = scenarios.result("gfx_base")
+        host_gfx_code, host_gfx_log, _ = scenarios.result("gfx_host")
         if base_gfx_code != 0 or host_gfx_code != 0:
             raise RuntimeError("hosted GFX editor run failed")
         if "Tools: GFX editor opened" not in host_gfx_log:
@@ -650,18 +801,12 @@ def main():
             raise RuntimeError("hosted GFX panels do not default to 1/1")
         if "labs=0" not in host_gfx_log:
             raise RuntimeError("GFX lab panels do not default closed")
-        menu_above, menu_inside, menu_top = check_hosted_gfx_menu()
+        menu_above, menu_inside, menu_top = scenarios.result("hosted_gfx_menu")
         print(f"HOSTED_GFX_MENU: above={menu_above:.1f} "
               f"inside={menu_inside:.1f} top={menu_top:.1f}")
 
-        focus_code, focus_log, _ = run("gfx-focus", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_GFX_PANEL_SCENE": "0", "GX_DOCK_TRACE": "1"},
-            frames=80, shot=60)
-        noinsp_code, noinsp_log, _ = run("gfx-noinsp", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_GFX_PANEL_INSPECTOR": "0", "GX_DOCK_TRACE": "1"},
-            frames=80, shot=60)
+        focus_code, focus_log, _ = scenarios.result("gfx_focus")
+        noinsp_code, noinsp_log, _ = scenarios.result("gfx_noinsp")
         if focus_code != 0 or noinsp_code != 0:
             raise RuntimeError("GFX panel toggle runs failed")
         if "panels=0/1" not in focus_log:
@@ -687,12 +832,8 @@ def main():
 
         #opencode: suites carry GFX panel masks; the built-in Focus suite
         #   restores the scene panel hidden.
-        suite_code, suite_log, _ = run("gfx-suite", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "GFX",
-             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
-        focus_suite_code, focus_suite_log, _ = run("gfx-focus-suite", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "GFX Focus",
-             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
+        suite_code, suite_log, _ = scenarios.result("gfx_suite")
+        focus_suite_code, focus_suite_log, _ = scenarios.result("gfx_focus_suite")
         if suite_code != 0 or focus_suite_code != 0:
             raise RuntimeError("GFX suite runs failed")
         if "EDITOR_HOST: workspace=GFX" not in suite_log:
@@ -715,10 +856,7 @@ def main():
             raise RuntimeError("GFX Focus suite did not reclaim the left margin")
         if "aux=0/1" not in host_gfx_log:
             raise RuntimeError("hosted GFX aux panels do not default to 0/1")
-        aux_code, aux_log, _ = run("gfx-aux", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_GFX_PANEL_ASSET": "1", "GX_GFX_PANEL_FOOTER": "0",
-             "GX_DOCK_TRACE": "1"}, frames=90, shot=60)
+        aux_code, aux_log, _ = scenarios.result("gfx_aux")
         if aux_code != 0:
             raise RuntimeError("GFX aux panel run failed")
         if "aux=1/0" not in aux_log:
@@ -727,10 +865,7 @@ def main():
         #ai: renderer labs are independent floating panels. Summoning two must
         #   draw both and must not resize the docked viewport (they float over
         #   the stage, unlike the fixed scene/inspector panels).
-        labs_code, labs_log, _ = run("gfx-labs", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_GFX_PANEL_LABS": "3", "GX_DOCK_TRACE": "1"},
-            frames=90, shot=60)
+        labs_code, labs_log, _ = scenarios.result("gfx_labs")
         if labs_code != 0:
             raise RuntimeError("GFX lab panel run failed")
         if "labs=3" not in labs_log:
@@ -747,10 +882,7 @@ def main():
         #ai: the Expert Debug lab carries the RHI panel. It must draw the
         #   Debug lab, report caps/state/owner once, and stay free of
         #   foreign-thread calls and pending GL errors.
-        rhi_code, rhi_log, _ = run("gfx-rhi-panel", "--gfx",
-            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-             "GX_UI_LEVEL": "expert", "GX_GFX_PANEL_LABS": "1024"},
-            frames=90, shot=60)
+        rhi_code, rhi_log, _ = scenarios.result("gfx_rhi_panel")
         if rhi_code != 0:
             raise RuntimeError("GFX RHI panel run failed")
         if "GFX_LAB: panel=Debug open=1" not in rhi_log:
@@ -767,15 +899,16 @@ def main():
 
         #ai: Basic/Advanced/Expert surface coverage — labs and the gated
         #   sections must match the declared minimum level at runtime.
-        uiRows = {}
-        for level in ("Basic", "Advanced", "Expert"):
-            uiRows[level] = check_ui_level(
-                f"ui-{level.lower()}", level, {"GX_TOOLS_OPEN": "gfx"})
+        uiRows = {
+            "Basic": scenarios.result("ui_basic"),
+            "Advanced": scenarios.result("ui_advanced"),
+            "Expert": scenarios.result("ui_expert"),
+        }
 
         #ai: virtual-screen/present-filter contract — 320x240 render into a
         #   1024x768 window, with a measurable Soft/Sharp blockiness split.
-        consoleSoft = check_console_240p("console-soft", "soft")
-        consoleSharp = check_console_240p("console-sharp", "sharp")
+        consoleSoft = scenarios.result("console_soft")
+        consoleSharp = scenarios.result("console_sharp")
         if consoleSharp <= 0.5 or consoleSoft >= consoleSharp * 0.6:
             raise RuntimeError(
                 f"console 240p filter split weak "
@@ -783,6 +916,7 @@ def main():
 
         #ai: quality Max preserves the scene mask and must not be slower at
         #   320; the experimental Full path carries the resolution budget.
+        scenarios.wait()
         consoleMax320 = check_console_max("console-max-320", True)
         consoleMax1024 = check_console_max("console-max-1024", False)
         if consoleMax320 <= 0.0 or consoleMax1024 <= 0.0 \
@@ -805,42 +939,36 @@ def main():
 
         #ai: a runtime virtual-resolution change must reload every target
         #   and produce the same frame as a cold 320 start.
-        resizeTargets = check_console_resize()
+        resizeTargets, resizeParity = scenarios.result("console_resize")
+        print(f"CONSOLE_RESIZE: targets={resizeTargets} parity={resizeParity:.3f}")
 
         #ai: the preset browser root is env-overridable for authoring outside
         #   the shipped resource tree.
-        with tempfile.TemporaryDirectory(prefix="gx_presets_",
-                                         dir="/tmp/opencode") as presetRoot, \
-             tempfile.TemporaryDirectory(prefix="gx_guest_",
-                                         dir="/tmp/opencode") as guestRoot:
-            presetDir = Path(presetRoot)
-            Path(guestRoot, "tools").mkdir(parents=True, exist_ok=True)
-            source = audit.ROOT / "resources/tools/gfx_showcase.json"
-            shutil.copyfile(source, presetDir / "custom.json")
-            shutil.copyfile(source, Path(guestRoot) / "tools" / "guest.json")
-            preset_code, preset_log, _ = run("gfx-preset-dir", "--gfx",
-                {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
-                 "GX_GFX_PRESET_DIR": presetRoot,
-                 "GX_ASSETS": guestRoot,
-                 "GX_GFX_PRESET_SCAN": "1", "GX_DOCK_TRACE": "1"},
-                frames=60, shot=40)
-            if preset_code != 0:
-                raise RuntimeError("GFX preset-dir run failed")
-            if f"GFX_PRESET_SCAN: primary={presetRoot} roots=4 presets=2" not in preset_log:
-                raise RuntimeError("GFX preset-dir/guest scan mismatch")
-            if f"GFX_PRESET_DEFAULT: path={presetRoot}/untitled.json" not in preset_log:
-                raise RuntimeError("GFX preset-dir default save path is wrong")
+        preset_code, preset_log, _ = scenarios.result("gfx_preset_dir")
+        if preset_code != 0:
+            raise RuntimeError("GFX preset-dir run failed")
+        if f"GFX_PRESET_SCAN: primary={presetRoot} roots=4 presets=2" not in preset_log:
+            raise RuntimeError("GFX preset-dir/guest scan mismatch")
+        if f"GFX_PRESET_DEFAULT: path={presetRoot}/untitled.json" not in preset_log:
+            raise RuntimeError("GFX preset-dir default save path is wrong")
 
-        default_code, default_log, _ = run("default", "--title",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Default",
-             "GX_EDITOR_HOST_TAB_TRACE": "1"}, frames=60, shot=40)
+        default_code, default_log, _ = scenarios.result("default")
         if default_code != 0:
             raise RuntimeError(f"default workspace run failed ({default_code})")
         validate_default_workspace(default_log)
         validate_tab_rects(default_log)
     except (OSError, RuntimeError, ValueError) as error:
+        failed = True
         print(f"EDITOR_HOST_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        if scenarios is not None:
+            scenarios.close(cancel=failed)
+        if temporary_root is not None:
+            temporary_root.cleanup()
     print("EDITOR_HOST_CHECK: PASS toolbar in title/gfx, F9 open+close, "
           "F9 remembered-workspace/editor-close guards, "
           "Sky/Background/Default workspaces, tab hit boxes sane, GFX hosted "

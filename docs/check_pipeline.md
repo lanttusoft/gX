@@ -180,6 +180,33 @@ reload-solo and scene-response screenshots pixel-identically (1024x768, max
 delta 0.0, 0 changed pixels), and polluted ambient-hook/save runs matched the
 baseline log with no ambient files created.
 
+<!-- [ai: idea=GX-I349] bounded parallel editor-host scenario launches. -->
+## Parallel editor-host scenarios
+
+`scripts/editor_host_check.py` runs its 28 independent engine scenarios through
+a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound) and resolves results in the original validation and print
+order. Each pool worker uses a private per-call `SceneEnvironment` and private
+missing `GX_SETTINGS_PATH`, strips ambient editor-specific save/state hooks and
+ambient output hooks (`GX_LOG_FILE*`, `GX_GL_MESSAGE_EXPORT`, `GX_DUMP_SHADER`,
+`GX_PROFILE_TRACE*`) before explicit overrides, and keeps state, preset, guest
+asset, resize and capture paths distinct. The four timing-sensitive
+`check_console_max` probes execute synchronously after `scenarios.wait()` drains
+the pool so CPU contention cannot distort their relative 320x240 vs 1024x768
+budgets; `check_console_resize` returns its metrics to the main thread so all
+assertions, output order/text (except live measured `CONSOLE_MAX` values) and
+the strict fresh gate/plan/receipt/cache policy remain unchanged.
+
+Measured on the same Debug binary/display: three-run median gate wall time
+71.721 -> 29.919 s (-58.28%, -41.802 s), with the same 33 launches and 33
+profile-instrumented process events; profiled process seconds median
+70.881 -> 73.328 (+3.45% contention) show the wall saving comes from overlap.
+Normalized stdout was identical across all three baseline and three parallel
+runs (only live `CONSOLE_MAX` millisecond values vary), and all 28 screenshot
+tags match; image differences are confined to live top-bar FPS digits and the
+temporary preset path text, outside gate assertions. A polluted ambient-hook
+run passed with no ambient files created and identical normalized output.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
