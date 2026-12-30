@@ -165,16 +165,20 @@ and the strict fresh gate/plan/receipt/cache policy remain unchanged; the
 check-fast recipe and outer display/GPU scheduler bounds are unchanged, while
 this gate itself now issues up to four nested launches instead of one.
 
-Measured on the same Debug binary/display: three-run median gate wall time
-144.152 -> 36.977 s (-74.35%, -107.175 s), with the same 58 launches and 45
-profile-instrumented process events (the 13 `run_markup` processes remain
-direct, as before); profiled process seconds median 106.467 -> 107.876
-(+1.3% contention) show the wall saving comes from overlap. Gate stdout was
-byte-identical across all baseline/final runs
-(`089a409ee6ab1bde1fbff5cabf66b31c0e6d7774deea21043b4a06dbc76a1f95`),
-including a polluted ambient-hook/settings run; all eight reload-solo and
-scene-response screenshots were pixel-identical (1024x768, max delta 0.0,
-0 changed pixels).
+Measured on the clean Debug binary at `71b6339a`
+(`520462540096b372103f3adc1a5dd4cc6e0a2c4a6f63b4e6fcfa4381d4d8c4f6`,
+24,178,504 B)/display: three-run median gate wall time 142.975 -> 36.705 s
+(-74.33%, -106.270 s), with the same 58 launches and 45 profile-instrumented
+process events (the 13 `run_markup` processes remain direct, as before);
+profiled process seconds median 105.404 -> 106.871 (+1.4% contention) show the
+wall saving comes from overlap. Baseline logs and two of three parallel logs
+were byte-identical
+(`089a409ee6ab1bde1fbff5cabf66b31c0e6d7774deea21043b4a06dbc76a1f95`);
+one parallel run passed with `reload-solo pixel_delta=0.064` (threshold 0.75)
+and all other lines identical. A preserved-root parity run captured all eight
+reload-solo and scene-response screenshots pixel-identically (1024x768, max
+delta 0.0, 0 changed pixels), and polluted ambient-hook/save runs matched the
+baseline log with no ambient files created.
 
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
