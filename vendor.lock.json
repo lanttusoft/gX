@@ -16,9 +16,9 @@
       "sha256": "d7bd6a276c5aea2bd0a5ea1c856ab60a5ee1e87dbdb1f7518cc508c5bec680a9"
     },
     "raylib": {
-      "bytes": 15668088,
+      "bytes": 15668746,
       "files": 207,
-      "sha256": "09e161ed2f78041b4f46d700d7389361b39df3723333d074d61dd3fb1ecab0b1"
+      "sha256": "5c4b047e80d15266d00e23c04f240dbcd4326e7e33423094479d1da8d2c9625c"
     },
     "rlimgui": {
       "bytes": 40725,
@@ -39,6 +39,10 @@
     "patches/raylib-gx-legacy-default-shader.patch": {
       "bytes": 1913,
       "sha256": "3a7d771a5b59f069f296fccb3f8076c4c3e77017b59c68ff73286d32951685cb"
+    },
+    "patches/raylib-gx-program-observer.patch": {
+      "bytes": 3272,
+      "sha256": "8e4901dfd51affc30ef65f5d764783330a8950165c729f67bcfd75697c0b0371"
     }
   },
   "schema_version": 1

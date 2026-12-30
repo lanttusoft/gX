@@ -412,6 +412,49 @@ witness. `uniform_trace_check.py` PASS and a `GX_UNITRACE=1` run emitted
 21,796 up and 6,839 location lines. No default, preset, schema or quality
 policy changed.
 
+<!-- [ai: idea=GX-I349] notified program-state cache removes per-upload GL queries. -->
+### Measured optimization: notified active-program cache (2026-12-30)
+
+After slice 10, `gX_RHI_Shader_Use` inclusive was still 408,308 Ir/frame
+(~11.4% of the 3.58M frame) because each repeated uniform upload queried
+`glGetIntegerv(GL_CURRENT_PROGRAM)` before skipping. The raylib backend now
+installs an active-program observer after window creation:
+`rlEnableShader`, `rlDisableShader` and render-batch binds/unbinds route
+through `rlUseProgram` and notify `gX_RHI_Shader_NotifyProgramUse`
+(`patches/raylib-gx-program-observer.patch`, declared in `vendor.toml` and
+`vendor.lock.json`). `gX_RHI_Shader_Use` skips a matching bind from that
+notified cache without a GL query while validation is disabled; direct
+validation and depth-probe binds notify after their raw `glUseProgram` calls,
+and binds establish the cached state. With no observer installed, repeated
+requests retain the live `GL_CURRENT_PROGRAM` query fallback; validation-enabled
+binds stay unconditional; switch counts, RHI call-trace events, counter-reset
+behavior and teardown invalidation are preserved. Backend unload removes the
+callback and clears the cache before closing the context.
+
+Same-configuration Debug `--gfx` 1024x768 Callgrind with shared warm shader
+cache (`180-minus-60` frame delta, `--collect-atstart=no
+--toggle-collect=gX_Loop`): 3,577,600.9 -> 3,285,840.3 Ir/frame (-8.16%,
+-291,760.6 Ir/frame); `gX_RHI_Shader_Use` inclusive 408,308.1 -> 122,977.6
+Ir/frame (-69.88%, -285,330.5), self 60,538.0 -> 65,482.0 plus
+`gX_RHI_Shader_NotifyProgramUse` 1,251.0; `gX_Shader_SetValue` inclusive
+606,428 -> 342,084 (-43.59%); unrelated `gX_RHI_GetIntegerv` helper unchanged.
+Nine rolling snapshots from three 320-frame `GX_PROFILE_DUMP=100` runs gave
+`gfx:opaque_pass` p50/p95 0.260/0.310 -> 0.240/0.340 ms with wider
+module/section zones within host/snapshot noise. Five sequential 600-frame CPU
+CSV medians were 2.0101 -> 2.0576 ms (host noise), while four interleaved
+baseline/after 600-frame pairs were 2.0270 -> 2.0013 ms (within noise).
+Before/after `--gfx` and `--showcase --seed 1` frame-60 captures were
+pixel-identical (max delta 0.0). `scripts/test_rhi_boundary_contract.py` grows
+to 40 tests with compiled notified-cache/state-transition/trace probes plus
+source inventory checks for every direct `glUseProgram` seam and notification;
+`scripts/fixtures/rhi_gl33/main.c` adds a live GL entry-point-counted observer
+witness covering raylib enable/disable, a real `rlglInit` batch flush
+bind/unbind, callback removal, validation-enabled binds, reset, and disable
+fallback recovery. `scripts/test_vendor_health_check.py` (10 tests) covers the
+fourth declared/applied raylib patch, and `rhi_gl33_check.py` requires the
+observer and batch-flush witnesses. No default, preset, schema or quality
+policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

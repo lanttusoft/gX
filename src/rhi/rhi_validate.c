@@ -26,6 +26,7 @@
 
 //opencode: RHI Validation — per-draw GL state validation.
 #include "rhi_validate.h"
+#include "rhi.h"
 #include "rhi_debug.h"
 #include "rhi_gl.h"
 #include "rhi_fbo.h"
@@ -961,6 +962,7 @@ gX_I0 gX_RHI_DumpProgramSamplers(const gX_I8 *label, gX_U32 program)
     }
 }
 
+//[ai: idea=GX-I349] notify the program observer across temporary validation binds.
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
 {
     if (program == 0 || !g_rhiValidateEnabled) return;
@@ -971,7 +973,11 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
     }
     GLint previous = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
-    if ((gX_U32)previous != program) glUseProgram(program);
+    if ((gX_U32)previous != program)
+    {
+        glUseProgram(program);
+        gX_RHI_Shader_NotifyProgramUse(program);
+    }
     GLint activeCount = 0;
     glGetProgramiv((GLuint)program, GL_ACTIVE_UNIFORMS, &activeCount);
     gX_U32 injected = 0;
@@ -988,7 +994,11 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
             name, type, size, location);
         injected++;
     }
-    if ((gX_U32)previous != program) glUseProgram((GLuint)previous);
+    if ((gX_U32)previous != program)
+    {
+        glUseProgram((GLuint)previous);
+        gX_RHI_Shader_NotifyProgramUse((gX_U32)previous);
+    }
     gX_TraceLog(gX_LOG_INFO,
         "RHI_NAN_INJECT: injected NaN into %u of %d active uniforms",
         injected, activeCount);

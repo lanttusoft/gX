@@ -44,6 +44,8 @@
 #include "../common/platform.h"
 //ai: register the context backend's extension resolver after window creation.
 #include "../rhi/rhi_bindless.h"
+//[ai: idea=GX-I349] install the coherent active-program observer seam.
+#include "../rhi/rhi.h"
 
 //opencode: GX — simple timer-based frame time using clock_gettime
 static gX_F64 gX_Time_GetSeconds(gX_I0) {
@@ -98,6 +100,7 @@ static gX_I0 gX_Backend_RequestedContext(gX_I8 *out, gX_U32 size)
 }
 #endif
 
+//[ai: idea=GX-I349] install/clear the coherent active-program observer with the context.
 gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     GX_WRAPPER_BACKEND_PROLOGUE
     gX_I8 requested[64] = {0};
@@ -138,12 +141,16 @@ gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     }
     SetWindowMinSize(320, 240);
     gX_RHI_SetProcAddressFn((gX_RHI_ProcAddressFn)raylib_GetProcAddress());
+    rlSetProgramUseCallback(gX_RHI_Shader_NotifyProgramUse);
+    gX_RHI_Shader_EnableProgramObserver(1);
     GX_WRAPPER_BACKEND_EPILOGUE
     return 0;
 }
 
 gX_I0 gX_Backend_Unload(gX_I0) {
     GX_WRAPPER_BACKEND_PROLOGUE
+    rlSetProgramUseCallback(NULL);
+    gX_RHI_Shader_EnableProgramObserver(0);
     CloseWindow();
     GX_WRAPPER_BACKEND_EPILOGUE
 }

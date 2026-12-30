@@ -55,14 +55,24 @@ not templates for new general-purpose GL access.
   work depends. At a native/raw transition, reconcile or invalidate every
   affected cache before relying on a cached bind.
 - `gX_RHI_Shader_Use` makes the requested engine program active without
-  changing raylib's shader tracker. When a request repeats and live GL reports
-  the same active program (and validation is disabled), it may skip a
-  redundant `glUseProgram`; direct GL and raylib program changes are still
-  read back and repaired on the next request. The skip assumes the supported
-  engine-managed shader lifecycle (successfully linked programs, no active
-  transform feedback) and is not an error/relink probe. Raw-program
-  registration selects the mesh/uniform dispatch path; it does not transfer
-  ownership or set up material maps.
+  changing raylib's shader tracker. The raylib backend installs an
+  active-program observer after window creation: raylib's `rlEnableShader`,
+  `rlDisableShader` and batch binds and the engine's direct validation and
+  depth-probe binds notify the cache, so a request matching the notified
+  active program skips a redundant `glUseProgram` without a GL query while
+  validation is disabled. An out-of-band direct `glUseProgram` while that
+  observer is installed requires a `gX_RHI_Shader_NotifyProgramUse` call
+  afterward; un-notified foreign binds are outside this cache contract. With
+  no observer installed, repeated requests query live `GL_CURRENT_PROGRAM` and
+  repair desync before skipping. Observer enable/disable stays paired with
+  callback registration/removal: enabling starts invalid and disabling clears
+  the cache and restores live-query fallback. The backend removes the callback
+  and disables the observer before context teardown. Validation-enabled binds
+  remain unconditional. The skip assumes the supported engine-managed shader
+  lifecycle (successfully linked programs, no active transform feedback) and
+  is not an error/relink probe. Raw-program registration selects the
+  mesh/uniform dispatch path; it does not transfer ownership or set up
+  material maps.
 - Current non-lean thread assertions reject foreign calls on instrumented
   paths. They are neither a context lock nor coverage of every GL entry point.
 

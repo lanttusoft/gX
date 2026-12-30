@@ -63,6 +63,37 @@ gX_MainData maindata;
 
 static gX_I32 g_foreignOwned = -1;
 static gX_I32 g_foreignAssert = -1;
+//[ai: idea=GX-I349] live GL call counters for observer witnesses.
+static PFNGLUSEPROGRAMPROC g_probeRealUseProgram = NULL;
+static PFNGLGETINTEGERVPROC g_probeRealGetIntegerv = NULL;
+static gX_I32 g_probeUseProgramCalls = 0;
+static gX_I32 g_probeProgramQueries = 0;
+static gX_I32 g_probeCallbackCalls = 0;
+
+static void probe_use_program(GLuint program)
+{
+    g_probeUseProgramCalls++;
+    g_probeRealUseProgram(program);
+}
+
+static void probe_get_integerv(GLenum pname, GLint *data)
+{
+    if (pname == GL_CURRENT_PROGRAM) g_probeProgramQueries++;
+    g_probeRealGetIntegerv(pname, data);
+}
+
+static GLint probe_live_program(void)
+{
+    GLint current = -1;
+    g_probeRealGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    return current;
+}
+
+static void probe_program_callback(unsigned int id)
+{
+    g_probeCallbackCalls++;
+    gX_RHI_Shader_NotifyProgramUse((gX_U32)id);
+}
 
 static gX_I0 *foreign_thread_probe(gX_I0 *arg)
 {
@@ -731,6 +762,169 @@ static void test_shader_program_use_cache(void)
         "shader-use cache raised a GL error");
     gX_RHI_Shader_Delete(program);
     puts("RHI_SHADER_USE_CACHE: PASS");
+}
+
+//[ai: idea=GX-I349] live observer cache, raylib notification and query witness.
+static void test_shader_program_observer_cache(void)
+{
+    gX_U32 program = make_nan_test_program();
+    EXPECT(program != 0, "shader observer fixture program failed");
+    if (program == 0) return;
+    gX_RHI_Shader_EnableProgramObserver(0);
+    rlSetProgramUseCallback(NULL);
+    gX_RHI_ResetAllCounters();
+    g_rhiValidateEnabled = 0;
+    g_probeUseProgramCalls = 0;
+    g_probeProgramQueries = 0;
+    g_probeRealUseProgram = glad_glUseProgram;
+    g_probeRealGetIntegerv = glad_glGetIntegerv;
+    EXPECT(g_probeRealUseProgram != NULL && g_probeRealGetIntegerv != NULL,
+        "shader observer fixture missed GL entry points");
+    if (g_probeRealUseProgram == NULL || g_probeRealGetIntegerv == NULL)
+    {
+        gX_RHI_Shader_Delete(program);
+        return;
+    }
+    glad_glUseProgram = probe_use_program;
+    glad_glGetIntegerv = probe_get_integerv;
+    rlSetProgramUseCallback(gX_RHI_Shader_NotifyProgramUse);
+    gX_RHI_Shader_EnableProgramObserver(1);
+
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 1 && g_probeProgramQueries == 0
+        && probe_live_program() == (GLint)program,
+        "shader observer did not bind unknown active program");
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 1 && g_probeProgramQueries == 0
+        && probe_live_program() == (GLint)program,
+        "shader observer repeated bind queried or rebound");
+
+    rlEnableShader(0);
+    EXPECT(g_probeUseProgramCalls == 2 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "raylib shader disable did not reach GL");
+    gX_RHI_Shader_Use(0);
+    EXPECT(g_probeUseProgramCalls == 2 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "raylib shader notification did not update program cache");
+    rlEnableShader(program);
+    EXPECT(g_probeUseProgramCalls == 3 && g_probeProgramQueries == 0
+        && probe_live_program() == (GLint)program,
+        "raylib shader enable did not reach GL");
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 3 && g_probeProgramQueries == 0
+        && probe_live_program() == (GLint)program,
+        "raylib enabled program was rebound without query");
+    rlDisableShader();
+    EXPECT(g_probeUseProgramCalls == 4 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "raylib shader disable did not unbind");
+    gX_RHI_Shader_Use(0);
+    gX_RHI_Shader_Use(0);
+    EXPECT(g_probeUseProgramCalls == 4 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "raylib zero notification was queried or rebound");
+    EXPECT(gX_RHI_GetAndResetProgramSwitches() == 4,
+        "shader observer changed switch count");
+
+    gX_RHI_Shader_Use(program);
+    gX_RHI_ResetAllCounters();
+    gX_RHI_Shader_Use(0);
+    EXPECT(g_probeUseProgramCalls == 6 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "shader observer reset did not bind zero without query");
+    EXPECT(gX_RHI_GetAndResetProgramSwitches() == 0,
+        "shader observer changed reset switch count");
+
+    gX_RHI_Shader_Use(program);
+    g_rhiValidateEnabled = 1;
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 8 && g_probeProgramQueries == 0
+        && probe_live_program() == (GLint)program,
+        "shader observer changed validation-enabled unconditional bind");
+    g_rhiValidateEnabled = 0;
+
+    gX_RHI_Shader_EnableProgramObserver(0);
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 8 && g_probeProgramQueries == 1
+        && probe_live_program() == (GLint)program,
+        "shader observer disable did not restore live query");
+    glUseProgram(0);
+    gX_RHI_Shader_Use(program);
+    EXPECT(g_probeUseProgramCalls == 10 && g_probeProgramQueries == 2
+        && probe_live_program() == (GLint)program,
+        "shader observer fallback did not repair external desync");
+
+    rlSetProgramUseCallback(NULL);
+    gX_RHI_Shader_EnableProgramObserver(0);
+    glad_glUseProgram = g_probeRealUseProgram;
+    glad_glGetIntegerv = g_probeRealGetIntegerv;
+    g_probeRealUseProgram = NULL;
+    g_probeRealGetIntegerv = NULL;
+    gX_RHI_Shader_Use(0);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "shader observer raised a GL error");
+    gX_RHI_Shader_Delete(program);
+    puts("RHI_SHADER_PROGRAM_OBSERVER: PASS");
+}
+
+//[ai: idea=GX-I349] live raylib batch bind/unbind and callback removal witness.
+static void test_raylib_batch_observer(void)
+{
+    gX_RHI_Shader_EnableProgramObserver(0);
+    rlSetProgramUseCallback(NULL);
+    g_probeUseProgramCalls = 0;
+    g_probeProgramQueries = 0;
+    g_probeCallbackCalls = 0;
+    rlLoadExtensions((void *)glfwGetProcAddress);
+    g_probeRealUseProgram = glad_glUseProgram;
+    g_probeRealGetIntegerv = glad_glGetIntegerv;
+    EXPECT(g_probeRealUseProgram != NULL && g_probeRealGetIntegerv != NULL,
+        "raylib batch observer fixture missed GL entry points");
+    if (g_probeRealUseProgram == NULL || g_probeRealGetIntegerv == NULL)
+        return;
+    glad_glUseProgram = probe_use_program;
+    glad_glGetIntegerv = probe_get_integerv;
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    rlSetProgramUseCallback(probe_program_callback);
+    gX_RHI_Shader_EnableProgramObserver(1);
+    rlglInit(64, 64);
+    EXPECT(rlGetShaderIdDefault() != 0,
+        "raylib batch default shader missing");
+    g_probeUseProgramCalls = 0;
+    g_probeProgramQueries = 0;
+    g_probeCallbackCalls = 0;
+    rlBegin(RL_TRIANGLES);
+    rlColor4ub(255, 255, 255, 255);
+    rlVertex3f(-1.0f, -1.0f, 0.0f);
+    rlVertex3f(1.0f, -1.0f, 0.0f);
+    rlVertex3f(0.0f, 1.0f, 0.0f);
+    rlEnd();
+    rlDrawRenderBatchActive();
+    EXPECT(g_probeUseProgramCalls == 2 && g_probeProgramQueries == 0
+        && g_probeCallbackCalls == 2 && probe_live_program() == 0,
+        "raylib batch flush bind/unbind notification changed");
+    gX_RHI_Shader_Use(0);
+    EXPECT(g_probeUseProgramCalls == 2 && g_probeProgramQueries == 0
+        && probe_live_program() == 0,
+        "post-batch RHI program request did not use notified zero cache");
+    rlSetProgramUseCallback(NULL);
+    g_probeCallbackCalls = 0;
+    rlDisableShader();
+    EXPECT(g_probeUseProgramCalls == 3 && g_probeProgramQueries == 0
+        && g_probeCallbackCalls == 0 && probe_live_program() == 0,
+        "raylib callback removal did not stop notifications");
+    gX_RHI_Shader_EnableProgramObserver(0);
+    glad_glUseProgram = g_probeRealUseProgram;
+    glad_glGetIntegerv = g_probeRealGetIntegerv;
+    g_probeRealUseProgram = NULL;
+    g_probeRealGetIntegerv = NULL;
+    rlglClose();
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "raylib batch observer raised a GL error");
+    puts("RAYLIB_BATCH_OBSERVER: PASS");
 }
 
 static void test_sampler_validation(void)
@@ -1444,6 +1638,7 @@ int main(void)
     test_mutable_mip_storage();
     test_rhi_call_trace();
     test_shader_program_use_cache();
+    test_shader_program_observer_cache();
     test_buffer_ownership();
     test_buffer_validation();
     test_nan_injection_typing();
@@ -1456,6 +1651,7 @@ int main(void)
     test_sampler_validation();
     test_validation_strict_rejects();
     test_shader_watch_reload();
+    test_raylib_batch_observer();
 
     glfwDestroyWindow(window);
     glfwTerminate();

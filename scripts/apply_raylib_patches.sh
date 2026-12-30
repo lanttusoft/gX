@@ -4,8 +4,9 @@
 # This file is part of gX. See LICENSE.
 
 # gX — apply vendor patches to the frozen raylib submodule (idempotent).
+# [ai: idea=GX-I349] observer callback joins the opt-in gX hooks.
 # The submodule pointer never moves; patches/* overlay opt-in behavior that
-# is zero-effect unless its env hook is set. Safe to run on every build:
+# is zero-effect unless its gX env hook/callback is used. Safe to run on every build:
 # already-applied patches are detected and skipped, so incremental builds
 # stay fast. Fails loudly on conflict (refresh the patch against the pinned
 # raylib commit instead of force-applying).

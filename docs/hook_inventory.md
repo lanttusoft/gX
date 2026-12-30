@@ -113,7 +113,7 @@ tests are excluded from references to avoid self-references.
 | `GX_DOF_TEX_STATS` | `diagnostic` | `src/renderer/gfx/dof.c:304` | - | - |
 | `GX_DRAW_TARGET_TRACE` | `diagnostic` | `src/wrappers/drawing.c:112` | `scripts/gui_interaction_check.py`, `scripts/planar_scope_check.py` (+1) | `docs/capture_camera_audit_2026-11.md`, `docs/gfx_pipeline_contract.md` (+1) |
 | `GX_DUMP_CAPS` | `diagnostic` | `src/main_load.c:572` | `scripts/hw_report_check.py`, `scripts/test_rhi_boundary_contract.py` | `docs/api_reference.md`, `docs/backends.md` (+5) |
-| `GX_DUMP_SHADER` | `diagnostic` | `src/rhi/gl_draw.c:486`, `src/wrappers/shader.c:343` | - | `docs/error_hints.md` |
+| `GX_DUMP_SHADER` | `diagnostic` | `src/rhi/gl_draw.c:516`, `src/wrappers/shader.c:343` | - | `docs/error_hints.md` |
 | `GX_DYNAMIC_ORIGIN_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:142`, `src/renderer/gfx/model.c:213` | `scripts/dynamic_origin_check.py`, `scripts/test_lighting_model_contract.py` (+2) | - |
 | `GX_EDITOR_CLOSE` | `documented` | `src/tools/editor_host.cpp:1077` | `scripts/editor_input_check.py`, `scripts/gfx_editor_layout_check.py` | `docs/release_candidate.md` |
 | `GX_EDITOR_CLOSE_TRACE` | `diagnostic` | `src/tools/editor/editor_closeguard.c:47` | `scripts/editor_host_check.py`, `scripts/editor_input_check.py` (+1) | `docs/api_reference.md` |
@@ -150,7 +150,7 @@ tests are excluded from references to avoid self-references.
 | `GX_FOG_FAR` | `gate-only` | `src/renderer/gfx/showcase.c:405` | `scripts/fog_sky_check.py` | - |
 | `GX_FOG_NEAR` | `gate-only` | `src/renderer/gfx/showcase.c:404` | `scripts/fog_sky_check.py` | - |
 | `GX_FOG_SCATTER` | `gate-only` | `src/renderer/gfx/showcase.c:399` | `scripts/fog_light_check.py` | - |
-| `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:106` | `scripts/gx_diagnose.py`, `scripts/startup_failure_check.py` (+1) | - |
+| `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:109` | `scripts/gx_diagnose.py`, `scripts/startup_failure_check.py` (+1) | - |
 | `GX_FRAMES` | `documented` | `src/input.c:503`, `src/main_loop.c:250`, (+1 files) | `scripts/analog_reduced_check.py`, `scripts/audit_cache.py` (+104) | `docs/dogfooding.md`, `docs/engine_frontend_contract.md` (+10) |
 | `GX_FRAME_WATCHDOG_ABORT` | `documented` | `src/common/profiler.c:412` | `scripts/debug_check.py` | `docs/debugging.md` |
 | `GX_FRAME_WATCHDOG_MS` | `documented` | `src/common/profiler.c:372` | `scripts/debug_check.py` | `docs/debugging.md`, `docs/ideas.md` |
@@ -240,10 +240,10 @@ tests are excluded from references to avoid self-references.
 | `GX_GFX_TEXTURE_SIZE` | `internal-unreferenced` | `src/tools/gfx/gfx_editor.cpp:7709` | - | - |
 | `GX_GFX_TRANSPARENT_BG` | `documented` | `src/renderer/gfx/load.c:1262`, `src/renderer/renderer.c:579,756` | `scripts/gfx_post_coverage_check.py`, `scripts/gfx_raymarch_features.py` (+2) | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/ideas.md` (+2) |
 | `GX_GFX_UI_THEME` | `gate-only` | `src/tools/gfx/gfx_editor.cpp:7669` | `scripts/gfx_aero_check.py` | - |
-| `GX_GL30_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:60` | `scripts/gl_legacy_native_check.py` | - |
-| `GX_GL31_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:61` | `scripts/gl_legacy_native_check.py` | - |
-| `GX_GL32_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:62` | `scripts/gl_legacy_native_check.py` | - |
-| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:59` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+8) | `docs/backends.md`, `docs/hardware.md` (+3) |
+| `GX_GL30_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:62` | `scripts/gl_legacy_native_check.py` | - |
+| `GX_GL31_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:63` | `scripts/gl_legacy_native_check.py` | - |
+| `GX_GL32_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:64` | `scripts/gl_legacy_native_check.py` | - |
+| `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:61` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+8) | `docs/backends.md`, `docs/hardware.md` (+3) |
 | `GX_GLASS_TEST_MOVE` | `gate-only` | `src/renderer/gfx/update.c:286` | `scripts/test_view_effect_contract.py` | - |
 | `GX_GLB_TRS_TRACE` | `diagnostic` | `src/renderer/gfx/glb_loader.c:469` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` (+1) | - |
 | `GX_GLSL130` | `gate-only` | `src/main_load.c:560`, `src/rhi/rhi_caps.c:606` | `scripts/gl_legacy_native_check.py`, `scripts/glsl130_check.py` | - |
@@ -1013,7 +1013,7 @@ tests are excluded from references to avoid self-references.
 | `GX_UI_SCALE` | `documented` | `src/settings.c:347` | `scripts/editor_input_check.py`, `scripts/editor_system_check.py` (+10) | `docs/editors.md`, `docs/gfx_editor_rework.md` (+7) |
 | `GX_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor_ui.cpp:76` | `scripts/editor_host_check.py`, `scripts/gfx_basic_mode_check.py` (+1) | `docs/gfx_feature_editor_map.md`, `docs/ui_maturity.md` |
 | `GX_UNIFORM_TRACE` | `diagnostic` | `src/wrappers/shader.c:862` | `scripts/test_rhi_boundary_contract.py`, `scripts/uniform_trace_check.py` | `docs/ideas.md`, `docs/lean_reassessment.md` (+2) |
-| `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:729`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py`, `scripts/test_rhi_boundary_contract.py` | `docs/ideas.md`, `docs/rendering_backlog.md` |
+| `GX_UNITRACE` | `diagnostic` | `src/rhi/gl_draw.c:759`, `src/wrappers/shader.c:759` | `scripts/gfx_unitrace.py`, `scripts/test_rhi_boundary_contract.py` | `docs/ideas.md`, `docs/rendering_backlog.md` |
 | `GX_VALIDATE` | `documented` | `src/renderer/gfx/dof.c:186`, `src/renderer/gfx/scene.c:309,316` | `scripts/ssr_boundary_footprint_check.py`, `scripts/ssr_gap_check.py` (+1) | `docs/debugging.md`, `docs/error_hints.md` (+4) |
 | `GX_VIEW_EFFECT_TRACE` | `diagnostic` | `src/renderer/gfx/view_effect.c:143` | `scripts/test_view_effect_contract.py`, `scripts/view_effect_check.py` | - |
 | `GX_VIRTUAL_GPU` | `documented` | `src/rhi/rhi_caps.c:335` | `scripts/hw_report_check.py` | `docs/api_reference.md`, `docs/diagnostics.md` (+2) |

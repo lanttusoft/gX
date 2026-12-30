@@ -63,10 +63,18 @@ gX_I1 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount);
 //opencode: activate a shader program — glUseProgram. Sets the current program
 //   for the batch flush; does NOT touch the backend's shader tracker (raylib's
 //   rlSetShader is deliberately avoided to prevent a batch flush).
-//[ai: idea=GX-I349] repeated requests may skip glUseProgram only after live
-//    GL confirms the same program and validation is disabled; assumes the
+//[ai: idea=GX-I349] repeated requests may skip glUseProgram only from a
+//    coherent notified cache or after live GL confirms the same program when
+//    no observer is installed, and validation is disabled; assumes the
 //    engine-managed linked-program lifecycle with no active transform feedback.
 gX_I0 gX_RHI_Shader_Use(gX_U32 programId);
+//[ai: idea=GX-I349] notify after an out-of-band direct/raylib bind. Enabling
+//    starts invalid and must stay paired with the host's callback
+//    registration; removing only the callback leaves the cache enabled.
+//    Disabling restores live-query fallback and clears the cache for context
+//    changes.
+gX_I0 gX_RHI_Shader_NotifyProgramUse(gX_U32 programId);
+gX_I0 gX_RHI_Shader_EnableProgramObserver(gX_I1 enable);
 
 //opencode: compile a shader program from preprocessed source strings.
 //   Supports V+F (geoSrc=NULL) and V+G+F. Returns program ID (0 = failure).

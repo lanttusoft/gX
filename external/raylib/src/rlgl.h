@@ -690,6 +690,9 @@ RLAPI void rlTextureParameters(unsigned int id, int param, int value); // Set te
 RLAPI void rlCubemapParameters(unsigned int id, int param, int value); // Set cubemap parameters (filter, wrap)
 
 // Shader state
+// [ai: idea=GX-I349] observe every program bind so host state caches stay coherent.
+typedef void (*rlProgramUseCallback)(unsigned int id);
+RLAPI void rlSetProgramUseCallback(rlProgramUseCallback callback); // Observe program binds
 RLAPI void rlEnableShader(unsigned int id);             // Enable shader program
 RLAPI void rlDisableShader(void);                       // Disable shader program
 
@@ -1183,6 +1186,9 @@ static double rlCullDistanceFar = RL_CULL_DISTANCE_FAR;
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
 static rlglData RLGL = { 0 };
 #endif
+
+// [ai: idea=GX-I349] program-use observer for host state caches.
+static rlProgramUseCallback rlProgramUseObserver = NULL;
 
 #if defined(GRAPHICS_API_OPENGL_ES2) && !defined(GRAPHICS_API_OPENGL_ES3)
 // VAO functions entry points
@@ -1882,20 +1888,33 @@ void rlCubemapParameters(unsigned int id, int param, int value)
 #endif
 }
 
-// Enable shader program
-void rlEnableShader(unsigned int id)
+// [ai: idea=GX-I349] bind program through the observer seam.
+static void rlUseProgram(unsigned int id)
 {
 #if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2))
     glUseProgram(id);
+    if (rlProgramUseObserver != NULL) rlProgramUseObserver(id);
+#else
+    (void)id;
 #endif
+}
+
+// [ai: idea=GX-I349] register a host observer for program binds.
+void rlSetProgramUseCallback(rlProgramUseCallback callback)
+{
+    rlProgramUseObserver = callback;
+}
+
+// Enable shader program
+void rlEnableShader(unsigned int id)
+{
+    rlUseProgram(id);
 }
 
 // Disable shader program
 void rlDisableShader(void)
 {
-#if (defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2))
-    glUseProgram(0);
-#endif
+    rlUseProgram(0);
 }
 
 // Enable rendering to texture (fbo)
@@ -3133,7 +3152,7 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
         if (RLGL.State.vertexCounter > 0)
         {
             // Set current shader and upload current MVP matrix
-            glUseProgram(RLGL.State.currentShaderId);
+            rlUseProgram(RLGL.State.currentShaderId);
 
             // Create modelview-projection matrix and upload to shader
             Matrix matMVP = rlMatrixMultiply(RLGL.State.modelview, RLGL.State.projection);
@@ -3240,7 +3259,7 @@ void rlDrawRenderBatch(rlRenderBatch *batch)
 
         if (RLGL.ExtSupported.vao) glBindVertexArray(0); // Unbind VAO
 
-        glUseProgram(0);    // Unbind shader program
+        rlUseProgram(0);    // Unbind shader program
     }
 
     // Restore viewport to default measures
@@ -5212,7 +5231,7 @@ static void rlLoadShaderDefault(void)
 // NOTE: Unloads: RLGL.State.defaultShaderId, RLGL.State.defaultShaderLocs
 static void rlUnloadShaderDefault(void)
 {
-    glUseProgram(0);
+    rlUseProgram(0);
 
     glDetachShader(RLGL.State.defaultShaderId, RLGL.State.defaultVShaderId);
     glDetachShader(RLGL.State.defaultShaderId, RLGL.State.defaultFShaderId);

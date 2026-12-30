@@ -25,6 +25,8 @@
 //ai: empirical debug probe; allocations are queried live, samples use isolated matching storage.
 #include "rhi_depth_probe.h"
 #ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I349] direct depth-probe binds notify the program observer.
+#include "rhi.h"
 #include "rhi_gl.h"
 #include "gl_state.h"
 #include "rhi_state.h"
@@ -79,6 +81,7 @@ static gX_I0 gX_DepthProbe_Sample(gX_U32 Program, gX_U32 Texture, gX_U32 Target,
     glViewport(0,0,1,1);
     glDisable(GL_DEPTH_TEST);
     glUseProgram(Program);
+    gX_RHI_Shader_NotifyProgramUse(Program);
     glUniform1i(glGetUniformLocation(Program,"source"),0);
     gX_I32 CountLoc = glGetUniformLocation(Program,"count");
     if (CountLoc >= 0) glUniform1i(CountLoc,Samples);
@@ -198,6 +201,7 @@ gX_I0 gX_RHI_Depth_Probe(gX_U32 SceneDepth, gX_U32 MultisampleDepth)
                 glDepthFunc(GL_ALWAYS);
                 glDepthMask(GL_TRUE);
                 glUseProgram(Programs[0]);
+                gX_RHI_Shader_NotifyProgramUse(Programs[0]);
                 glUniform1f(glGetUniformLocation(Programs[0],"value"),Input);
                 glDrawArrays(GL_TRIANGLES,0,3);
             }

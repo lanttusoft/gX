@@ -109,8 +109,10 @@ notice_token = "rlImGui (raylib backend for Dear ImGui)"
 [patches]
 target = "external/raylib"
 state = "applied"
+# [ai: idea=GX-I349] program-use observer callback seam is a declared patch.
 paths = [
     "patches/raylib-gx-gl30-context.patch",
     "patches/raylib-gx-gl-diagnostics.patch",
     "patches/raylib-gx-legacy-default-shader.patch",
+    "patches/raylib-gx-program-observer.patch",
 ]

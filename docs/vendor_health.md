@@ -11,7 +11,8 @@ it never fetches upstream code, talks to the network or modifies files.
 The scoped trees and generated bundles are:
 
 - `external/raylib` — raylib `6.1-dev` (zlib/libpng), including its bundled
-  headers and the three gX patches under `patches/raylib-*.patch`;
+  headers and the four gX patches under `patches/raylib-*.patch` (including
+  the program-use observer callback seam used by the RHI cache);
 - `external/angelscript` — AngelScript `2.38.0` source subset (zlib/libpng);
 - `external/glad_gles32` — generated glad `2.0.8` GLES 3.2 loader
   (`(WTFPL OR CC0-1.0) AND Apache-2.0`);

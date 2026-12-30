@@ -6,6 +6,7 @@
 #ai: GX-I349 slice 6 — IBL state trace hook is cached in Update_Env.
 #ai: GX-I171 — source contract for the GL state round-trip, the borrowed
 #   default shader and the two RHI boundary fixtures.
+import re
 import subprocess
 import tempfile
 import unittest
@@ -31,11 +32,13 @@ GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
 RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
+RHI_DEPTH_PROBE = (ROOT / "src/rhi/rhi_depth_probe.c").read_text()
 RHI_DEBUG = (ROOT / "src/rhi/rhi_debug.c").read_text()
 RHI_DEBUG_H = (ROOT / "src/rhi/rhi_debug.h").read_text()
 RHI_QUERY = (ROOT / "src/rhi/rhi_query.c").read_text()
 RHI_BINDLESS = (ROOT / "src/rhi/rhi_bindless.c").read_text()
 GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
+RLGL = (ROOT / "external/raylib/src/rlgl.h").read_text()
 RHI_BUF = (ROOT / "src/rhi/rhi_buf.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 MAIN_LOAD = (ROOT / "src/main_load.c").read_text()
@@ -372,15 +375,34 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_RHI_Debug_TraceInit", gl33)
         self.assertIn("RHI_TRACE_FIRST", GL33_GATE.read_text())
 
-    #[ai: idea=GX-I349] verify live program before skipping redundant binds.
+    #[ai: idea=GX-I349] live-program fallback and trace guards without observer.
     def test_shader_program_use_cache_and_trace_guards(self):
-        start = GL_DRAW.index("gX_I0 gX_RHI_Shader_Use(gX_U32 programId)")
-        end = GL_DRAW.index("\n}\n", start) + 3
-        helper = GL_DRAW[start:end]
+        def take_draw(marker):
+            start = GL_DRAW.index(marker)
+            end = GL_DRAW.index("\n}\n", start) + 3
+            return GL_DRAW[start:end]
+
+        state_lines = (
+            "static gX_U32 g_programSwitchCount = 0;",
+            "static gX_U32 g_lastProgramId = 0;",
+            "static gX_I1 g_programObserverEnabled = 0;",
+            "static gX_I1 g_activeProgramValid = 0;",
+            "static gX_U32 g_activeProgramId = 0;",
+        )
+        for line in state_lines:
+            self.assertIn(line, GL_DRAW)
+        state = "\n".join(state_lines)
+        notify = take_draw("gX_I0 gX_RHI_Shader_NotifyProgramUse")
+        enable = take_draw("gX_I0 gX_RHI_Shader_EnableProgramObserver")
+        helper = take_draw("gX_I0 gX_RHI_Shader_Use(gX_U32 programId)")
         for token in (
-                "if (programId != g_lastProgramId)",
+                "gX_I1 transitioned = (programId != g_lastProgramId);",
+                "if (transitioned)",
                 "g_programSwitchCount++;",
-                "else if (!g_rhiValidateEnabled)",
+                "if (!g_rhiValidateEnabled)",
+                "if (g_programObserverEnabled && g_activeProgramValid",
+                "&& g_activeProgramId == programId)",
+                "else if (!g_programObserverEnabled && !transitioned)",
                 "glGetIntegerv(GL_CURRENT_PROGRAM, &current);",
                 "if ((gX_U32)current == programId) bind = 0;",
                 "GX_RHI_CALL_BEGIN(\"UseProgram\"",
@@ -409,8 +431,6 @@ typedef unsigned int GLuint;
 typedef int GLint;
 typedef unsigned int GLenum;
 #define GL_CURRENT_PROGRAM 0x8B8D
-static gX_U32 g_programSwitchCount;
-static gX_U32 g_lastProgramId;
 static gX_I1 g_rhiValidateEnabled;
 static unsigned int probeCurrent;
 static int probeGlUseCalls;
@@ -435,11 +455,16 @@ static void glGetIntegerv(GLenum pname, GLint *data)
         probeTracePrograms[probeCallBegin++] = (gX_U32)(a); } while (0)
 #define GX_RHI_CALL_END() \
     do { probeCallEnd++; } while (0)
-''' + helper + r'''
+''' + state + notify + enable + helper + r'''
 int main(void)
 {
     int i;
     const gX_U32 expectedTrace[] = {7u, 7u, 7u, 9u, 0u, 0u, 0u, 0u, 7u};
+    gX_RHI_Shader_NotifyProgramUse(99u);
+    assert(g_activeProgramId == 99u && g_activeProgramValid);
+    gX_RHI_Shader_EnableProgramObserver(0);
+    assert(!g_programObserverEnabled && !g_activeProgramValid
+        && g_activeProgramId == 0u);
     gX_RHI_Shader_Use(7u);
     assert(probeGlUseCalls == 1 && probeCurrent == 7u);
     assert(probeQueryCalls == 0 && g_programSwitchCount == 1);
@@ -494,6 +519,227 @@ int main(void)
             result = subprocess.run([str(path / "probe")], check=True,
                                     capture_output=True, text=True)
             self.assertIn("RHI_SHADER_USE_CACHE: PASS", result.stdout)
+
+    #[ai: idea=GX-I349] notified observer cache skip and coherence probe.
+    def test_shader_program_observer_cache_native(self):
+        def take_draw(marker):
+            start = GL_DRAW.index(marker)
+            end = GL_DRAW.index("\n}\n", start) + 3
+            return GL_DRAW[start:end]
+
+        state_lines = (
+            "static gX_U32 g_programSwitchCount = 0;",
+            "static gX_U32 g_lastProgramId = 0;",
+            "static gX_I1 g_programObserverEnabled = 0;",
+            "static gX_I1 g_activeProgramValid = 0;",
+            "static gX_U32 g_activeProgramId = 0;",
+        )
+        state = "\n".join(state_lines)
+        notify = take_draw("gX_I0 gX_RHI_Shader_NotifyProgramUse")
+        enable = take_draw("gX_I0 gX_RHI_Shader_EnableProgramObserver")
+        helper = take_draw("gX_I0 gX_RHI_Shader_Use(gX_U32 programId)")
+        probe = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef unsigned int gX_U32;
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef unsigned int GLenum;
+#define GL_CURRENT_PROGRAM 0x8B8D
+static gX_I1 g_rhiValidateEnabled;
+static unsigned int probeCurrent;
+static int probeGlUseCalls;
+static int probeQueryCalls;
+static int probeCallBegin;
+static int probeCallEnd;
+static gX_U32 probeTracePrograms[16];
+static void glUseProgram(GLuint program)
+{
+    probeGlUseCalls++;
+    probeCurrent = program;
+}
+static void glGetIntegerv(GLenum pname, GLint *data)
+{
+    assert(pname == GL_CURRENT_PROGRAM);
+    probeQueryCalls++;
+    *data = (GLint)probeCurrent;
+}
+#define GX_RHI_CALL_BEGIN(label, a, b, c) \
+    do { assert((b) == 0 && (c) == 0); \
+        assert(strcmp((label), "UseProgram") == 0); \
+        probeTracePrograms[probeCallBegin++] = (gX_U32)(a); } while (0)
+#define GX_RHI_CALL_END() \
+    do { probeCallEnd++; } while (0)
+''' + state + notify + enable + helper + r'''
+int main(void)
+{
+    int i;
+    const gX_U32 expectedTrace[] = {
+        7u, 7u, 7u, 9u, 0u, 0u, 7u, 7u, 7u, 0u, 0u
+    };
+    assert(!g_programObserverEnabled && !g_activeProgramValid);
+    gX_RHI_Shader_EnableProgramObserver(1);
+    assert(g_programObserverEnabled && !g_activeProgramValid
+        && g_activeProgramId == 0u);
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 1 && probeQueryCalls == 0
+        && probeCurrent == 7u && g_programSwitchCount == 1);
+    assert(g_activeProgramValid && g_activeProgramId == 7u);
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 1 && probeQueryCalls == 0
+        && g_programSwitchCount == 1);
+    probeCurrent = 9u;
+    gX_RHI_Shader_NotifyProgramUse(9u);
+    assert(g_activeProgramId == 9u && g_activeProgramValid);
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 2 && probeQueryCalls == 0
+        && probeCurrent == 7u && g_programSwitchCount == 1);
+    probeCurrent = 9u;
+    gX_RHI_Shader_NotifyProgramUse(9u);
+    gX_RHI_Shader_Use(9u);
+    assert(probeGlUseCalls == 2 && probeQueryCalls == 0
+        && probeCurrent == 9u && g_programSwitchCount == 2);
+    probeCurrent = 0u;
+    gX_RHI_Shader_NotifyProgramUse(0u);
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 2 && probeQueryCalls == 0
+        && probeCurrent == 0u && g_programSwitchCount == 3);
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 2 && probeQueryCalls == 0
+        && g_programSwitchCount == 3);
+    gX_RHI_Shader_EnableProgramObserver(0);
+    assert(!g_programObserverEnabled && !g_activeProgramValid
+        && g_activeProgramId == 0u);
+    gX_RHI_Shader_NotifyProgramUse(7u);
+    assert(g_activeProgramValid && g_activeProgramId == 7u);
+    g_lastProgramId = 7u;
+    probeCurrent = 5u;
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 3 && probeQueryCalls == 1
+        && probeCurrent == 7u && g_programSwitchCount == 3);
+    gX_RHI_Shader_EnableProgramObserver(1);
+    assert(g_programObserverEnabled && !g_activeProgramValid
+        && g_activeProgramId == 0u);
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 4 && probeQueryCalls == 1
+        && probeCurrent == 7u && g_programSwitchCount == 3);
+    g_rhiValidateEnabled = 1;
+    gX_RHI_Shader_Use(7u);
+    assert(probeGlUseCalls == 5 && probeQueryCalls == 1
+        && probeCurrent == 7u && g_programSwitchCount == 3);
+    g_rhiValidateEnabled = 0;
+    g_lastProgramId = 0u;
+    g_programSwitchCount = 0;
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 6 && probeQueryCalls == 1
+        && probeCurrent == 0u && g_programSwitchCount == 0);
+    gX_RHI_Shader_Use(0u);
+    assert(probeGlUseCalls == 6 && probeQueryCalls == 1
+        && g_programSwitchCount == 0);
+    gX_RHI_Shader_EnableProgramObserver(0);
+    assert(probeCallBegin == 11 && probeCallEnd == 11);
+    for (i = 0; i < 11; i++)
+        assert(probeTracePrograms[i] == expectedTrace[i]);
+    puts("RHI_SHADER_PROGRAM_OBSERVER: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx_rhi_shader_observer_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("RHI_SHADER_PROGRAM_OBSERVER: PASS", result.stdout)
+
+    #[ai: idea=GX-I349] observer registration and vendor/direct seam contract.
+    def test_shader_program_observer_integration_contract(self):
+        wrappers = (ROOT / "src/wrappers/wrappers.c").read_text()
+        init = wrappers.index("InitWindow((gX_I32)width")
+        ready = wrappers.index("if (!IsWindowReady())", init)
+        callback_match = re.search(
+            r"rlSetProgramUseCallback\s*\(\s*"
+            r"gX_RHI_Shader_NotifyProgramUse\s*\)\s*;", wrappers[ready:])
+        self.assertIsNotNone(callback_match)
+        callback = ready + callback_match.start()
+        enable_match = re.search(
+            r"gX_RHI_Shader_EnableProgramObserver\s*\(\s*1\s*\)\s*;",
+            wrappers[callback:])
+        self.assertIsNotNone(enable_match)
+        enable = callback + enable_match.start()
+        self.assertLess(ready, callback)
+        self.assertLess(callback, enable)
+        unload = wrappers.index("gX_I0 gX_Backend_Unload(gX_I0)")
+        close = wrappers.index("CloseWindow();", unload)
+        unload_body = wrappers[unload:close]
+        self.assertRegex(
+            unload_body,
+            r"rlSetProgramUseCallback\s*\(\s*NULL\s*\)\s*;")
+        self.assertRegex(
+            unload_body,
+            r"gX_RHI_Shader_EnableProgramObserver\s*\(\s*0\s*\)\s*;")
+        self.assertIn(
+            "typedef void (*rlProgramUseCallback)(unsigned int id);", RLGL)
+        self.assertIn(
+            "static rlProgramUseCallback rlProgramUseObserver = NULL;", RLGL)
+        self.assertIn(
+            "void rlSetProgramUseCallback(rlProgramUseCallback callback)",
+            RLGL)
+        self.assertIn(
+            "if (rlProgramUseObserver != NULL) rlProgramUseObserver(id);",
+            RLGL)
+        self.assertEqual(
+            len(re.findall(r"\bglUseProgram\s*\(", RLGL)), 1)
+        self.assertIn("static void rlUseProgram(unsigned int id)", RLGL)
+        self.assertIn("rlUseProgram(RLGL.State.currentShaderId);", RLGL)
+        self.assertEqual(
+            len(re.findall(r"\brlUseProgram\s*\(\s*0\s*\)", RLGL)), 3)
+        self.assertRegex(
+            RHI_VALIDATE,
+            r"glUseProgram\s*\(\s*program\s*\)\s*;\s*"
+            r"gX_RHI_Shader_NotifyProgramUse\s*\(\s*program\s*\)\s*;")
+        self.assertRegex(
+            RHI_VALIDATE,
+            r"glUseProgram\s*\(\s*\(GLuint\)\s*previous\s*\)\s*;\s*"
+            r"gX_RHI_Shader_NotifyProgramUse\s*\(\s*\(gX_U32\)\s*previous"
+            r"\s*\)\s*;")
+        self.assertRegex(
+            RHI_DEPTH_PROBE,
+            r"glUseProgram\s*\(\s*Program\s*\)\s*;\s*"
+            r"gX_RHI_Shader_NotifyProgramUse\s*\(\s*Program\s*\)\s*;")
+        self.assertRegex(
+            RHI_DEPTH_PROBE,
+            r"glUseProgram\s*\(\s*Programs\[0\]\s*\)\s*;\s*"
+            r"gX_RHI_Shader_NotifyProgramUse\s*\(\s*Programs\[0\]\s*\)\s*;")
+        direct = {}
+        for path in sorted((ROOT / "src").rglob("*")):
+            if path.suffix not in (".c", ".h", ".cpp", ".cc", ".cxx",
+                                   ".hpp"):
+                continue
+            matches = re.findall(
+                r"\bglUseProgram\s*\(",
+                path.read_text(errors="ignore"))
+            if matches:
+                direct[path.relative_to(ROOT).as_posix()] = len(matches)
+        self.assertEqual(direct, {
+            "src/rhi/gl_draw.c": 1,
+            "src/rhi/rhi_depth_probe.c": 2,
+            "src/rhi/rhi_validate.c": 2,
+        })
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_shader_program_observer_cache", gl33)
+        self.assertIn("RHI_SHADER_PROGRAM_OBSERVER: PASS", gl33)
+        self.assertIn("test_raylib_batch_observer", gl33)
+        self.assertIn("RAYLIB_BATCH_OBSERVER: PASS", gl33)
+        gate = GL33_GATE.read_text()
+        self.assertIn("RHI_SHADER_PROGRAM_OBSERVER: PASS", gate)
+        self.assertIn("RAYLIB_BATCH_OBSERVER: PASS", gate)
 
     #[ai: idea=GX-I349] uniform trace guard first-use and shutdown behavior.
     def test_uniform_trace_guard_native(self):

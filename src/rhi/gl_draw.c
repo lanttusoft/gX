@@ -108,6 +108,10 @@ static gX_U32 g_programSwitchCount = 0;
 static gX_U32 g_textureBindCount = 0;
 static gX_U32 g_fboSwitchCount = 0;
 static gX_U32 g_lastProgramId = 0;
+//[ai: idea=GX-I349] notified active-program cache and observer gate.
+static gX_I1 g_programObserverEnabled = 0;
+static gX_I1 g_activeProgramValid = 0;
+static gX_U32 g_activeProgramId = 0;
 static gX_I1 s_targetRegistryBindWarned = 0;
 
 gX_U32 gX_RHI_GetAndResetDrawCalls(gX_I0) {
@@ -393,29 +397,55 @@ gX_I1 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
     return 1;
 }
 
+//[ai: idea=GX-I349] keep the active-program cache coherent through observer
+//    notifications from raylib/direct GL binds, avoiding per-call GL queries.
+gX_I0 gX_RHI_Shader_NotifyProgramUse(gX_U32 programId)
+{
+    g_activeProgramId = programId;
+    g_activeProgramValid = 1;
+}
+
+gX_I0 gX_RHI_Shader_EnableProgramObserver(gX_I1 enable)
+{
+    g_programObserverEnabled = enable ? 1 : 0;
+    g_activeProgramId = 0;
+    g_activeProgramValid = 0;
+}
+
 //opencode: activate shader — binds via GL directly (raylib's rlEnableShader
 //   is literally glUseProgram; no rlgl needed). Never call rlSetShader here:
 //   it flushes the rlgl batch and corrupts pending texture draws.
-//[ai: idea=GX-I349] verify the live GL program before skipping a redundant
-//    bind so raylib batch and direct-GL program changes stay coherent.
+//[ai: idea=GX-I349] skip repeated binds from the coherent active-program
+//    cache or, when no observer is installed, after a live GL check.
 gX_I0 gX_RHI_Shader_Use(gX_U32 programId)
 {
     gX_I1 bind = 1;
-    if (programId != g_lastProgramId)
+    gX_I1 transitioned = (programId != g_lastProgramId);
+    if (transitioned)
     {
         g_programSwitchCount++;
         g_lastProgramId = programId;
     }
-    else if (!g_rhiValidateEnabled)
+    if (!g_rhiValidateEnabled)
     {
-        GLint current = -1;
-        glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-        if ((gX_U32)current == programId) bind = 0;
+        if (g_programObserverEnabled && g_activeProgramValid
+            && g_activeProgramId == programId)
+        {
+            bind = 0;
+        }
+        else if (!g_programObserverEnabled && !transitioned)
+        {
+            GLint current = -1;
+            glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+            if ((gX_U32)current == programId) bind = 0;
+        }
     }
     GX_RHI_CALL_BEGIN("UseProgram", programId, 0, 0);
     if (bind)
     {
         glUseProgram((GLuint)programId);
+        g_activeProgramId = programId;
+        g_activeProgramValid = 1;
     }
     GX_RHI_CALL_END();
 }

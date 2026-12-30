@@ -48,7 +48,7 @@ def build(binary, log):
         raise RuntimeError(f"fixture link failed ({result.returncode})")
 
 
-#[ai: idea=GX-I349] require live shader program-use cache witness.
+#[ai: idea=GX-I349] require live shader program-use cache and observer witnesses.
 def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -114,6 +114,10 @@ def main():
             raise RuntimeError("blend snapshot round-trip witness missing")
         if "RHI_SHADER_USE_CACHE: PASS" not in log:
             raise RuntimeError("shader program-use cache witness missing")
+        if "RHI_SHADER_PROGRAM_OBSERVER: PASS" not in log:
+            raise RuntimeError("shader program observer witness missing")
+        if "RAYLIB_BATCH_OBSERVER: PASS" not in log:
+            raise RuntimeError("raylib batch observer witness missing")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
@@ -121,7 +125,8 @@ def main():
               "thread-ownership nan-injection sampler-validation "
               "state-snapshot message-ring error-budget debug-groups "
               "validation-binding strict-validation shader-watch "
-              "shader-program-cache")
+              "shader-program-cache shader-program-observer "
+              "raylib-batch-observer")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GL33_CHECK: FAIL — {error}", file=sys.stderr)

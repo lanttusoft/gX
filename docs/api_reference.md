@@ -343,6 +343,16 @@ this source beta.
 - `gX_RHI_Shader_SetLoading` / `gX_RHI_Shader_HasLoading` — scoped compile
   presentation callback; KHR/ARB completion polling keeps GL ownership on the
   context thread, callback zero cancels. Used by raymarch's RGB-gas loader.
+<!-- [ai: idea=GX-I349] active-program request and observer seam. -->
+- `gX_RHI_Shader_Use` / `gX_RHI_Shader_NotifyProgramUse` /
+  `gX_RHI_Shader_EnableProgramObserver` — request an active program and keep
+  the repeat-bind cache coherent through notified raylib/direct binds; with
+  no observer installed, repeated requests fall back to a live GL query, and
+  validation-enabled binds stay unconditional. Enabling the observer starts
+  with an invalid cache and must stay paired with host callback
+  registration/removal; removing only the callback leaves the cache enabled,
+  while disabling restores live-query fallback and clears the cache for
+  context changes.
 - `gX_RHI_GetProcAddress` — extension lookup through the registered backend resolver.
 - `gX_RHI_Matrix_*` — projection/modelview stack
 <!-- [ai: GX-I171 debug tooling family.] -->

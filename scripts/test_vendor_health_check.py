@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,7 @@ class VendorHealthTests(unittest.TestCase):
         findings, report = check.verify()
         self.assertEqual(findings, [])
         self.assertEqual(report["component_count"], 5)
-        self.assertEqual(report["patch_count"], 3)
+        self.assertEqual(report["patch_count"], 4)
         self.assertGreaterEqual(report["component_file_count"], 318)
         self.assertIn("raylib", report["components"])
         output = io.StringIO()
@@ -48,7 +49,7 @@ class VendorHealthTests(unittest.TestCase):
         self.assertEqual(lock["schema_version"], 1)
         self.assertEqual(lock["contract"], "vendor.toml")
         self.assertEqual(len(lock["components"]), 5)
-        self.assertEqual(len(lock["patches"]), 3)
+        self.assertEqual(len(lock["patches"]), 4)
 
     def test_tree_digest_detects_file_change(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -122,7 +123,7 @@ class VendorHealthTests(unittest.TestCase):
         payload = json.loads(output.getvalue())
         self.assertTrue(payload["passed"])
         self.assertEqual(payload["component_count"], 5)
-        self.assertEqual(payload["patch_count"], 3)
+        self.assertEqual(payload["patch_count"], 4)
         self.assertEqual(payload["findings"], [])
 
     def test_apply_script_uses_directory_and_repository_root(self):
@@ -142,8 +143,36 @@ class VendorHealthTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         for name in ("raylib-gx-gl30-context.patch",
                      "raylib-gx-gl-diagnostics.patch",
-                     "raylib-gx-legacy-default-shader.patch"):
+                     "raylib-gx-legacy-default-shader.patch",
+                     "raylib-gx-program-observer.patch"):
             self.assertIn(f"already applied: {name}", result.stdout)
+
+    # [ai: idea=GX-I349] raylib observer patch stays declared and applied.
+    def test_raylib_program_observer_patch_contract(self):
+        contract = (ROOT / "vendor.toml").read_text(encoding="utf-8")
+        self.assertIn("patches/raylib-gx-program-observer.patch", contract)
+        patch = (
+            ROOT / "patches/raylib-gx-program-observer.patch"
+        ).read_text(encoding="utf-8")
+        for pattern in (
+                r"typedef\s+void\s*\(\*\s*rlProgramUseCallback\s*\)"
+                r"\s*\(\s*unsigned\s+int\s+id\s*\)\s*;",
+                r"void\s+rlSetProgramUseCallback\s*\(\s*"
+                r"rlProgramUseCallback\s+callback\s*\)",
+                r"static\s+void\s+rlUseProgram\s*\(\s*unsigned\s+int\s+id"
+                r"\s*\)",
+                r"if\s*\(\s*rlProgramUseObserver\s*!=\s*NULL\s*\)\s*"
+                r"rlProgramUseObserver\s*\(\s*id\s*\)\s*;"):
+            self.assertRegex(patch, pattern)
+        self.assertEqual(
+            len(re.findall(
+                r"(?m)^\+\s*rlUseProgram\s*\(\s*RLGL\.State\."
+                r"currentShaderId\s*\)\s*;", patch)),
+            1)
+        self.assertEqual(
+            len(re.findall(
+                r"(?m)^\+\s*rlUseProgram\s*\(\s*0\s*\)\s*;", patch)),
+            3)
 
     def test_docs_registry_manifest_and_notice_contract(self):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
