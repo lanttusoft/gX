@@ -201,6 +201,35 @@ native hash sensitivity and bounded-override coverage live in
 `scripts/test_reflection_capture_reset_contract.py`. No default, preset,
 schema or quality policy changed.
 
+<!-- [ai: idea=GX-I349] profiler-led hot GFX env-hook cache measurement. -->
+### Measured optimization: hot GFX diagnostic env caches (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache left ~595k Ir/frame in `getenv`, `strncmp`, `strcmp` and `strlen`, with
+repeated per-frame hook scans/parsing in cubemap cache eligibility, view-effect
+shake configuration, feature/raymarch flags and cluster tracing. `draw.c`
+caches the cubemap reuse opt-out and diagnostic/oracle hook-presence scan once
+per process in `gfx_cube_cache_allowed` (the live star-twinkle check remains
+outside the cache); `view_effect.c` caches parsed time/shake fields and the
+trace flag in `ViewEffectEnv`; `features.c` caches raymarch, palette, plan-log
+and trace flags in `FeatureEnv`; `clusters.c` caches radius/nonfinite-slot,
+trace, benchmark and no-compute hooks in `ClusterEnv` with compute and Lean
+guards. No environment pointers are retained and no default, preset, schema or
+quality policy changed. Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 6,896,748 -> 6,770,584
+Ir/frame (-1.83%, -126,163 Ir/frame); `getenv` 354,964 -> 273,967 (-22.8%),
+`__strncmp_avx2` 158,816 -> 126,802 (-20.2%), `__strcmp_avx2` 69,407 -> 63,412
+and `__strlen_avx2` 9,668 -> 8,168. Nine rolling snapshots from three
+320-frame `GX_PROFILE_DUMP=100` runs showed `section:draw` p50 1.73 -> 1.74 ms
+and `gfx:opaque_pass` p50/p95 0.65/0.68 -> 0.65/0.69 ms (within snapshot
+granularity for this small per-frame CPU delta); five interleaved 600-frame
+CPU CSV runs (frame 61-600 median, median of five) were 1.9556 -> 1.9645 ms
+within host noise. Before/after `--gfx` and `--showcase --seed 1` 1024x768
+frame-60 captures were pixel-identical (max delta 0.0). Native cache probes
+cover cache reuse, empty/malformed values, compute/Lean guards and live sky
+state in `scripts/test_view_effect_contract.py` and
+`scripts/test_reflection_capture_reset_contract.py`.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

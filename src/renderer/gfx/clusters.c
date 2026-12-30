@@ -60,6 +60,48 @@
 #include "../../rhi/rhi_gl.h"
 #include "../../rhi/rhi_tex.h"
 
+//ai: GX-I349 — cache launch-time cluster env hooks once.
+typedef struct ClusterEnv
+{
+    gX_I1 ready;
+    gX_I1 radiusTrace;
+    gX_I1 trace;
+    gX_I1 bench;
+#ifdef GX_COMPUTE
+    gX_I1 noCompute;
+#endif
+#ifndef GX_LEAN_RELEASE
+    gX_I1 nonfiniteSet;
+    gX_U32 nonfiniteSlot;
+#endif
+} ClusterEnv;
+
+static ClusterEnv clusterEnv;
+
+static const ClusterEnv *Cluster_Env(void)
+{
+    ClusterEnv *env = &clusterEnv;
+    if (env->ready) return env;
+    env->radiusTrace = getenv("GX_T_CLUSTER_RADIUS_TRACE") != NULL;
+    env->trace = getenv("GX_T_CLUSTER_TRACE") != NULL;
+    const gX_I8 *hook = getenv("GX_BENCH");
+    env->bench = hook && hook[0] == '1';
+#ifdef GX_COMPUTE
+    hook = getenv("GX_NO_COMPUTE");
+    env->noCompute = hook && hook[0] == '1';
+#endif
+#ifndef GX_LEAN_RELEASE
+    hook = getenv("GX_T_CLUSTER_NONFINITE_SLOT");
+    if (hook && hook[0])
+    {
+        env->nonfiniteSet = 1;
+        env->nonfiniteSlot = (gX_U32)strtoul((const char *)hook, NULL, 10);
+    }
+#endif
+    env->ready = 1;
+    return env;
+}
+
 //ai: P1-8 — effective radius where attenuation falls below eps. The policy
 //    returns INFINITY for unbounded branches so the tile producer can use the
 //    existing all-tiles route.
@@ -180,18 +222,14 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
 #else
     if (slotLimit > 32u) slotLimit = 32u;
 #endif
+    const ClusterEnv *env = Cluster_Env();
     for (gX_U32 slot = 0; slot < slotLimit; slot++) {
         if (!shade->used[slot]) continue;
         gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
         gX_RendererGFX_ShadeLight probe = *light;
 #ifndef GX_LEAN_RELEASE
-        {
-            const gX_I8 *nonfiniteSlot = getenv("GX_T_CLUSTER_NONFINITE_SLOT");
-            if (nonfiniteSlot && nonfiniteSlot[0]
-                && slot == (gX_U32)strtoul((const char *)nonfiniteSlot,
-                    NULL, 10))
-                probe.attenQuad = NAN;
-        }
+        if (env->nonfiniteSet && slot == env->nonfiniteSlot)
+            probe.attenQuad = NAN;
 #endif
         usedCount++;
         gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
@@ -199,7 +237,8 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
             camera.render3D.position, camera.frustum.near,
             &view, &proj, projScaleY, maindata.renderWidth,
             maindata.renderHeight, &cx, &cy, &sr);
-        if (getenv("GX_T_CLUSTER_RADIUS_TRACE")) {
+        if (env->radiusTrace)
+        {
             gX_RendererGFX_ClusterRadiusResult radius =
                 gX_RendererGFX_ClusterRadius_Policy(probe.brightness,
                     probe.attenConst, probe.attenLinear, probe.attenQuad);
@@ -308,7 +347,8 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
         return;
     }
     gfx->clusters.gridValid = 1;
-    if (getenv("GX_T_CLUSTER_TRACE"))
+    const ClusterEnv *env = Cluster_Env();
+    if (env->trace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "CLUSTERS: build frame=%llu tiles=%dx%d span=%u",
             (unsigned long long)maindata.frameCount, tilesX, tilesY,
@@ -317,11 +357,7 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
     //opencode: GX_BENCH=1 — measure the grid-build segment (benchmark hook)
     static gX_F64 benchAccum = 0.0;
     static gX_U32 benchFrames = 0;
-    gX_I1 bench = 0;
-    {
-        const gX_I8 *be = getenv("GX_BENCH");
-        bench = (be && be[0] == '1');
-    }
+    gX_I1 bench = env->bench ? 1 : 0;
     struct timespec bt0, bt1;
     if (bench) clock_gettime(CLOCK_MONOTONIC, &bt0);
 
@@ -337,8 +373,7 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
     //   multiply a mat4 uniform by an SSBO-derived vector (grid readback
     //   stayed uninitialized; constant-vector probes worked). GX_NO_COMPUTE=1
     //   forces the CPU path for A/B parity checks.
-    const gX_I8 *noComputeEnv = getenv("GX_NO_COMPUTE");
-    gX_I1 noCompute = (noComputeEnv && noComputeEnv[0] == '1');
+    gX_I1 noCompute = env->noCompute ? 1 : 0;
     if (gfx->clusters.cullInited && !noCompute) {
         static gX_F32 projData[gX_GFX_MAX_LIGHTS_SSBO * 4];
         gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;

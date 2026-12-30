@@ -373,6 +373,200 @@ int main(void)
             self.assertIn(token, signature)
         self.assertIn("GX_T_CUBEMAP_SKIP_FROM", self.draw)
         self.assertIn("cubeSkip", self.draw)
+        #ai: GX-I349 — launch-time diagnostics/oracle presence is cached.
+        self.assertIn("static gX_I1 hookStateChecked = 0;", allowed)
+        self.assertIn("static gX_I1 hookStateBlocked = 0;", allowed)
+        self.assertIn("if (!hookStateChecked)", allowed)
+        self.assertIn("hookStateChecked = 1;", allowed)
+        self.assertIn('const gX_I8 *optOut = getenv("GX_T_CUBEMAP_REUSE");',
+                      allowed)
+        self.assertIn("if (optOut && optOut[0] == '0') hookStateBlocked = 1;",
+                      allowed)
+        self.assertGreaterEqual(allowed.count("hookStateBlocked = 1;"), 3)
+        self.assertIn("if (hookStateBlocked) return 0;", allowed)
+        self.assertLess(allowed.index("if (!hookStateChecked)"),
+                        allowed.index("gfx_cube_env_present(diagnosticHooks[i])"))
+        self.assertLess(allowed.index("gfx_cube_env_present(oracleHooks[i])"),
+                        allowed.index("if (hookStateBlocked) return 0;"))
+        self.assertLess(allowed.index("if (hookStateBlocked) return 0;"),
+                        allowed.index("gfx->state.ENABLE_PROCEDURAL_SKY"))
+        present_start = self.draw.index(
+            "static gX_I1 gfx_cube_env_present")
+        present_end = self.draw.index("\n}\n", present_start) + 3
+        self.assertIn("return getenv(name) != NULL;",
+                      self.draw[present_start:present_end])
+
+    #ai: GX-I349 — cached cubemap eligibility respects env and live sky state.
+    def test_cube_cache_allowed_hooks_native(self):
+        present_start = self.draw.index(
+            "static gX_I1 gfx_cube_env_present")
+        present_end = self.draw.index("\n}\n", present_start) + 3
+        allowed_start = self.draw.index(
+            "static gX_I1 gfx_cube_cache_allowed")
+        allowed_end = self.draw.index("\n}\n", allowed_start) + 3
+        source = self.draw[present_start:present_end]
+        source += self.draw[allowed_start:allowed_end]
+        probe = r'''
+#include <assert.h>
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef int32_t gX_I32;
+typedef uint32_t gX_U32;
+typedef float gX_F32;
+typedef char gX_I8;
+typedef struct ProbeState { gX_I1 ENABLE_PROCEDURAL_SKY; } ProbeState;
+typedef struct ProbeSky {
+    gX_F32 starDensity;
+    gX_F32 starBrightness;
+    gX_F32 starTwinkle;
+} ProbeSky;
+typedef struct ProbeSun {
+    struct { gX_F32 x; gX_F32 y; gX_F32 z; } dir;
+} ProbeSun;
+typedef struct gX_RendererGFX {
+    ProbeState state;
+    ProbeSky sky;
+    ProbeSun sun;
+} gX_RendererGFX;
+static const char *probeEnvNames[64];
+static const char *probeEnvValues[64];
+static int probeEnvCount;
+static int probeEnvLookups;
+char *getenv(const char *name)
+{
+    int i;
+    probeEnvLookups++;
+    for (i = 0; i < probeEnvCount; i++)
+    {
+        if (probeEnvValues[i] && strcmp(probeEnvNames[i], name) == 0)
+            return (char *)probeEnvValues[i];
+    }
+    return NULL;
+}
+static void probe_env_set(const char *name, const char *value)
+{
+    int i;
+    for (i = 0; i < probeEnvCount; i++)
+    {
+        if (strcmp(probeEnvNames[i], name) == 0)
+        {
+            probeEnvValues[i] = value;
+            return;
+        }
+    }
+    probeEnvNames[probeEnvCount] = name;
+    probeEnvValues[probeEnvCount] = value;
+    probeEnvCount++;
+}
+static void probe_env_unset(const char *name)
+{
+    int i;
+    for (i = 0; i < probeEnvCount; i++)
+    {
+        if (strcmp(probeEnvNames[i], name) == 0)
+        {
+            probeEnvValues[i] = NULL;
+            return;
+        }
+    }
+}
+''' + source + r'''
+int main(int argc, char **argv)
+{
+    gX_RendererGFX gfx;
+    memset(&gfx, 0, sizeof(gfx));
+    if (argc < 2) return 2;
+    if (strcmp(argv[1], "default") == 0)
+    {
+        int lookups;
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        lookups = probeEnvLookups;
+        assert(lookups >= 30);
+        probe_env_set("GX_CUBEMAP_FACE_DEBUG", "1");
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        assert(probeEnvLookups == lookups);
+        gfx.state.ENABLE_PROCEDURAL_SKY = 1;
+        gfx.sky.starDensity = 1.0f;
+        gfx.sky.starBrightness = 1.0f;
+        gfx.sky.starTwinkle = 1.0f;
+        gfx.sun.dir.y = 1.0f;
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        gfx.sky.starTwinkle = 0.0f;
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        gfx.sky.starTwinkle = 1.0f;
+        gfx.sun.dir.y = -1.0f;
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        assert(probeEnvLookups == lookups);
+        assert(gfx_cube_cache_allowed(NULL) == 0);
+    }
+    else if (strcmp(argv[1], "blocked") == 0)
+    {
+        int lookups;
+        probe_env_set("GX_DYNAMIC_ORIGIN_TRACE", "");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        lookups = probeEnvLookups;
+        probe_env_unset("GX_DYNAMIC_ORIGIN_TRACE");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        assert(probeEnvLookups == lookups);
+    }
+    else if (strcmp(argv[1], "oracle") == 0)
+    {
+        int lookups;
+        probe_env_set("GX_T_ORACLESEED", "0");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        lookups = probeEnvLookups;
+        probe_env_unset("GX_T_ORACLESEED");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        assert(probeEnvLookups == lookups);
+    }
+    else if (strcmp(argv[1], "optout") == 0)
+    {
+        probe_env_set("GX_T_CUBEMAP_REUSE", "0");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        assert(probeEnvLookups == 1);
+        probe_env_unset("GX_T_CUBEMAP_REUSE");
+        assert(gfx_cube_cache_allowed(&gfx) == 0);
+        assert(probeEnvLookups == 1);
+    }
+    else if (strcmp(argv[1], "optout_empty") == 0)
+    {
+        int lookups;
+        probe_env_set("GX_T_CUBEMAP_REUSE", "");
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        lookups = probeEnvLookups;
+        probe_env_set("GX_CUBEMAP_FACE_DEBUG", "1");
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+        assert(probeEnvLookups == lookups);
+    }
+    else if (strcmp(argv[1], "optout_on") == 0)
+    {
+        probe_env_set("GX_T_CUBEMAP_REUSE", "1");
+        assert(gfx_cube_cache_allowed(&gfx) == 1);
+    }
+    else return 3;
+    puts("CUBE_ALLOWED: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="gx_cube_allowed_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            compiler = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run([*compiler, "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe"), "-lm"], check=True)
+            for scenario in ("default", "blocked", "oracle", "optout",
+                             "optout_empty", "optout_on"):
+                result = subprocess.run([str(path / "probe"), scenario],
+                                        check=True, capture_output=True,
+                                        text=True)
+                self.assertIn("CUBE_ALLOWED: PASS", result.stdout)
 
     def test_face_callback_aggregates_sky_and_raw_rejections(self):
         start = self.draw.index("static gX_I0 gfx_cubemap_draw_face")

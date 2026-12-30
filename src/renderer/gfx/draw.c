@@ -2667,11 +2667,12 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
 }
 
 //ai: GX-I212 P2 — diagnostic/oracle activation bypasses conservatively on presence.
+//ai: GX-I349 — launch-time hook presence is cached once per process.
 static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
 {
+    static gX_I1 hookStateChecked = 0;
+    static gX_I1 hookStateBlocked = 0;
     if (!gfx) return 0;
-    const gX_I8 *optOut = getenv("GX_T_CUBEMAP_REUSE");
-    if (optOut && optOut[0] == '0') return 0;
     static const gX_I8 *const diagnosticHooks[] = {
         (const gX_I8 *)"GX_CUBEMAP_FACE_DEBUG",
         (const gX_I8 *)"GX_CUBEMAP_HDR_PREFIX",
@@ -2688,10 +2689,6 @@ static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
         (const gX_I8 *)"GX_PROBE_PROXY_DIAGNOSTIC",
         (const gX_I8 *)"GX_PROBE_PROXY_SKY_DIRECTION"
     };
-    for (size_t i = 0;
-            i < sizeof(diagnosticHooks) / sizeof(diagnosticHooks[0]); i++) {
-        if (gfx_cube_env_present(diagnosticHooks[i])) return 0;
-    }
     static const gX_I8 *const oracleHooks[] = {
         (const gX_I8 *)"GX_T_ORACLE",
         (const gX_I8 *)"GX_T_ORACLE_BOUNCE",
@@ -2713,9 +2710,38 @@ static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
         (const gX_I8 *)"GX_T_ORACLERAYS",
         (const gX_I8 *)"GX_T_ORACLESEED"
     };
-    for (size_t i = 0; i < sizeof(oracleHooks) / sizeof(oracleHooks[0]); i++) {
-        if (gfx_cube_env_present(oracleHooks[i])) return 0;
+    if (!hookStateChecked)
+    {
+        hookStateChecked = 1;
+        const gX_I8 *optOut = getenv("GX_T_CUBEMAP_REUSE");
+        if (optOut && optOut[0] == '0') hookStateBlocked = 1;
+        if (!hookStateBlocked)
+        {
+            for (size_t i = 0;
+                    i < sizeof(diagnosticHooks) / sizeof(diagnosticHooks[0]);
+                    i++)
+            {
+                if (gfx_cube_env_present(diagnosticHooks[i]))
+                {
+                    hookStateBlocked = 1;
+                    break;
+                }
+            }
+        }
+        if (!hookStateBlocked)
+        {
+            for (size_t i = 0;
+                    i < sizeof(oracleHooks) / sizeof(oracleHooks[0]); i++)
+            {
+                if (gfx_cube_env_present(oracleHooks[i]))
+                {
+                    hookStateBlocked = 1;
+                    break;
+                }
+            }
+        }
     }
+    if (hookStateBlocked) return 0;
     if (gfx->state.ENABLE_PROCEDURAL_SKY && gfx->sky.starDensity > 0.0f
         && gfx->sky.starBrightness > 0.0f && gfx->sky.starTwinkle != 0.0f) {
         gX_F32 dx = gfx->sun.dir.x, dy = gfx->sun.dir.y,

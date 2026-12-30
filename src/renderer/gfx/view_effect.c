@@ -51,6 +51,101 @@
 #define GX_VIEW_EFFECT_FREQ2 1.618034f
 #define GX_VIEW_EFFECT_FREQ3 2.414214f
 
+//ai: GX-I349 — cache launch-time view-effect env values once.
+typedef struct ViewEffectEnv
+{
+    gX_I1 ready;
+    gX_I1 timeSet;
+    gX_F64 time;
+    gX_I1 shakeSet;
+    gX_I1 enabled;
+    gX_I1 ampSet;
+    gX_F32 amplitude;
+    gX_I1 angleSet;
+    gX_F32 angle;
+    gX_I1 freqSet;
+    gX_F32 frequency;
+    gX_I1 phaseSet;
+    gX_F32 phase;
+    gX_I1 seedSet;
+    gX_U32 seed;
+    gX_I1 decaySet;
+    gX_F32 decay;
+    gX_I1 durationSet;
+    gX_F32 duration;
+    gX_I1 trace;
+} ViewEffectEnv;
+
+static ViewEffectEnv viewEffectEnv;
+
+static const ViewEffectEnv *ViewEffect_Env(void)
+{
+    ViewEffectEnv *env = &viewEffectEnv;
+    if (env->ready) return env;
+    const gX_I8 *value = getenv("GX_T_VIEW_SHAKE_TIME");
+    if (value && value[0])
+    {
+        gX_F64 parsed = (gX_F64)atof((const char *)value);
+        if (isfinite(parsed) && parsed >= 0.0)
+        {
+            env->timeSet = 1;
+            env->time = parsed;
+        }
+    }
+    value = getenv("GX_T_VIEW_SHAKE");
+    if (value && value[0])
+    {
+        env->shakeSet = 1;
+        env->enabled = value[0] != '0';
+    }
+    value = getenv("GX_T_VIEW_SHAKE_AMP");
+    if (value && value[0])
+    {
+        env->ampSet = 1;
+        env->amplitude = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_ANGLE");
+    if (value && value[0])
+    {
+        env->angleSet = 1;
+        env->angle = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_FREQ");
+    if (value && value[0])
+    {
+        env->freqSet = 1;
+        env->frequency = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_PHASE");
+    if (value && value[0])
+    {
+        env->phaseSet = 1;
+        env->phase = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_SEED");
+    if (value && value[0])
+    {
+        env->seedSet = 1;
+        env->seed = (gX_U32)strtoul((const char *)value, NULL, 10);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_DECAY");
+    if (value && value[0])
+    {
+        env->decaySet = 1;
+        env->decay = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_T_VIEW_SHAKE_DURATION");
+    if (value && value[0])
+    {
+        env->durationSet = 1;
+        env->duration = (gX_F32)atof((const char *)value);
+    }
+    value = getenv("GX_VIEW_EFFECT_TRACE");
+    env->trace = value && value[0] == '1';
+    env->ready = 1;
+    return env;
+}
+
 static gX_F32 ViewEffect_Finite(gX_F32 value, gX_F32 fallback)
 {
     return isfinite(value) ? value : fallback;
@@ -104,31 +199,22 @@ static gX_F32 ViewEffect_Gain(const gX_RendererGFX_ViewEffect *effect, gX_F64 ti
 
 static gX_F64 ViewEffect_EnvTime(gX_F64 fallback)
 {
-    const gX_I8 *value = getenv("GX_T_VIEW_SHAKE_TIME");
-    if (!value || !value[0]) return fallback;
-    gX_F64 parsed = (gX_F64)atof((const char *)value);
-    if (!isfinite(parsed) || parsed < 0.0) return fallback;
-    return parsed;
+    const ViewEffectEnv *env = ViewEffect_Env();
+    if (!env->timeSet) return fallback;
+    return env->time;
 }
 
 static gX_I0 ViewEffect_ApplyEnv(gX_RendererGFX_ViewEffect *effect)
 {
-    const gX_I8 *value = getenv("GX_T_VIEW_SHAKE");
-    if (value && value[0]) effect->enabled = value[0] != '0';
-    value = getenv("GX_T_VIEW_SHAKE_AMP");
-    if (value && value[0]) effect->amplitude = (gX_F32)atof((const char *)value);
-    value = getenv("GX_T_VIEW_SHAKE_ANGLE");
-    if (value && value[0]) effect->angle = (gX_F32)atof((const char *)value);
-    value = getenv("GX_T_VIEW_SHAKE_FREQ");
-    if (value && value[0]) effect->frequency = (gX_F32)atof((const char *)value);
-    value = getenv("GX_T_VIEW_SHAKE_PHASE");
-    if (value && value[0]) effect->phase = (gX_F32)atof((const char *)value);
-    value = getenv("GX_T_VIEW_SHAKE_SEED");
-    if (value && value[0]) effect->seed = (gX_U32)strtoul((const char *)value, NULL, 10);
-    value = getenv("GX_T_VIEW_SHAKE_DECAY");
-    if (value && value[0]) effect->decay = (gX_F32)atof((const char *)value);
-    value = getenv("GX_T_VIEW_SHAKE_DURATION");
-    if (value && value[0]) effect->duration = (gX_F32)atof((const char *)value);
+    const ViewEffectEnv *env = ViewEffect_Env();
+    if (env->shakeSet) effect->enabled = env->enabled;
+    if (env->ampSet) effect->amplitude = env->amplitude;
+    if (env->angleSet) effect->angle = env->angle;
+    if (env->freqSet) effect->frequency = env->frequency;
+    if (env->phaseSet) effect->phase = env->phase;
+    if (env->seedSet) effect->seed = env->seed;
+    if (env->decaySet) effect->decay = env->decay;
+    if (env->durationSet) effect->duration = env->duration;
 }
 
 static gX_I0 ViewEffect_Resolve(const gX_RendererGFX_ViewEffect *effect,
@@ -280,9 +366,9 @@ static gX_I0 ViewEffect_Trace(const gX_RendererGFX *gfx,
     const gX_RendererGFX_ViewEffect *effect,
     const gX_Camera3D *gameplay, const gX_Camera3D *render)
 {
-    const gX_I8 *hook = getenv("GX_VIEW_EFFECT_TRACE");
+    const ViewEffectEnv *env = ViewEffect_Env();
     static gX_U64 lastFrame = ~(gX_U64)0;
-    if (!hook || hook[0] != '1' || !gfx || !effect || !gameplay || !render) return;
+    if (!env->trace || !gfx || !effect || !gameplay || !render) return;
     if (maindata.frameCount == lastFrame) return;
     lastFrame = maindata.frameCount;
     gX_U32 sunHash = ViewEffect_HashMatrix(2166136261u,

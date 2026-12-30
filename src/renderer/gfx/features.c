@@ -78,6 +78,40 @@ typedef struct gX_RendererGFX_FeatureSpec {
     const gX_I8 *targets;
 } gX_RendererGFX_FeatureSpec;
 
+//ai: GX-I349 — cache launch-time feature env hooks once.
+typedef struct FeatureEnv
+{
+    gX_I1 ready;
+    gX_I1 raymarch;
+    gX_I1 palette;
+    gX_I1 planLog;
+    gX_I1 trace;
+} FeatureEnv;
+
+static FeatureEnv featureEnv;
+
+static const FeatureEnv *feature_env_get(void)
+{
+    FeatureEnv *env = &featureEnv;
+    if (env->ready) return env;
+    const gX_I8 *view = getenv("GX_GFX_RAYMARCH_VIEW");
+    const gX_I8 *depth = getenv("GX_GFX_RAYMARCH_DEPTH");
+    const gX_I8 *composite = getenv("GX_GFX_RAYMARCH_COMPOSITE");
+    env->raymarch = (view && view[0] == '1')
+        || (depth && depth[0] == '1')
+        || (composite && composite[0] != '0')
+        || getenv("GX_RAYMARCH_DEPTH_TEST") != NULL;
+    const gX_I8 *palette = getenv("GX_T_PALETTE_MODE");
+    env->palette = palette && palette[0]
+        && atoi((const char *)palette) > 0;
+    const gX_I8 *plan = getenv("GX_GFX_PLAN");
+    env->planLog = plan && plan[0] != '0';
+    const gX_I8 *trace = getenv("GX_GFX_FEATURE_TRACE");
+    env->trace = trace && trace[0] != '0';
+    env->ready = 1;
+    return env;
+}
+
 static gX_I1 feature_shadows(gX_RendererGFX *gfx) { return gfx->state.ENABLE_SHADOWS ? 1 : 0; }
 static gX_I1 feature_point_shadows(gX_RendererGFX *gfx) { return gfx->state.ENABLE_POINT_SHADOWS ? 1 : 0; }
 static gX_I1 feature_cookies(gX_RendererGFX *gfx) { return gfx->state.ENABLE_COOKIES ? 1 : 0; }
@@ -99,12 +133,7 @@ static gX_I1 feature_diffraction(gX_RendererGFX *gfx) { return gfx->state.ENABLE
 static gX_I1 feature_raymarch(gX_RendererGFX *gfx) {
     (void)gfx;
     if (renderer.raymarch.amount > 0 && renderer.raymarch.state.DRAW_ALL) return 1;
-    const gX_I8 *view = getenv("GX_GFX_RAYMARCH_VIEW");
-    const gX_I8 *depth = getenv("GX_GFX_RAYMARCH_DEPTH");
-    const gX_I8 *composite = getenv("GX_GFX_RAYMARCH_COMPOSITE");
-    return (view && view[0] == '1') || (depth && depth[0] == '1')
-        || (composite && composite[0] != '0')
-        || getenv("GX_RAYMARCH_DEPTH_TEST") != NULL;
+    return feature_env_get()->raymarch ? 1 : 0;
 }
 static gX_I1 feature_gui_menu(gX_RendererGFX *gfx) { (void)gfx; return gui.state.SHOW_MENU ? 1 : 0; }
 static gX_I1 feature_battle(gX_RendererGFX *gfx) { return gfx->common.battleScene ? 1 : 0; }
@@ -203,8 +232,7 @@ gX_I1 gX_RendererGFX_Feature_SsrHdrEnabled(gX_RendererGFX *gfx)
 gX_I1 gX_RendererGFX_Feature_PaletteActive(gX_RendererGFX *gfx)
 {
     if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
-    const gX_I8 *hook = getenv("GX_T_PALETTE_MODE");
-    if (!hook || !hook[0] || atoi((const char *)hook) <= 0) return 0;
+    if (!feature_env_get()->palette) return 0;
     return (gfx->paletteShader.loaded
         && gfx->sceneColorLDR.wrapper.loadingState.loaded) ? 1 : 0;
 }
@@ -404,9 +432,8 @@ gX_I0 gX_RendererGFX_ConsoleMaxFull_Apply(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_Feature_PlanLog(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_GFX_PLAN");
     static gX_I1 logged = 0;
-    if (!hook || hook[0] == '0' || logged) return;
+    if (!feature_env_get()->planLog || logged) return;
     logged = 1;
     gX_U32 mask = gX_RendererGFX_Feature_Mask(gfx);
     gX_U32 missing = 0;
@@ -430,9 +457,8 @@ gX_I0 gX_RendererGFX_Feature_PlanLog(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Feature_Trace(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Feature_PlanLog(gfx);
-    const gX_I8 *trace = getenv("GX_GFX_FEATURE_TRACE");
     static gX_I1 traced = 0;
-    if (!trace || trace[0] == '0' || traced) return;
+    if (!feature_env_get()->trace || traced) return;
     traced = 1;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "GFX_FEATURES hasEffects=%d needHdr=%d ssgi=%d bloom=%d ssr=%d fog=%d "
