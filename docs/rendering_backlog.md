@@ -409,7 +409,7 @@ and unitrace guard probes; `rhi_gl33` fixture adds live bind/skip, external
 desync recovery, zero-bind, actual `ResetAllCounters` with an active program
 and exact trace event IDs, and `scripts/rhi_gl33_check.py` requires the
 witness. `uniform_trace_check.py` PASS and a `GX_UNITRACE=1` run emitted
-21,796 up and 6,499 location lines. No default, preset, schema or quality
+21,796 up and 6,839 location lines. No default, preset, schema or quality
 policy changed.
 
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
