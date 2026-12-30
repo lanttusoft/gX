@@ -230,6 +230,44 @@ cover cache reuse, empty/malformed values, compute/Lean guards and live sky
 state in `scripts/test_view_effect_contract.py` and
 `scripts/test_reflection_capture_reset_contract.py`.
 
+<!-- [ai: idea=GX-I349] profiler-led pipeline/update/shader/terrain/bloom env cache measurement. -->
+### Measured optimization: remaining hot GFX diagnostic env caches (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache still showed repeated per-frame environment scans/parsing in pipeline
+present/display setup, update-path hooks, shader defines/uniform upload,
+contact/terrain/bloom diagnostics and the low-GPU preview lookup. The slice
+caches those launch-time values once per process in compact static records:
+`gfx_pipeline.c` (`PipelineEnv`: RT-view spec, contact, sky-pair/scene setup,
+mip/scene-copy/reflection-source flags, present/dither/interlace/palette and
+dump/display traces), `update.c` (`UpdateEnv`: console/raw/neutral/LED, CSM,
+IBL/probe, water/glass and debug traces; stateful filter/bias schedules are
+copied into owned strings and freed on replacement/completion), `shader.c`
+(`ShaderEnv`: low-sampler/GPU-preview, shadow/SSGI/specular/contact/fog/
+sampler-audit/capture flags and compute SSBO fail frame), `load.c`
+(`LowGpuPreviewEnv`), `terrain.c` (`TerrainEnv`: independent float/double depth
+predicates, noise and shadow-trace flags), `contact.c` (`ContactEnv`) and
+`bloom.c` (`BloomEnv`: auto-exposure, tonemap op/trace, dither, display and
+compose flags). Live rendered-state checks remain outside the caches, no
+environment pointers are retained, and compute/Lean guards are preserved; no
+default, preset, schema or quality policy changed. Same-configuration Callgrind
+`180-minus-60-frame` delta (`--collect-atstart=no --toggle-collect=gX_Loop`):
+6,771,467 -> 6,525,156 Ir/frame (-3.64%, -246,311 Ir/frame); `getenv`
+273,795 -> 109,300 (-60.1%, -164,495), `__strncmp_avx2` 123,357 -> 48,916
+(-60.3%, -74,440), `__strcmp_avx2` 69,754 -> 68,903 (-851) and
+`__strlen_avx2` 8,199 -> 5,480 (-2,719). Nine rolling snapshots from three
+320-frame `GX_PROFILE_DUMP=100` runs gave `gfx:opaque_pass` p50/p95 0.68/0.83
+-> 0.65/0.69 ms, `module:gfx:draw` 1.24/3.94 -> 1.13/3.74 ms, `pass:present`
+0.10/0.17 -> 0.09/0.11 ms and `section:update` 0.24/0.34 -> 0.19/0.21 ms
+(`section:draw` p50 1.77 -> 1.77 ms, p95 4.18 -> 3.96 ms). Five interleaved
+600-frame CPU CSV runs (frame 61-600 median, median of five) were 1.9954 ->
+2.0041 ms within host noise. Before/after `--gfx` and `--showcase --seed 1`
+1024x768 frame-60 captures were pixel-identical (max delta 0.0). Native probes
+in `scripts/test_view_effect_contract.py` (11 new tests, 22 total) cover
+default/init cache reuse and lookup counts, field mappings, empty/malformed/
+whitespace/negative/wide numeric edges, isolated flag pairs, owned schedule
+copies, pointer-free structs and compute/Lean compile variants.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

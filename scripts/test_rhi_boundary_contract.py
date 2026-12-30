@@ -3,6 +3,7 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I349 slice 6 — IBL state trace hook is cached in Update_Env.
 #ai: GX-I171 — source contract for the GL state round-trip, the borrowed
 #   default shader and the two RHI boundary fixtures.
 import unittest
@@ -85,7 +86,7 @@ class RhiBoundaryContract(unittest.TestCase):
     def test_ibl_restore_is_one_split_snapshot(self):
         start = UPDATE.index("gX_GL_State_Save(&iblBeforeState)")
         start = UPDATE.index("gX_GL_State_Push();", start)
-        end = UPDATE.index('if (getenv("GX_IBL_STATE_TRACE"))', start)
+        end = UPDATE.index('if (env->iblStateTrace)', start)
         block = UPDATE[start:end]
         self.assertIn("gX_GL_State_Pop();", block)
         self.assertNotIn("gX_RHI_BindFBO(savedFbo)", block)

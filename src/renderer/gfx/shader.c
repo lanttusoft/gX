@@ -60,6 +60,79 @@
 
 
 
+//ai: GX-I349 — cache launch-time shader diagnostic env hooks once.
+typedef struct ShaderEnv
+{
+    gX_I1 ready;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 lowSamplerRequested;
+    gX_I1 shadowUniformTrace;
+    gX_I1 ssgiShaderFail;
+#endif
+    gX_I1 reflectionDebug;
+    gX_I1 reflectionF0;
+    gX_I1 ssaoBindTrace;
+    gX_I1 contactApply;
+    gX_I1 fogExposureAfter;
+    gX_I1 samplerAudit;
+    gX_I1 samplerAuditHasFrame;
+    gX_I1 captureScreenSpaceTrace;
+#if defined(GX_COMPUTE) && !defined(GX_LEAN_RELEASE)
+    gX_I1 lightSsboFailSet;
+#endif
+    gX_U64 samplerAuditFrame;
+#if defined(GX_COMPUTE) && !defined(GX_LEAN_RELEASE)
+    gX_U64 lightSsboFailFrame;
+#endif
+} ShaderEnv;
+
+static ShaderEnv shaderEnv;
+
+static const ShaderEnv *Shader_Env(void)
+{
+    ShaderEnv *env = &shaderEnv;
+    if (env->ready) return env;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
+    const gX_I8 *lowGpuHook = getenv("GX_LOW_GPU_PREVIEW");
+    env->lowSamplerRequested = ((lowHook && lowHook[0] && lowHook[0] != '0')
+        || (lowGpuHook && lowGpuHook[0] && lowGpuHook[0] != '0')) ? 1 : 0;
+    env->shadowUniformTrace = getenv("GX_T_SHADOW_UNIFORM_TRACE") != NULL;
+    env->ssgiShaderFail = getenv("GX_T_SSGI_SHADER_FAIL") != NULL;
+#endif
+    const gX_I8 *hook = getenv("GX_REFLECTION_DEBUG");
+    env->reflectionDebug = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+    const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
+    env->reflectionF0 = f0Hook && f0Hook[0] == '1' ? 1 : 0;
+    env->ssaoBindTrace = getenv("GX_T_SSAO_BIND_TRACE") != NULL;
+    hook = getenv("GX_T_CONTACTAPPLY");
+    env->contactApply = (hook && hook[0] != '\0' && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_FOG_EXPOSURE_AFTER");
+    env->fogExposureAfter = (hook && hook[0] == '1') ? 1 : 0;
+    env->samplerAudit = getenv("GX_T_SAMPLER_AUDIT") != NULL;
+    if (env->samplerAudit)
+    {
+        hook = getenv("GX_T_SAMPLER_AUDIT_FRAME");
+        if (hook && hook[0])
+        {
+            env->samplerAuditHasFrame = 1;
+            env->samplerAuditFrame = (gX_U64)atol((const char *)hook);
+        }
+    }
+    env->captureScreenSpaceTrace =
+        getenv("GX_T_CAPTURE_SCREEN_SPACE_TRACE") != NULL;
+#if defined(GX_COMPUTE) && !defined(GX_LEAN_RELEASE)
+    hook = getenv("GX_T_LIGHT_SSBO_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->lightSsboFailSet = 1;
+        env->lightSsboFailFrame = (gX_U64)atoi((const char *)hook);
+    }
+#endif
+    env->ready = 1;
+    return env;
+}
+
 //ai: GX-I111 — owner admission for automatic file-watch candidates.
 static gX_I1 gX_RendererGFX_Shader_ValidateCandidate(gX_Shader candidate,
     gX_I0 *userData);
@@ -124,11 +197,7 @@ static gX_U32 gfx_shader_active_sampler_count(gX_Shader shader)
 gX_U32 gfx_shader_tex_unit(gX_U32 unit)
 {
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
-    const gX_I8 *lowGpuHook = getenv("GX_LOW_GPU_PREVIEW");
-    gX_I1 lowSampler = ((lowHook && lowHook[0] && lowHook[0] != '0')
-        || (lowGpuHook && lowGpuHook[0] && lowGpuHook[0] != '0')) ? 1 : 0;
-    if (lowSampler)
+    if (Shader_Env()->lowSamplerRequested)
     {
         if (unit == gX_GFX_TEXUNIT_POINT_SHADOW)
             return gX_GFX_TEXUNIT_LOW_SAMPLER_POINT_SHADOW;
@@ -1134,10 +1203,12 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
 {
     if (!gfx || !gfx->clusters.lightSsbo) return;
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *ssboFailHook = getenv("GX_T_LIGHT_SSBO_FAIL_FRAME");
-    if (ssboFailHook && ssboFailHook[0]
-        && (gX_U64)atoi((const char *)ssboFailHook) == maindata.frameCount)
-        return;
+    {
+        const ShaderEnv *env = Shader_Env();
+        if (env->lightSsboFailSet
+            && env->lightSsboFailFrame == maindata.frameCount)
+            return;
+    }
 #endif
     gX_RendererGFX_ShadeLights *shadeLights = &gfx->shadeLights;
     //opencode: v0.5.0 — SSBO light data (GX_COMPUTE build). 7x vec4 per
@@ -1356,7 +1427,7 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
     }
 
 #ifndef GX_LEAN_RELEASE
-    if (getenv("GX_T_SHADOW_UNIFORM_TRACE")
+    if (Shader_Env()->shadowUniformTrace
         && shader->shader.id == gfx->shader.shader.id) {
         gX_I32 enableRead = -1;
         gX_I32 cascadesRead = -1;
@@ -1590,15 +1661,12 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         gX_Shader_SetValue_Int(shader->shader,
             shader->locations.reflectionSourceLoc, 0);
     if (shader->locations.reflectionDebugLoc >= 0) {
-        const gX_I8 *debugSource = getenv("GX_REFLECTION_DEBUG");
-        gX_I1 debugOn = debugSource && debugSource[0]
-            && debugSource[0] != '0' ? 1 : 0;
+        gX_I1 debugOn = Shader_Env()->reflectionDebug;
         gX_Shader_SetValue_Int(shader->shader,
             shader->locations.reflectionDebugLoc, (gX_I32)debugOn);
     }
     if (shader->locations.reflectionF0Loc >= 0) {
-        const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
-        gX_I1 f0On = f0Hook && f0Hook[0] == '1' ? 1 : 0;
+        gX_I1 f0On = Shader_Env()->reflectionF0;
         gX_Shader_SetValue_Int(shader->shader,
             shader->locations.reflectionF0Loc, (gX_I32)f0On);
     }
@@ -1666,7 +1734,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         if (!aoValid) aoTex = blurTex;
         gX_RHI_Tex_BindOnUnit(aoTex.id, gX_GFX_TEXUNIT_SSAO);
         gX_RHI_UniformInt(shader->locations.ssaoMapLoc, gX_GFX_TEXUNIT_SSAO);
-        if (getenv("GX_T_SSAO_BIND_TRACE"))
+        if (Shader_Env()->ssaoBindTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "SSAO_BIND frame=%llu tex=%u source=%s final=%u blur=%u "
                 "accumA=%u accumB=%u",
@@ -1680,8 +1748,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   use A/B independently (GX_T_CONTACT runs the march; APPLY consumes
     //   it in the PBR sun term). Default off = bit-identical forward.
     {
-        const gX_I8 *applyHook = getenv("GX_T_CONTACTAPPLY");
-        gX_I1 applyOn = (applyHook && applyHook[0] != '\0' && applyHook[0] != '0'
+        gX_I1 applyOn = (Shader_Env()->contactApply
             && gX_RendererGFX_Contact_Current(gfx)) ? 1 : 0;
         if (shader->locations.enableContactLoc >= 0)
             gX_Shader_SetValue_Int(shader->shader, shader->locations.enableContactLoc, applyOn);
@@ -1732,10 +1799,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //    saturated endpoint is the clear/sky color B, not exposure*B. The
     //    negative-control hook forces the legacy after-fog gain for gates.
     gX_I1 flatSky = gfx->fog.matchVoidColor && Shader_FlatSkyActive(gfx);
-    {
-        const gX_I8 *legacy = getenv("GX_T_FOG_EXPOSURE_AFTER");
-        if (legacy && legacy[0] == '1') flatSky = 0;
-    }
+    if (Shader_Env()->fogExposureAfter) flatSky = 0;
     gX_Shader_SetValue_Int(shader->shader,
         shader->locations.fogExposureBeforeBlendLoc, flatSky ? 1 : 0);
 
@@ -1811,9 +1875,9 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     {
         gX_I1 forceStorageFail = 0;
 #ifndef GX_LEAN_RELEASE
-        const gX_I8 *ssboFailHook = getenv("GX_T_LIGHT_SSBO_FAIL_FRAME");
-        if (ssboFailHook && ssboFailHook[0]
-            && (gX_U64)atoi((const char *)ssboFailHook) == maindata.frameCount)
+        const ShaderEnv *env = Shader_Env();
+        if (env->lightSsboFailSet
+            && env->lightSsboFailFrame == maindata.frameCount)
             forceStorageFail = 1;
 #endif
         if (!gfx->clusters.lightSsbo) {
@@ -2169,15 +2233,9 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();
     gX_I1 lowSampler = 0;
 #ifndef GX_LEAN_RELEASE
-    {
-        const gX_I8 *lowHook = getenv("GX_LOW_SAMPLER_FRAG");
-        const gX_I8 *lowGpuHook = getenv("GX_LOW_GPU_PREVIEW");
-        gX_I1 lowGpuPreview = (lowGpuHook && lowGpuHook[0]
-            && lowGpuHook[0] != '0') ? 1 : 0;
-        if (((lowHook && lowHook[0] && lowHook[0] != '0') || lowGpuPreview)
-            && strstr((const char *)shader->fragPath, "standard.frag"))
-            lowSampler = 1;
-    }
+    if (Shader_Env()->lowSamplerRequested
+        && strstr((const char *)shader->fragPath, "standard.frag"))
+        lowSampler = 1;
     if (lowSampler) {
         static gX_I1 lowLogged = 0;
         if (!lowLogged) {
@@ -2235,7 +2293,7 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
 #ifndef GX_LEAN_RELEASE
     //ai: GX-I197 — the AO subset witness must hold SSGI out at cold load, not
     //    only at the reload validator.
-    if (shader && getenv("GX_T_SSGI_SHADER_FAIL")
+    if (shader && Shader_Env()->ssgiShaderFail
         && shader->fragPath[0]
         && strstr((const char *)shader->fragPath, "gfx_ssgi.frag")) {
         if (shader->loaded) gX_RendererGFX_Shader_Unload(shader);
@@ -2290,26 +2348,34 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
     }
     
     gX_RendererGFX_Shader_SetValues(shader,gfx);
-    if (getenv("GX_T_SAMPLER_AUDIT") && shader->shader.id > 0) {
-        const char *auditFrame = getenv("GX_T_SAMPLER_AUDIT_FRAME");
-        gX_I1 force = auditFrame && auditFrame[0]
-            && maindata.frameCount == (gX_U64)atol(auditFrame);
-        if (force) {
-            gX_RHI_DumpProgramSamplers((const gX_I8 *)shader->fragPath,
-                shader->shader.id);
-            shader->samplerAuditedId = shader->shader.id;
-            shader->samplerAuditPending = 0;
-        } else if (shader->samplerAuditPending
-            && shader->samplerAuditedId == shader->shader.id) {
-            //ai: audit after a full frame of draws so per-model/per-pass
-            //    sampler bindings are visible in the linked program.
-            gX_RHI_DumpProgramSamplers((const gX_I8 *)shader->fragPath,
-                shader->shader.id);
-            shader->samplerAuditPending = 0;
-        } else if (!shader->samplerAuditPending
-            && shader->samplerAuditedId != shader->shader.id) {
-            shader->samplerAuditedId = shader->shader.id;
-            shader->samplerAuditPending = 1;
+    {
+        const ShaderEnv *env = Shader_Env();
+        if (env->samplerAudit && shader->shader.id > 0)
+        {
+            gX_I1 force = env->samplerAuditHasFrame
+                && maindata.frameCount == env->samplerAuditFrame;
+            if (force)
+            {
+                gX_RHI_DumpProgramSamplers(
+                    (const gX_I8 *)shader->fragPath, shader->shader.id);
+                shader->samplerAuditedId = shader->shader.id;
+                shader->samplerAuditPending = 0;
+            }
+            else if (shader->samplerAuditPending
+                && shader->samplerAuditedId == shader->shader.id)
+            {
+                //ai: audit after a full frame of draws so per-model/per-pass
+                //    sampler bindings are visible in the linked program.
+                gX_RHI_DumpProgramSamplers(
+                    (const gX_I8 *)shader->fragPath, shader->shader.id);
+                shader->samplerAuditPending = 0;
+            }
+            else if (!shader->samplerAuditPending
+                && shader->samplerAuditedId != shader->shader.id)
+            {
+                shader->samplerAuditedId = shader->shader.id;
+                shader->samplerAuditPending = 1;
+            }
         }
     }
 }
@@ -2324,9 +2390,7 @@ gX_I0 gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
     gX_Shader sh = gfx->shader.shader;
     gX_I1 ssaoOn = (mainView && gfx->state.ENABLE_SSAO
         && gfx->ssao.blurMap.wrapper.loadingState.loaded) ? 1 : 0;
-    const gX_I8 *contactHook = getenv("GX_T_CONTACTAPPLY");
-    gX_I1 contactOn = (mainView && contactHook && contactHook[0] != '\0'
-        && contactHook[0] != '0'
+    gX_I1 contactOn = (mainView && Shader_Env()->contactApply
         && gX_RendererGFX_Contact_Current(gfx)) ? 1 : 0;
     gX_I1 clusterOn = (mainView && gfx->state.ENABLE_CLUSTERED
         && gfx->clusters.inited && gfx->clusters.gridValid) ? 1 : 0;
@@ -2341,7 +2405,7 @@ gX_I0 gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
         if (clusterLoc >= 0)
             gX_Shader_SetValue_Int(sh, clusterLoc, clusterOn);
     }
-    if (getenv("GX_T_CAPTURE_SCREEN_SPACE_TRACE"))
+    if (Shader_Env()->captureScreenSpaceTrace)
         gX_TraceLog_GFX(gX_LOG_INFO,
             "CAPTURE_SCREEN_SPACE: main=%d ssao=%d contact=%d cluster=%d",
             mainView ? 1 : 0, ssaoOn ? 1 : 0, contactOn ? 1 : 0,

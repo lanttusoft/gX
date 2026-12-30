@@ -45,6 +45,78 @@
 #include "../../main.h"
 #include "../../camera.h"
 
+//ai: GX-I349 — cache launch-time display and bloom env hooks once.
+typedef struct BloomEnv
+{
+    gX_I1 ready;
+    gX_I1 noAe;
+    gX_I1 tonemapTrace;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 displayDrawReject;
+    gX_I1 displayGlFail;
+#endif
+    gX_I1 displayPassTrace;
+    gX_I1 displayRouteTrace;
+    gX_I1 composeAdd;
+    gX_I1 composeFailSet;
+    gX_I1 composeTrace;
+    gX_I1 ditherAnimate;
+    gX_I32 tonemapOp;
+    gX_I32 ditherMode;
+    gX_U64 composeFailFrame;
+    gX_F32 ditherSeed;
+    gX_F32 ditherStrength;
+} BloomEnv;
+
+static BloomEnv bloomEnv;
+
+static const BloomEnv *Bloom_Env(void)
+{
+    BloomEnv *env = &bloomEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_NO_AE");
+    env->noAe = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_TONEMAP_OP");
+    env->tonemapOp = 0;
+    if (hook && hook[0])
+    {
+        if (strcmp((const char *)hook, "aces") == 0)
+            env->tonemapOp = 1;
+        else if (strcmp((const char *)hook, "agx") == 0)
+            env->tonemapOp = 2;
+    }
+    hook = getenv("GX_T_DITHER_MODE");
+    env->ditherMode = (hook && hook[0]) ? atoi((const char *)hook) : 1;
+    hook = getenv("GX_T_DITHER_SEED");
+    env->ditherSeed = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 0.0f;
+    hook = getenv("GX_T_DITHER_STRENGTH");
+    env->ditherStrength = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 1.5f;
+    hook = getenv("GX_T_DITHER_ANIMATE");
+    env->ditherAnimate = (hook && hook[0]
+        && atoi((const char *)hook) != 0) ? 1 : 0;
+    env->tonemapTrace = getenv("GX_TONEMAP_TRACE") != NULL;
+#ifndef GX_LEAN_RELEASE
+    env->displayDrawReject = getenv("GX_T_DISPLAY_DRAW_REJECT") != NULL;
+    env->displayGlFail = getenv("GX_T_DISPLAY_GL_FAIL") != NULL;
+#endif
+    env->displayPassTrace = getenv("GX_T_DISPLAY_PASS_TRACE") != NULL;
+    env->displayRouteTrace = getenv("GX_T_DISPLAY_ROUTE_TRACE") != NULL;
+    hook = getenv("GX_T_BLOOM_COMPOSE_ADD");
+    env->composeAdd = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_BLOOM_COMPOSE_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->composeFailSet = 1;
+        env->composeFailFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
+    env->composeTrace = getenv("GX_T_BLOOM_COMPOSE_TRACE") != NULL;
+    env->ready = 1;
+    return env;
+}
+
 //ai: bloom consumes the SSR-resolved linear scene when HDR SSR is active;
 //   otherwise the direct HDR scene is unchanged.
 static gX_Texture Bloom_SceneTexture(gX_RendererGFX *gfx) {
@@ -77,8 +149,11 @@ static gX_I1 Bloom_HdrEffectsActive(gX_RendererGFX *gfx) {
 //   Krawczyk key estimation and asymmetric temporal adaptation.
 static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
 {
-    const char* dbgEnv = getenv("GX_NO_AE");
-    if (dbgEnv && dbgEnv[0]=='1') { gfx->bloom.meterValid = 0; return; }
+    if (Bloom_Env()->noAe)
+    {
+        gfx->bloom.meterValid = 0;
+        return;
+    }
     if (!gfx->bloom.autoExposure) return;
     //ai: Raw is a manual-exposure diagnostic path; do not adapt it.
     if (gfx->state.ENABLE_RAW_OUTPUT) { gfx->bloom.meterValid = 0; return; }
@@ -318,12 +393,14 @@ static gX_I0 Bloom_TonemapOperators(gX_RendererGFX *gfx, gX_I1 *aces, gX_I1 *agx
 {
     *aces = gfx->state.ENABLE_ACES_TONEMAP;
     *agx = gfx->state.ENABLE_AGX_TONEMAP;
-    const gX_I8 *hook = getenv("GX_TONEMAP_OP");
-    if (!hook || !hook[0]) return;
-    if (strcmp((const char *)hook, "aces") == 0) {
+    gX_I32 op = Bloom_Env()->tonemapOp;
+    if (op == 1)
+    {
         *aces = 1;
         *agx = 0;
-    } else if (strcmp((const char *)hook, "agx") == 0) {
+    }
+    else if (op == 2)
+    {
         *aces = 0;
         *agx = 1;
     }
@@ -423,17 +500,11 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
 
         {
-            gX_I32 ditherMode = 1;
-            gX_F32 ditherSeed = 0.0f;
-            gX_F32 ditherStrength = 1.5f;
-            const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
-            const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
-            const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
-            const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-            if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
-            if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
-            if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-            if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
+            const BloomEnv *env = Bloom_Env();
+            gX_I32 ditherMode = env->ditherMode;
+            gX_F32 ditherSeed = env->ditherSeed;
+            gX_F32 ditherStrength = env->ditherStrength;
+            if (env->ditherAnimate)
                 ditherSeed += (gX_F32)maindata.frameCount;
             if (ditherMode < 0) ditherMode = 0;
             if (ditherMode > 3) ditherMode = 3;
@@ -456,7 +527,8 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherStrength);
         }
 
-        if (getenv("GX_TONEMAP_TRACE")) {
+        if (Bloom_Env()->tonemapTrace)
+        {
             gX_I32 signature = (raw ? 1 : 0)
                 | (aces ? 2 : 0)
                 | (agx ? 4 : 0)
@@ -477,13 +549,13 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
         gX_I1 accepted = 0;
         if (targetOk && selectorOk) {
 #ifndef GX_LEAN_RELEASE
-            if (getenv("GX_T_DISPLAY_DRAW_REJECT"))
+            if (Bloom_Env()->displayDrawReject)
                 gX_Drawing_RejectNextScreenQuad();
 #endif
             accepted = gX_Drawing_DrawScreenQuad(0, 0,
                 displayWidth, displayHeight);
 #ifndef GX_LEAN_RELEASE
-            if (getenv("GX_T_DISPLAY_GL_FAIL"))
+            if (Bloom_Env()->displayGlFail)
                 gX_RHI_DrawBuffer(0xFFFFFFFFu);
 #endif
         }
@@ -491,7 +563,7 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
         stillBound = gX_RHI_GetDrawFBOActual() == displayTgt->id ? 1 : 0;
         accepted = accepted && targetOk && selectorOk
             && stillBound && glError == gX_RHI_NO_ERROR;
-        if (getenv("GX_T_DISPLAY_PASS_TRACE") || !accepted)
+        if (Bloom_Env()->displayPassTrace || !accepted)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DISPLAY_DRAW: frame=%llu target=%u targetOk=%d "
                 "selector=%d bound=%d gl=0x%x accepted=%d",
@@ -552,7 +624,7 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     gX_RendererGFX_DisplayRouter_ProducerResult producer = gX_RendererGFX_DisplayRouter_Producer(hdrLoaded, ldrValid);
     //ai: P1-5 — record the actual producer choice so the image gate can prove
     //    the LDR branch ran instead of inferring it from a sane frame.
-    if (getenv("GX_T_DISPLAY_ROUTE_TRACE"))
+    if (Bloom_Env()->displayRouteTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "DISPLAY_ROUTE: hdr=%d ldr=%d producer=%d",
             (gX_I32)hdrLoaded, (gX_I32)ldrValid, (gX_I32)producer);
@@ -561,7 +633,7 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         gfx->common.hdrEffectsStaged = 0;
         gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
         gfx->common.displayFresh = 1;
-        if (getenv("GX_TONEMAP_TRACE"))
+        if (Bloom_Env()->tonemapTrace)
             gX_TraceLog(gX_LOG_NOTICE,
                 "DISPLAY: LDR target=%u unencoded=1 exposure=0 transfer=0",
                 gfx->sceneColorLDR.wrapper.rt.texture.id);
@@ -658,10 +730,11 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         gX_RHI_BlendState composePrev;
         gX_RHI_Blend_Save(&composePrev);
         {
-            const gX_I8 *composeAdd = getenv("GX_T_BLOOM_COMPOSE_ADD");
-            if (composeAdd && composeAdd[0] == '1') {
+            if (Bloom_Env()->composeAdd)
+            {
                 static gX_I1 composeAddLogged = 0;
-                if (!composeAddLogged) {
+                if (!composeAddLogged)
+                {
                     composeAddLogged = 1;
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "BLOOM_COMPOSE add_hook=1 blend_before=%d",
@@ -710,11 +783,9 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             if (gfx->bloom.compositeSsgiGainLoc >= 0)
                 gX_RHI_Uniform_Float(gfx->bloom.compositeSsgiGainLoc,
                     ssgiActive ? 1.0f : 0.0f);
-            const gX_I8 *composeFailHook =
-                getenv("GX_T_BLOOM_COMPOSE_FAIL_FRAME");
-            gX_I1 composeFailFrame = composeFailHook && composeFailHook[0]
-                && maindata.frameCount == (gX_U64)strtoull(
-                    (const char *)composeFailHook, NULL, 10);
+            const BloomEnv *env = Bloom_Env();
+            gX_I1 composeFailFrame = env->composeFailSet
+                && maindata.frameCount == env->composeFailFrame;
             if (!composeFailFrame) {
                 while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
                 composeAccepted = gX_Drawing_DrawScreenQuad(0, 0,
@@ -730,7 +801,7 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     gX_I1 composePublished = needComposite && composeAccepted
         && bloomPassesOk;
     if (needComposite
-        && (getenv("GX_T_BLOOM_COMPOSE_TRACE") || !composePublished))
+        && (Bloom_Env()->composeTrace || !composePublished))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "BLOOM_COMPOSE: frame=%llu accepted=%d passes=%d",
             (unsigned long long)maindata.frameCount,
@@ -746,7 +817,7 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             ? &gfx->bloom.ssrScene.wrapper.rt
             : &gfx->bloom.hdrScene.wrapper.rt);
     gfx->common.hdrEffectsStaged = composePublished && hdrEffectsActive;
-    if (getenv("GX_T_BLOOM_COMPOSE_TRACE"))
+    if (Bloom_Env()->composeTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "BLOOM_COMPOSE_TARGET: frame=%llu target=%u scene=%u "
             "composite=%u published=%d",

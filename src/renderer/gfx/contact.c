@@ -53,13 +53,53 @@
 #include "../../rhi/rhi_state.h"
 #include "../../rhi/rhi_matrix.h"
 
+//ai: GX-I349 — cache launch-time contact-shadow env hooks once.
+typedef struct ContactEnv
+{
+    gX_I1 ready;
+    gX_I1 enabled;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 trace;
+    gX_I1 rejectSet;
+    gX_U64 rejectFrame;
+#endif
+    gX_I1 aoLegacy;
+    gX_I1 jitterTrace;
+    gX_I1 stats;
+} ContactEnv;
+
+static ContactEnv contactEnv;
+
+static const ContactEnv *Contact_Env(void)
+{
+    ContactEnv *env = &contactEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_T_CONTACT");
+    env->enabled = (hook && hook[0] != '\0' && hook[0] != '0') ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+    env->trace = getenv("GX_T_CONTACT_TRACE") != NULL;
+    hook = getenv("GX_T_CONTACT_DRAW_REJECT");
+    if (hook && hook[0])
+    {
+        env->rejectSet = 1;
+        env->rejectFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+#endif
+    hook = getenv("GX_T_AO_LEGACY_JITTER");
+    env->aoLegacy = (hook && hook[0] == '1') ? 1 : 0;
+    env->jitterTrace = getenv("GX_T_JITTER_BOUNDARY_TRACE") != NULL;
+    hook = getenv("GX_T_CONTACTSTATS");
+    env->stats = (hook && hook[0] != '\0' && hook[0] != '0') ? 1 : 0;
+    env->ready = 1;
+    return env;
+}
+
 //ai: P2 — the producer runs after the forward pass, so only the immediately
 //    preceding frame's accepted map may be consumed. A loaded-but-unwritten
 //    or rejected map stays at zero and the consumer falls back to lit.
 gX_I1 gX_RendererGFX_Contact_Current(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_CONTACT");
-    return (hook && hook[0] != '\0' && hook[0] != '0'
+    return (Contact_Env()->enabled
         && gfx->contact.map.wrapper.loadingState.loaded
         && gfx->contact.mapFrame != 0
         && gfx->contact.mapFrame + 1u == maindata.frameCount) ? 1 : 0;
@@ -68,7 +108,7 @@ gX_I1 gX_RendererGFX_Contact_Current(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Contact_Trace(gX_RendererGFX *gfx, gX_I1 apply)
 {
 #ifndef GX_LEAN_RELEASE
-    if (!getenv("GX_T_CONTACT_TRACE")) return;
+    if (!Contact_Env()->trace) return;
     static gX_U64 lastTraceFrame = (gX_U64)-1;
     if (lastTraceFrame == maindata.frameCount) return;
     lastTraceFrame = maindata.frameCount;
@@ -136,8 +176,8 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
 {
     gfx->contact.mapFrame = 0;
     if (!gfx_common_depth_admitted(&gfx->common)) return;
-    const gX_I8 *hook = getenv("GX_T_CONTACT");
-    if (!hook || hook[0] == '\0' || hook[0] == '0') return;
+    const ContactEnv *env = Contact_Env();
+    if (!env->enabled) return;
     if (!gfx->contact.map.wrapper.loadingState.loaded) return;
     if (!gfx->contact.genShader.loaded) return;
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
@@ -150,19 +190,13 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
     gX_I1 contactForceReject = 0;
     gX_I1 contactAccepted = 0;
 #ifndef GX_LEAN_RELEASE
-    {
-        const gX_I8 *rejectHook = getenv("GX_T_CONTACT_DRAW_REJECT");
-        if (rejectHook && rejectHook[0]
-            && maindata.frameCount == (gX_U64)strtoull(
-                (const char *)rejectHook, NULL, 10))
-            contactForceReject = 1;
-    }
+    if (env->rejectSet && maindata.frameCount == env->rejectFrame)
+        contactForceReject = 1;
 #endif
 
     gX_Matrix view = camera.renderView;
     gX_Matrix invView = gX_Matrix_Invert(view);
-    const gX_I8 *aoLegacyHook = getenv("GX_T_AO_LEGACY_JITTER");
-    gX_I1 aoLegacy = aoLegacyHook && aoLegacyHook[0] == '1';
+    gX_I1 aoLegacy = env->aoLegacy;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
     gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
@@ -172,7 +206,7 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
         proj = gX_Matrix_Multiply(proj, jitter);
     }
     gX_Matrix invProj = gX_Matrix_Invert(proj);
-    if (getenv("GX_T_JITTER_BOUNDARY_TRACE"))
+    if (env->jitterTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "JITTER_BOUNDARY: path=contact jitter=(%.6f,%.6f) legacy=%d applied=%d",
             gfx->taa.jitter.x, gfx->taa.jitter.y, aoLegacy ? 1 : 0,
@@ -213,7 +247,7 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
     gX_Drawing_EndTexture();
     if (contactAccepted) gfx->contact.mapFrame = maindata.frameCount;
 #ifndef GX_LEAN_RELEASE
-    if (getenv("GX_T_CONTACT_TRACE") || !contactAccepted)
+    if (env->trace || !contactAccepted)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "CONTACT_FINAL: frame=%llu accepted=%d size=%dx%d "
             "mapFrame=%llu tex=%u",
@@ -223,9 +257,8 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
 #endif
 
     {
-        const gX_I8 *st = getenv("GX_T_CONTACTSTATS");
         static gX_I1 dumped = false;
-        if (st && st[0] != '\0' && st[0] != '0' && !dumped
+        if (env->stats && !dumped
             && maindata.frameCount >= 30) {
             dumped = true;
             Contact_DumpStats(gfx);

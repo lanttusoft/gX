@@ -70,6 +70,41 @@ static gX_F32 s_hfBuf[TERRAIN_HF_N * TERRAIN_HF_N];
 static gX_I1 s_hfReady = 0;
 static gX_I1 s_heightOn = 0;
 
+//ai: GX-I349 — cache launch-time terrain-depth env once.
+typedef struct TerrainEnv
+{
+    gX_I1 ready;
+    gX_I1 depthActiveFloat;
+    gX_I1 depthActiveDouble;
+    gX_I1 heightNoise;
+    gX_I1 shadowTrace;
+    gX_F32 hillAmpValue;
+} TerrainEnv;
+
+static TerrainEnv terrainEnv;
+
+static const TerrainEnv *Terrain_Env(void)
+{
+    TerrainEnv *env = &terrainEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
+    if (hook && hook[0] != '\0')
+    {
+        gX_F64 raw = atof((const char *)hook);
+        gX_F32 hookVal = (gX_F32)raw;
+        env->depthActiveDouble = (raw != 0.0) ? 1 : 0;
+        env->depthActiveFloat = (hookVal != 0.0f) ? 1 : 0;
+        env->hillAmpValue = (hook[0] == '1' && hook[1] == '\0')
+            ? 0.0f : hookVal;
+    }
+    hook = getenv("GX_T_TERRAINNOISE");
+    env->heightNoise = (hook && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_TERRAIN_SHADOW_TRACE");
+    env->shadowTrace = hook != NULL;
+    env->ready = 1;
+    return env;
+}
+
 static gX_U32 Terrain_Hash2(gX_I32 x, gX_I32 y)
 {
     //ai: unsigned wrap is defined; signed overflow in the hash was UB.
@@ -435,8 +470,7 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
     //opencode: spike 4 — heightfield source (lazy R32F upload,
     //   LINEAR/REPEAT, no mips; hook GX_T_TERRAINNOISE=1).
     {
-        const gX_I8 *nh = getenv("GX_T_TERRAINNOISE");
-        gX_I1 wantHf = (nh && nh[0] != '0') ? 1 : 0;
+        gX_I1 wantHf = Terrain_Env()->heightNoise;
         s_heightOn = wantHf;
         if (wantHf) {
             if (!s_hfReady) Terrain_GenHeightfield();
@@ -476,7 +510,7 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
         gX_RendererGFX_ShadowSun sunShadow = {0};
         gX_I1 shadowOn = gfx->state.ENABLE_SHADOWS
             && gX_RendererGFX_Shadow_GetSun(gfx, &sunShadow);
-        if (getenv("GX_T_TERRAIN_SHADOW_TRACE"))
+        if (Terrain_Env()->shadowTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "TERRAIN_SHADOW: frame=%llu valid=%d cascades=%d "
                 "requested=%d map=%u array=%u",
@@ -1008,16 +1042,11 @@ gX_I0 gX_RendererGFX_Terrain_Draw(gX_RendererGFX *gfx)
 {
     //opencode: Paper 2 spike hook — GX_T_TERRAINDEPTH=1 flat proof (amp 0),
     //   =0.6 hills visual. Unset/0 = pass absent (default path unchanged).
-    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0') return;
-    gX_F32 hookVal = (gX_F32)atof((const char *)hook);
-    if (hookVal == 0.0f) return;
-    gX_F32 hillAmp = 0.0f;
-    if (!(hook[0] == '1' && hook[1] == '\0')) {
-        hillAmp = hookVal;
-        if (hillAmp < 0.0f) hillAmp = 0.0f;
-        if (hillAmp > 2.0f) hillAmp = 2.0f;
-    }
+    const TerrainEnv *env = Terrain_Env();
+    if (!env->depthActiveFloat) return;
+    gX_F32 hillAmp = env->hillAmpValue;
+    if (hillAmp < 0.0f) hillAmp = 0.0f;
+    if (hillAmp > 2.0f) hillAmp = 2.0f;
     if (!gfx->terrain.depthShader.loaded) {
         static gX_I1 loggedNoShader = 0;
         if (!loggedNoShader) { loggedNoShader = 1;
@@ -1097,16 +1126,11 @@ gX_I0 gX_RendererGFX_Terrain_Draw(gX_RendererGFX *gfx)
 //   FrontFace CCW (mirror runs CW), blend off, depth LESS+write.
 gX_I0 gX_RendererGFX_Terrain_DrawMirror(gX_RendererGFX *gfx, gX_Matrix mirrorVP)
 {
-    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0') return;
-    gX_F32 hookVal = (gX_F32)atof((const char *)hook);
-    if (hookVal == 0.0f) return;
-    gX_F32 hillAmp = 0.0f;
-    if (!(hook[0] == '1' && hook[1] == '\0')) {
-        hillAmp = hookVal;
-        if (hillAmp < 0.0f) hillAmp = 0.0f;
-        if (hillAmp > 2.0f) hillAmp = 2.0f;
-    }
+    const TerrainEnv *env = Terrain_Env();
+    if (!env->depthActiveFloat) return;
+    gX_F32 hillAmp = env->hillAmpValue;
+    if (hillAmp < 0.0f) hillAmp = 0.0f;
+    if (hillAmp > 2.0f) hillAmp = 2.0f;
     if (!gfx->terrain.depthShader.loaded) return;
     gX_Matrix invVP = gX_Matrix_Invert(mirrorVP);
 
@@ -1166,16 +1190,11 @@ gX_I0 gX_RendererGFX_Terrain_DrawMirror(gX_RendererGFX *gfx, gX_Matrix mirrorVP)
 //   modifies color): same core as main, mirrored VP, planar FBO.
 gX_I0 gX_RendererGFX_Terrain_PlanarStats(gX_RendererGFX *gfx, gX_U32 planarFbo)
 {
-    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0') return;
-    gX_F32 hookVal = (gX_F32)atof((const char *)hook);
-    if (hookVal == 0.0f) return;
-    gX_F32 hillAmp = 0.0f;
-    if (!(hook[0] == '1' && hook[1] == '\0')) {
-        hillAmp = hookVal;
-        if (hillAmp < 0.0f) hillAmp = 0.0f;
-        if (hillAmp > 2.0f) hillAmp = 2.0f;
-    }
+    const TerrainEnv *env = Terrain_Env();
+    if (!env->depthActiveFloat) return;
+    gX_F32 hillAmp = env->hillAmpValue;
+    if (hillAmp < 0.0f) hillAmp = 0.0f;
+    if (hillAmp > 2.0f) hillAmp = 2.0f;
     if (!gfx->reflection.planar.wrapper.loadingState.loaded) return;
     if (!((maindata.frameCount % 30) == 0 && maindata.frameCount > 0)) return;
     gX_Matrix mirrorVP = gfx->reflection.mvp;
@@ -1274,8 +1293,7 @@ static gX_I0 Terrain_VelocityPredict(const gX_Matrix *invVP, const gX_Matrix *pr
 //   no depth touches).
 gX_I1 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0' || atof((const char *)hook) == 0.0f) return 1;
+    if (!Terrain_Env()->depthActiveDouble) return 1;
     if (gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return 1;
     if (!gfx->terrain.velShader.loaded) {
         static gX_I1 loggedNoVel = 0;
@@ -1335,19 +1353,16 @@ gX_I1 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
 //   (fresh buffer). Hook + MSAA gated; stall accepted (every 30th).
 gX_I0 gX_RendererGFX_Terrain_VelocityStats(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0' || atof((const char *)hook) == 0.0f) return;
+    const TerrainEnv *env = Terrain_Env();
+    if (!env->depthActiveDouble) return;
     if (gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return;
     if (!gfx->velocity.map.wrapper.loadingState.loaded) return;
     if (!gfx->second.rt) return;
     if (!((maindata.frameCount % 30) == 0 && maindata.frameCount > 0)) return;
 
-    gX_F32 hillAmp = 0.0f;
-    if (!(hook[0] == '1' && hook[1] == '\0')) {
-        hillAmp = (gX_F32)atof((const char *)hook);
-        if (hillAmp < 0.0f) hillAmp = 0.0f;
-        if (hillAmp > 2.0f) hillAmp = 2.0f;
-    }
+    gX_F32 hillAmp = env->hillAmpValue;
+    if (hillAmp < 0.0f) hillAmp = 0.0f;
+    if (hillAmp > 2.0f) hillAmp = 2.0f;
 
     //opencode: spike 3 — validate against the snapshot the quad used
     //   (NOT velocity.prevVP: already overwritten with this frame).

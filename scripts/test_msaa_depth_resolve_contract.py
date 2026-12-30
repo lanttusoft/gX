@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I349 slice 6 — dump hooks are cached in Pipeline_Env.
 #ai: G02 — MSAA depth resolve owns a sized format, a post-resolve dump, and a
 #   known far-clear fallback instead of retained depth.
 
@@ -71,7 +72,8 @@ class MsaaDepthResolveContract(unittest.TestCase):
         end = self.pipeline.index("Pass_Run_RaymarchDepth", start)
         block = self.pipeline[start:end]
         self.assertIn("gX_RendererGFX_MSAA_Resolve(gfx);", block)
-        self.assertIn("GX_T_MSAA_DEPTH_DUMP", block)
+        self.assertIn("env->msaaDepthDump", block)
+        self.assertIn("GX_T_MSAA_DEPTH_DUMP", self.pipeline)
         self.assertIn('"msaa_resolved_depth"', block)
         self.assertIn("&gfx->bloom.hdrScene.wrapper.rt, 1", block)
 

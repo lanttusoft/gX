@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I349 slice 6 — compose add hook is cached in Bloom_Env.
 #ai: GX-I112 C2c — diffraction and god rays composite into the private linear
 #   HDR image before the one display transform; lens flare is an explicit
 #   display-domain overlay. The pass table and effect targets must agree.
@@ -156,7 +157,8 @@ class OpticalHdrContract(unittest.TestCase):
         start = self.bloom.index("if (needComposite)")
         end = self.bloom.index("gfx->common.hdrComposeTarget", start)
         compose = self.bloom[start:end]
-        self.assertIn("GX_T_BLOOM_COMPOSE_ADD", compose)
+        self.assertIn("Bloom_Env()->composeAdd", compose)
+        self.assertIn("GX_T_BLOOM_COMPOSE_ADD", self.bloom)
         self.assertIn("gX_RHI_BlendState composePrev", compose)
         self.assertIn("gX_RHI_Blend_Save(&composePrev)", compose)
         self.assertIn("gX_RHI_Blend_Restore(&composePrev)", compose)

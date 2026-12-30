@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I349 slice 6 — display reject/fail hooks are cached in Bloom_Env.
 #ai: display-contract test — bloom compose is HDR-only; tonemap is a separate,
 #   always-running pass; Raw is a display operator, not a bloom precondition.
 
@@ -100,7 +101,9 @@ class DisplayContract(unittest.TestCase):
         helper = self.bloom_c[
             self.bloom_c.index("gX_I1 gX_RendererGFX_Display_Draw("):start]
         self.assertIn("rawDisplay", helper)
-        for token in ("GX_T_DISPLAY_GL_FAIL", "gX_RHI_GetDrawFBOActual",
+        self.assertIn("GX_T_DISPLAY_GL_FAIL", self.bloom_c)
+        for token in ("Bloom_Env()->displayGlFail",
+                      "gX_RHI_GetDrawFBOActual",
                       "gX_RHI_DRAW_BUFFER0", "DISPLAY_DRAW:"):
             self.assertIn(token, helper)
 

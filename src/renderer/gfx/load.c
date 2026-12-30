@@ -67,11 +67,29 @@
     }
 
 #ifndef GX_LEAN_RELEASE
+//ai: GX-I349 — cache launch-time low-GPU preview env once.
+typedef struct LowGpuPreviewEnv
+{
+    gX_I1 ready;
+    gX_I1 enabled;
+} LowGpuPreviewEnv;
+
+static LowGpuPreviewEnv lowGpuPreviewEnv;
+
+static const LowGpuPreviewEnv *LowGpuPreview_Env(void)
+{
+    LowGpuPreviewEnv *env = &lowGpuPreviewEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_LOW_GPU_PREVIEW");
+    env->enabled = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+    env->ready = 1;
+    return env;
+}
+
 //[ai: idea=GX-I301, reason="opt-in reversible low-GPU preview profile"]
 gX_I1 gX_RendererGFX_LowGpuPreview_Enabled(gX_I0)
 {
-    const gX_I8 *hook = getenv("GX_LOW_GPU_PREVIEW");
-    return (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+    return LowGpuPreview_Env()->enabled ? 1 : 0;
 }
 
 gX_I0 gX_RendererGFX_LowGpuPreview_Apply(gX_RendererGFX *gfx)

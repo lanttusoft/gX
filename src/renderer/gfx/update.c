@@ -67,6 +67,306 @@
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_state.h"
 #include "scene.h"
+
+//ai: GX-I349 — cache launch-time update diagnostic env hooks once.
+typedef struct UpdateEnv
+{
+    gX_I1 ready;
+    gX_I1 consoleMax;
+    gX_I1 consoleMaxFull;
+    gX_I1 rawSet;
+    gX_I1 neutralSet;
+    gX_I1 ledClusterSet;
+    gX_I1 filterStepsSet;
+    gX_I1 biasStepsSet;
+    gX_I1 paletteActive;
+    gX_I1 interlaceActive;
+    gX_I1 layoutNoReseat;
+    gX_I1 csmStorageDisabled;
+    gX_I1 csmTransitionSet;
+    gX_I1 csmSplitSet;
+    gX_I1 velocityResizeTrace;
+    gX_I1 rtViewActive;
+    gX_I1 terrainDepthActive;
+    gX_I1 contactEnabled;
+    gX_I1 iblSourceTrace;
+    gX_I1 iblForceSet;
+    gX_I1 iblSkipPrefilterSet;
+    gX_I1 iblPairTrace;
+    gX_I1 iblStateTrace;
+    gX_I1 iblRefreshDisabled;
+    gX_I1 probeGrid;
+    gX_I1 textureFilterTrace;
+    gX_I32 glassMoveMode;
+    gX_I32 waterToggleMode;
+    gX_I1 mirrorPairMove;
+    gX_I1 skyEditSet;
+    gX_I1 fogEditSet;
+    gX_I1 taaOffSet;
+    gX_I1 waterTransition;
+    gX_I1 iblRefreshTestSet;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 bloomLocsTrace;
+    gX_I1 contactTrace;
+    gX_I1 ssaoLocsTrace;
+    gX_I1 modelUnloadSet;
+    gX_I1 autoExposureResetSet;
+    gX_I1 shadowsFromSet;
+    gX_I1 pointShadowsFromSet;
+#endif
+    gX_I32 rawValue;
+    gX_I32 neutralValue;
+    gX_I32 ledClusterValue;
+    gX_I32 dofRes;
+    gX_I32 csmTransitionCount;
+    gX_I32 iblFailFrame;
+    gX_I32 iblFailMip;
+    gX_U32 probeSize;
+    gX_F32 csmSplit;
+    gX_F32 iblRefreshTestDensity;
+    gX_U64 csmTransitionAt;
+    gX_U64 iblForceFrame;
+    gX_U64 iblSkipPrefilterFrame;
+    gX_U64 skyEditFrame;
+    gX_U64 fogEditFrame;
+    gX_U64 taaOffFrame;
+#ifndef GX_LEAN_RELEASE
+    gX_U64 autoExposureResetFrame;
+    gX_U64 modelUnloadFrame;
+    gX_U64 shadowsFromFrame;
+    gX_U64 pointShadowsFromFrame;
+#endif
+} UpdateEnv;
+
+static UpdateEnv updateEnv;
+static gX_I8 *filterStepsOwned = NULL;
+static gX_I8 *biasStepsOwned = NULL;
+
+static const UpdateEnv *Update_Env(void)
+{
+    UpdateEnv *env = &updateEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_CONSOLE_MAX");
+    env->consoleMax = (hook && hook[0] == '1') ? 1 : 0;
+    if (env->consoleMax)
+    {
+        hook = getenv("GX_CONSOLE_MAX_FULL");
+        env->consoleMaxFull = (hook && hook[0] == '1') ? 1 : 0;
+    }
+    hook = getenv("GX_RAW_OUTPUT");
+    if (hook && hook[0])
+    {
+        env->rawSet = 1;
+        env->rawValue = atoi((const char *)hook);
+    }
+    hook = getenv("GX_T_NEUTRAL");
+    if (hook && hook[0])
+    {
+        env->neutralSet = 1;
+        env->neutralValue = atoi((const char *)hook);
+    }
+    hook = getenv("GX_T_LEDCLUSTER");
+    if (hook && hook[0])
+    {
+        env->ledClusterSet = 1;
+        env->ledClusterValue = atoi((const char *)hook);
+    }
+    hook = getenv("GX_T_TEXTURE_FILTER_STEPS");
+    if (filterStepsOwned)
+    {
+        free(filterStepsOwned);
+        filterStepsOwned = NULL;
+    }
+    if (hook && hook[0])
+    {
+        size_t length = strlen((const char *)hook) + 1u;
+        filterStepsOwned = (gX_I8 *)malloc(length);
+        if (filterStepsOwned)
+        {
+            memcpy(filterStepsOwned, hook, length);
+            env->filterStepsSet = 1;
+        }
+    }
+    hook = getenv("GX_T_TEXTURE_FILTER_BIAS_STEPS");
+    if (biasStepsOwned)
+    {
+        free(biasStepsOwned);
+        biasStepsOwned = NULL;
+    }
+    if (hook && hook[0])
+    {
+        size_t length = strlen((const char *)hook) + 1u;
+        biasStepsOwned = (gX_I8 *)malloc(length);
+        if (biasStepsOwned)
+        {
+            memcpy(biasStepsOwned, hook, length);
+            env->biasStepsSet = 1;
+        }
+    }
+    hook = getenv("GX_T_PALETTE_MODE");
+    env->paletteActive = (hook && atoi((const char *)hook) > 0) ? 1 : 0;
+    hook = getenv("GX_T_INTERLACE_MODE");
+    env->interlaceActive = (hook && atoi((const char *)hook) > 0) ? 1 : 0;
+    hook = getenv("GX_T_DOF_RES");
+    env->dofRes = hook ? atoi((const char *)hook) : 0;
+    hook = getenv("GX_LAYOUT_NORESEAT");
+    env->layoutNoReseat = hook != NULL;
+    hook = getenv("GX_T_CSM_TRANSITION");
+    if (hook && hook[0])
+    {
+        const gX_I8 *colon = strchr((const char *)hook, ':');
+        if (colon)
+        {
+            gX_U64 at = (gX_U64)strtoull((const char *)hook, NULL, 10);
+            gX_I32 count = atoi((const char *)colon + 1);
+            if (count >= 1 && count <= 4)
+            {
+                env->csmTransitionSet = 1;
+                env->csmTransitionAt = at;
+                env->csmTransitionCount = count;
+            }
+        }
+    }
+    hook = getenv("GX_T_CSMSPLIT");
+    if (hook)
+    {
+        env->csmSplitSet = 1;
+        env->csmSplit = (gX_F32)atof((const char *)hook);
+    }
+    hook = getenv("GX_T_CSM_STORAGE");
+    env->csmStorageDisabled = (hook && hook[0] == '0') ? 1 : 0;
+    env->velocityResizeTrace =
+        getenv("GX_T_VELOCITY_RESIZE_TRACE") != NULL;
+    hook = getenv("GX_RT_VIEW");
+    env->rtViewActive = (hook && hook[0]) ? 1 : 0;
+    hook = getenv("GX_T_TERRAINDEPTH");
+    env->terrainDepthActive = (hook && hook[0] != '\0'
+        && atof((const char *)hook) != 0.0) ? 1 : 0;
+    hook = getenv("GX_T_CONTACT");
+    env->contactEnabled = (hook && hook[0] != '\0' && hook[0] != '0') ? 1 : 0;
+    env->iblSourceTrace = getenv("GX_IBL_SOURCE_TRACE") != NULL;
+    hook = getenv("GX_T_IBL_FORCE_REFRESH");
+    if (hook && hook[0])
+    {
+        env->iblForceSet = 1;
+        env->iblForceFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    env->iblFailFrame = -1;
+    hook = getenv("GX_T_IBL_FAIL_FRAME");
+    if (hook && hook[0])
+        env->iblFailFrame = (gX_I32)strtol((const char *)hook, NULL, 10);
+    env->iblFailMip = -1;
+    hook = getenv("GX_T_IBL_FAIL_MIP");
+    if (hook && hook[0])
+        env->iblFailMip = (gX_I32)strtol((const char *)hook, NULL, 10);
+    hook = getenv("GX_T_IBL_SKIP_PREFILTER");
+    if (hook && hook[0])
+    {
+        env->iblSkipPrefilterSet = 1;
+        env->iblSkipPrefilterFrame =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    env->iblPairTrace = getenv("GX_IBL_PAIR_TRACE") != NULL;
+    env->iblStateTrace = getenv("GX_IBL_STATE_TRACE") != NULL;
+    hook = getenv("GX_PROBE_GRID");
+    env->probeGrid = (hook && atoi((const char *)hook) != 0) ? 1 : 0;
+    env->probeSize = 128u;
+    hook = getenv("GX_PROBE_SIZE");
+    if (hook && atoi((const char *)hook) > 0)
+        env->probeSize = (gX_U32)atoi((const char *)hook);
+    hook = getenv("GX_GFX_IBL_REFRESH_DISABLE");
+    env->iblRefreshDisabled = (hook && hook[0]
+        && strcmp((const char *)hook, "0") != 0) ? 1 : 0;
+    hook = getenv("GX_GFX_IBL_REFRESH_TEST");
+    if (hook && hook[0])
+    {
+        env->iblRefreshTestSet = 1;
+        env->iblRefreshTestDensity = (gX_F32)atof((const char *)hook);
+    }
+    hook = getenv("GX_GLASS_TEST_MOVE");
+    env->glassMoveMode = 0;
+    if (hook)
+    {
+        if (strcmp((const char *)hook, "camera") == 0)
+            env->glassMoveMode = 1;
+        else if (strcmp((const char *)hook, "model") == 0)
+            env->glassMoveMode = 2;
+    }
+    hook = getenv("GX_T_MIRROR_PAIR_MOVE");
+    env->mirrorPairMove = (hook && hook[0]) ? 1 : 0;
+    hook = getenv("GX_T_SKY_EDIT_FRAME");
+    if (hook && hook[0])
+    {
+        env->skyEditSet = 1;
+        env->skyEditFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_FOG_VIEW_EDIT_FRAME");
+    if (hook && hook[0])
+    {
+        env->fogEditSet = 1;
+        env->fogEditFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_TAA_OFF_FROM");
+    if (hook && hook[0])
+    {
+        env->taaOffSet = 1;
+        env->taaOffFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_WATER_REFRACTION_TEST_TOGGLE");
+    if (hook)
+    {
+        if (strcmp((const char *)hook, "on") == 0)
+            env->waterToggleMode = 1;
+        else if (strcmp((const char *)hook, "cycle") == 0)
+            env->waterToggleMode = 2;
+        else
+            env->waterToggleMode = 3;
+    }
+    hook = getenv("GX_WATER_REFRACTION_TEST_TRANSITION");
+    env->waterTransition = (hook && strcmp((const char *)hook, "1") == 0)
+        ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+    env->bloomLocsTrace = getenv("GX_T_BLOOM_LOCS_TRACE") != NULL;
+    env->contactTrace = getenv("GX_T_CONTACT_TRACE") != NULL;
+    hook = getenv("GX_T_SHADOWS_FROM");
+    if (hook && hook[0])
+    {
+        env->shadowsFromSet = 1;
+        env->shadowsFromFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_POINT_SHADOWS_FROM");
+    if (hook && hook[0])
+    {
+        env->pointShadowsFromSet = 1;
+        env->pointShadowsFromFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_AUTOEXPOSURE_RESET_FROM");
+    if (hook && hook[0])
+    {
+        env->autoExposureResetSet = 1;
+        env->autoExposureResetFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
+    env->ssaoLocsTrace = getenv("GX_T_SSAO_LOCS_TRACE") != NULL;
+    hook = getenv("GX_T_MODEL_UNLOAD_FRAME");
+    if (hook && hook[0])
+    {
+        env->modelUnloadSet = 1;
+        env->modelUnloadFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
+#else
+    (void)hook;
+#endif
+    env->textureFilterTrace =
+        getenv("GX_T_TEXTURE_FILTER_TRACE") != NULL;
+    env->ready = 1;
+    return env;
+}
+
+
 #ifndef GX_LEAN_RELEASE
 #include "glb_loader.h"
 static gX_I0 gfx_low_gpu_preview_step(gX_RendererGFX *gfx)
@@ -84,14 +384,14 @@ static gX_I0 gfx_low_gpu_preview_step(gX_RendererGFX *gfx)
 //ai: isolated glass diagnostics move the actual camera or first refractive model once, without resizing.
 static gX_I0 glass_test_move(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_GLASS_TEST_MOVE");
-    if (!Hook || maindata.frameCount != 12) return;
-    if (strcmp(Hook, "camera") == 0)
+    const UpdateEnv *env = Update_Env();
+    if (env->glassMoveMode == 0 || maindata.frameCount != 12) return;
+    if (env->glassMoveMode == 1)
     {
         camera.camera3D.position.x += 0.75f;
         gX_TraceLog(gX_LOG_NOTICE, "GLASS_TEST_MOVE: frame=12 cameraX=%.9g", camera.camera3D.position.x);
     }
-    else if (strcmp(Hook, "model") == 0)
+    else if (env->glassMoveMode == 2)
     {
         GX_HEAP_FOREACH(Gfx->models, gX_RendererGFX_Model, Model)
         {
@@ -107,8 +407,7 @@ static gX_I0 glass_test_move(gX_RendererGFX *Gfx)
 //   pair history must clear instead of sampling the old reflected image.
 static gX_I0 mirror_pair_test_move(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_T_MIRROR_PAIR_MOVE");
-    if (!Hook || !Hook[0] || maindata.frameCount != 12) return;
+    if (!Update_Env()->mirrorPairMove || maindata.frameCount != 12) return;
     GX_HEAP_FOREACH(Gfx->models, gX_RendererGFX_Model, Model)
     {
         if (!Model->loaded || Model->params.mirrorPair != 1) continue;
@@ -125,10 +424,9 @@ static gX_I0 mirror_pair_test_move(gX_RendererGFX *Gfx)
 //   against the previous frame's admitted sky.
 static gX_I0 sky_test_edit(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_T_SKY_EDIT_FRAME");
-    if (!Hook || !Hook[0]) return;
-    if (maindata.frameCount != (gX_U64)strtoull((const char *)Hook, NULL, 10))
-        return;
+    const UpdateEnv *env = Update_Env();
+    if (!env->skyEditSet) return;
+    if (maindata.frameCount != env->skyEditFrame) return;
     Gfx->sky.density += 0.2f;
     gX_TraceLog(gX_LOG_NOTICE, "SKY_EDIT: frame=%llu density=%.4f",
         (unsigned long long)maindata.frameCount, Gfx->sky.density);
@@ -138,10 +436,9 @@ static gX_I0 sky_test_edit(gX_RendererGFX *Gfx)
 //   can be tested against the current view.
 static gX_I0 fog_view_test_edit(gX_I0)
 {
-    const gX_I8 *Hook = getenv("GX_T_FOG_VIEW_EDIT_FRAME");
-    if (!Hook || !Hook[0]) return;
-    if (maindata.frameCount != (gX_U64)strtoull((const char *)Hook, NULL, 10))
-        return;
+    const UpdateEnv *env = Update_Env();
+    if (!env->fogEditSet) return;
+    if (maindata.frameCount != env->fogEditFrame) return;
     camera.camera3D.position.x += 0.5f;
     gX_TraceLog(gX_LOG_NOTICE, "FOG_VIEW_EDIT: frame=%llu x=%.4f",
         (unsigned long long)maindata.frameCount, camera.camera3D.position.x);
@@ -151,9 +448,9 @@ static gX_I0 fog_view_test_edit(gX_I0)
 //    against a retained velocity map.
 static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_T_TAA_OFF_FROM");
-    if (!Hook || !Hook[0]) return;
-    if (maindata.frameCount >= (gX_U64)strtoull((const char *)Hook, NULL, 10))
+    const UpdateEnv *env = Update_Env();
+    if (!env->taaOffSet) return;
+    if (maindata.frameCount >= env->taaOffFrame)
         Gfx->state.ENABLE_TAA = 0;
 }
 
@@ -161,19 +458,16 @@ static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
 //[ai: GX-I261 — one-way runtime shadow enable hooks for paired off/on captures.]
 static gX_I0 cutout_shadow_test_on_from(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Sun = getenv("GX_T_SHADOWS_FROM");
-    const gX_I8 *Point = getenv("GX_T_POINT_SHADOWS_FROM");
+    const UpdateEnv *env = Update_Env();
     gX_I1 Changed = 0;
-    if (Sun && Sun[0] && !Gfx->state.ENABLE_SHADOWS
-        && maindata.frameCount >= (gX_U64)strtoull(
-            (const char *)Sun, NULL, 10))
+    if (env->shadowsFromSet && !Gfx->state.ENABLE_SHADOWS
+        && maindata.frameCount >= env->shadowsFromFrame)
     {
         Gfx->state.ENABLE_SHADOWS = 1;
         Changed = 1;
     }
-    if (Point && Point[0] && !Gfx->state.ENABLE_POINT_SHADOWS
-        && maindata.frameCount >= (gX_U64)strtoull(
-            (const char *)Point, NULL, 10))
+    if (env->pointShadowsFromSet && !Gfx->state.ENABLE_POINT_SHADOWS
+        && maindata.frameCount >= env->pointShadowsFromFrame)
     {
         Gfx->state.ENABLE_POINT_SHADOWS = 1;
         Changed = 1;
@@ -189,10 +483,9 @@ static gX_I0 cutout_shadow_test_on_from(gX_RendererGFX *Gfx)
 //[ai: GX-I261 — replay auto-exposure adaptation after a runtime shadow toggle.]
 static gX_I0 autoexposure_test_reset_from(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_T_AUTOEXPOSURE_RESET_FROM");
-    if (!Hook || !Hook[0]) return;
-    if (maindata.frameCount != (gX_U64)strtoull(
-            (const char *)Hook, NULL, 10)) return;
+    const UpdateEnv *env = Update_Env();
+    if (!env->autoExposureResetSet) return;
+    if (maindata.frameCount != env->autoExposureResetFrame) return;
     Gfx->bloom.adaptedExposure = 1.0f;
     Gfx->bloom.meterValid = 0;
     Gfx->bloom.luminanceAvg = 0.0f;
@@ -203,21 +496,21 @@ static gX_I0 autoexposure_test_reset_from(gX_RendererGFX *Gfx)
 #endif
 
 //ai: bounded headless transitions exercise authored runtime state, not launch overrides or shader reloads.
-static gX_I0 water_refraction_test_toggle(gX_RendererGFX *Gfx){
-    const gX_I8 *Hook = getenv("GX_WATER_REFRACTION_TEST_TOGGLE");
-    if (!Hook) return;
+static gX_I0 water_refraction_test_toggle(gX_RendererGFX *Gfx)
+{
+    const UpdateEnv *env = Update_Env();
+    if (env->waterToggleMode == 0) return;
     if (maindata.frameCount == 12) Gfx->water.sceneRefractionEnabled = true;
-    if (maindata.frameCount == 20 && strcmp(Hook, "on") != 0)
+    if (maindata.frameCount == 20 && env->waterToggleMode != 1)
         Gfx->water.sceneRefractionEnabled = false;
-    if (maindata.frameCount == 24 && strcmp(Hook, "cycle") == 0)
+    if (maindata.frameCount == 24 && env->waterToggleMode == 2)
         Gfx->water.sceneRefractionEnabled = true;
 }
 
 //ai: opt-in headless seam drives the native resolution-reload path before any scene/capture draw.
 static gX_I0 water_refraction_test_transition(gX_RendererGFX *Gfx)
 {
-    const gX_I8 *Hook = getenv("GX_WATER_REFRACTION_TEST_TRANSITION");
-    if (!Hook || strcmp(Hook, "1") != 0 || maindata.frameCount < 12) return;
+    if (!Update_Env()->waterTransition || maindata.frameCount < 12) return;
     maindata.renderWidth = 800;
     maindata.renderHeight = 600;
     if (maindata.frameCount != 12) return;
@@ -270,8 +563,7 @@ static gX_I1 gfx_ibl_live_refresh_allowed(gX_I0)
             || strstr((const char *)renderer, "swrast"))) ? 1 : 0;
     }
     if (software) return 0;
-    const char *disable = getenv("GX_GFX_IBL_REFRESH_DISABLE");
-    if (disable && disable[0] && strcmp(disable, "0") != 0) return 0;
+    if (Update_Env()->iblRefreshDisabled) return 0;
     return 1;
 }
 
@@ -286,9 +578,9 @@ static gX_I0 gfx_ibl_ortho(gX_F32 width, gX_F32 height)
 
 static gX_I0 gfx_ibl_refresh_test(gX_RendererGFX *gfx)
 {
-    const gX_I8 *value = getenv("GX_GFX_IBL_REFRESH_TEST");
-    if (!value || !value[0] || maindata.frameCount != 25) return;
-    gfx->sky.density = (gX_F32)atof((const char *)value);
+    const UpdateEnv *env = Update_Env();
+    if (!env->iblRefreshTestSet || maindata.frameCount != 25) return;
+    gfx->sky.density = env->iblRefreshTestDensity;
     gX_TraceLog(gX_LOG_NOTICE, "IBL_REFRESH_TEST: density=%.3f",
         gfx->sky.density);
 }
@@ -299,10 +591,10 @@ static gX_I0 gfx_ibl_refresh_update(gX_RendererGFX *gfx)
         || !gfx->state.ENABLE_PROCEDURAL_SKY) return;
     //ai: P1-7 — deterministic refresh probe for the atomic-pair gate.
     {
-        const gX_I8 *force = getenv("GX_T_IBL_FORCE_REFRESH");
-        if (force && force[0] && gfx->ibl.ready
-            && maindata.frameCount == (gX_U64)strtoull(
-                (const char *)force, NULL, 10)) {
+        const UpdateEnv *env = Update_Env();
+        if (env->iblForceSet && gfx->ibl.ready
+            && maindata.frameCount == env->iblForceFrame)
+        {
             gfx->ibl.refreshRequested = 1;
             gfx->ibl.refreshPending = 0;
             gfx->ibl.refreshFrame = maindata.frameCount;
@@ -360,12 +652,12 @@ static gX_I0 gfx_ibl_refresh_update(gX_RendererGFX *gfx)
 //ai: load the shared velocity pass whenever temporal GTAO is active.
 gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 {
+    const UpdateEnv *env = Update_Env();
     {
         static gX_I1 consoleMaxApplied = 0;
-        const gX_I8 *consoleMax = getenv("GX_CONSOLE_MAX");
-        if (consoleMax && consoleMax[0] == '1' && !consoleMaxApplied) {
-            const gX_I8 *full = getenv("GX_CONSOLE_MAX_FULL");
-            if (full && full[0] == '1')
+        if (env->consoleMax && !consoleMaxApplied)
+        {
+            if (env->consoleMaxFull)
                 gX_RendererGFX_ConsoleMaxFull_Apply(gfx);
             else
                 gX_RendererGFX_ConsoleMax_Apply(gfx);
@@ -393,19 +685,15 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 #endif
     //ai: deterministic Raw-display probe for display/comparison gates.
     {
-        const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");
-        if (rawHook && rawHook[0])
-            gfx->state.ENABLE_RAW_OUTPUT = (gX_I1)atoi((const char *)rawHook);
+        if (env->rawSet)
+            gfx->state.ENABLE_RAW_OUTPUT = (gX_I1)env->rawValue;
         //ai: GX-I195 — composite grading probes need the non-Neutral display
         //   transform; Neutral deliberately skips vignette/grading.
-        const gX_I8 *neutralHook = getenv("GX_T_NEUTRAL");
-        if (neutralHook && neutralHook[0])
-            gfx->state.ENABLE_NEUTRAL_DISPLAY =
-                (gX_I1)atoi((const char *)neutralHook);
+        if (env->neutralSet)
+            gfx->state.ENABLE_NEUTRAL_DISPLAY = (gX_I1)env->neutralValue;
         //ai: deterministic LED-cluster A/B hook for the cluster gate.
-        const gX_I8 *ledHook = getenv("GX_T_LEDCLUSTER");
-        if (ledHook && ledHook[0])
-            gfx->state.ENABLE_LED_CLUSTER = (gX_I1)atoi((const char *)ledHook);
+        if (env->ledClusterSet)
+            gfx->state.ENABLE_LED_CLUSTER = (gX_I1)env->ledClusterValue;
     }
 #ifndef GX_LEAN_RELEASE
     gfx_low_gpu_preview_step(gfx);
@@ -425,11 +713,17 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //    steps on the same live objects so anisotropy reset and LOD-bias
     //    replay are observable. Diagnostic only; unset in normal runs.
     {
-        const gX_I8 *filterSteps = getenv("GX_T_TEXTURE_FILTER_STEPS");
         static const gX_I8 *filterCursor = NULL;
         static gX_I1 filterStarted = false;
         static gX_I1 filterDone = false;
-        if (filterSteps && filterSteps[0] && !filterDone) {
+        static const gX_I8 *biasCursor = NULL;
+        static gX_I1 biasStarted = false;
+        static gX_I1 biasDone = false;
+        const gX_I8 *filterSteps = (env->filterStepsSet && !filterDone)
+            ? (const gX_I8 *)filterStepsOwned : NULL;
+        if (filterSteps && filterSteps[0])
+        {
+            gX_I1 waiting = 0;
             if (!filterStarted) {
                 filterCursor = filterSteps;
                 filterStarted = true;
@@ -440,7 +734,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             while (filterCursor && *filterCursor
                 && sscanf((const char *)filterCursor, "%d@%d%n",
                     &value, &at, &used) == 2) {
-                if ((gX_I32)maindata.frameCount < at) break;
+                if ((gX_I32)maindata.frameCount < at)
+                {
+                    waiting = 1;
+                    break;
+                }
                 gfx->state.textureFilter = value;
                 gX_RendererGFX_Textures_ApplyFilter(gfx);
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -451,12 +749,19 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 else filterDone = true;
             }
             if (filterCursor && !*filterCursor) filterDone = true;
+            else if (!filterDone && !waiting) filterDone = true;
+            if (filterDone && filterStepsOwned)
+            {
+                free(filterStepsOwned);
+                filterStepsOwned = NULL;
+                filterCursor = NULL;
+            }
         }
-        const gX_I8 *biasSteps = getenv("GX_T_TEXTURE_FILTER_BIAS_STEPS");
-        static const gX_I8 *biasCursor = NULL;
-        static gX_I1 biasStarted = false;
-        static gX_I1 biasDone = false;
-        if (biasSteps && biasSteps[0] && !biasDone) {
+        const gX_I8 *biasSteps = (env->biasStepsSet && !biasDone)
+            ? (const gX_I8 *)biasStepsOwned : NULL;
+        if (biasSteps && biasSteps[0])
+        {
+            gX_I1 waiting = 0;
             if (!biasStarted) {
                 biasCursor = biasSteps;
                 biasStarted = true;
@@ -467,7 +772,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             while (biasCursor && *biasCursor
                 && sscanf((const char *)biasCursor, "%f@%d%n",
                     &value, &at, &used) == 2) {
-                if ((gX_I32)maindata.frameCount < at) break;
+                if ((gX_I32)maindata.frameCount < at)
+                {
+                    waiting = 1;
+                    break;
+                }
                 gfx->state.mipmapBias = value;
                 gX_RendererGFX_Textures_ApplyFilter(gfx);
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -478,6 +787,13 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 else biasDone = true;
             }
             if (biasCursor && !*biasCursor) biasDone = true;
+            else if (!biasDone && !waiting) biasDone = true;
+            if (biasDone && biasStepsOwned)
+            {
+                free(biasStepsOwned);
+                biasStepsOwned = NULL;
+                biasCursor = NULL;
+            }
         }
     }
 
@@ -643,10 +959,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             //opencode: include every lazily-enabled shader in quality reloads
             gfx->fxaaShader.reload = true;
             //opencode: reload the experimental palette shader only when active.
-            if (getenv("GX_T_PALETTE_MODE") && atoi(getenv("GX_T_PALETTE_MODE")) > 0)
+            if (env->paletteActive)
                 gfx->paletteShader.reload = true;
             //opencode: reload the experimental interlace shader only when active.
-            if (getenv("GX_T_INTERLACE_MODE") && atoi(getenv("GX_T_INTERLACE_MODE")) > 0)
+            if (env->interlaceActive)
                 gfx->interlaceShader.reload = true;
             if (gfx->transparentBackground)
                 gfx->alphaMaskShader.reload = true;
@@ -705,9 +1021,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RT_ReloadSized(&gfx->dof.cocMap,
             (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight);
         gX_U32 dofDivisor = 1;
-        const gX_I8 *dofResHook = getenv("GX_T_DOF_RES");
-        if (dofResHook && atoi((const char *)dofResHook) == 1) dofDivisor = 2;
-        if (dofResHook && atoi((const char *)dofResHook) >= 2) dofDivisor = 4;
+        if (env->dofRes == 1) dofDivisor = 2;
+        if (env->dofRes >= 2) dofDivisor = 4;
         gX_RendererGFX_RT_ReloadSized(&gfx->dof.blurMap,
             (gX_U32)maindata.renderWidth / dofDivisor,
             (gX_U32)maindata.renderHeight / dofDivisor);
@@ -832,7 +1147,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->contact.map.wrapper.height = maindata.renderHeight / 2;
         gfx->contact.mapFrame = 0;
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_CONTACT_TRACE"))
+        if (env->contactTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "CONTACT_RESIZE: frame=%llu size=%ux%u mapFrame=0",
                 (unsigned long long)maindata.frameCount,
@@ -942,7 +1257,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                         before, moves, after,
                         (before > 0 && after == 0) ? "PASS" : "FAIL");
                     maindata.loop = 0;
-                } else if (!pristine && !getenv("GX_LAYOUT_NORESEAT")) {
+                } else if (!pristine && !env->layoutNoReseat)
+                {
                     gX_F32 supY = gX_RendererGFX_Layout_SupportY(gfx);
                     gX_RendererGFX_Layout_Reseat(gfx, supY);
                 }
@@ -1066,16 +1382,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->sun.camera.far = sceneSize * 4.0f;
 
         //ai: G25 test hook — switch the authored cascade count after a warm run.
-        const gX_I8 *csmTransition = getenv("GX_T_CSM_TRANSITION");
-        if (csmTransition && csmTransition[0]) {
-            const gX_I8 *colon = strchr((const char *)csmTransition, ':');
-            if (colon) {
-                gX_U64 at = (gX_U64)strtoull((const char *)csmTransition, NULL, 10);
-                gX_I32 count = atoi((const char *)colon + 1);
-                if (maindata.frameCount >= at && count >= 1 && count <= 4)
-                    gfx->csm.cascadeCount = count;
-            }
-        }
+        if (env->csmTransitionSet
+            && maindata.frameCount >= env->csmTransitionAt)
+            gfx->csm.cascadeCount = env->csmTransitionCount;
 
         //opencode: per-cascade view-space splits + ortho frustum sizes.
         //   World distances approximate view-space depth (good enough for the
@@ -1092,8 +1401,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 //   10, gone beyond it). Clamp to farPlane for safety.
                 gX_F32 split = gfx->csm.cascadeDistances[ci];
                 //opencode: force split 0 across the showcase slab for seam probes.
-                if (ci == 0 && getenv("GX_T_CSMSPLIT"))
-                    split = (gX_F32)atof(getenv("GX_T_CSMSPLIT"));
+                if (ci == 0 && env->csmSplitSet)
+                    split = env->csmSplit;
                 split = fminf(split, farPlane);
                 gfx->csm.splits[ci] = split;
                 gX_F32 halfH = split * tanHalf;
@@ -1172,10 +1481,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     gX_RendererGFX_Shader_Update(&gfx->proceduralSky, gfx);
     gX_RendererGFX_Shader_Update(&gfx->fxaaShader, gfx); //opencode: v0.1.18 — hot reload
     //opencode: avoid polling the opt-in palette shader on production frames.
-    if (getenv("GX_T_PALETTE_MODE") && atoi(getenv("GX_T_PALETTE_MODE")) > 0)
+    if (env->paletteActive)
         gX_RendererGFX_Shader_Update(&gfx->paletteShader, gfx);
     //opencode: avoid polling the opt-in interlace shader on production frames.
-    if (getenv("GX_T_INTERLACE_MODE") && atoi(getenv("GX_T_INTERLACE_MODE")) > 0)
+    if (env->interlaceActive)
         gX_RendererGFX_Shader_Update(&gfx->interlaceShader, gfx);
     //ai: update the alpha mask only when Battle or the GFX demo enables it.
     if (gfx->transparentBackground)
@@ -1258,7 +1567,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->bloom.blurVResLoc        = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "resolution");
         gfx->bloom.blurVAmountLoc     = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "amount");
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_BLOOM_LOCS_TRACE"))
+        if (env->bloomLocsTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "BLOOM_LOCS: h=(%d,%d,%d) v=(%d,%d,%d)",
                 gfx->bloom.blurHInputLoc, gfx->bloom.blurHResLoc,
@@ -1287,8 +1596,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 
     //opencode: CSM shadow map deferred init — create 2D array depth texture + FBO
     //ai: L05 test hook — force the single-map fallback with CSM shape present.
-    const gX_I8 *csmStorageHook = getenv("GX_T_CSM_STORAGE");
-    if (!(csmStorageHook && csmStorageHook[0] == '0')
+    if (!env->csmStorageDisabled
         && !gfx->csm.inited && gfx->csm.arrayTexId == 0)
     {
         gX_U32 w = gX_GFX_SHADOW_MAP_SIZE;
@@ -1367,7 +1675,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->dof.cocMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->dof.blurMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->dof.blurPing);
-        if (getenv("GX_T_DOF_RES") && atoi(getenv("GX_T_DOF_RES")) > 0)
+        if (env->dofRes > 0)
             gX_RendererGFX_RenderTexture_Update(&gfx->dof.compositeMap);
     }
     //opencode: two-mirror feedback shader + RT updates (pair-gated loads).
@@ -1436,7 +1744,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         || (gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO)) {
         gX_RendererGFX_Shader_Update(&gfx->velocity.shader, gfx);
         gX_RendererGFX_RenderTexture_Update(&gfx->velocity.map);
-        if (getenv("GX_T_VELOCITY_RESIZE_TRACE"))
+        if (env->velocityResizeTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "VELOCITY_STATE frame=%llu size=%ux%u fbo=%u color=%u "
                 "depth=%u vram=%llu total=%llu loaded=%d gen=%llu "
@@ -1464,8 +1772,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //opencode: RT inspector (GX_RT_VIEW) — viewer shader + locs, live only
     //   while the hook is set so default runs pay nothing.
     {
-        const gX_I8 *rtviewHook = getenv("GX_RT_VIEW");
-        if (rtviewHook && rtviewHook[0]) {
+        if (env->rtViewActive)
+        {
             gX_RendererGFX_Shader_Update(&gfx->rtview.shader, gfx);
             if ((!gfx->rtview.locsCached || gfx->rtview.shader.locsStale)
                 && gfx->rtview.shader.loaded) {
@@ -1595,8 +1903,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 
     //opencode: Paper 2 spike — terrain depth shader (hook-gated update).
     {
-        const gX_I8 *th = getenv("GX_T_TERRAINDEPTH");
-        if (th && th[0] != '\0' && atof((const char *)th) != 0.0) {
+        if (env->terrainDepthActive)
+        {
             gX_RendererGFX_Shader_Update(&gfx->terrain.depthShader, gfx);
             gX_RendererGFX_Shader_Update(&gfx->terrain.velShader, gfx);
         }
@@ -1607,8 +1915,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   and loc caching: querying locations on an unloaded program emits
     //   GL_INVALID_VALUE noise into VALIDATE runs).
     {
-        const gX_I8 *ch = getenv("GX_T_CONTACT");
-        gX_I1 contactOn = ch && ch[0] != '\0' && ch[0] != '0';
+        gX_I1 contactOn = env->contactEnabled;
         gX_U64 contactEpoch = gX_RendererGFX_RT_DietEpoch();
         if (gfx->contact.mapEpoch != contactEpoch) {
             gfx->contact.mapEpoch = contactEpoch;
@@ -1694,7 +2001,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         iblSourceTex = gfx->reflection.dynamicCubemap.id;
         iblSource = "dynamic";
     }
-    if (getenv("GX_IBL_SOURCE_TRACE"))
+    if (env->iblSourceTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "IBL_SOURCE frame=%llu source=%s tex=%u procedural=%d skyCube=%d "
             "cubeReady=%d cubeUpdated=%d ready=%d models=%u lights=%u env=%d",
@@ -1719,16 +2026,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     gX_I32 iblFailMip = -1;
     gX_I1 iblSkipPrefilter = 0;
     {
-        const gX_I8 *failFrame = getenv("GX_T_IBL_FAIL_FRAME");
-        const gX_I8 *failMip = getenv("GX_T_IBL_FAIL_MIP");
-        const gX_I8 *skipPre = getenv("GX_T_IBL_SKIP_PREFILTER");
-        if (failFrame && failFrame[0])
-            iblFailFrame = (gX_I32)strtol((const char *)failFrame, NULL, 10);
-        if (failMip && failMip[0])
-            iblFailMip = (gX_I32)strtol((const char *)failMip, NULL, 10);
-        if (skipPre && skipPre[0])
-            iblSkipPrefilter = maindata.frameCount == (gX_U64)strtoull(
-                (const char *)skipPre, NULL, 10);
+        iblFailFrame = env->iblFailFrame;
+        iblFailMip = env->iblFailMip;
+        iblSkipPrefilter = (env->iblSkipPrefilterSet
+            && maindata.frameCount == env->iblSkipPrefilterFrame) ? 1 : 0;
         if (iblFailFrame >= 0
             && maindata.frameCount != (gX_U64)iblFailFrame) {
             iblFailFrame = -1;
@@ -2025,7 +2326,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             if (iblRefresh) gfx->ibl.refreshRequested = 0;
             else gfx->ibl.failed = true;
         }
-        if (getenv("GX_IBL_PAIR_TRACE") || !pairOk)
+        if (env->iblPairTrace || !pairOk)
             gX_TraceLog_GFX(pairOk ? gX_LOG_NOTICE : gX_LOG_ERROR,
                 "IBL_PAIR: frame=%llu commit=%d active_irr=%u active_pre=%u "
                 "old_irr=%u old_pre=%u candidate_irr=%u candidate_pre=%u "
@@ -2040,7 +2341,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         //    texture and the split draw/read FBO+buffer pair as one snapshot.
         //    Never write the saved read selector onto the saved draw FBO first.
         gX_GL_State_Pop();
-        if (getenv("GX_IBL_STATE_TRACE")) {
+        if (env->iblStateTrace)
+        {
             gX_I32 nowDraw = 0;
             gX_I32 nowRead = 0;
             gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &nowDraw);
@@ -2196,12 +2498,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   existing box projection and roughness sampling behave identically;
     //   only smaller (default 128). Faces render on demand in draw.c.
     {
-        const gX_I8 *probeHook = getenv("GX_PROBE_GRID");
-        gX_I1 wantProbes = (probeHook && atoi((const char *)probeHook) != 0) ? 1 : 0;
+        gX_I1 wantProbes = env->probeGrid;
         if (wantProbes && gfx->reflection.probeCount == 0 && gfx->reflection.cubeReady) {
-            const gX_I8 *sizeHook = getenv("GX_PROBE_SIZE");
-            gX_U32 psize = (sizeHook && atoi((const char *)sizeHook) > 0)
-                ? (gX_U32)atoi((const char *)sizeHook) : 128u;
+            gX_U32 psize = env->probeSize;
             static const gX_F32v3 probePos[GFX_PROBE_MAX] = {
                 {-3.0f, 1.5f, -3.0f}, {3.0f, 1.5f, -3.0f},
                 {-3.0f, 1.5f, 3.0f}, {3.0f, 1.5f, 3.0f}
@@ -2261,6 +2560,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             if (envDivisor < 0) {
                 const gX_I8 *hook = getenv("GX_T_SSR_RES");
                 envDivisor = (hook && hook[0]) ? atoi((const char *)hook) : 0;
+                if (envDivisor < 0) envDivisor = 0;
             }
             gX_I32 divisor = gfx->ssr.resolutionDivisor;
             if (envDivisor == 1 || envDivisor == 2 || envDivisor == 4)
@@ -2617,7 +2917,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->ssao.gtaoLocsCached = 1;
         gfx->ssao.gtaoShader.locsStale = false;
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_SSAO_LOCS_TRACE"))
+        if (env->ssaoLocsTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "GTAO_LOCS: cached=%d depth=%d inv=%d proj=%d res=%d radius=%d",
                 gfx->ssao.gtaoLocsCached, gfx->ssao.gtaoDepthMapLoc,
@@ -2702,10 +3002,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //ai: GX-I175 — deterministic unload witness for owned OBJ textures.
 #ifndef GX_LEAN_RELEASE
     {
-        const char *unloadFrame = getenv("GX_T_MODEL_UNLOAD_FRAME");
         static gX_I1 unloaded = 0;
-        if (!unloaded && unloadFrame && unloadFrame[0]
-            && maindata.frameCount >= strtoull(unloadFrame, NULL, 10)) {
+        if (!unloaded && env->modelUnloadSet
+            && maindata.frameCount >= env->modelUnloadFrame)
+        {
             unloaded = 1;
             gX_RendererGFX_Model_RemoveAll(gfx);
             gX_U32 remaining = 0;
@@ -2743,7 +3043,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                         (gX_I32)target, gX_RHI_TEXTURE_LOD_BIAS,
                         gfx->state.mipmapBias);
             }
-            if (getenv("GX_T_TEXTURE_FILTER_TRACE")
+            if (env->textureFilterTrace
                 && tex->wrapper.loadingState.loaded
                 && tex->wrapper.texture.id > 0) {
                 gX_U32 id = tex->wrapper.texture.id;

@@ -83,6 +83,311 @@
 //opencode: showcase HUD legend (drawn after the debug overlays)
 extern gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt);
 
+//ai: GX-I349 — cache launch-time pipeline diagnostic env hooks once.
+typedef struct PipelineEnv
+{
+    gX_I1 ready;
+    gX_I1 rtViewSet;
+    gX_I1 rtViewActive;
+    gX_I1 rtViewValid;
+    gX_I1 rtViewTrace;
+    gX_I1 contactEnabled;
+    gX_I1 skyPairDirSet;
+    gX_I1 skyPairFrameSet;
+    gX_I1 skyDirectHdr;
+    gX_I1 sceneTargetTrace;
+    gX_I1 rayMarchTemporal;
+    gX_I1 hdrMipTrace;
+    gX_I1 hdrMipRestoreLinear;
+    gX_I1 sceneCopySeedSet;
+    gX_I1 sceneCopySeedSsr;
+    gX_I1 sceneCopySeedScene;
+    gX_I1 sceneCopyFail;
+    gX_I1 sceneCopyTrace;
+    gX_I1 displayPassTrace;
+    gX_I1 ssrCompTrace;
+    gX_I1 reflectionSourceTrace;
+    gX_I1 reflectionSourceStats;
+    gX_I1 reflectionSourceFailSet;
+    gX_I1 hdrDump;
+    gX_I1 presentTrace;
+    gX_I1 planarView;
+    gX_I1 planarViewTrace;
+    gX_I1 ditherAnimate;
+    gX_I1 interlaceEnabled;
+    gX_I1 interlaceAnimate;
+    gX_I32 ditherMode;
+    gX_I32 paletteMode;
+    gX_I32 interlaceMode;
+    gX_F32 ditherSeed;
+    gX_F32 ditherStrength;
+    gX_F32 interlaceStrength;
+    gX_F32 interlacePhase;
+    gX_F32 rtViewGain;
+    gX_F32 rtViewBias;
+    gX_U64 skyPairFrame;
+    gX_U64 reflectionSourceFailAt;
+    gX_I8 rtViewName[32];
+#ifndef GX_LEAN_RELEASE
+    gX_I1 ldrFailSet;
+    gX_I1 targetFailSet;
+    gX_I1 aovDump;
+    gX_I1 msaaDepthDump;
+    gX_I1 msaaColorDump;
+    gX_I1 rayMarchSurfaceDump;
+    gX_I1 hdrMipFail;
+    gX_I1 hdrMipFailSet;
+    gX_I1 skyLutDrawRejectSet;
+    gX_I1 sceneCopyDrawFail;
+    gX_I1 sceneMaskTrace;
+    gX_I1 presentClearFail;
+    gX_I1 presentCallerSet;
+    gX_I1 fxaaDrawReject;
+    gX_I1 presentInheritSet;
+    gX_I1 presentBlitFail;
+    gX_I1 presentBlitFailSet;
+    gX_I1 presentSentinelSet;
+    gX_I1 msaaPresentDump;
+    gX_I1 presentDump;
+    gX_I1 paletteBlitFail;
+    gX_I1 interlaceBlitFail;
+    gX_I1 postfxDump;
+    gX_I1 rtDumpDirSet;
+    gX_I32 presentSentinelMode;
+    gX_U32 presentCallerWidth;
+    gX_U32 presentCallerHeight;
+    gX_U64 ldrFailAt;
+    gX_U64 targetFailAt;
+    gX_U64 hdrMipFailAt;
+    gX_U64 skyLutDrawRejectAt;
+    gX_U64 presentInheritAt;
+    gX_U64 presentBlitFailAt;
+    gX_U64 presentSentinelAt;
+#endif
+} PipelineEnv;
+
+static PipelineEnv pipelineEnv;
+
+static const PipelineEnv *Pipeline_Env(void)
+{
+    PipelineEnv *env = &pipelineEnv;
+    if (env->ready) return env;
+    const gX_I8 *hook = getenv("GX_RT_VIEW");
+    env->rtViewGain = 1.0f;
+    env->rtViewBias = 0.0f;
+    if (hook)
+    {
+        env->rtViewSet = 1;
+        if (hook[0])
+        {
+            env->rtViewActive = 1;
+            const gX_I8 *colon = strchr((const char *)hook, ':');
+            size_t namelen = colon
+                ? (size_t)(colon - hook) : strlen((const char *)hook);
+            if (namelen > 0 && namelen < sizeof(env->rtViewName))
+            {
+                memcpy(env->rtViewName, hook, namelen);
+                env->rtViewName[namelen] = '\0';
+                if (colon)
+                {
+                    env->rtViewGain = (gX_F32)atof((const char *)colon + 1);
+                    const gX_I8 *colon2 = strchr(
+                        (const char *)colon + 1, ':');
+                    if (colon2)
+                        env->rtViewBias =
+                            (gX_F32)atof((const char *)colon2 + 1);
+                }
+                else if (strcmp((const char *)env->rtViewName,
+                        "velocity") == 0)
+                {
+                    env->rtViewGain = 20.0f;
+                    env->rtViewBias = 0.5f;
+                }
+                env->rtViewValid = 1;
+            }
+        }
+    }
+    hook = getenv("GX_T_RTVIEW_TRACE");
+    env->rtViewTrace = hook != NULL;
+    hook = getenv("GX_T_CONTACT");
+    env->contactEnabled = (hook && hook[0] != '\0'
+        && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_SKY_PRECISION_PAIR_DIR");
+    env->skyPairDirSet = (hook && hook[0]) ? 1 : 0;
+    hook = getenv("GX_SKY_PRECISION_PAIR_FRAME");
+    if (hook && hook[0])
+    {
+        env->skyPairFrameSet = 1;
+        env->skyPairFrame = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SKY_DIRECT_HDR");
+    env->skyDirectHdr = (hook && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_TARGET_TRACE");
+    env->sceneTargetTrace = hook != NULL;
+    hook = getenv("GX_RAYMARCH_TEMPORAL");
+    env->rayMarchTemporal = (hook && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_HDR_MIP_TRACE");
+    env->hdrMipTrace = hook != NULL;
+    hook = getenv("GX_T_HDR_MIP_RESTORE");
+    env->hdrMipRestoreLinear =
+        !(hook && hook[0] == '0') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_COPY_SEED");
+    if (hook && hook[0])
+    {
+        env->sceneCopySeedSet = 1;
+        env->sceneCopySeedSsr = (strstr((const char *)hook, "ssr")
+            || strstr((const char *)hook, "both")) ? 1 : 0;
+        env->sceneCopySeedScene = (strstr((const char *)hook, "scene")
+            || strstr((const char *)hook, "both")) ? 1 : 0;
+    }
+    hook = getenv("GX_T_SCENE_COPY_FAIL");
+    env->sceneCopyFail = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_COPY_TRACE");
+    env->sceneCopyTrace = hook != NULL;
+    hook = getenv("GX_T_DISPLAY_PASS_TRACE");
+    env->displayPassTrace = hook != NULL;
+    hook = getenv("GX_T_SSR_COMP_TRACE");
+    env->ssrCompTrace = hook != NULL;
+    hook = getenv("GX_T_REFLECTION_SOURCE_TRACE");
+    env->reflectionSourceTrace = hook != NULL;
+    hook = getenv("GX_T_REFLECTION_SOURCE_STATS");
+    env->reflectionSourceStats = hook != NULL;
+    hook = getenv("GX_T_REFLECTION_SOURCE_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->reflectionSourceFailSet = 1;
+        env->reflectionSourceFailAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_HDRDUMP");
+    env->hdrDump = (hook && hook[0] != '0') ? 1 : 0;
+    hook = getenv("GX_T_PRESENT_TRACE");
+    env->presentTrace = hook != NULL;
+    hook = getenv("GX_PLANAR_VIEW");
+    env->planarView = hook != NULL;
+    hook = getenv("GX_T_PLANAR_VIEW_TRACE");
+    env->planarViewTrace = hook != NULL;
+    hook = getenv("GX_T_DITHER_MODE");
+    env->ditherMode = (hook && hook[0]) ? atoi((const char *)hook) : 1;
+    hook = getenv("GX_T_DITHER_SEED");
+    env->ditherSeed = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 0.0f;
+    hook = getenv("GX_T_DITHER_STRENGTH");
+    env->ditherStrength = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 1.5f;
+    hook = getenv("GX_T_DITHER_ANIMATE");
+    env->ditherAnimate = (hook && hook[0]
+        && atoi((const char *)hook) != 0) ? 1 : 0;
+    hook = getenv("GX_T_PALETTE_MODE");
+    env->paletteMode = hook ? atoi((const char *)hook) : 0;
+    hook = getenv("GX_T_INTERLACE_MODE");
+    env->interlaceMode = hook ? atoi((const char *)hook) : 1;
+    env->interlaceEnabled = (hook && hook[0]
+        && atoi((const char *)hook) > 0) ? 1 : 0;
+    hook = getenv("GX_T_INTERLACE_STRENGTH");
+    env->interlaceStrength = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 0.35f;
+    hook = getenv("GX_T_INTERLACE_PHASE");
+    env->interlacePhase = (hook && hook[0])
+        ? (gX_F32)atof((const char *)hook) : 0.0f;
+    hook = getenv("GX_T_INTERLACE_ANIMATE");
+    env->interlaceAnimate = (hook && hook[0]
+        && atoi((const char *)hook) != 0) ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+    hook = getenv("GX_T_LDR_TARGET_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->ldrFailSet = 1;
+        env->ldrFailAt = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SCENE_TARGET_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->targetFailSet = 1;
+        env->targetFailAt = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_AOV_DUMP");
+    env->aovDump = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+    env->msaaDepthDump = getenv("GX_T_MSAA_DEPTH_DUMP") != NULL;
+    env->msaaColorDump = getenv("GX_T_MSAA_COLOR_DUMP") != NULL;
+    env->rayMarchSurfaceDump =
+        getenv("GX_RAYMARCH_SURFACE_DUMP") != NULL;
+    hook = getenv("GX_T_HDR_MIP_FAIL");
+    env->hdrMipFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_HDR_MIP_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->hdrMipFailSet = 1;
+        env->hdrMipFailAt = (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SKY_LUT_DRAW_REJECT");
+    if (hook && hook[0])
+    {
+        env->skyLutDrawRejectSet = 1;
+        env->skyLutDrawRejectAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SCENE_COPY_DRAW_FAIL");
+    env->sceneCopyDrawFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_MASK_TRACE");
+    env->sceneMaskTrace = hook != NULL;
+    hook = getenv("GX_T_PRESENT_CLEAR_FAIL");
+    env->presentClearFail = hook != NULL;
+    hook = getenv("GX_T_PRESENT_CALLER_TARGET");
+    if (hook && hook[0])
+    {
+        gX_U32 width = 0;
+        gX_U32 height = 0;
+        if (sscanf((const char *)hook, "%ux%u", &width, &height) == 2
+            && width > 0 && height > 0)
+        {
+            env->presentCallerSet = 1;
+            env->presentCallerWidth = width;
+            env->presentCallerHeight = height;
+        }
+    }
+    hook = getenv("GX_T_FXAA_DRAW_REJECT");
+    env->fxaaDrawReject = hook != NULL;
+    hook = getenv("GX_T_PRESENT_INHERIT_SCISSOR_FRAME");
+    if (hook && hook[0])
+    {
+        env->presentInheritSet = 1;
+        env->presentInheritAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_PRESENT_BLIT_FAIL");
+    env->presentBlitFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_PRESENT_BLIT_FAIL_FRAME");
+    if (hook && hook[0])
+    {
+        env->presentBlitFailSet = 1;
+        env->presentBlitFailAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_PRESENT_SENTINEL_FRAME");
+    if (hook && hook[0])
+    {
+        env->presentSentinelSet = 1;
+        env->presentSentinelAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_PRESENT_SENTINEL_MODE");
+    env->presentSentinelMode = (hook && hook[0]
+        && hook[0] == '2') ? 2 : 1;
+    env->msaaPresentDump = getenv("GX_T_MSAA_PRESENT_DUMP") != NULL;
+    env->presentDump = getenv("GX_T_PRESENT_DUMP") != NULL;
+    hook = getenv("GX_T_PALETTE_BLIT_FAIL");
+    env->paletteBlitFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_INTERLACE_BLIT_FAIL");
+    env->interlaceBlitFail = (hook && hook[0] == '1') ? 1 : 0;
+    env->postfxDump = getenv("GX_T_POSTFX_DUMP") != NULL;
+    hook = getenv("GX_RT_DUMP_DIR");
+    env->rtDumpDirSet = (hook && hook[0]) ? 1 : 0;
+#endif
+    env->ready = 1;
+    return env;
+}
+
 //opencode: Step 2 — frame-graph pass table. DrawTo was ~600 lines of inline
 //   orchestration; every pass is now one table row {name, enable-predicate,
 //   run-fn, input/output tags}, executed in table order. Predicates mirror
@@ -243,9 +548,9 @@ static gX_I1 Pass_On_Taa(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_RT_VIEW");
+    gX_I1 hook = Pipeline_Env()->rtViewActive;
     return (gfx->common.sceneColorFresh
-        && !gfx->viewportGrid.rendering && hook && hook[0]) ? 1 : 0;
+        && !gfx->viewportGrid.rendering && hook) ? 1 : 0;
 }
 static gX_I1 Pass_On_Ssao(gX_RendererGFX *gfx)
 {
@@ -255,10 +560,9 @@ static gX_I1 Pass_On_Ssao(gX_RendererGFX *gfx)
 //opencode: contact shadows (spike 1) — hook-gated (default OFF).
 static gX_I1 Pass_On_Contact(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_CONTACT");
     return (gfx_common_depth_admitted(&gfx->common)
         && !gfx->viewportGrid.rendering
-        && hook && hook[0] != '\0' && hook[0] != '0'
+        && Pipeline_Env()->contactEnabled
         && gfx->contact.map.wrapper.loadingState.loaded) ? 1 : 0;
 }
 static gX_I1 Pass_On_Ssgi(gX_RendererGFX *gfx)
@@ -346,11 +650,11 @@ static gX_I1 Pass_WriteSkyPrecisionTarget(const gX_I8 *directory,
 static gX_I1 Pass_DumpSkyPrecisionPair(gX_RendererGFX *gfx)
 {
     static gX_U64 lastPairFrame = (gX_U64)-1;
+    const PipelineEnv *env = Pipeline_Env();
+    if (!env->skyPairDirSet) return 0;
     const gX_I8 *directory = getenv("GX_SKY_PRECISION_PAIR_DIR");
-    const gX_I8 *frameHook = getenv("GX_SKY_PRECISION_PAIR_FRAME");
-    gX_U64 frame = frameHook && frameHook[0]
-        ? (gX_U64)strtoull((const char *)frameHook, NULL, 10)
-        : maindata.frameCount;
+    gX_U64 frame = env->skyPairFrameSet
+        ? env->skyPairFrame : maindata.frameCount;
     if (!directory || !directory[0] || maindata.frameCount != frame
         || frame == lastPairFrame || !gfx->state.ENABLE_PROCEDURAL_SKY
         || gfx->proceduralSky.shader.id == 0
@@ -377,12 +681,11 @@ static gX_I1 gfxHdrFallbackActive = 0;
 
 static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    const PipelineEnv *env = Pipeline_Env();
     gX_I1 ldrAvailable = gfx->sceneColorLDR.wrapper.loadingState.loaded;
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *ldrFailHook = getenv("GX_T_LDR_TARGET_FAIL_FRAME");
-    gX_I1 ldrFailFrame = ldrFailHook && ldrFailHook[0]
-        && maindata.frameCount == (gX_U64)strtoull(
-            (const char *)ldrFailHook, NULL, 10);
+    gX_I1 ldrFailFrame = env->ldrFailSet
+        && maindata.frameCount == env->ldrFailAt;
 #else
     gX_I1 ldrFailFrame = 0;
 #endif
@@ -407,10 +710,8 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
         sceneTarget = &gfx->sceneColorLDR.wrapper.rt;
     }
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *targetFailHook = getenv("GX_T_SCENE_TARGET_FAIL_FRAME");
-    gX_I1 targetFailFrame = targetFailHook && targetFailHook[0]
-        && maindata.frameCount == (gX_U64)strtoull(
-            (const char *)targetFailHook, NULL, 10);
+    gX_I1 targetFailFrame = env->targetFailSet
+        && maindata.frameCount == env->targetFailAt;
     if (targetFailFrame) sceneTarget = NULL;
 #else
     gX_I1 targetFailFrame = 0;
@@ -467,8 +768,7 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
     //   those passes visible. MSAA renders into the named hdrMSAA target;
     //   resolve copies it to hdrScene (no handle mutation, so every
     //   hdrScene.texture reader stays valid all frame).
-    const gX_I8 *directSkyHook = getenv("GX_T_SKY_DIRECT_HDR");
-    gX_I1 directHdrSky = directSkyHook && directSkyHook[0] != '0'
+    gX_I1 directHdrSky = env->skyDirectHdr
         && gfx->state.ENABLE_PROCEDURAL_SKY
         && gfx->proceduralSky.shader.id > 0
         && hdrLoaded;
@@ -494,7 +794,7 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_Drawing_EndTexture();
         }
     }
-    if (getenv("GX_T_SCENE_TARGET_TRACE") || targetFailFrame)
+    if (env->sceneTargetTrace || targetFailFrame)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "SCENE_TARGET: frame=%llu ldr=%d hdr=%d msaa=%d target=%u "
             "accepted=1",
@@ -538,8 +838,7 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
 //    while dumping the same frame's color, depth and shading normal.
 static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_AOV_DUMP");
-    if (!hook || !hook[0] || hook[0] == '0') return;
+    if (!Pipeline_Env()->aovDump) return;
     Pass_Dump_RtViewTarget("aov_color",
         &gfx->bloom.hdrScene.wrapper.rt, 0);
     Pass_Dump_RtViewTarget("aov_depth",
@@ -556,12 +855,13 @@ static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
 
 static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    const PipelineEnv *env = Pipeline_Env();
     //ai: GX-I192 — no admitted scene target means no resolve/freshness.
     if (!gfx->second.rt || gfx->second.rt->id == 0
         || gfx->second.rt->texture.id == 0) {
         gfx->common.sceneColorFresh = 0;
         gfx->common.sceneDepthFresh = 0;
-        if (getenv("GX_T_SCENE_TARGET_TRACE"))
+        if (env->sceneTargetTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "MSAA_RESOLVE: frame=%llu skipped=1 accepted=0",
                 (unsigned long long)maindata.frameCount);
@@ -575,10 +875,10 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
     //ai: G02 — dump depth immediately after resolve, before water/SDF writes.
     //ai: P1-1 — dump the resolved color beside it so a failed resolve is
     //    witnessed against the previous scene instead of being accepted.
-    if (getenv("GX_T_MSAA_DEPTH_DUMP"))
+    if (env->msaaDepthDump)
         Pass_Dump_RtViewTarget("msaa_resolved_depth",
             &gfx->bloom.hdrScene.wrapper.rt, 1);
-    if (getenv("GX_T_MSAA_COLOR_DUMP"))
+    if (env->msaaColorDump)
         Pass_Dump_RtViewTarget("msaa_resolved_color",
             &gfx->bloom.hdrScene.wrapper.rt, 0);
 #endif
@@ -609,16 +909,16 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
         return;
     gX_RendererRaymarch_DrawSharedDepthOnly(renderer.raymarch.data,sceneRT);
     //ai: ownership follows the resolved shared depth, not raster geometry hidden behind an SDF.
-    const gX_I8 *temporalHook = getenv("GX_RAYMARCH_TEMPORAL");
-    if (temporalHook && temporalHook[0] != '0' && gfx->state.ENABLE_TAA
+    const PipelineEnv *env = Pipeline_Env();
+    if (env->rayMarchTemporal && gfx->state.ENABLE_TAA
         && gX_RendererGFX_Velocity_Current(&gfx->velocity,
             maindata.frameCount))
         gX_RendererRaymarch_DrawSharedTemporal(renderer.raymarch.data,
             &gfx->velocity.map.wrapper.rt,gfx->bloom.hdrScene.wrapper.rt.depth);
 #ifndef GX_LEAN_RELEASE
-    if (!getenv("GX_RT_VIEW"))
+    if (!env->rtViewSet)
     {
-        gX_I1 surface = getenv("GX_RAYMARCH_SURFACE_DUMP") != NULL;
+        gX_I1 surface = env->rayMarchSurfaceDump;
         Pass_Dump_RtViewTarget(surface ? "hybrid_surface" : "hybrid_depth",
             &gfx->bloom.hdrScene.wrapper.rt,!surface);
     }
@@ -671,6 +971,7 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
         gfx->ssr.hizFresh = 0;
         return;
     }
+    const PipelineEnv *env = Pipeline_Env();
     gfx->ssr.hizFresh = 0;
     //opencode: SSR inputs — color mips (rough-surface blur), sky LUT, Hi-Z chain.
     //   The hdrScene depth itself is NOT mipmapped anymore: the SSR march uses
@@ -704,12 +1005,9 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_I32 mipMaxLevel = gX_RHI_Tex_GetParam(colorId,
                 gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL);
 #ifndef GX_LEAN_RELEASE
-            const gX_I8 *mipFail = getenv("GX_T_HDR_MIP_FAIL");
-            const gX_I8 *mipFailFrame = getenv("GX_T_HDR_MIP_FAIL_FRAME");
-            gX_I1 mipRejected = (mipFail && mipFail[0] == '1')
-                || (mipFailFrame && mipFailFrame[0]
-                    && maindata.frameCount == (gX_U64)strtoull(
-                        (const char *)mipFailFrame, NULL, 10));
+            gX_I1 mipRejected = env->hdrMipFail
+                || (env->hdrMipFailSet
+                    && maindata.frameCount == env->hdrMipFailAt);
 #else
             gX_I1 mipRejected = 0;
 #endif
@@ -728,7 +1026,7 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
             } else {
                 gfx->common.hdrMipsFrame = (gX_U32)maindata.frameCount;
             }
-            if (getenv("GX_T_HDR_MIP_TRACE") || !mipOk)
+            if (env->hdrMipTrace || !mipOk)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "HDR_MIPS_GEN: frame=%llu tex=%u maxLevel=%d "
                     "rejected=%d accepted=%d token=%llu",
@@ -740,10 +1038,8 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 #ifndef GX_LEAN_RELEASE
             //ai: GX-I133 F01 — reject the sky LUT quad to prove a failed base
             //    cannot publish a current fog LUT.
-            const gX_I8 *skyReject = getenv("GX_T_SKY_LUT_DRAW_REJECT");
-            if (skyReject && skyReject[0]
-                && maindata.frameCount == (gX_U64)strtoull(
-                    (const char *)skyReject, NULL, 10))
+            if (env->skyLutDrawRejectSet
+                && maindata.frameCount == env->skyLutDrawRejectAt)
                 gX_Drawing_RejectNextScreenQuad();
 #endif
             gX_I1 skyProduced = gX_RendererGFX_Sky_DrawTo(gfx,
@@ -765,7 +1061,7 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
         gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
         gfx->common.hdrMipsFrame = 0;
     }
-    if (getenv("GX_T_HDR_MIP_TRACE"))
+    if (env->hdrMipTrace)
     {
         gX_I32 minFilter = gX_RHI_Tex_GetParam(colorId,
             gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER);
@@ -798,8 +1094,8 @@ static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
 
     //ai: G04 — scene-color mips are pre-fog SSR input only. Restore level 0
     //    for every post-SSR consumer; a retained chain is not current data.
-    const gX_I8 *restoreHook = getenv("GX_T_HDR_MIP_RESTORE");
-    gX_I1 restoreLinear = !(restoreHook && restoreHook[0] == '0');
+    const PipelineEnv *env = Pipeline_Env();
+    gX_I1 restoreLinear = env->hdrMipRestoreLinear;
     gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
     if (restoreLinear && colorId > 0)
     {
@@ -807,7 +1103,7 @@ static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
         gfx->common.hdrMipsFrame = 0;
     }
-    if (getenv("GX_T_HDR_MIP_TRACE"))
+    if (env->hdrMipTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "HDR_MIPS: frame=%llu phase=post_ssr filter=%s token=%llu",
             (unsigned long long)maindata.frameCount,
@@ -905,19 +1201,15 @@ static gX_I0 SceneCopy_ClearMagenta(gX_RenderTexture_Wrapper *Target)
     gX_Drawing_EndTexture();
 }
 
-static gX_I0 SceneCopy_Seed(gX_RendererGFX *gfx, const gX_I8 *Names)
+static gX_I0 SceneCopy_Seed(gX_RendererGFX *gfx, const PipelineEnv *env)
 {
-    if (!Names || !Names[0]) return;
-    gX_I1 seedSsr = strstr((const char *)Names, "ssr") != NULL
-        || strstr((const char *)Names, "both") != NULL;
-    gX_I1 seedScene = strstr((const char *)Names, "scene") != NULL
-        || strstr((const char *)Names, "both") != NULL;
-    if (seedSsr) SceneCopy_ClearMagenta(&gfx->bloom.ssrScene.wrapper);
-    if (seedScene) SceneCopy_ClearMagenta(&gfx->bloom.scene.wrapper);
+    if (!env->sceneCopySeedSet) return;
+    if (env->sceneCopySeedSsr) SceneCopy_ClearMagenta(&gfx->bloom.ssrScene.wrapper);
+    if (env->sceneCopySeedScene) SceneCopy_ClearMagenta(&gfx->bloom.scene.wrapper);
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "SCENE_COPY_SEED: frame=%llu ssr=%d scene=%d",
-        (unsigned long long)maindata.frameCount, (gX_I32)seedSsr,
-        (gX_I32)seedScene);
+        (unsigned long long)maindata.frameCount,
+        (gX_I32)env->sceneCopySeedSsr, (gX_I32)env->sceneCopySeedScene);
 }
 
 static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
@@ -930,11 +1222,11 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   by the final blit (which never reads canvas). TAA/FXAA are
     //   self-sufficient (write into hdrScene/LDR, the blit sources).
     //ai: G06 — publish the seed this frame; a retained scratch never qualifies.
+    const PipelineEnv *env = Pipeline_Env();
     gfx->common.sceneCopyFrame = 0;
     gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;
-    SceneCopy_Seed(gfx, getenv("GX_T_SCENE_COPY_SEED"));
-    const gX_I8 *failHook = getenv("GX_T_SCENE_COPY_FAIL");
-    gX_I1 forceFail = failHook && failHook[0] && failHook[0] != '0';
+    SceneCopy_Seed(gfx, env);
+    gX_I1 forceFail = env->sceneCopyFail;
     gX_I1 sceneReady = !forceFail
         && gfx->bloom.scene.wrapper.loadingState.loaded
         && gfx->bloom.scene.wrapper.rt.id != 0
@@ -948,7 +1240,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
         gfx->common.compositeTarget = outputRT;
-        if (getenv("GX_T_SCENE_COPY_TRACE"))
+        if (env->sceneCopyTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=-1",
                 (unsigned long long)maindata.frameCount, (gX_I32)route,
@@ -959,7 +1251,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
         gfx->common.compositeTarget = &renderer.canvas;
-        if (getenv("GX_T_SCENE_COPY_TRACE"))
+        if (env->sceneCopyTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=-1",
                 (unsigned long long)maindata.frameCount, (gX_I32)route,
@@ -989,8 +1281,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         ? &gfx->bloom.ssrScene.wrapper.rt : &gfx->bloom.scene.wrapper.rt;
     gX_I1 copyDrawOk = 1;
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *drawFailHook = getenv("GX_T_SCENE_COPY_DRAW_FAIL");
-    if (drawFailHook && drawFailHook[0] == '1') copyDrawOk = 0;
+    if (env->sceneCopyDrawFail) copyDrawOk = 0;
 #endif
     while (copyDrawOk && gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
     gX_Drawing_BeginTexture(*copyTarget);
@@ -1014,7 +1305,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gfx->common.sceneCopyFrame = 0;
         gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;
         gfx->common.compositeTarget = outputRT ? outputRT : &renderer.canvas;
-        if (getenv("GX_T_SCENE_COPY_TRACE") || !copyDrawOk)
+        if (env->sceneCopyTrace || !copyDrawOk)
             gX_TraceLog_GFX(gX_LOG_ERROR,
                 "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=0",
                 (unsigned long long)maindata.frameCount, (gX_I32)route,
@@ -1025,7 +1316,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gfx->common.sceneCopyFrame = (gX_U32)maindata.frameCount;
     gfx->common.sceneCopyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
         ? gX_GFX_SCENE_COPY_SSR : gX_GFX_SCENE_COPY_BLOOM;
-    if (getenv("GX_T_SCENE_COPY_TRACE"))
+    if (env->sceneCopyTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=1",
             (unsigned long long)maindata.frameCount, (gX_I32)route,
@@ -1085,13 +1376,15 @@ static gX_I0 Pass_Run_Display(gX_RendererGFX *gfx, gX_RenderTexture *)
     gfx->common.displayFresh = 1;
     {
         static gX_I1 loggedDisplay = 0;
-        if (!loggedDisplay || getenv("GX_T_DISPLAY_PASS_TRACE")) {
+        gX_I1 trace = Pipeline_Env()->displayPassTrace;
+        if (!loggedDisplay || trace)
+        {
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DISPLAY_PASS: source=%u target=%u domain=display",
                 source->texture.id, displayTgt->texture.id);
             loggedDisplay = 1;
         }
-        if (getenv("GX_T_DISPLAY_PASS_TRACE"))
+        if (trace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DISPLAY_SOURCE: frame=%llu source=%u target=%u",
                 (unsigned long long)maindata.frameCount,
@@ -1110,7 +1403,7 @@ static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)
 static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target)
 {
     if (!gfx || !target) return;
-    if (getenv("GX_T_SSR_COMP_TRACE"))
+    if (Pipeline_Env()->ssrCompTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "SSR_COMP: frame=%llu target=%u accepted=1",
             (unsigned long long)maindata.frameCount, target->texture.id);
@@ -1225,10 +1518,9 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RHI_Uniform_Vec2(gfx->ssr.sourceMapResLoc,
                 (gX_F32)target->texture.width,
                 (gX_F32)target->texture.height);
-        const gX_I8 *failHook = getenv("GX_T_REFLECTION_SOURCE_FAIL_FRAME");
-        gX_I1 failFrame = failHook && failHook[0]
-            && maindata.frameCount == (gX_U64)strtoull(
-                (const char *)failHook, NULL, 10);
+        const PipelineEnv *env = Pipeline_Env();
+        gX_I1 failFrame = env->reflectionSourceFailSet
+            && maindata.frameCount == env->reflectionSourceFailAt;
         gX_I1 accepted = 0;
         if (!failFrame) {
             while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
@@ -1243,11 +1535,12 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
         gfx->ssr.sourceMapFrame = maindata.frameCount;
     else
         gfx->ssr.sourceMapFrame = 0;
-    if (getenv("GX_T_REFLECTION_SOURCE_TRACE") || !accepted)
+    if (Pipeline_Env()->reflectionSourceTrace || !accepted)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "REFLECTION_SOURCE: frame=%llu accepted=%d",
             (unsigned long long)maindata.frameCount, (gX_I32)accepted);
-    if (accepted && getenv("GX_T_REFLECTION_SOURCE_STATS")) {
+    if (accepted && Pipeline_Env()->reflectionSourceStats)
+    {
         gX_U32 width = target->texture.width;
         gX_U32 height = target->texture.height;
         gX_U64 count = (gX_U64)width * (gX_U64)height;
@@ -1434,8 +1727,7 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
 //   bottom-left row order as returned by the FBO. Default path is untouched.
 static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
 {
-    const gX_I8 *hook = getenv("GX_T_HDRDUMP");
-    if (!hook || hook[0] == '0') return;
+    if (!Pipeline_Env()->hdrDump) return;
 #ifndef GX_LEAN_RELEASE
     if (gX_RendererGFX_DumpHDRFrames(gfx)) return;
 #endif
@@ -1504,7 +1796,7 @@ static gX_I1 Pass_On_SceneMask(gX_RendererGFX *gfx)
     gX_I1 admitted = gfx_common_depth_admitted(&gfx->common)
         && gfx->transparentBackground && gfx->alphaMaskShader.loaded;
 #ifndef GX_LEAN_RELEASE
-    if (getenv("GX_T_SCENE_MASK_TRACE"))
+    if (Pipeline_Env()->sceneMaskTrace)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "SCENE_MASK_READY: frame=%llu admitted=%d color=%d depth=%d",
             (unsigned long long)maindata.frameCount, (gX_I32)admitted,
@@ -1580,7 +1872,7 @@ static gX_I1 Pass_PresentClear(gX_RenderTexture *outTgt)
     if (scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
 #ifndef GX_LEAN_RELEASE
     //ai: test hook — report a failed clear after exercising the real clear.
-    if (getenv("GX_T_PRESENT_CLEAR_FAIL")) return 0;
+    if (Pipeline_Env()->presentClearFail) return 0;
 #endif
     return cleared && complete;
 }
@@ -1591,20 +1883,19 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     gfx->common.presentOutcome = GX_GFX_PRESENT_NONE;
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
+    const PipelineEnv *env = Pipeline_Env();
 #ifndef GX_LEAN_RELEASE
     static gX_RenderTexture callerWitness = {0};
     static gX_U32 callerWitnessW = 0;
     static gX_U32 callerWitnessH = 0;
     {
-        const gX_I8 *callerHook = getenv("GX_T_PRESENT_CALLER_TARGET");
-        gX_U32 witnessW = 0;
-        gX_U32 witnessH = 0;
-        if (callerHook && callerHook[0] && !outputRT
-            && sscanf((const char *)callerHook, "%ux%u",
-                &witnessW, &witnessH) == 2
-            && witnessW > 0 && witnessH > 0) {
+        gX_U32 witnessW = env->presentCallerWidth;
+        gX_U32 witnessH = env->presentCallerHeight;
+        if (env->presentCallerSet && !outputRT)
+        {
             if (callerWitness.id == 0 || callerWitnessW != witnessW
-                || callerWitnessH != witnessH) {
+                || callerWitnessH != witnessH)
+            {
                 if (callerWitness.id != 0)
                     gX_RenderTexture_Unload(callerWitness);
                 callerWitness = gX_RenderTexture_Load_HDR(witnessW, witnessH);
@@ -1643,7 +1934,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_FAILED;
         if (!cleared) gfx->common.displayFresh = 0;
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_PRESENT_TRACE") || !cleared)
+        if (env->presentTrace || !cleared)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PRESENT_STATE: frame=%llu displayFresh=%d outcome=%d "
                 "route=clear",
@@ -1658,7 +1949,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_Renderer_SetCanvasDrawn(1);
             gX_Renderer_SetCompositorDrawn(1);
         }
-        if (getenv("GX_T_PRESENT_TRACE") || !cleared)
+        if (env->presentTrace || !cleared)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PRESENT: frame=%llu source=0 target=%u accepted=%d "
                 "route=clear",
@@ -1694,17 +1985,10 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_RHI_Uniform_Vec2(gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "resolution"),
                 (gX_F32)srcW, (gX_F32)srcH);
             {
-                gX_I32 ditherMode = 1;
-                gX_F32 ditherSeed = 0.0f;
-                gX_F32 ditherStrength = 1.5f;
-                const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
-                const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
-                const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
-                const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-                if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
-                if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
-                if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-                if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
+                gX_I32 ditherMode = env->ditherMode;
+                gX_F32 ditherSeed = env->ditherSeed;
+                gX_F32 ditherStrength = env->ditherStrength;
+                if (env->ditherAnimate)
                     ditherSeed += (gX_F32)maindata.frameCount;
                 if (ditherMode < 0) ditherMode = 0;
                 if (ditherMode > 3) ditherMode = 3;
@@ -1722,7 +2006,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 if (strengthLoc >= 0) gX_RHI_Uniform_Float(strengthLoc, ditherStrength);
             }
 #ifndef GX_LEAN_RELEASE
-            if (getenv("GX_T_FXAA_DRAW_REJECT"))
+            if (env->fxaaDrawReject)
                 gX_Drawing_RejectNextScreenQuad();
 #endif
             fxaaAccepted = gX_Drawing_DrawScreenQuad(0, 0,
@@ -1755,11 +2039,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_I1 presentCleared = 0;
         const char *presentRoute = "none";
 #ifndef GX_LEAN_RELEASE
-        const gX_I8 *scissorHook = getenv(
-            "GX_T_PRESENT_INHERIT_SCISSOR_FRAME");
-        gX_I1 inheritScissor = scissorHook && scissorHook[0]
-            && maindata.frameCount == (gX_U64)strtoull(
-                (const char *)scissorHook, NULL, 10);
+        gX_I1 inheritScissor = env->presentInheritSet
+            && maindata.frameCount == env->presentInheritAt;
         gX_I1 hookScissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
         gX_I32 hookScissorBox[4] = {0, 0, 0, 0};
         if (inheritScissor) {
@@ -1779,27 +2060,15 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             presentRoute = "same";
         } else {
 #ifndef GX_LEAN_RELEASE
-            const gX_I8 *failHook = getenv("GX_T_PRESENT_BLIT_FAIL");
-            const gX_I8 *failFrameHook =
-                getenv("GX_T_PRESENT_BLIT_FAIL_FRAME");
-            gX_I1 forceFail = (failHook && failHook[0] == '1')
-                || (failFrameHook && failFrameHook[0]
-                    && maindata.frameCount == (gX_U64)strtoull(
-                        (const char *)failFrameHook, NULL, 10));
+            gX_I1 forceFail = env->presentBlitFail
+                || (env->presentBlitFailSet
+                    && maindata.frameCount == env->presentBlitFailAt);
             gX_I32 sentinelMode = 0;
             gX_U32 sentinelRead = 0;
             gX_U32 sentinelDraw = 0;
-            {
-                const gX_I8 *sentinelHook = getenv(
-                    "GX_T_PRESENT_SENTINEL_FRAME");
-                if (sentinelHook && sentinelHook[0]
-                    && maindata.frameCount == (gX_U64)strtoull(
-                        (const char *)sentinelHook, NULL, 10)) {
-                    const gX_I8 *modeHook = getenv("GX_T_PRESENT_SENTINEL_MODE");
-                    sentinelMode = (modeHook && modeHook[0]
-                        && modeHook[0] == '2') ? 2 : 1;
-                }
-            }
+            if (env->presentSentinelSet
+                && maindata.frameCount == env->presentSentinelAt)
+                sentinelMode = env->presentSentinelMode;
 #else
             gX_I1 forceFail = 0;
             gX_I32 sentinelMode = 0;
@@ -1830,7 +2099,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                         gX_RHI_Debug_DesyncBindings(srcId, outTgt->id,
                             sentinelRead,
                             sentinelMode == 2 ? sentinelDraw : outTgt->id);
-                        if (getenv("GX_T_PRESENT_TRACE"))
+                        if (env->presentTrace)
                             gX_TraceLog_GFX(gX_LOG_NOTICE,
                                 "PRESENT_SENTINEL: frame=%llu mode=%d "
                                 "cacheRead=%u cacheDraw=%u actualRead=%u "
@@ -1881,7 +2150,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 gX_RHI_UnbindReadFBO();
                 gX_RHI_UnbindDrawFBO();
 #ifndef GX_LEAN_RELEASE
-                if (getenv("GX_T_PRESENT_TRACE"))
+                if (env->presentTrace)
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PRESENT_COPY: frame=%llu src=%u dst=%u read=%u "
                         "draw=%u size=%ux%u selectors=%d "
@@ -1930,7 +2199,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                     && restoredBox[1] == hookScissorBox[1]
                     && restoredBox[2] == hookScissorBox[2]
                     && restoredBox[3] == hookScissorBox[3];
-            if (getenv("GX_T_PRESENT_TRACE"))
+            if (env->presentTrace)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "PRESENT_SCISSOR: frame=%llu was=%d restored=%d "
                     "box=%d,%d,%d,%d",
@@ -1952,7 +2221,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gfx->common.displayFresh = 0;
         }
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_PRESENT_TRACE") || !presentAccepted)
+        if (env->presentTrace || !presentAccepted)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PRESENT_STATE: frame=%llu displayFresh=%d outcome=%d "
                 "route=%s",
@@ -1969,7 +2238,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             //   → the gfx output vanished (black canvas).
             gX_Renderer_SetCompositorDrawn(1);
         }
-        if (getenv("GX_T_PRESENT_TRACE") || !presentAccepted)
+        if (env->presentTrace || !presentAccepted)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PRESENT: frame=%llu source=%u target=%u accepted=%d "
                 "route=%s",
@@ -1979,7 +2248,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         //    blit the capture's own extent. The old handle-only check could
         //    show a stale RT and stretched a scene-sized source rectangle.
         if (srcId != outTgt->id && !gfx->viewportGrid.rendering
-            && getenv("GX_PLANAR_VIEW")) {
+            && env->planarView)
+        {
             gX_RendererGFX_PlanarCapture planarView = {0};
             gX_I1 planarValid = gfx->reflection.planarFbo > 0
                 && gX_RendererGFX_Planar_GetCapture(gfx, 0, &planarView);
@@ -1996,7 +2266,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 gX_RHI_UnbindReadFBO();
                 gX_RHI_UnbindDrawFBO();
             }
-            if (getenv("GX_T_PLANAR_VIEW_TRACE"))
+            if (env->planarViewTrace)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "PLANAR_VIEW: plane=0 scene=%llu capture=%llu "
                     "generation=%u valid=%d source=%ux%u dest=%ux%u "
@@ -2011,9 +2281,9 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         }
     }
 #ifndef GX_LEAN_RELEASE
-    if (getenv("GX_T_MSAA_PRESENT_DUMP"))
+    if (env->msaaPresentDump)
         Pass_Dump_RtViewTarget("msaa_present", outTgt, 0);
-    else if (getenv("GX_T_PRESENT_DUMP"))
+    else if (env->presentDump)
         Pass_Dump_RtViewTarget("present", outTgt, 0);
 #endif
     return;
@@ -2163,22 +2433,15 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     gX_RenderTexture *target = outputRT ? outputRT : &renderer.canvas;
     gX_RenderTexture *scratch = &gfx->sceneColorLDR.wrapper.rt;
-    const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
-    gX_I32 paletteMode = paletteHook ? atoi((const char *)paletteHook) : 0;
-    gX_I32 ditherMode = 1;
-    gX_F32 ditherSeed = 0.0f;
-    gX_F32 ditherStrength = 1.5f;
-    const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
-    const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
-    const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
-    const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
+    const PipelineEnv *env = Pipeline_Env();
+    gX_I32 paletteMode = env->paletteMode;
+    gX_I32 ditherMode = env->ditherMode;
+    gX_F32 ditherSeed = env->ditherSeed;
+    gX_F32 ditherStrength = env->ditherStrength;
     if (target->id == 0 || scratch->id == 0 || target->id == scratch->id) return;
     if (paletteMode < 1) paletteMode = 1;
     if (paletteMode > 2) paletteMode = 2;
-    if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
-    if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
-    if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-    if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
+    if (env->ditherAnimate)
         ditherSeed += (gX_F32)maindata.frameCount;
     if (ditherMode < 0) ditherMode = 0;
     if (ditherMode > 3) ditherMode = 3;
@@ -2192,8 +2455,7 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (targetWidth == 0 || targetHeight == 0 || scratchWidth == 0 || scratchHeight == 0) return;
     gX_I1 forceFail = 0;
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *failHook = getenv("GX_T_PALETTE_BLIT_FAIL");
-    forceFail = failHook && failHook[0] == '1';
+    forceFail = env->paletteBlitFail;
 #endif
     gX_I1 copyAccepted = Pass_Copy_For_FinalFilter(target, scratch,
         targetWidth, targetHeight, scratchWidth, scratchHeight, forceFail);
@@ -2228,10 +2490,9 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 }
 static gX_I1 Pass_On_Interlace(gX_RendererGFX *gfx)
 {
-    const gX_I8 *modeHook = getenv("GX_T_INTERLACE_MODE");
     return gfx->common.sceneColorFresh
         && !gfx->state.ENABLE_RAW_OUTPUT
-        && modeHook && modeHook[0] && atoi((const char *)modeHook) > 0
+        && Pipeline_Env()->interlaceEnabled
         && gfx->interlaceShader.loaded && gfx->sceneColorLDR.wrapper.loadingState.loaded;
 }
 //opencode: final opt-in interlacing. It consumes the presented LDR target and
@@ -2240,19 +2501,12 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     gX_RenderTexture *target = outputRT ? outputRT : &renderer.canvas;
     gX_RenderTexture *scratch = &gfx->sceneColorLDR.wrapper.rt;
-    const gX_I8 *modeHook = getenv("GX_T_INTERLACE_MODE");
-    const gX_I8 *strengthHook = getenv("GX_T_INTERLACE_STRENGTH");
-    const gX_I8 *phaseHook = getenv("GX_T_INTERLACE_PHASE");
-    const gX_I8 *animateHook = getenv("GX_T_INTERLACE_ANIMATE");
-    gX_I32 interlaceMode = modeHook ? atoi((const char *)modeHook) : 1;
-    gX_F32 interlaceStrength = 0.35f;
-    gX_F32 interlacePhase = 0.0f;
+    const PipelineEnv *env = Pipeline_Env();
+    gX_I32 interlaceMode = env->interlaceMode;
+    gX_F32 interlaceStrength = env->interlaceStrength;
+    gX_F32 interlacePhase = env->interlacePhase;
     if (target->id == 0 || scratch->id == 0 || target->id == scratch->id) return;
-    if (strengthHook && strengthHook[0])
-        interlaceStrength = (gX_F32)atof((const char *)strengthHook);
-    if (phaseHook && phaseHook[0])
-        interlacePhase = (gX_F32)atof((const char *)phaseHook);
-    if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
+    if (env->interlaceAnimate)
         interlacePhase += (gX_F32)maindata.frameCount;
     if (interlaceMode < 1) interlaceMode = 1;
     if (interlaceMode > 3) interlaceMode = 3;
@@ -2266,8 +2520,7 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_Batch_Flush();
     gX_I1 forceFail = 0;
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *failHook = getenv("GX_T_INTERLACE_BLIT_FAIL");
-    forceFail = failHook && failHook[0] == '1';
+    forceFail = env->interlaceBlitFail;
 #endif
     gX_I1 copyAccepted = Pass_Copy_For_FinalFilter(target, scratch,
         targetWidth, targetHeight, scratchWidth, scratchHeight, forceFail);
@@ -2312,6 +2565,7 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     static gX_U64 lastDumpFrame = (gX_U64)-1;
     static gX_I8 dumpedNames[16][32];
     static gX_I32 dumpedNameCount = 0;
+    if (!Pipeline_Env()->rtDumpDirSet) return;
     const gX_I8 *dumpDir = getenv("GX_RT_DUMP_DIR");
     const gX_I8 *frameHook = getenv("GX_RT_DUMP_FRAME");
     const gX_I8 *countHook = getenv("GX_RT_DUMP_COUNT");
@@ -2404,24 +2658,14 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //opencode: RT inspector — GX_RT_VIEW=name[:gain[:bias]] draws a debug RT
     //   fullscreen. Named views include SSR, AO/SSGI stages, temporal targets,
     //   and fog/LUTs. GX_RT_DUMP_DIR adds opt-in native float readbacks.
-    const gX_I8 *hook = getenv("GX_RT_VIEW");
-    if (!hook || !hook[0]) return;
+    const PipelineEnv *env = Pipeline_Env();
+    if (!env->rtViewActive) return;
     if (!gfx->rtview.shader.loaded || !gfx->rtview.locsCached) return;
+    if (!env->rtViewValid) return;
     gX_I8 name[32] = {0};
-    gX_F32 gain = 1.0f, bias = 0.0f;
-    {
-        const gX_I8 *colon = strchr((const char *)hook, ':');
-        gX_U64 namelen = colon ? (gX_U64)(colon - hook) : strlen((const char *)hook);
-        if (namelen == 0 || namelen >= sizeof(name)) return;
-        memcpy(name, hook, (size_t)namelen);
-        if (colon) {
-            gain = (gX_F32)atof(colon + 1);
-            const gX_I8 *colon2 = strchr((const char *)colon + 1, ':');
-            if (colon2) bias = (gX_F32)atof(colon2 + 1);
-        } else if (!strcmp((const char *)name, "velocity")) {
-            gain = 20.0f; bias = 0.5f;
-        }
-    }
+    memcpy(name, env->rtViewName, sizeof(name));
+    gX_F32 gain = env->rtViewGain;
+    gX_F32 bias = env->rtViewBias;
     gX_Texture srcTex = {0};
     gX_RenderTexture *srcTarget = NULL;
     gX_I1 haveTex = 0;
@@ -2679,7 +2923,7 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_Shader_SetValue_TextureSlot(vs, gfx->rtview.colorMapLoc,
                 srcTex, gX_GFX_TEXUNIT_COLOR);
         }
-        if (getenv("GX_T_RTVIEW_TRACE"))
+        if (env->rtViewTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "RT_VIEW_BIND: name=%s cube=%d colorUnit=%d cubeUnit=%d "
                 "colorTex=%u cubeTex=%u",
@@ -3093,9 +3337,9 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     //    present dump runs before motion blur and DOF publish.
     //ai: GX-I207 — AOV temporal beauty requires a successful presentation;
     //    diagnostic postfx users may still inspect a failed/cleared canvas.
-    const gX_I8 *aovHook = getenv("GX_T_AOV_DUMP");
-    gX_I1 aovBeauty = aovHook && aovHook[0] && aovHook[0] != '0';
-    if (getenv("GX_T_POSTFX_DUMP")
+    const PipelineEnv *env = Pipeline_Env();
+    gX_I1 aovBeauty = env->aovDump;
+    if (env->postfxDump
         && (!aovBeauty || gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY))
         Pass_Dump_RtViewTarget((const gX_I8 *)"postfx",
             outputRT ? outputRT : &renderer.canvas, 0);
