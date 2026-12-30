@@ -25,6 +25,7 @@
 
 
 //opencode: extracted from gfx.c DrawTo — per-pass draw wrappers
+#include <stddef.h>
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
@@ -2273,21 +2274,20 @@ gX_Matrix gX_RendererGFX_Planar_Mvp(gX_RendererGFX *gfx, gX_I32 plane)
 //ai: dynamic-cube reuse key — every input drawn into a face (origin, sky/sun,
 //    lights, state, model transforms/materials, cookies) contributes. Reuse is
 //    disabled for diagnostic hooks and for animated night-star twinkle.
+//ai: GX-I349 — direct scalar mixing avoids per-byte cache-key loops.
 static gX_U64 gfx_cube_hash_u32(gX_U64 hash, gX_U32 value)
 {
-    for (gX_I32 index = 0; index < 4; index++) {
-        hash ^= (gX_U8)((value >> (index * 8)) & 0xffu);
-        hash *= 1099511628211ULL;
-    }
+    hash ^= (gX_U64)value;
+    hash *= 1099511628211ULL;
+    hash ^= hash >> 32;
     return hash;
 }
 
 static gX_U64 gfx_cube_hash_u64(gX_U64 hash, gX_U64 value)
 {
-    for (gX_I32 index = 0; index < 8; index++) {
-        hash ^= (gX_U8)((value >> (index * 8)) & 0xffu);
-        hash *= 1099511628211ULL;
-    }
+    hash ^= value;
+    hash *= 1099511628211ULL;
+    hash ^= hash >> 32;
     return hash;
 }
 
@@ -2298,21 +2298,47 @@ static gX_U64 gfx_cube_hash_f32(gX_U64 hash, gX_F32 value)
     return gfx_cube_hash_u32(hash, bits);
 }
 
-//ai: GX-I212 P2 — word-wise block hashing bounds cache-hit CPU cost.
+//ai: GX-I349 — word-wise block hashing bounds cache-hit CPU cost.
 static gX_U64 gfx_cube_hash_bytes(gX_U64 hash, const void *data, size_t size)
 {
+    if (size == 0) return hash;
     const gX_U8 *bytes = (const gX_U8 *)data;
     size_t i = 0;
-    for (; i + 8 <= size; i += 8) {
+    for (; i + 32 <= size; i += 32)
+    {
+        gX_U64 word0 = 0, word1 = 0, word2 = 0, word3 = 0;
+        memcpy(&word0, bytes + i, sizeof(word0));
+        memcpy(&word1, bytes + i + 8, sizeof(word1));
+        memcpy(&word2, bytes + i + 16, sizeof(word2));
+        memcpy(&word3, bytes + i + 24, sizeof(word3));
+        hash ^= word0;
+        hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
+        hash ^= word1;
+        hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
+        hash ^= word2;
+        hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
+        hash ^= word3;
+        hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
+    }
+    for (; i + 8 <= size; i += 8)
+    {
         gX_U64 word = 0;
         memcpy(&word, bytes + i, sizeof(word));
         hash ^= word;
         hash *= 1099511628211ULL;
         hash ^= hash >> 32;
     }
-    for (; i < size; i++) {
-        hash ^= bytes[i];
+    if (i < size)
+    {
+        gX_U64 tail = 0;
+        memcpy(&tail, bytes + i, size - i);
+        hash ^= tail;
         hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
     }
     return hash;
 }
@@ -2335,6 +2361,30 @@ static gX_U64 gfx_cube_hash_texture(gX_U64 hash, const gX_Texture *texture)
     hash = gfx_cube_hash_u32(hash, (gX_U32)texture->height);
     hash = gfx_cube_hash_u32(hash, (gX_U32)texture->mipmaps);
     hash = gfx_cube_hash_u32(hash, (gX_U32)texture->format);
+    return hash;
+}
+
+//ai: GX-I349 — skip unused override slots while keeping fixed parameter ranges.
+static gX_U64 gfx_cube_hash_model_params(gX_U64 hash,
+    const gX_RendererGFX_Model_Parameters *params)
+{
+    hash = gfx_cube_hash_bytes(hash, params,
+        offsetof(gX_RendererGFX_Model_Parameters, materialOverrides));
+    gX_I32 overrideCount = params->materialOverrideCount;
+    if (overrideCount < 0) overrideCount = 0;
+    if (overrideCount > gX_GFX_MATERIAL_OVERRIDES)
+        overrideCount = gX_GFX_MATERIAL_OVERRIDES;
+    hash = gfx_cube_hash_u32(hash, (gX_U32)overrideCount);
+    for (gX_I32 oi = 0; oi < overrideCount; oi++)
+        hash = gfx_cube_hash_bytes(hash, &params->materialOverrides[oi],
+            sizeof(params->materialOverrides[oi]));
+    hash = gfx_cube_hash_bytes(hash,
+        (const gX_U8 *)params
+            + offsetof(gX_RendererGFX_Model_Parameters,
+                materialOverrideCount),
+        sizeof(*params)
+            - offsetof(gX_RendererGFX_Model_Parameters,
+                materialOverrideCount));
     return hash;
 }
 
@@ -2539,8 +2589,7 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
             sizeof(model->textureID));
         hash = gfx_cube_hash_bytes(hash, model->texturePurpose,
             sizeof(model->texturePurpose));
-        hash = gfx_cube_hash_bytes(hash, &model->params,
-            sizeof(model->params));
+        hash = gfx_cube_hash_model_params(hash, &model->params);
         hash = gfx_cube_hash_bytes(hash, &model->model.transform,
             sizeof(model->model.transform));
         hash = gfx_cube_hash_u32(hash,

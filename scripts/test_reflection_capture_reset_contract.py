@@ -5,6 +5,10 @@
 
 #ai: GX-I173 — preset/scene loads must invalidate retained dynamic-cube and
 #   probe-grid captures; a previous-scene teapot must not survive in a mirror.
+import os
+import shlex
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -157,6 +161,194 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertGreaterEqual(self.shader.count("cookieAtlasGeneration++"), 2)
         self.assertIn("gX_I1 gX_RendererGFX_Shader_FlatSkyActive", self.shader)
         self.assertIn("return Shader_FlatSkyActive(gfx);", self.shader)
+        self.assertIn("gfx_cube_hash_model_params(hash, &model->params)",
+                      signature)
+        self.assertNotIn("sizeof(model->params)", signature)
+        helper_start = self.draw.index(
+            "static gX_U64 gfx_cube_hash_model_params")
+        helper_end = self.draw.index(
+            "static gX_I1 gfx_cube_env_present", helper_start)
+        helper = " ".join(self.draw[helper_start:helper_end].split())
+        for token in (
+            "offsetof(gX_RendererGFX_Model_Parameters, materialOverrides)",
+            "params->materialOverrideCount",
+            "gX_GFX_MATERIAL_OVERRIDES",
+            "params->materialOverrides[oi]",
+            "offsetof(gX_RendererGFX_Model_Parameters, materialOverrideCount)",
+        ):
+            self.assertIn(token, helper)
+
+    #ai: GX-I349 — scalar and block cube-cache hash helpers stay sensitive to
+    #   every input byte while unused material-override slots stay ignored.
+    def test_cube_hash_helpers_native_sensitivity(self):
+        start = self.draw.index("static gX_U64 gfx_cube_hash_u32")
+        end = self.draw.index(
+            "//ai: GX-I212 P2 — presence-based diagnostic bypass", start)
+        hash_source = self.draw[start:end]
+        probe = r'''
+#include <assert.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include "src/renderer/gfx/constants.h"
+#include "src/renderer/gfx/model.h"
+''' + hash_source + r'''
+int main(void)
+{
+    gX_U64 base = 1469598103934665603ULL;
+    gX_U64 seen32[32];
+    gX_U64 seen64[64];
+    for (gX_I32 bit = 0; bit < 32; bit++)
+    {
+        gX_U64 h = gfx_cube_hash_u32(base, 1u << bit);
+        assert(h != base);
+        for (gX_I32 prior = 0; prior < bit; prior++)
+            assert(h != seen32[prior]);
+        seen32[bit] = h;
+    }
+    for (gX_I32 bit = 0; bit < 64; bit++)
+    {
+        gX_U64 h = gfx_cube_hash_u64(base, 1ULL << bit);
+        assert(h != base);
+        for (gX_I32 prior = 0; prior < bit; prior++)
+            assert(h != seen64[prior]);
+        seen64[bit] = h;
+    }
+    assert(gfx_cube_hash_bytes(base, "", 0) == base);
+    assert(gfx_cube_hash_f32(base, 1.0f) != base);
+    gX_Texture texture;
+    memset(&texture, 0, sizeof(texture));
+    assert(gfx_cube_hash_texture(base, &texture) != base);
+    assert(gfx_cube_hash_string(base, "x") != base);
+    static const size_t sizes[] = {1, 7, 8, 9, 15, 16, 17, 31, 32, 33,
+        63, 64, 65, 127};
+    gX_U8 buffer[128];
+    for (size_t si = 0; si < sizeof(sizes) / sizeof(sizes[0]); si++)
+    {
+        size_t size = sizes[si];
+        memset(buffer, 0, size);
+        gX_U64 zero = gfx_cube_hash_bytes(base, buffer, size);
+        assert(zero != base);
+        for (size_t pos = 0; pos < size; pos++)
+        {
+            memset(buffer, 0, size);
+            buffer[pos] = 1;
+            assert(gfx_cube_hash_bytes(base, buffer, size) != zero);
+        }
+        memset(buffer, 0, size);
+        buffer[size - 1] = 0x80;
+        assert(gfx_cube_hash_bytes(base, buffer, size) != zero);
+    }
+    static const size_t pair_sizes[] = {16, 32, 40, 64, 65};
+    for (size_t si = 0; si < sizeof(pair_sizes) / sizeof(pair_sizes[0]); si++)
+    {
+        size_t size = pair_sizes[si];
+        memset(buffer, 0, size);
+        gX_U64 zero = gfx_cube_hash_bytes(base, buffer, size);
+        gX_U64 high = 1ULL << 63;
+        memcpy(buffer, &high, sizeof(high));
+        memcpy(buffer + 8, &high, sizeof(high));
+        assert(gfx_cube_hash_bytes(base, buffer, size) != zero);
+        if (size > 40)
+        {
+            memset(buffer, 0, size);
+            memcpy(buffer, &high, sizeof(high));
+            memcpy(buffer + 32, &high, sizeof(high));
+            assert(gfx_cube_hash_bytes(base, buffer, size) != zero);
+        }
+    }
+    memset(buffer, 0, 16);
+    gX_U64 swapA = 0x0123456789ABCDEFULL;
+    gX_U64 swapB = 0xFEDCBA9876543210ULL;
+    memcpy(buffer, &swapA, sizeof(swapA));
+    memcpy(buffer + 8, &swapB, sizeof(swapB));
+    gX_U64 order1 = gfx_cube_hash_bytes(base, buffer, 16);
+    memcpy(buffer, &swapB, sizeof(swapB));
+    memcpy(buffer + 8, &swapA, sizeof(swapA));
+    assert(gfx_cube_hash_bytes(base, buffer, 16) != order1);
+    gX_RendererGFX_Model_Parameters params;
+    memset(&params, 0, sizeof(params));
+    params.materialOverrideCount = 0;
+    gX_U64 h0 = gfx_cube_hash_model_params(base, &params);
+    memset(&params.materialOverrides[0], 0x5A,
+        sizeof(params.materialOverrides[0]));
+    assert(gfx_cube_hash_model_params(base, &params) == h0);
+    memset(&params.materialOverrides[0], 0, sizeof(params.materialOverrides[0]));
+    params.materialOverrideCount = 1;
+    gX_U64 h1 = gfx_cube_hash_model_params(base, &params);
+    assert(h1 != h0);
+    memset(&params.materialOverrides[1], 0x6B,
+        sizeof(params.materialOverrides[1]));
+    assert(gfx_cube_hash_model_params(base, &params) == h1);
+    memset(&params.materialOverrides[1], 0, sizeof(params.materialOverrides[1]));
+    params.materialOverrides[0].material[0] = 'A';
+    gX_U64 h2 = gfx_cube_hash_model_params(base, &params);
+    assert(h2 != h1);
+    params.materialOverrides[0].material[0] = 0;
+    params.albedo = 0.5f;
+    assert(gfx_cube_hash_model_params(base, &params) != h1);
+    params.albedo = 0.0f;
+    params.alphaCutoff = 0.25f;
+    assert(gfx_cube_hash_model_params(base, &params) != h1);
+    params.alphaCutoff = 0.0f;
+    params.materialOverrideCount = 2;
+    gX_U64 h_count2 = gfx_cube_hash_model_params(base, &params);
+    assert(h_count2 != h1);
+    params.materialOverrides[1].material[0] = 'B';
+    gX_U64 h_slot1 = gfx_cube_hash_model_params(base, &params);
+    assert(h_slot1 != h_count2);
+    params.materialOverrides[1].material[0] = 0;
+    params.materialOverrideCount = gX_GFX_MATERIAL_OVERRIDES;
+    gX_U64 hmax = gfx_cube_hash_model_params(base, &params);
+    assert(hmax != h_count2);
+    for (gX_I32 slot = 0; slot < gX_GFX_MATERIAL_OVERRIDES; slot++)
+    {
+        params.materialOverrides[slot].terrainDetailTexture.id =
+            (gX_U32)(100 + slot);
+        assert(gfx_cube_hash_model_params(base, &params) != hmax);
+        params.materialOverrides[slot].terrainDetailTexture.id = 0;
+        assert(gfx_cube_hash_model_params(base, &params) == hmax);
+    }
+    params.materialOverrides[gX_GFX_MATERIAL_OVERRIDES - 1]
+        .terrainDetailTexture.id = 123;
+    gX_U64 hmax_active = gfx_cube_hash_model_params(base, &params);
+    assert(hmax_active != hmax);
+    params.materialOverrideCount = gX_GFX_MATERIAL_OVERRIDES - 1;
+    gX_U64 hmax_minus = gfx_cube_hash_model_params(base, &params);
+    params.materialOverrides[gX_GFX_MATERIAL_OVERRIDES - 1]
+        .terrainDetailTexture.id = 456;
+    assert(gfx_cube_hash_model_params(base, &params) == hmax_minus);
+    params.materialOverrides[gX_GFX_MATERIAL_OVERRIDES - 1]
+        .terrainDetailTexture.id = 0;
+    params.materialOverrideCount = INT_MAX;
+    gX_U64 hintmax = gfx_cube_hash_model_params(base, &params);
+    assert(hintmax != hmax);
+    params.materialOverrides[gX_GFX_MATERIAL_OVERRIDES - 1]
+        .terrainDetailTexture.id = 789;
+    assert(gfx_cube_hash_model_params(base, &params) != hintmax);
+    params.materialOverrides[gX_GFX_MATERIAL_OVERRIDES - 1]
+        .terrainDetailTexture.id = 0;
+    params.materialOverrideCount = INT_MIN;
+    gX_U64 hintmin = gfx_cube_hash_model_params(base, &params);
+    assert(hintmin != h0);
+    params.materialOverrideCount = 0;
+    assert(gfx_cube_hash_model_params(base, &params) == h0);
+    puts("CUBE_HASH_HELPERS: PASS");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="gx_cube_hash_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            compiler = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run([*compiler, "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", "-I", str(ROOT),
+                            str(path / "probe.c"), "-o", str(path / "probe")],
+                           check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            self.assertIn("CUBE_HASH_HELPERS: PASS", result.stdout)
 
     def test_dynamic_cube_reuse_bypasses_diagnostics_and_time_inputs(self):
         start = self.draw.index("static gX_I1 gfx_cube_cache_allowed")

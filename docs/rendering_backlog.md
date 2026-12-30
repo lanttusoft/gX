@@ -172,6 +172,35 @@ frame-matcher probe lives in `scripts/test_lighting_model_contract.py`;
 `scripts/test_detail_maps.py` pins the cached instancing trace hook. No
 default, preset or quality policy changed.
 
+<!-- [ai: idea=GX-I349] profiler-led cubemap cache signature hashing measurement. -->
+### Measured optimization: cubemap cache signature hashing (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache found ~351k Ir/frame in the dynamic-cubemap cache key helpers:
+`gfx_cube_hash_bytes` 236k, `gfx_cube_hash_u32` 86k and `gfx_cube_hash_u64`
+26k. `draw.c` now mixes scalar values directly with a 64-bit FNV-style
+multiply and fold, hashes byte blocks in 32-byte unrolled words (with the
+per-word high-to-low fold restored after review caught a paired bit-63
+cancellation), and hashes model parameters as fixed prefix/suffix ranges plus
+only active `materialOverrides[0..materialOverrideCount)` entries (capacity
+clamped), skipping unused override slots that no renderer or loader path
+reads. Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 7,131,320 -> 6,895,558
+Ir/frame (-3.31%, -235,763 Ir/frame); `gfx_cube_hash_bytes` 236,099 ->
+88,596 (-62.5%), `gfx_cube_hash_u32` 86,407 -> 19,632 (-77.3%) and
+`gfx_cube_hash_u64` 25,545 -> 3,120 (-87.8%). Nine rolling snapshots from
+three 320-frame `GX_PROFILE_DUMP=100` runs gave `gfx:cubemap` p50/p95
+0.12/0.14 -> 0.06/0.06 ms and `gfx:reflections` 0.13/0.15 -> 0.06/0.07 ms;
+`module:gfx:draw` p50 1.21 -> 1.13 ms. Five interleaved 600-frame CPU CSV runs
+(frame 61-600 median, median of five) were 1.9792 -> 1.9818 ms (host noise;
+deterministic counters and local zone timings are the evidence). Before/after
+`--gfx` and `--showcase --seed 1` 1024x768 frame-60 captures were
+pixel-identical (max delta 0.0). The dynamic-cube cache audit still proves
+reuse, cookie-reload invalidation, diagnostic bypass and rejection recovery;
+native hash sensitivity and bounded-override coverage live in
+`scripts/test_reflection_capture_reset_contract.py`. No default, preset,
+schema or quality policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 
