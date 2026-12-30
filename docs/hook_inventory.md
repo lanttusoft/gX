@@ -152,8 +152,8 @@ tests are excluded from references to avoid self-references.
 | `GX_FOG_SCATTER` | `gate-only` | `src/renderer/gfx/showcase.c:399` | `scripts/fog_light_check.py` | - |
 | `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:106` | `scripts/gx_diagnose.py`, `scripts/startup_failure_check.py` (+1) | - |
 | `GX_FRAMES` | `documented` | `src/input.c:503`, `src/main_loop.c:250`, (+1 files) | `scripts/analog_reduced_check.py`, `scripts/audit_cache.py` (+104) | `docs/dogfooding.md`, `docs/engine_frontend_contract.md` (+10) |
-| `GX_FRAME_WATCHDOG_ABORT` | `documented` | `src/common/profiler.c:322` | `scripts/debug_check.py` | `docs/debugging.md` |
-| `GX_FRAME_WATCHDOG_MS` | `documented` | `src/common/profiler.c:282` | `scripts/debug_check.py` | `docs/debugging.md`, `docs/ideas.md` |
+| `GX_FRAME_WATCHDOG_ABORT` | `documented` | `src/common/profiler.c:412` | `scripts/debug_check.py` | `docs/debugging.md` |
+| `GX_FRAME_WATCHDOG_MS` | `documented` | `src/common/profiler.c:372` | `scripts/debug_check.py` | `docs/debugging.md`, `docs/ideas.md` |
 | `GX_GAMEPAD_DPAD_AXES` | `documented` | `src/input.c:207` | - | `docs/console_240p.md`, `docs/ideas.md` (+1) |
 | `GX_GAMEPAD_MAPPING` | `documented` | `src/main_load.c:330` | - | `docs/console_240p.md`, `docs/ideas.md` (+2) |
 | `GX_GAMEPAD_TRACE` | `diagnostic` | `src/input.c:1323` | - | `docs/console_240p.md` |
@@ -414,9 +414,9 @@ tests are excluded from references to avoid self-references.
 | `GX_PROBE_SIZE` | `documented` | `src/renderer/gfx/update.c:274` | `scripts/gfx_benchmark.py`, `scripts/gfx_feature_matrix.py` (+5) | `docs/reflection_pack.md` |
 | `GX_PROBE_SWEEP` | `internal-unreferenced` | `src/renderer/gfx/scene.c:1763` | - | - |
 | `GX_PROBE_TRACE_MODE` | `diagnostic` | `src/renderer/gfx/model.c:229` | `scripts/test_lighting_model_contract.py` | - |
-| `GX_PROFILE_DUMP` | `diagnostic` | `src/common/profiler.c:360` | `scripts/editor_host_check.py`, `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` (+1) |
-| `GX_PROFILE_TRACE` | `diagnostic` | `src/common/profiler.c:159` | `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` |
-| `GX_PROFILE_TRACE_EVENTS` | `diagnostic` | `src/common/profiler.c:163` | - | `docs/debugging.md` |
+| `GX_PROFILE_DUMP` | `diagnostic` | `src/common/profiler.c:450` | `scripts/editor_host_check.py`, `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` (+1) |
+| `GX_PROFILE_TRACE` | `diagnostic` | `src/common/profiler.c:249` | `scripts/profile_check.py` | `docs/debugging.md`, `docs/ideas.md` |
+| `GX_PROFILE_TRACE_EVENTS` | `diagnostic` | `src/common/profiler.c:253` | - | `docs/debugging.md` |
 | `GX_PROJECTION_CLIP_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1431` | `scripts/projection_clipping_check.py` | `docs/math_pass.md` |
 | `GX_RAIN_RATE` | `gate-only` | `src/renderer/gfx/weather.c:118` | `scripts/gfx_benchmark.py`, `scripts/gfx_feature_matrix.py` (+2) | - |
 | `GX_RAIN_SEED` | `documented` | `src/renderer/gfx/weather.c:117` | `scripts/gfx_benchmark.py`, `scripts/gfx_feature_matrix.py` (+2) | `docs/rendering_backlog.md` |

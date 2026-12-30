@@ -305,6 +305,40 @@ reuse/lookup counts, field mappings, numeric/empty/malformed edge values,
 GLES and Lean variants, shader reload boundary lengths and shared glass
 ownership; `scripts/test_oracle_glass_contract.py` tracks the moved hook.
 
+<!-- [ai: idea=GX-I349] profiler-led zone-name hash lookup measurement. -->
+### Measured optimization: profiler zone-name hash lookup (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache still showed `__strcmp_avx2` 68,218 Ir/frame and `gX_Profiler_Find`
+self 40,837 Ir/frame from the linear scan over up to 192 profiler slot names
+on every zone lookup. `profiler.c` now lazily allocates a 512-entry heap-backed
+open-addressed index (slot index + 1, zero empty) with a bounded 48-byte
+FNV-1a name hash while keeping slot creation order, duplicate/truncation
+behavior, parent/depth resolution, recursion and rolling stats unchanged. A
+cold non-creating lookup stays side-effect-free; names of 48+ bytes use the
+old linear path and only disable hashing after a truncated slot is actually
+created; allocation failure falls back to linear lookup, `Reset` keeps the
+index, and `Shutdown` frees and re-enables it. Static growth is one pointer and
+one flag (no BSS table). Same-configuration Callgrind `180-minus-60-frame`
+delta (`--collect-atstart=no --toggle-collect=gX_Loop`): 6,380,540.5 ->
+6,299,311.2 Ir/frame (-1.27%, -81,229.3 Ir/frame); `__strcmp_avx2` 68,217.8 ->
+5,029.0 (-92.6%, -63,188.8); `gX_Profiler_Find` self 40,836.8 -> 4,915.6 plus
+`gX_Profiler_NameHash` 15,579.0 and `gX_Profiler_HashReady` 849.6
+(`ZoneBegin` 2,819.9 and `PhaseBegin` 969.0 unchanged). Nine rolling snapshots
+from three 320-frame `GX_PROFILE_DUMP=100` runs stayed flat within
+run-to-run noise (`section:draw` p50/p95 1.77/3.91 -> 1.75/3.98 ms,
+`module:gfx:draw` 1.12/3.70 -> 1.10/3.78 ms, `gfx:opaque_pass` 0.65/0.69 ->
+0.64/0.69 ms, `section:update` 0.18/0.21 -> 0.18/0.23 ms). Five 600-frame CPU
+CSV runs (frame 61-600 median, median of five) were 1.9403 -> 1.9748 ms within
+host noise. Before/after `--gfx` and `--showcase --seed 1` 1024x768 frame-60
+captures were pixel-identical (max delta 0.0). The native probe in
+`scripts/test_profiler_hierarchy.py` (10 tests total, compiled in default and
+Lean modes) covers 192-slot lookup comparison bounds, bucket-511 wraparound
+collisions, parent/depth, duplicate/truncated 47/48-byte names, cold
+non-creating lookup without allocation, overlong no-create and capacity-full
+no-disable behavior, allocation-failure fallback, and Shutdown free/re-enable
+with repeated calls. No default, preset, schema or quality policy changed.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

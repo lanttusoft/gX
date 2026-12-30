@@ -38,6 +38,7 @@
 #include "platform.h"
 
 #define GX_PROFILER_MAX_ENTRIES 192
+#define GX_PROFILER_HASH_SIZE   512
 #define GX_PROFILER_MAX_DEPTH   32
 #define GX_PROFILER_HISTORY     120
 #define GX_PROFILER_SAMPLES     32
@@ -102,6 +103,8 @@ static gX_I32 gX_Profiler_DumpInterval;
 
 static gX_ProfilerSlot gX_Profiler_Slots[GX_PROFILER_MAX_ENTRIES];
 static gX_U32 gX_Profiler_SlotCount;
+static gX_U16 *gX_Profiler_HashTable;
+static gX_I1 gX_Profiler_HashDisabled;
 static gX_ProfilerFrame gX_Profiler_Frames[GX_PROFILER_MAX_DEPTH];
 static gX_U32 gX_Profiler_FrameDepth;
 static gX_U64 gX_Profiler_LastCheckNs;
@@ -125,16 +128,13 @@ static gX_I32 gX_Profiler_TopSlot(gX_I0) {
     return gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].slot;
 }
 
-static gX_ProfilerSlot *gX_Profiler_Find(const gX_I8 *name, gX_I1 create,
-    gX_I32 parent) {
+//[ai: idea=GX-I349] heap-backed zone-name lookup while keeping slot creation order.
+static gX_ProfilerSlot *gX_Profiler_SlotCreate(const gX_I8 *name,
+    gX_I32 parent)
+{
     gX_ProfilerSlot *slot;
     gX_I32 resolvedParent = -1;
-    for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++) {
-        if (strcmp((const char *)gX_Profiler_Slots[i].name,
-                (const char *)name) == 0)
-            return &gX_Profiler_Slots[i];
-    }
-    if (!create || !name || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
+    if (!name || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
         return NULL;
     if (parent >= 0 && (gX_U32)parent < gX_Profiler_SlotCount)
         resolvedParent = parent;
@@ -146,6 +146,96 @@ static gX_ProfilerSlot *gX_Profiler_Find(const gX_I8 *name, gX_I1 create,
     slot->depth = resolvedParent >= 0
         ? (gX_U8)(gX_Profiler_Slots[resolvedParent].depth + 1) : 0;
     slot->used = 1;
+    return slot;
+}
+
+static gX_U32 gX_Profiler_NameHash(const gX_I8 *name, gX_U32 limit,
+    gX_U32 *length)
+{
+    const gX_U8 *cursor = (const gX_U8 *)name;
+    gX_U32 hash = 2166136261u;
+    gX_U32 count = 0;
+    while (count < limit && *cursor)
+    {
+        hash ^= (gX_U32)*cursor++;
+        hash *= 16777619u;
+        count++;
+    }
+    if (length) *length = count;
+    return hash;
+}
+
+static gX_I1 gX_Profiler_HashReady(gX_I0)
+{
+    if (gX_Profiler_HashDisabled) return 0;
+    if (gX_Profiler_HashTable) return 1;
+    gX_Profiler_HashTable = (gX_U16 *)gX_Malloc(
+        GX_PROFILER_HASH_SIZE * (gX_U32)sizeof(gX_U16));
+    if (!gX_Profiler_HashTable)
+    {
+        gX_Profiler_HashDisabled = 1;
+        return 0;
+    }
+    memset(gX_Profiler_HashTable, 0,
+        GX_PROFILER_HASH_SIZE * sizeof(gX_U16));
+    return 1;
+}
+
+static gX_ProfilerSlot *gX_Profiler_FindLinear(const gX_I8 *name,
+    gX_I1 create, gX_I32 parent)
+{
+    for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++)
+    {
+        if (strcmp((const char *)gX_Profiler_Slots[i].name,
+                (const char *)name) == 0)
+            return &gX_Profiler_Slots[i];
+    }
+    if (!create) return NULL;
+    return gX_Profiler_SlotCreate(name, parent);
+}
+
+static gX_ProfilerSlot *gX_Profiler_Find(const gX_I8 *name, gX_I1 create,
+    gX_I32 parent)
+{
+    gX_U32 limit = (gX_U32)sizeof(gX_Profiler_Slots[0].name);
+    gX_U32 length = 0;
+    gX_U32 hash;
+    gX_U32 index;
+    gX_ProfilerSlot *slot;
+    if (!name) return NULL;
+    if (!create && gX_Profiler_SlotCount == 0) return NULL;
+    if (gX_Profiler_HashDisabled || !gX_Profiler_HashReady())
+        return gX_Profiler_FindLinear(name, create, parent);
+    hash = gX_Profiler_NameHash(name, limit, &length);
+    if (length < limit)
+    {
+        index = hash & (GX_PROFILER_HASH_SIZE - 1u);
+        for (;;)
+        {
+            gX_U16 entry = gX_Profiler_HashTable[index];
+            if (!entry)
+            {
+                if (!create
+                    || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
+                    return NULL;
+                slot = gX_Profiler_SlotCreate(name, parent);
+                if (!slot) return NULL;
+                gX_Profiler_HashTable[index] = (gX_U16)(
+                    (slot - gX_Profiler_Slots) + 1);
+                return slot;
+            }
+            slot = &gX_Profiler_Slots[entry - 1u];
+            if (strcmp((const char *)slot->name,
+                    (const char *)name) == 0)
+                return slot;
+            index = (index + 1u) & (GX_PROFILER_HASH_SIZE - 1u);
+        }
+    }
+    if (!create || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
+        return NULL;
+    slot = gX_Profiler_SlotCreate(name, parent);
+    if (!slot) return NULL;
+    gX_Profiler_HashDisabled = 1;
     return slot;
 }
 
@@ -673,6 +763,12 @@ gX_I0 gX_Profiler_Shutdown(gX_I0) {
         gX_Free((gX_I0 *)gX_Profiler_Samples);
         gX_Profiler_Samples = NULL;
     }
+    if (gX_Profiler_HashTable)
+    {
+        gX_Free((gX_I0 *)gX_Profiler_HashTable);
+        gX_Profiler_HashTable = NULL;
+    }
+    gX_Profiler_HashDisabled = 0;
     memset(gX_Profiler_Slots, 0, sizeof(gX_Profiler_Slots));
     memset(gX_Profiler_Frames, 0, sizeof(gX_Profiler_Frames));
     memset(gX_Profiler_History, 0, sizeof(gX_Profiler_History));

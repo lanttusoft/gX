@@ -8,13 +8,30 @@
 
 import copy
 import json
+import os
 from pathlib import Path
+import shlex
+import subprocess
+import tempfile
 import unittest
 
 import profile_check as gate
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# [ai: idea=GX-I349] hash-backed zone lookup controls and native probe.
+def compile_probe(source, defines=()):
+    with tempfile.TemporaryDirectory(prefix="gx_profiler_hash_") as directory:
+        path = Path(directory)
+        (path / "probe.c").write_text(source)
+        compiler = shlex.split(os.environ.get("CC", "cc"))
+        subprocess.run([*compiler, "-std=gnu11", "-O0", "-g", "-Wall",
+                        "-Wextra", "-Werror", *defines,
+                        str(path / "probe.c"), "-o", str(path / "probe")],
+                       check=True)
+        return subprocess.run([str(path / "probe")], check=True,
+                              capture_output=True, text=True).stdout
 
 
 def entry(index, name, parent, depth, calls=1, total_calls=None,
@@ -236,14 +253,267 @@ class ProfilerSourceContractTests(unittest.TestCase):
             self.assertIn(token, header)
         for token in (
                 "GX_PROFILER_MAX_ENTRIES 192",
+                "GX_PROFILER_HASH_SIZE   512",
                 "gX_Profiler_PhaseBegin", "gX_Profiler_PhaseEnd",
                 "gX_Profiler_SectionBegin", "gX_Profiler_Shutdown",
                 "recursive", "gX_Profiler_Rolling", "self_ms=%.3f",
                 "p50_ms=%.3f", r'\"parent\":\"', r'self_ms\":%.3f',
                 "gX_JSON_EscapeFile(file, slot->name)",
-                "gX_JSON_EscapeFile(file, parentName)"):
+                "gX_JSON_EscapeFile(file, parentName)",
+                "gX_Profiler_HashTable[index]", "gX_Profiler_HashReady",
+                "gX_Profiler_NameHash", "gX_Profiler_FindLinear",
+                "gX_Profiler_HashDisabled",
+                "gX_Free((gX_I0 *)gX_Profiler_HashTable)"):
             self.assertIn(token, source)
         self.assertIn("GX_PROFILER_SAMPLES 32", " ".join(source.split()))
+
+    def test_hash_lookup_native(self):
+        source = (ROOT / "src/common/profiler.c").read_text()
+
+        def take(start, end):
+            self.assertIn(start, source)
+            begin = source.index(start)
+            self.assertIn(end, source[begin:])
+            return source[begin:source.index(end, begin)]
+
+        macros = take("#define GX_PROFILER_MAX_ENTRIES 192",
+                      "typedef struct gX_ProfilerSlot")
+        types = take("typedef struct gX_ProfilerSlot",
+                     "static gX_ProfilerTraceEvent *gX_Profiler_TraceEvents;")
+        state = take("static gX_ProfilerTraceEvent *gX_Profiler_TraceEvents;",
+                     "static gX_U64 gX_Profiler_Now(gX_I0)")
+        lookup = take(
+            "//[ai: idea=GX-I349] heap-backed zone-name lookup",
+            "//opencode: lazy trace setup")
+        shutdown = source[source.index("gX_I0 gX_Profiler_Shutdown(gX_I0)"):]
+        probe = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef void gX_I0;
+typedef _Bool gX_I1;
+typedef int16_t gX_I16;
+typedef int32_t gX_I32;
+typedef uint16_t gX_U16;
+typedef uint32_t gX_U32;
+typedef uint64_t gX_U64;
+typedef uint8_t gX_U8;
+typedef char gX_I8;
+typedef float gX_F32;
+typedef double gX_F64;
+static int probeFailMalloc;
+static int probeStrcmps;
+static gX_I0 *gX_Malloc(gX_U32 amount)
+{
+    if (probeFailMalloc) return NULL;
+    return malloc((size_t)amount);
+}
+static gX_I32 gX_Free(gX_I0 *ptr)
+{
+    free(ptr);
+    return 1;
+}
+static int probe_strcmp(const char *left, const char *right)
+{
+    const unsigned char *a = (const unsigned char *)left;
+    const unsigned char *b = (const unsigned char *)right;
+    probeStrcmps++;
+    while (*a && *a == *b)
+    {
+        a++;
+        b++;
+    }
+    return (int)*a - (int)*b;
+}
+#define strcmp probe_strcmp
+''' + macros + types + state + lookup + shutdown + r'''
+static void reset_probe(void)
+{
+    gX_Profiler_Shutdown();
+    probeFailMalloc = 0;
+    probeStrcmps = 0;
+}
+int main(void)
+{
+    char name[64];
+    char longName[64];
+    char shortPrefix[48];
+    char wrapA[32] = "";
+    char wrapB[32] = "";
+    gX_ProfilerSlot *slot;
+    gX_ProfilerSlot *first;
+    gX_U32 hashLength;
+    int i;
+    int foundA = 0;
+    int foundB = 0;
+    reset_probe();
+    probeFailMalloc = 1;
+    assert(gX_Profiler_Find((const gX_I8 *)"missing", 0, -1) == NULL);
+    assert(gX_Profiler_HashTable == NULL);
+    assert(gX_Profiler_HashDisabled == 0);
+    probeFailMalloc = 0;
+    assert(gX_Profiler_Find(NULL, 1, -1) == NULL);
+    slot = gX_Profiler_Find((const gX_I8 *)"alpha", 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(strcmp(slot->name, "alpha") == 0);
+    assert(slot->parent == -1 && slot->depth == 0 && slot->used == 1);
+    assert(gX_Profiler_SlotCount == 1);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_Find((const gX_I8 *)"alpha", 1, -1) == slot);
+    assert(gX_Profiler_Find((const gX_I8 *)"alpha", 0, -1) == slot);
+    assert(gX_Profiler_SlotCount == 1);
+    assert(gX_Profiler_Find((const gX_I8 *)"missing", 0, -1) == NULL);
+    assert(gX_Profiler_Find((const gX_I8 *)"beta", 1, 0)
+        == &gX_Profiler_Slots[1]);
+    assert(gX_Profiler_Slots[1].parent == 0
+        && gX_Profiler_Slots[1].depth == 1);
+    assert(gX_Profiler_Find((const gX_I8 *)"gamma", 1, 1)
+        == &gX_Profiler_Slots[2]);
+    assert(gX_Profiler_Slots[2].parent == 1
+        && gX_Profiler_Slots[2].depth == 2);
+    assert(gX_Profiler_Find((const gX_I8 *)"delta", 1, 99)
+        == &gX_Profiler_Slots[3]);
+    assert(gX_Profiler_Slots[3].parent == -1
+        && gX_Profiler_Slots[3].depth == 0);
+    for (i = 4; i < GX_PROFILER_MAX_ENTRIES; i++)
+    {
+        snprintf(name, sizeof(name), "zone:%03d", i);
+        slot = gX_Profiler_Find((const gX_I8 *)name, 1, -1);
+        assert(slot == &gX_Profiler_Slots[i]);
+        assert(slot->parent == -1 && slot->depth == 0);
+    }
+    assert(gX_Profiler_Find((const gX_I8 *)"overflow", 1, -1) == NULL);
+    memset(longName, 'x', 48);
+    longName[48] = '\0';
+    assert(gX_Profiler_Find((const gX_I8 *)longName, 0, -1) == NULL);
+    assert(gX_Profiler_Find((const gX_I8 *)longName, 1, -1) == NULL);
+    assert(gX_Profiler_HashDisabled == 0);
+    probeStrcmps = 0;
+    for (i = 0; i < GX_PROFILER_MAX_ENTRIES; i++)
+    {
+        if (i == 0) strcpy(name, "alpha");
+        else if (i == 1) strcpy(name, "beta");
+        else if (i == 2) strcpy(name, "gamma");
+        else if (i == 3) strcpy(name, "delta");
+        else snprintf(name, sizeof(name), "zone:%03d", i);
+        slot = gX_Profiler_Find((const gX_I8 *)name, 1, -1);
+        assert(slot == &gX_Profiler_Slots[i]);
+    }
+    assert(probeStrcmps >= GX_PROFILER_MAX_ENTRIES && probeStrcmps < 1000);
+
+    reset_probe();
+    memset(shortPrefix, 'm', 47);
+    shortPrefix[47] = '\0';
+    slot = gX_Profiler_Find((const gX_I8 *)shortPrefix, 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_Find((const gX_I8 *)shortPrefix, 0, -1) == slot);
+    assert(gX_Profiler_HashDisabled == 0);
+
+    reset_probe();
+    memset(longName, 'a', 47);
+    longName[47] = 'X';
+    longName[48] = '\0';
+    memcpy(shortPrefix, longName, 47);
+    shortPrefix[47] = '\0';
+    slot = gX_Profiler_Find((const gX_I8 *)longName, 0, -1);
+    assert(slot == NULL);
+    assert(gX_Profiler_HashTable == NULL && gX_Profiler_HashDisabled == 0);
+    slot = gX_Profiler_Find((const gX_I8 *)"alpha", 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_Find((const gX_I8 *)longName, 0, -1) == NULL);
+    assert(gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_SlotCount == 1);
+    reset_probe();
+    slot = gX_Profiler_Find((const gX_I8 *)longName, 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(strcmp(slot->name, shortPrefix) == 0);
+    assert(gX_Profiler_HashDisabled == 1);
+    assert(gX_Profiler_Find((const gX_I8 *)shortPrefix, 1, -1) == slot);
+
+    reset_probe();
+    memset(shortPrefix, 'a', 47);
+    shortPrefix[47] = '\0';
+    assert(gX_Profiler_Find((const gX_I8 *)shortPrefix, 1, -1)
+        == &gX_Profiler_Slots[0]);
+    memcpy(longName, shortPrefix, 47);
+    longName[47] = 'X';
+    longName[48] = '\0';
+    slot = gX_Profiler_Find((const gX_I8 *)longName, 1, -1);
+    assert(slot == &gX_Profiler_Slots[1]);
+    assert(strcmp(slot->name, shortPrefix) == 0);
+    assert(gX_Profiler_HashDisabled == 1);
+    first = gX_Profiler_Find((const gX_I8 *)shortPrefix, 1, -1);
+    assert(first == &gX_Profiler_Slots[0]);
+    slot = gX_Profiler_Find((const gX_I8 *)longName, 1, -1);
+    assert(slot == &gX_Profiler_Slots[2]);
+    assert(gX_Profiler_SlotCount == 3);
+    gX_Profiler_Shutdown();
+    assert(gX_Profiler_HashTable == NULL && gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_SlotCount == 0);
+    slot = gX_Profiler_Find((const gX_I8 *)"fresh", 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+    gX_Profiler_Shutdown();
+    gX_Profiler_Shutdown();
+    assert(gX_Profiler_HashTable == NULL && gX_Profiler_SlotCount == 0);
+
+    reset_probe();
+    probeFailMalloc = 1;
+    slot = gX_Profiler_Find((const gX_I8 *)"zonk", 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_HashTable == NULL);
+    assert(gX_Profiler_HashDisabled == 1);
+    probeFailMalloc = 0;
+    assert(gX_Profiler_Find((const gX_I8 *)"zonk", 1, -1) == slot);
+    assert(gX_Profiler_HashDisabled == 1);
+    gX_Profiler_Shutdown();
+    assert(gX_Profiler_HashTable == NULL && gX_Profiler_HashDisabled == 0);
+    slot = gX_Profiler_Find((const gX_I8 *)"fresh", 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+
+    for (unsigned n = 0; n < 200000; n++)
+    {
+        snprintf(name, sizeof(name), "wrap:%u", n);
+        hashLength = 0;
+        if ((gX_Profiler_NameHash((const gX_I8 *)name, 48u,
+                &hashLength) & 511u) == 511u)
+        {
+            if (!foundA)
+            {
+                strcpy(wrapA, name);
+                foundA = 1;
+            }
+            else
+            {
+                strcpy(wrapB, name);
+                foundB = 1;
+                break;
+            }
+        }
+    }
+    assert(foundA && foundB);
+    reset_probe();
+    slot = gX_Profiler_Find((const gX_I8 *)wrapA, 1, -1);
+    assert(slot == &gX_Profiler_Slots[0]);
+    slot = gX_Profiler_Find((const gX_I8 *)wrapB, 1, -1);
+    assert(slot == &gX_Profiler_Slots[1]);
+    assert(gX_Profiler_HashTable != NULL && gX_Profiler_HashDisabled == 0);
+    assert(gX_Profiler_Find((const gX_I8 *)wrapA, 0, -1)
+        == &gX_Profiler_Slots[0]);
+    assert(gX_Profiler_Find((const gX_I8 *)wrapB, 0, -1)
+        == &gX_Profiler_Slots[1]);
+    puts("PROFILER_HASH: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("PROFILER_HASH: PASS",
+                          compile_probe(probe, defines))
 
     def test_main_loop_and_render_passes_are_wired(self):
         loop = (ROOT / "src/main_loop.c").read_text()
