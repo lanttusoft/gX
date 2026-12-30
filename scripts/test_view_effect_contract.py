@@ -1756,5 +1756,990 @@ int main(void)
                           self._probe(probe, defines))
 
 
+#ai: GX-I349 slice 7 — remaining per-frame runtime diagnostic env hook caches.
+class RuntimeEnvCacheContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        wrappers = ROOT / "src" / "wrappers"
+        cls.drawing = (wrappers / "drawing.c").read_text()
+        cls.wrappers = (wrappers / "wrappers.c").read_text()
+        cls.oracle = (GFX / "oracle_gpu.c").read_text()
+        cls.compiler = (ROOT / "src" / "common" / "shader_compiler.c").read_text()
+        cls.glb = (GFX / "glb_loader.c").read_text()
+        cls.draw = (GFX / "draw.c").read_text()
+        cls.model = (GFX / "model.c").read_text()
+        cls.debug_vis = (GFX / "debug_vis.h").read_text()
+        cls.renderer = (ROOT / "src" / "renderer" / "renderer.c").read_text()
+        cls.debug = (ROOT / "src" / "common" / "debug.c").read_text()
+        cls.grid = (GFX / "viewport_grid.c").read_text()
+        cls.editor_input = (
+            ROOT / "src" / "tools" / "editor" / "editor_input.c").read_text()
+
+    def _slice(self, text, start, end):
+        self.assertIn(start, text)
+        begin = text.index(start)
+        self.assertIn(end, text[begin:])
+        return text[begin:text.index(end, begin)]
+
+    def _probe(self, source, defines=()):
+        with tempfile.TemporaryDirectory(prefix="gx_runtime_env_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(source)
+            compiler = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run([*compiler, "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", *defines,
+                            str(path / "probe.c"), "-o", str(path / "probe")],
+                           check=True)
+            result = subprocess.run([str(path / "probe")], check=True,
+                                    capture_output=True, text=True)
+            return result.stdout
+
+    def _preprocess(self, source, defines=()):
+        compiler = shlex.split(os.environ.get("CC", "cc"))
+        result = subprocess.run(
+            [*compiler, "-std=gnu11", "-E", "-P", *defines, "-x", "c", "-"],
+            input=source, text=True, capture_output=True, check=True)
+        return result.stdout
+
+    def _assert_no_pointers(self, struct_text):
+        self.assertNotIn("*", struct_text)
+
+    def test_drawing_env_cache_source(self):
+        helper = self._slice(
+            self.drawing, "typedef struct DrawingEnv",
+            "gX_I0 gX_Drawing_Viewport_GLRect")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct DrawingEnv", "} DrawingEnv;"))
+        self.assertIn('getenv("GX_DRAW_TARGET_TRACE")', helper)
+        self.assertIn('getenv("GX_T_DRAW_TARGET_SPLIT_FRAME")', helper)
+        self.assertEqual(self.drawing.count("getenv("), helper.count("getenv("))
+        self.assertIn("static DrawingEnv drawingEnv;", self.drawing)
+        begin = self._slice(self.drawing, "gX_I0 gX_Drawing_BeginTexture",
+                            "gX_I0 gX_Drawing_EndTexture")
+        end = self._slice(self.drawing, "gX_I0 gX_Drawing_EndTexture",
+                          "static gX_U32 g_prevShaderId")
+        self.assertIn("Drawing_Env()", begin)
+        self.assertIn("Drawing_Env()", end)
+        self.assertNotIn("getenv(", begin)
+        self.assertNotIn("getenv(", end)
+        self.assertIn("env->splitSet", begin)
+        self.assertIn("s_drawTargetDepth == 1", begin)
+        self.assertIn("maindata.frameCount == env->splitFrame", begin)
+        self.assertIn("env->targetTrace", begin)
+        self.assertIn("env->targetTrace", end)
+
+    def test_drawing_env_cache_native(self):
+        source = self._slice(
+            self.drawing, "typedef struct DrawingEnv",
+            "gX_I0 gX_Drawing_Viewport_GLRect")
+        probe = ENV_PROBE_HEADER + source + r'''
+int main(void)
+{
+    const DrawingEnv *env;
+    int expected = 2;
+    int lookups;
+#ifndef GX_LEAN_RELEASE
+    expected = 2;
+#else
+    expected = 1;
+#endif
+    probe_env_reset();
+    memset(&drawingEnv, 0, sizeof(drawingEnv));
+    env = Drawing_Env();
+    assert(env == &drawingEnv && env->ready == 1);
+    assert(probeEnvLookups == expected);
+    assert(env->targetTrace == 0);
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 0 && env->splitFrame == 0);
+#endif
+    lookups = probeEnvLookups;
+    probe_env_set("GX_DRAW_TARGET_TRACE", "");
+    probe_env_set("GX_T_DRAW_TARGET_SPLIT_FRAME", "1");
+    assert(Drawing_Env() == env && probeEnvLookups == lookups);
+    assert(env->targetTrace == 0);
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 0 && env->splitFrame == 0);
+#endif
+
+    probe_env_reset();
+    memset(&drawingEnv, 0, sizeof(drawingEnv));
+    probe_env_set("GX_DRAW_TARGET_TRACE", "");
+    probe_env_set("GX_T_DRAW_TARGET_SPLIT_FRAME", "  +42xyz");
+    env = Drawing_Env();
+    assert(env->targetTrace == 1);
+    assert(probeEnvLookups == expected);
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 1 && env->splitFrame == 42u);
+#endif
+
+    probe_env_reset();
+    memset(&drawingEnv, 0, sizeof(drawingEnv));
+    probe_env_set("GX_T_DRAW_TARGET_SPLIT_FRAME", "abc");
+    env = Drawing_Env();
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 1 && env->splitFrame == 0u);
+#endif
+
+    probe_env_reset();
+    memset(&drawingEnv, 0, sizeof(drawingEnv));
+    probe_env_set("GX_T_DRAW_TARGET_SPLIT_FRAME", "");
+    env = Drawing_Env();
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 0 && env->splitFrame == 0);
+#endif
+
+    probe_env_reset();
+    memset(&drawingEnv, 0, sizeof(drawingEnv));
+    probe_env_set("GX_T_DRAW_TARGET_SPLIT_FRAME",
+        "18446744073709551616");
+    env = Drawing_Env();
+#ifndef GX_LEAN_RELEASE
+    assert(env->splitSet == 1 && env->splitFrame == (gX_U64)-1);
+#endif
+    puts("DRAWING_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("DRAWING_ENV: PASS", self._probe(probe, defines))
+
+    def test_frame_time_env_cache_source(self):
+        helper = self._slice(
+            self.wrappers, "typedef struct FrameTimeEnv",
+            "gX_F64 gX_FrameTime_Get")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct FrameTimeEnv", "} FrameTimeEnv;"))
+        self.assertIn('getenv("GX_FIXED_DT")', helper)
+        self.assertIn("static FrameTimeEnv frameTimeEnv;", self.wrappers)
+        getter = self._slice(self.wrappers, "gX_F64 gX_FrameTime_Get",
+                             "gX_I0 gX_MasterVolume_Set")
+        self.assertIn("FrameTime_FixedDt()", getter)
+        self.assertNotIn("getenv(", getter)
+        self.assertNotIn("strtod(", getter)
+        self.assertIn("gx_frameTimeSimulationActive", getter)
+
+    def test_frame_time_env_cache_native(self):
+        source = self._slice(
+            self.wrappers, "static gX_I1 gx_frameTimeSimulationActive = 0;",
+            "gX_I0 gX_MasterVolume_Set")
+        probe = ENV_PROBE_HEADER + r'''
+static gX_F64 probeBackendFrameTime = 1.25;
+gX_F64 GetFrameTime(void)
+{
+    return probeBackendFrameTime;
+}
+''' + source + r'''
+static void reset_frame_time(void)
+{
+    probe_env_reset();
+    memset(&frameTimeEnv, 0, sizeof(frameTimeEnv));
+    gx_frameTimeSimulationActive = 0;
+    gx_frameTimeSimulation = 0.0;
+}
+int main(void)
+{
+    gX_F64 value;
+    reset_frame_time();
+    probeBackendFrameTime = 1.25;
+    assert(gX_FrameTime_Get() == 1.25);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_FIXED_DT", "0.5");
+    assert(gX_FrameTime_Get() == 1.25);
+    assert(probeEnvLookups == 1);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "0.25");
+    gX_FrameTime_SetSimulationOverride(0.05);
+    assert(gX_FrameTime_Get() == 0.05);
+    assert(probeEnvLookups == 0);
+    gX_FrameTime_ClearSimulationOverride();
+    assert(gX_FrameTime_Get() == 0.25);
+    assert(probeEnvLookups == 1);
+    gX_FrameTime_SetSimulationOverride(0.1);
+    assert(gX_FrameTime_Get() == 0.1);
+    assert(probeEnvLookups == 1);
+    gX_FrameTime_ClearSimulationOverride();
+    assert(gX_FrameTime_Get() == 0.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "0.0166666667");
+    value = gX_FrameTime_Get();
+    assert(value > 0.0166666 && value < 0.0166667);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_FIXED_DT", "0.5");
+    assert(gX_FrameTime_Get() == value);
+    assert(probeEnvLookups == 1);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "  +0.25xyz");
+    assert(gX_FrameTime_Get() == 0.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "abc");
+    assert(gX_FrameTime_Get() == 1.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "0");
+    assert(gX_FrameTime_Get() == 1.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "-1");
+    assert(gX_FrameTime_Get() == 1.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "");
+    assert(gX_FrameTime_Get() == 1.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "nan");
+    assert(gX_FrameTime_Get() == 1.25);
+
+    reset_frame_time();
+    probe_env_set("GX_FIXED_DT", "inf");
+    value = gX_FrameTime_Get();
+    assert(value > 1.0e300);
+    puts("FRAME_TIME_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("FRAME_TIME_ENV: PASS", self._probe(probe, defines))
+
+    def test_oracle_gpu_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.oracle, "typedef struct OracleGPUEnv",
+            "static gX_U64 gX_OracleGPU_HashData")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct OracleGPUEnv", "} OracleGPUEnv;"))
+        self.assertIn('getenv("GX_T_ORACLE_GPU")', helper)
+        self.assertIn("static OracleGPUEnv oracleGpuEnv;", self.oracle)
+        hook = self._slice(self.oracle, "static gX_I1 gX_OracleGPU_HookOn",
+                           "static gX_U64 gX_OracleGPU_HashData")
+        self.assertIn("OracleGPU_Env()->hookOn", hook)
+        self.assertNotIn("getenv(", hook)
+        source = self._slice(self.oracle, "typedef struct OracleGPUEnv",
+                             "static gX_U64 gX_OracleGPU_HashData")
+        probe = ENV_PROBE_HEADER + source + r'''
+static void check_value(const char *value, int expected)
+{
+    probe_env_reset();
+    memset(&oracleGpuEnv, 0, sizeof(oracleGpuEnv));
+    if (value) probe_env_set("GX_T_ORACLE_GPU", value);
+    assert(gX_OracleGPU_HookOn() == expected);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_T_ORACLE_GPU", expected ? "0" : "1");
+    assert(gX_OracleGPU_HookOn() == expected);
+    assert(probeEnvLookups == 1);
+}
+int main(void)
+{
+    check_value(NULL, 0);
+    check_value("", 1);
+    check_value("0", 0);
+    check_value("00", 0);
+    check_value("1", 1);
+    check_value("x", 1);
+    puts("ORACLE_GPU_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("ORACLE_GPU_ENV: PASS", self._probe(probe, defines))
+
+    def test_shader_reload_env_cache_source_and_native(self):
+        self.assertIn("#define GX_SHADER_COMPILER_WATCH_PATH 256",
+                      self.compiler)
+        helper = self._slice(
+            self.compiler, "typedef struct ShaderReloadEnv",
+            "static gX_I1 gX_Shader_Compiler_ForceReload(")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct ShaderReloadEnv", "} ShaderReloadEnv;"))
+        self.assertIn('getenv("GX_T_SHADER_FORCE_RELOAD")', helper)
+        self.assertIn("gX_I8 hook[GX_SHADER_COMPILER_WATCH_PATH];", helper)
+        self.assertIn("static ShaderReloadEnv shaderReloadEnv;", self.compiler)
+        body = self._slice(self.compiler, "static gX_I1 gX_Shader_Compiler_ForceReload(",
+                           "gX_I1 gX_Shader_Compiler_CheckReload")
+        self.assertLess(body.index("if (env->forced) return 0;"),
+                        body.index("gX_Shader_Compiler_ReloadHook()"))
+        self.assertNotIn("getenv(", body)
+        source = self._slice(
+            self.compiler, "typedef struct ShaderReloadEnv",
+            "gX_I1 gX_Shader_Compiler_CheckReload")
+        probe = ENV_PROBE_HEADER + r'''
+#define GX_SHADER_COMPILER_WATCH_PATH 256
+''' + source + r'''
+static void reset_reload(const char *hook)
+{
+    probe_env_reset();
+    memset(&shaderReloadEnv, 0, sizeof(shaderReloadEnv));
+    if (hook) probe_env_set("GX_T_SHADER_FORCE_RELOAD", hook);
+}
+static void fill_hook(char *out, size_t length, char value)
+{
+    memset(out, value, length);
+    out[length] = '\0';
+}
+int main(void)
+{
+    char path[300];
+    char hook[300];
+    char other[300];
+    size_t lengths[3] = {128, 255, 256};
+    reset_reload(NULL);
+    assert(gX_Shader_Compiler_ForceReload((const gX_I8 *)"standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+    assert(gX_Shader_Compiler_ForceReload((const gX_I8 *)"standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+    assert(gX_Shader_Compiler_ForceReload(NULL) == 0);
+    assert(probeEnvLookups == 1);
+
+    reset_reload("");
+    assert(gX_Shader_Compiler_ForceReload((const gX_I8 *)"standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+
+    reset_reload("missing.frag");
+    assert(gX_Shader_Compiler_ForceReload(
+        (const gX_I8 *)"shaders/standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+    assert(gX_Shader_Compiler_ForceReload(NULL) == 0);
+    assert(gX_Shader_Compiler_ForceReload("") == 0);
+    assert(gX_Shader_Compiler_ForceReload(
+        (const gX_I8 *)"shaders/standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+
+    reset_reload("standard.frag");
+    assert(gX_Shader_Compiler_ForceReload(NULL) == 0);
+    assert(gX_Shader_Compiler_ForceReload("") == 0);
+    assert(gX_Shader_Compiler_ForceReload(
+        (const gX_I8 *)"shaders/standard.frag") == 1);
+    assert(probeEnvLookups == 1);
+    assert(gX_Shader_Compiler_ForceReload(
+        (const gX_I8 *)"shaders/standard.frag") == 0);
+    assert(probeEnvLookups == 1);
+
+    fill_hook(hook, 127, 'a');
+    fill_hook(other, 127, 'b');
+    reset_reload(hook);
+    assert(gX_Shader_Compiler_ForceReload(
+        (const gX_I8 *)"shaders/none.frag") == 0);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_T_SHADER_FORCE_RELOAD", other);
+    assert(gX_Shader_Compiler_ForceReload((const gX_I8 *)hook) == 1);
+    assert(probeEnvLookups == 1);
+    assert(gX_Shader_Compiler_ForceReload((const gX_I8 *)hook) == 0);
+    assert(probeEnvLookups == 1);
+
+    for (int i = 0; i < 3; i++)
+    {
+        size_t length = lengths[i];
+        fill_hook(hook, length, 'a');
+        fill_hook(other, length, 'b');
+        snprintf(path, sizeof(path), "%s", hook);
+        reset_reload(hook);
+        assert(gX_Shader_Compiler_ForceReload(
+            (const gX_I8 *)"shaders/none.frag") == 0);
+        assert(probeEnvLookups == 1);
+        probe_env_set("GX_T_SHADER_FORCE_RELOAD", other);
+        assert(gX_Shader_Compiler_ForceReload(
+            (const gX_I8 *)"shaders/none.frag") == 0);
+        assert(probeEnvLookups == 1);
+        if (length < 256)
+            assert(gX_Shader_Compiler_ForceReload(
+                (const gX_I8 *)path) == 1);
+        else
+            assert(gX_Shader_Compiler_ForceReload(
+                (const gX_I8 *)path) == 0);
+        assert(probeEnvLookups == 1);
+        assert(gX_Shader_Compiler_ForceReload(
+            (const gX_I8 *)path) == 0);
+        assert(probeEnvLookups == 1);
+    }
+    puts("SHADER_RELOAD_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("SHADER_RELOAD_ENV: PASS", self._probe(probe, defines))
+
+    def test_glb_loader_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.glb, "typedef struct GlbLoaderEnv",
+            "gX_I0 gX_RendererGFX_GLB_UpdateModelLights")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct GlbLoaderEnv", "} GlbLoaderEnv;"))
+        self.assertIn('getenv("GX_GLB_TRS_TRACE")', helper)
+        self.assertIn("static GlbLoaderEnv glbLoaderEnv;", self.glb)
+        update = self._slice(
+            self.glb, "gX_I0 gX_RendererGFX_GLB_UpdateModelLights",
+            "static gX_I1 glb_light_suppressed")
+        self.assertIn("GlbLoader_Env()->trsTrace", update)
+        self.assertNotIn("getenv(", update)
+        self.assertEqual(self.glb.count('getenv("GX_GLB_TRS_TRACE")'), 1)
+        start = self.glb.index("typedef struct GlbLoaderEnv")
+        guard = self.glb.rfind("#ifndef GX_LEAN_RELEASE", 0, start)
+        self.assertGreaterEqual(guard, 0)
+        guard_end = self.glb.index("#endif", start) + len("#endif")
+        guard_source = self.glb[guard:guard_end]
+        self.assertIn("typedef struct GlbLoaderEnv", guard_source)
+        self.assertNotIn("GlbLoaderEnv",
+                         self._preprocess(guard_source,
+                                          ("-DGX_LEAN_RELEASE",)))
+        self.assertIn("GlbLoaderEnv", self._preprocess(guard_source))
+        source = self._slice(self.glb, "typedef struct GlbLoaderEnv",
+                             "gX_I0 gX_RendererGFX_GLB_UpdateModelLights")
+        probe = ENV_PROBE_HEADER + r'''
+#ifndef GX_LEAN_RELEASE
+''' + source + r'''
+static void check_value(const char *value, int expected)
+{
+    probe_env_reset();
+    memset(&glbLoaderEnv, 0, sizeof(glbLoaderEnv));
+    if (value) probe_env_set("GX_GLB_TRS_TRACE", value);
+    assert(GlbLoader_Env()->trsTrace == expected);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_GLB_TRS_TRACE", expected ? "0" : "1");
+    assert(GlbLoader_Env()->trsTrace == expected);
+    assert(probeEnvLookups == 1);
+}
+#endif
+int main(void)
+{
+#ifndef GX_LEAN_RELEASE
+    check_value(NULL, 0);
+    check_value("", 0);
+    check_value("0", 0);
+    check_value("0x", 0);
+    check_value("1", 1);
+    check_value("x", 1);
+#else
+    probe_env_reset();
+    probe_env_set("GX_GLB_TRS_TRACE", "1");
+    assert(probeEnvLookups == 0);
+#endif
+    puts("GLB_LOADER_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("GLB_LOADER_ENV: PASS", self._probe(probe, defines))
+
+    def _draw_env_source(self):
+        begin = self.draw.index("typedef struct DrawEnv")
+        glass = self.draw.index("typedef struct GlassDebugEnv")
+        end = self.draw.rfind("#ifndef GX_LEAN_RELEASE", begin, glass)
+        return self.draw[begin:end]
+
+    def test_draw_env_cache_source(self):
+        helper = self._draw_env_source()
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct DrawEnv", "} DrawEnv;"))
+        self.assertIn("static DrawEnv drawEnv;", self.draw)
+        self.assertIn("#if !defined(GX_GLES)\n    gX_I1 planarDepthStats;",
+                      helper)
+        self.assertIn("#if !defined(GX_GLES)\n    env->planarDepthStats",
+                      helper)
+        for token in (
+                "GX_T_SHADOW_ADMIT_TRACE", "GX_T_PLANAR_DEPTH_STATS",
+                "GX_T_REFLECTION_CAPTURE_TRACE", "GX_PLANAR_MAX",
+                "GX_T_CUBEMAP_SKIP_FROM", "GX_DYNAMIC_ORIGIN_TRACE",
+                "GX_T_SSR_MAP_STATS", "GX_T_SSR_MARCH_TRACE", "GX_T_DEFER",
+                "GX_T_BLEND_INHERIT", "GX_T_BLEND_TRACE",
+                "GX_T_PLANAR_CAPTURE_TRACE", "GX_T_CUBEMAP_REUSE_TRACE",
+                "GX_DEPTH_PRECISION_PROBE", "GX_T_DRAW_PROGRAM_TRACE"):
+            self.assertIn(f'getenv("{token}")', helper)
+        plan = self._slice(self.draw, "gX_I1 gX_RendererGFX_Planar_GetCapture",
+                           "gX_I0 gX_RendererGFX_Draw_Reflections")
+        self.assertIn("Draw_Env()->planarCaptureTrace", plan)
+        self.assertNotIn('getenv("GX_T_PLANAR_CAPTURE_TRACE")', plan)
+        refl = self._slice(self.draw, "gX_I0 gX_RendererGFX_Draw_Reflections",
+                           "gX_I0 gX_RendererGFX_Draw_Sky")
+        for token in ("GX_T_REFLECTION_CAPTURE_TRACE", "GX_PLANAR_MAX",
+                      "GX_T_CUBEMAP_SKIP_FROM", "GX_T_CUBEMAP_REUSE_TRACE",
+                      "GX_DYNAMIC_ORIGIN_TRACE"):
+            self.assertNotIn(f'getenv("{token}")', refl)
+        self.assertIn("const DrawEnv *env = Draw_Env();", refl)
+        self.assertIn("env->cubemapSkipSet", refl)
+        self.assertIn("maindata.frameCount >= env->cubemapSkipFrame", refl)
+        opaque = self._slice(self.draw, "gX_I0 gX_RendererGFX_Draw_Opaque",
+                             "gX_I0 gX_RendererGFX_Draw_Water")
+        self.assertNotIn('getenv("GX_DEPTH_PRECISION_PROBE")', opaque)
+        self.assertNotIn('getenv("GX_T_DRAW_PROGRAM_TRACE")', opaque)
+        ssr = self._slice(self.draw, "gX_I0 gX_RendererGFX_Draw_SSR",
+                          "gX_I0 gX_RendererGFX_Draw_Transparent")
+        self.assertNotIn('getenv("GX_T_DEFER")', ssr)
+        self.assertNotIn('getenv("GX_T_SSR_MARCH_TRACE")', ssr)
+        shadow = self._slice(self.draw,
+                             "gX_I0 gX_RendererGFX_Shadow_TraceAdmission",
+                             "gX_I32 gX_RendererGFX_Planar_IndexForModel")
+        self.assertIn("Draw_Env()->shadowAdmitTrace", shadow)
+        stats = self._slice(self.draw, "static gX_I0 gfx_planar_depth_stats",
+                            "gX_I0 gX_RendererGFX_Draw_Reflections")
+        self.assertNotIn('getenv("GX_T_PLANAR_DEPTH_STATS")', stats)
+        ssrmap = self._slice(self.draw,
+                             "gX_I0 gX_RendererGFX_SSR_DumpMapStats",
+                             "gX_I0 gX_RendererGFX_Planar_DrawOwner")
+        self.assertNotIn('getenv("GX_T_SSR_MAP_STATS")', ssrmap)
+
+    def test_draw_env_cache_native(self):
+        source = self._draw_env_source()
+        probe = ENV_PROBE_HEADER + "#define GFX_PLANAR_MAX 6\n" + source + r'''
+int main(void)
+{
+    const DrawEnv *env;
+    int expected = 9;
+    int lookups;
+#ifndef GX_LEAN_RELEASE
+    expected += 6;
+#endif
+#ifdef GX_GLES
+    expected -= 1;
+#endif
+    probe_env_reset();
+    memset(&drawEnv, 0, sizeof(drawEnv));
+    env = Draw_Env();
+    assert(env == &drawEnv && env->ready == 1);
+    assert(probeEnvLookups == expected);
+    assert(env->shadowAdmitTrace == 0);
+#if !defined(GX_GLES)
+    assert(env->planarDepthStats == 0);
+#endif
+    assert(env->reflectionCaptureTrace == 0 && env->planarMax == 6);
+    assert(env->cubemapSkipSet == 0 && env->cubemapSkipFrame == 0);
+    assert(env->dynamicOriginTrace == 0 && env->ssrMapStats == 0);
+    assert(env->ssrMarchTrace == 0 && env->ssrDeferSet == 0);
+    assert(env->ssrDefer == 0);
+#ifndef GX_LEAN_RELEASE
+    assert(env->blendInherit == 0 && env->blendTrace == 0);
+    assert(env->planarCaptureTrace == 0 && env->cubemapReuseTrace == 0);
+    assert(env->depthPrecisionProbe == 0 && env->drawProgramTrace == 0);
+#endif
+    lookups = probeEnvLookups;
+    probe_env_set("GX_T_SHADOW_ADMIT_TRACE", "1");
+    probe_env_set("GX_PLANAR_MAX", "3");
+    assert(Draw_Env() == env && probeEnvLookups == lookups);
+    assert(env->shadowAdmitTrace == 0 && env->planarMax == 6);
+
+    probe_env_reset();
+    memset(&drawEnv, 0, sizeof(drawEnv));
+    probe_env_set("GX_T_SHADOW_ADMIT_TRACE", "");
+    probe_env_set("GX_T_PLANAR_DEPTH_STATS", "1");
+    probe_env_set("GX_T_REFLECTION_CAPTURE_TRACE", "");
+    probe_env_set("GX_PLANAR_MAX", "3");
+    probe_env_set("GX_T_CUBEMAP_SKIP_FROM", "  +42xyz");
+    probe_env_set("GX_DYNAMIC_ORIGIN_TRACE", "");
+    probe_env_set("GX_T_SSR_MAP_STATS", "1");
+    probe_env_set("GX_T_SSR_MARCH_TRACE", "");
+    probe_env_set("GX_T_DEFER", "2");
+#ifndef GX_LEAN_RELEASE
+    probe_env_set("GX_T_BLEND_INHERIT", "1x");
+    probe_env_set("GX_T_BLEND_TRACE", "1x");
+    probe_env_set("GX_T_PLANAR_CAPTURE_TRACE", "");
+    probe_env_set("GX_T_CUBEMAP_REUSE_TRACE", "1");
+    probe_env_set("GX_DEPTH_PRECISION_PROBE", "1x");
+    probe_env_set("GX_T_DRAW_PROGRAM_TRACE", "");
+#endif
+    env = Draw_Env();
+    assert(probeEnvLookups == expected);
+    assert(env->shadowAdmitTrace == 1);
+#if !defined(GX_GLES)
+    assert(env->planarDepthStats == 1);
+#endif
+    assert(env->reflectionCaptureTrace == 1 && env->planarMax == 3);
+    assert(env->cubemapSkipSet == 1 && env->cubemapSkipFrame == 42u);
+    assert(env->dynamicOriginTrace == 1 && env->ssrMapStats == 1);
+    assert(env->ssrMarchTrace == 1 && env->ssrDeferSet == 1);
+    assert(env->ssrDefer == 2);
+#ifndef GX_LEAN_RELEASE
+    assert(env->blendInherit == 1 && env->blendTrace == 1);
+    assert(env->planarCaptureTrace == 1 && env->cubemapReuseTrace == 1);
+    assert(env->depthPrecisionProbe == 1 && env->drawProgramTrace == 1);
+#endif
+    lookups = probeEnvLookups;
+    probe_env_set("GX_T_SHADOW_ADMIT_TRACE", (const char *)0);
+    probe_env_set("GX_PLANAR_MAX", "0");
+    probe_env_set("GX_T_SSR_MARCH_TRACE", (const char *)0);
+    assert(Draw_Env() == env && probeEnvLookups == lookups);
+    assert(env->shadowAdmitTrace == 1 && env->planarMax == 3);
+    assert(env->ssrMarchTrace == 1);
+
+    probe_env_reset();
+    memset(&drawEnv, 0, sizeof(drawEnv));
+    probe_env_set("GX_T_BLEND_INHERIT", "0");
+    probe_env_set("GX_T_BLEND_TRACE", "0");
+    env = Draw_Env();
+#ifndef GX_LEAN_RELEASE
+    assert(env->blendInherit == 0 && env->blendTrace == 0);
+#endif
+
+    probe_env_reset();
+    memset(&drawEnv, 0, sizeof(drawEnv));
+    probe_env_set("GX_PLANAR_MAX", "0");
+    probe_env_set("GX_T_CUBEMAP_SKIP_FROM", "");
+    probe_env_set("GX_T_DEFER", "");
+    env = Draw_Env();
+    assert(env->planarMax == 6);
+    assert(env->cubemapSkipSet == 0 && env->cubemapSkipFrame == 0);
+    assert(env->ssrDeferSet == 0 && env->ssrDefer == 0);
+
+    probe_env_reset();
+    memset(&drawEnv, 0, sizeof(drawEnv));
+    probe_env_set("GX_PLANAR_MAX", "7");
+    probe_env_set("GX_T_CUBEMAP_SKIP_FROM", "abc");
+    probe_env_set("GX_T_DEFER", "abc");
+    env = Draw_Env();
+    assert(env->planarMax == 6);
+    assert(env->cubemapSkipSet == 1 && env->cubemapSkipFrame == 0);
+    assert(env->ssrDeferSet == 1 && env->ssrDefer == 0);
+    puts("DRAW_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",), ("-DGX_GLES",),
+                        ("-DGX_LEAN_RELEASE", "-DGX_GLES")):
+            self.assertIn("DRAW_ENV: PASS", self._probe(probe, defines))
+
+    def test_glass_debug_env_cache_source_and_native(self):
+        self.assertIn("gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0);",
+                      self.debug_vis)
+        self.assertNotIn("getenv(", self.debug_vis)
+        self.assertNotIn("static inline gX_I1 gX_RendererGFX_GlassRecordAdmitted",
+                         self.debug_vis)
+        start = self.draw.rindex(
+            "#ifndef GX_LEAN_RELEASE", 0,
+            self.draw.index("typedef struct GlassDebugEnv"))
+        end = self.draw.index("static gX_RendererGFX *g_cubemap_gfx", start)
+        func = self.draw[start:end]
+        self.assertIn('getenv("GX_T_GLASS_DEBUG")', func)
+        self.assertIn("typedef struct GlassDebugEnv", func)
+        self.assertIn("} GlassDebugEnv;", func)
+        self._assert_no_pointers(self._slice(
+            func, "typedef struct GlassDebugEnv", "} GlassDebugEnv;"))
+        self.assertIn("static GlassDebugEnv glassDebugEnv;", func)
+        self.assertIn("gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0)", func)
+        self.assertEqual(self.draw.count('getenv("GX_T_GLASS_DEBUG")'), 1)
+        self.assertIn("gX_RendererGFX_GlassRecordAdmitted()", self.model)
+        self.assertNotIn("GX_T_GLASS_DEBUG", self.model)
+        self.assertNotIn("gfx_glass_debug_enabled", self.model)
+        probe = ENV_PROBE_HEADER + func + r'''
+int main(void)
+{
+#ifndef GX_LEAN_RELEASE
+    int lookups;
+    probe_env_reset();
+    memset(&glassDebugEnv, 0, sizeof(glassDebugEnv));
+    probe_env_set("GX_T_GLASS_DEBUG", "1x");
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 1);
+    assert(probeEnvLookups == 1);
+    lookups = probeEnvLookups;
+    probe_env_set("GX_T_GLASS_DEBUG", "0");
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 1);
+    assert(probeEnvLookups == lookups);
+
+    probe_env_reset();
+    memset(&glassDebugEnv, 0, sizeof(glassDebugEnv));
+    probe_env_set("GX_T_GLASS_DEBUG", "0");
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 0);
+    assert(probeEnvLookups == 1);
+
+    probe_env_reset();
+    memset(&glassDebugEnv, 0, sizeof(glassDebugEnv));
+    probe_env_set("GX_T_GLASS_DEBUG", "");
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 0);
+    assert(probeEnvLookups == 1);
+
+    probe_env_reset();
+    memset(&glassDebugEnv, 0, sizeof(glassDebugEnv));
+    probe_env_set("GX_T_GLASS_DEBUG", (const char *)0);
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 0);
+    assert(probeEnvLookups == 1);
+#else
+    probe_env_reset();
+    probe_env_set("GX_T_GLASS_DEBUG", "1");
+    assert(gX_RendererGFX_GlassRecordAdmitted() == 0);
+    assert(probeEnvLookups == 0);
+#endif
+    puts("GLASS_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("GLASS_ENV: PASS", self._probe(probe, defines))
+
+    def test_renderer_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.renderer, "typedef struct RendererEnv",
+            "#define RENDERER_MODULE_HEAP_INIT")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct RendererEnv", "} RendererEnv;"))
+        for token in ("GX_GFX_RAYMARCH_VIEW", "GX_GFX_RAYMARCH_COMPOSITE",
+                      "GX_GFX_RAYMARCH_DEPTH", "GX_RAYMARCH_DEPTH_TEST",
+                      "GX_PP_VIEW"):
+            self.assertIn(f'getenv("{token}")', helper)
+        self.assertIn("static RendererEnv rendererEnv;", self.renderer)
+        update = self._slice(self.renderer, "gX_I0 gX_Renderer_Update",
+                             "gX_I0 gX_Renderer_RaymarchDepth_Set")
+        self.assertIn("const RendererEnv *env = Renderer_Env();", update)
+        self.assertIn("env->raymarchDepth && maindata.masterIndexSwitched",
+                      update)
+        self.assertIn("env->ppView && renderer.ppLoaded", update)
+        for token in ("GX_GFX_RAYMARCH_VIEW", "GX_GFX_RAYMARCH_COMPOSITE",
+                      "GX_GFX_RAYMARCH_DEPTH", "GX_RAYMARCH_DEPTH_TEST",
+                      "GX_PP_VIEW"):
+            self.assertNotIn(f'getenv("{token}")', update)
+        source = self._slice(
+            self.renderer, "typedef struct RendererEnv",
+            "#define RENDERER_MODULE_HEAP_INIT")
+        probe = ENV_PROBE_HEADER + source + r'''
+int main(void)
+{
+    const RendererEnv *env;
+    int lookups;
+    probe_env_reset();
+    memset(&rendererEnv, 0, sizeof(rendererEnv));
+    env = Renderer_Env();
+    assert(env == &rendererEnv && env->ready == 1);
+    assert(probeEnvLookups == 5);
+    assert(env->raymarchView == 0 && env->raymarchComposite == 0);
+    assert(env->raymarchDepth == 0 && env->raymarchDepthTest == 0);
+    assert(env->ppView == 0);
+    lookups = probeEnvLookups;
+    probe_env_set("GX_GFX_RAYMARCH_VIEW", "1");
+    probe_env_set("GX_PP_VIEW", "1");
+    assert(Renderer_Env() == env && probeEnvLookups == lookups);
+    assert(env->raymarchView == 0 && env->ppView == 0);
+
+    probe_env_reset();
+    memset(&rendererEnv, 0, sizeof(rendererEnv));
+    probe_env_set("GX_GFX_RAYMARCH_VIEW", "1x");
+    probe_env_set("GX_GFX_RAYMARCH_COMPOSITE", "2");
+    probe_env_set("GX_GFX_RAYMARCH_DEPTH", "1");
+    probe_env_set("GX_RAYMARCH_DEPTH_TEST", "");
+    probe_env_set("GX_PP_VIEW", "1x");
+    env = Renderer_Env();
+    assert(env->raymarchView == 1 && env->raymarchComposite == 2);
+    assert(env->raymarchDepth == 1 && env->raymarchDepthTest == 1);
+    assert(env->ppView == 1);
+    assert(probeEnvLookups == 5);
+
+    probe_env_reset();
+    memset(&rendererEnv, 0, sizeof(rendererEnv));
+    probe_env_set("GX_GFX_RAYMARCH_VIEW", "0");
+    probe_env_set("GX_GFX_RAYMARCH_COMPOSITE", "1x");
+    probe_env_set("GX_GFX_RAYMARCH_DEPTH", "2x");
+    probe_env_set("GX_PP_VIEW", "0");
+    env = Renderer_Env();
+    assert(env->raymarchView == 0 && env->raymarchComposite == 1);
+    assert(env->raymarchDepth == 2 && env->raymarchDepthTest == 0);
+    assert(env->ppView == 0);
+
+    probe_env_reset();
+    memset(&rendererEnv, 0, sizeof(rendererEnv));
+    probe_env_set("GX_GFX_RAYMARCH_COMPOSITE", "3");
+    probe_env_set("GX_GFX_RAYMARCH_DEPTH", "3");
+    probe_env_set("GX_PP_VIEW", "2");
+    env = Renderer_Env();
+    assert(env->raymarchComposite == 0 && env->raymarchDepth == 0);
+    assert(env->ppView == 0);
+    puts("RENDERER_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("RENDERER_ENV: PASS", self._probe(probe, defines))
+
+    def test_debug_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.debug, "typedef struct DebugEnv",
+            "#if defined(_WIN32)")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct DebugEnv", "} DebugEnv;"))
+        for token in ("GX_DEBUG_WATCH_TEST", "GX_LOG_TEST_REPEAT",
+                      "GX_LOG_TEST_EVENT", "GX_DEBUG_ASSERT_TEST"):
+            self.assertIn(f'getenv("{token}")', helper)
+        self.assertIn("static DebugEnv debugEnv;", self.debug)
+        update = self.debug[self.debug.index("gX_I0 gX_Debug_Update"):]
+        self.assertIn("const DebugEnv *env = Debug_Env();", update)
+        self.assertIn("if (!repeatDone && env->repeatSet", update)
+        self.assertIn("if (!eventDone && env->eventTest", update)
+        self.assertIn("if (!assertTestDone && env->assertSet", update)
+        for token in ("GX_DEBUG_WATCH_TEST", "GX_LOG_TEST_REPEAT",
+                      "GX_LOG_TEST_EVENT", "GX_DEBUG_ASSERT_TEST"):
+            self.assertNotIn(f'getenv("{token}")', update)
+        self.assertIn('getenv("GX_DEBUG_WATCH_TEST_THRESHOLD")', update)
+        source = self._slice(
+            self.debug, "typedef struct DebugEnv",
+            "#if defined(_WIN32)")
+        probe = ENV_PROBE_HEADER + "typedef int64_t gX_I64;\n" + source + r'''
+int main(void)
+{
+    const DebugEnv *env;
+    int expected = 4;
+    int lookups;
+#ifndef GX_LEAN_RELEASE
+    expected = 4;
+#else
+    expected = 3;
+#endif
+    probe_env_reset();
+    memset(&debugEnv, 0, sizeof(debugEnv));
+    env = Debug_Env();
+    assert(env == &debugEnv && env->ready == 1);
+    assert(probeEnvLookups == expected);
+    assert(env->watchTest == 0 && env->repeatSet == 0);
+    assert(env->repeatCount == 0 && env->assertSet == 0);
+    assert(env->assertFrame == 0);
+#ifndef GX_LEAN_RELEASE
+    assert(env->eventTest == 0);
+#endif
+    lookups = probeEnvLookups;
+    probe_env_set("GX_DEBUG_WATCH_TEST", "1");
+    probe_env_set("GX_LOG_TEST_REPEAT", "3");
+    assert(Debug_Env() == env && probeEnvLookups == lookups);
+    assert(env->watchTest == 0 && env->repeatSet == 0);
+
+    probe_env_reset();
+    memset(&debugEnv, 0, sizeof(debugEnv));
+    probe_env_set("GX_DEBUG_WATCH_TEST", "1x");
+    probe_env_set("GX_LOG_TEST_REPEAT", "3");
+    probe_env_set("GX_LOG_TEST_EVENT", "1");
+    probe_env_set("GX_DEBUG_ASSERT_TEST", "  +42xyz");
+    env = Debug_Env();
+    assert(probeEnvLookups == expected);
+    assert(env->watchTest == 1 && env->repeatSet == 1);
+    assert(env->repeatCount == 3 && env->assertSet == 1);
+    assert(env->assertFrame == 42);
+#ifndef GX_LEAN_RELEASE
+    assert(env->eventTest == 1);
+#endif
+
+    probe_env_reset();
+    memset(&debugEnv, 0, sizeof(debugEnv));
+    probe_env_set("GX_DEBUG_WATCH_TEST", "0");
+    probe_env_set("GX_LOG_TEST_REPEAT", "");
+    probe_env_set("GX_LOG_TEST_EVENT", "");
+    probe_env_set("GX_DEBUG_ASSERT_TEST", "");
+    env = Debug_Env();
+    assert(env->watchTest == 0 && env->repeatSet == 0);
+    assert(env->assertSet == 0);
+#ifndef GX_LEAN_RELEASE
+    assert(env->eventTest == 0);
+#endif
+
+    probe_env_reset();
+    memset(&debugEnv, 0, sizeof(debugEnv));
+    probe_env_set("GX_LOG_TEST_EVENT", "0");
+    env = Debug_Env();
+#ifndef GX_LEAN_RELEASE
+    assert(env->eventTest == 1);
+#endif
+    puts("DEBUG_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("DEBUG_ENV: PASS", self._probe(probe, defines))
+
+    def test_viewport_grid_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.grid, "typedef struct ViewportGridEnv",
+            "gX_I0 gX_RendererGFX_ViewportGrid_Init")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct ViewportGridEnv", "} ViewportGridEnv;"))
+        self.assertIn('getenv("GX_GFX_GRID")', helper)
+        self.assertEqual(self.grid.count("getenv("), helper.count("getenv("))
+        self.assertIn("ViewportGrid_Env()->enabled", helper)
+        source = self._slice(
+            self.grid, "typedef struct ViewportGridEnv",
+            "gX_I0 gX_RendererGFX_ViewportGrid_Init")
+        probe = ENV_PROBE_HEADER + r'''
+typedef struct ProbeViewportArgs
+{
+    gX_I1 showcase;
+    gX_I1 disableModuleGUI;
+} ProbeViewportArgs;
+static ProbeViewportArgs arguments = {1, 0};
+''' + source + r'''
+static void check_value(const char *value, int expected)
+{
+    int lookups;
+    probe_env_reset();
+    memset(&viewportGridEnv, 0, sizeof(viewportGridEnv));
+    arguments.showcase = 1;
+    arguments.disableModuleGUI = 0;
+    if (value) probe_env_set("GX_GFX_GRID", value);
+    assert(gX_RendererGFX_ViewportGrid_Enabled() == expected);
+    assert(probeEnvLookups == 1);
+    lookups = probeEnvLookups;
+    probe_env_set("GX_GFX_GRID", expected ? "0" : "1");
+    assert(gX_RendererGFX_ViewportGrid_Enabled() == expected);
+    assert(probeEnvLookups == lookups);
+    arguments.showcase = 0;
+    assert(gX_RendererGFX_ViewportGrid_Enabled() == 0);
+    arguments.showcase = 1;
+    arguments.disableModuleGUI = 1;
+    assert(gX_RendererGFX_ViewportGrid_Enabled() == 0);
+}
+int main(void)
+{
+    check_value(NULL, 0);
+    check_value("", 0);
+    check_value("0", 0);
+    check_value("abc", 0);
+    check_value("1", 1);
+    check_value("2", 1);
+    check_value("-1", 1);
+    check_value("  +1", 1);
+    puts("VIEWPORT_GRID_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("VIEWPORT_GRID_ENV: PASS", self._probe(probe, defines))
+
+    def test_editor_input_env_cache_source_and_native(self):
+        helper = self._slice(
+            self.editor_input, "typedef struct EditorInputEnv",
+            "static gX_I0 editor_input_trace")
+        self._assert_no_pointers(self._slice(
+            helper, "typedef struct EditorInputEnv", "} EditorInputEnv;"))
+        self.assertIn('getenv("GX_EDITOR_INPUT_TRACE")', helper)
+        self.assertEqual(self.editor_input.count("getenv("),
+                         helper.count("getenv("))
+        trace = self._slice(self.editor_input,
+                            "static gX_I0 editor_input_trace",
+                            "gX_I0 gX_EditorInput_BeginFrame")
+        self.assertIn("EditorInput_Env()->trace", trace)
+        self.assertNotIn("getenv(", trace)
+        source = self._slice(
+            self.editor_input, "typedef struct EditorInputEnv",
+            "static gX_I0 editor_input_trace")
+        probe = ENV_PROBE_HEADER + source + r'''
+static void check_value(const char *value, int expected)
+{
+    probe_env_reset();
+    memset(&editorInputEnv, 0, sizeof(editorInputEnv));
+    if (value) probe_env_set("GX_EDITOR_INPUT_TRACE", value);
+    assert(EditorInput_Env()->trace == expected);
+    assert(probeEnvLookups == 1);
+    probe_env_set("GX_EDITOR_INPUT_TRACE", expected ? "0" : "1");
+    assert(EditorInput_Env()->trace == expected);
+    assert(probeEnvLookups == 1);
+}
+int main(void)
+{
+    check_value(NULL, 0);
+    check_value("", 0);
+    check_value("0", 0);
+    check_value("00", 0);
+    check_value("1", 1);
+    check_value("x", 1);
+    puts("EDITOR_INPUT_ENV: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_LEAN_RELEASE",)):
+            self.assertIn("EDITOR_INPUT_ENV: PASS", self._probe(probe, defines))
+
+
 if __name__ == "__main__":
     unittest.main()

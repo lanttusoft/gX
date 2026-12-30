@@ -127,6 +127,50 @@ static const gX_Renderer_SceneConfig rendererSceneConfigs[] = {
 
 gX_Renderer renderer;
 
+//[ai: idea=GX-I349] cache hot renderer module dispatch hooks once per process.
+typedef struct RendererEnv
+{
+    gX_I1 ready;
+    gX_I1 raymarchView;
+    gX_I8 raymarchComposite;
+    gX_I8 raymarchDepth;
+    gX_I1 raymarchDepthTest;
+    gX_I1 ppView;
+} RendererEnv;
+
+static RendererEnv rendererEnv;
+
+static const RendererEnv *Renderer_Env(gX_I0)
+{
+    RendererEnv *env = &rendererEnv;
+    if (env->ready) return env;
+    {
+        const char *hook = getenv("GX_GFX_RAYMARCH_VIEW");
+        env->raymarchView = (hook && hook[0] == '1') ? 1 : 0;
+    }
+    {
+        const char *hook = getenv("GX_GFX_RAYMARCH_COMPOSITE");
+        if (hook && hook[0] == '1')
+            env->raymarchComposite = 1;
+        else if (hook && hook[0] == '2')
+            env->raymarchComposite = 2;
+    }
+    {
+        const char *hook = getenv("GX_GFX_RAYMARCH_DEPTH");
+        if (hook && hook[0] == '1')
+            env->raymarchDepth = 1;
+        else if (hook && hook[0] == '2')
+            env->raymarchDepth = 2;
+    }
+    env->raymarchDepthTest = getenv("GX_RAYMARCH_DEPTH_TEST") != NULL;
+    {
+        const char *hook = getenv("GX_PP_VIEW");
+        env->ppView = (hook && hook[0] == '1') ? 1 : 0;
+    }
+    env->ready = 1;
+    return env;
+}
+
 //opencode: all per-module expansions from GX_RENDERER_MODULES
 // Each entry: (field, type, flag, scene, drawarg)
 
@@ -585,26 +629,24 @@ gX_I0 gX_Renderer_Update(gX_I0) {
     //opencode: raymarch module view hook (gfx integration): force the module
     //   into any scene. The editor panel toggles the same heap flags.
     {
-        const char *raymarchView = getenv("GX_GFX_RAYMARCH_VIEW");
-        if (raymarchView && raymarchView[0] == '1') {
+        const RendererEnv *env = Renderer_Env();
+        if (env->raymarchView)
+        {
             renderer.raymarch.state.UPDATE_ALL = true;
             renderer.raymarch.state.DRAW_ALL = true;
         }
-        const char *raymarchComposite = getenv("GX_GFX_RAYMARCH_COMPOSITE");
-        if (raymarchComposite && raymarchComposite[0] == '1')
+        if (env->raymarchComposite == 1)
             gX_Renderer_RaymarchComposite_Set(1);
-        else if (raymarchComposite && raymarchComposite[0] == '2')
+        else if (env->raymarchComposite == 2)
             gX_Renderer_RaymarchComposite_SetBackdrop(1);
         //ai: the hybrid prototype owns one GFX layer and overlays SDF against current raster depth.
-        const char *hybridDepth = getenv("GX_GFX_RAYMARCH_DEPTH");
-        if (getenv("GX_RAYMARCH_DEPTH_TEST")) renderer.raymarch.state.UPDATE_ALL = true;
-        if (hybridDepth && (hybridDepth[0] == '1' || hybridDepth[0] == '2')
-            && maindata.masterIndexSwitched)
-            gX_Renderer_RaymarchDepth_Set(hybridDepth[0]-'0');
+        if (env->raymarchDepthTest) renderer.raymarch.state.UPDATE_ALL = true;
+        if (env->raymarchDepth && maindata.masterIndexSwitched)
+            gX_Renderer_RaymarchDepth_Set(env->raymarchDepth);
         //ai: postprocess over the current scene (GX_PP_VIEW=1): the chain runs
         //   after the scene/module draw with the canvas as its input.
-        const char *ppView = getenv("GX_PP_VIEW");
-        if (ppView && ppView[0] == '1' && renderer.ppLoaded) {
+        if (env->ppView && renderer.ppLoaded)
+        {
             renderer.state.usePP = 1;
             renderer.pp.state.injectCanvas = 1;
         }

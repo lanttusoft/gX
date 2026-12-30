@@ -92,6 +92,39 @@ typedef struct {
 static gX_Drawing_TargetScope s_drawTargetScopes[GX_DRAW_TARGET_SCOPE_MAX];
 static gX_I32 s_drawTargetDepth = 0;
 
+//[ai: idea=GX-I349] cache hot draw-target diagnostic hooks once per process.
+typedef struct DrawingEnv
+{
+    gX_I1 ready;
+    gX_I1 targetTrace;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 splitSet;
+    gX_U64 splitFrame;
+#endif
+} DrawingEnv;
+
+static DrawingEnv drawingEnv;
+
+static const DrawingEnv *Drawing_Env(gX_I0)
+{
+    DrawingEnv *env = &drawingEnv;
+    if (env->ready) return env;
+    env->targetTrace = getenv("GX_DRAW_TARGET_TRACE") != NULL;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *split = getenv("GX_T_DRAW_TARGET_SPLIT_FRAME");
+        if (split && split[0])
+        {
+            env->splitSet = 1;
+            env->splitFrame = (gX_U64)strtoull(
+                (const char *)split, NULL, 10);
+        }
+    }
+#endif
+    env->ready = 1;
+    return env;
+}
+
 //[ai: idea=GX-I347, reason="single top-down GUI viewport to bottom-left GL/scissor conversion"]
 gX_I0 gX_Drawing_Viewport_GLRect(gX_Rectangle box, gX_I32 targetHeight,
     gX_I32 *x, gX_I32 *y, gX_I32 *width, gX_I32 *height) {
@@ -366,16 +399,14 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     //opencode: flush the backend-native queue before redirecting the FBO.
     raylib_Drawing_Flush();
     gX_Batch_Flush();
+    const DrawingEnv *env = Drawing_Env();
 #ifndef GX_LEAN_RELEASE
+    if (env->splitSet && s_drawTargetDepth == 1
+        && maindata.frameCount == env->splitFrame)
     {
-        const gX_I8 *splitHook = getenv("GX_T_DRAW_TARGET_SPLIT_FRAME");
-        if (splitHook && splitHook[0] && s_drawTargetDepth == 1
-            && maindata.frameCount == (gX_U64)strtoull(
-                (const char *)splitHook, NULL, 10)) {
-            gX_RHI_InvalidateFBO();
-            gX_RHI_BindReadFBO(0);
-            gX_RHI_Viewport(13, 11, 317, 211);
-        }
+        gX_RHI_InvalidateFBO();
+        gX_RHI_BindReadFBO(0);
+        gX_RHI_Viewport(13, 11, 317, 211);
     }
 #endif
     gX_U32 savedFbo = 0;
@@ -442,7 +473,7 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     gX_RHI_Matrix_LoadIdentity();
     gX_Drawing_SyncBackendMatrices();
 #ifndef GX_LEAN_RELEASE
-    if (getenv("GX_DRAW_TARGET_TRACE"))
+    if (env->targetTrace)
         gX_TraceLog(gX_LOG_NOTICE,
             "DRAW_TARGET: begin frame=%llu fbo=%u color=%u depth=%u "
             "vp=%dx%d stack=%d prevFbo=%u prevRead=%u "
@@ -451,7 +482,7 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
             rt.depth.id, drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth,
             savedFbo, savedReadFbo, savedVpW, savedVpH, savedVpX, savedVpY);
 #else
-    if (getenv("GX_DRAW_TARGET_TRACE"))
+    if (env->targetTrace)
         gX_TraceLog(gX_LOG_NOTICE,
             "DRAW_TARGET: begin frame=%llu fbo=%u color=%u depth=%u "
             "vp=%dx%d stack=%d",
@@ -482,6 +513,7 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
     //   otherwise EndDrawing flushes them onto the default framebuffer later.
     raylib_Drawing_Flush();
     gX_Batch_Flush();
+    const DrawingEnv *env = Drawing_Env();
     //opencode: close the active target scope before unbinding its framebuffer.
     gX_RHI_BufferAudit_TargetEnd();
     //opencode: gX's RHI batch is separate from raylib's native queue; both have
@@ -543,7 +575,7 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
                     sizeof(gX_Matrix)) == 0
                 && memcmp(&actualModelview, &scope.savedModelview,
                     sizeof(gX_Matrix)) == 0;
-            if (getenv("GX_DRAW_TARGET_TRACE"))
+            if (env->targetTrace)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "DRAW_TARGET: end frame=%llu restore=%u vp=%dx%d stack=%d "
                     "read=%u actualDraw=%u actualRead=%u origin=%d,%d "
@@ -554,7 +586,7 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
                     actualVp[0], actualVp[1], (gX_I32)bindMatch,
                     (gX_I32)vpMatch, (gX_I32)matrixMatch);
 #else
-            if (getenv("GX_DRAW_TARGET_TRACE"))
+            if (env->targetTrace)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "DRAW_TARGET: end frame=%llu restore=%u vp=%dx%d stack=%d",
                     (unsigned long long)maindata.frameCount, scope.fbo,
@@ -573,7 +605,7 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
             gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
             gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
             gX_RHI_Matrix_LoadIdentity();
-            if (getenv("GX_DRAW_TARGET_TRACE"))
+            if (env->targetTrace)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "DRAW_TARGET: end frame=%llu restore=0 vp=%dx%d stack=%d",
                     (unsigned long long)maindata.frameCount,

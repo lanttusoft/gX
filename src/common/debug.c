@@ -74,6 +74,56 @@ static gX_I64 gX_Debug_BacktraceFrame = -1;
 static gX_I64 gX_Debug_WatchEvery;
 static gX_I1 gX_Debug_BacktraceDone;
 
+//[ai: idea=GX-I349] cache hot per-frame debug/log test hooks once per process.
+typedef struct DebugEnv
+{
+    gX_I1 ready;
+    gX_I1 watchTest;
+    gX_I1 repeatSet;
+    gX_I32 repeatCount;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 eventTest;
+#endif
+    gX_I1 assertSet;
+    gX_I64 assertFrame;
+} DebugEnv;
+
+static DebugEnv debugEnv;
+
+static const DebugEnv *Debug_Env(gX_I0)
+{
+    DebugEnv *env = &debugEnv;
+    if (env->ready) return env;
+    {
+        const char *test = getenv("GX_DEBUG_WATCH_TEST");
+        env->watchTest = (test && test[0] == '1') ? 1 : 0;
+    }
+    {
+        const char *repeat = getenv("GX_LOG_TEST_REPEAT");
+        if (repeat && repeat[0])
+        {
+            env->repeatSet = 1;
+            env->repeatCount = atoi(repeat);
+        }
+    }
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *eventTest = getenv("GX_LOG_TEST_EVENT");
+        env->eventTest = (eventTest && eventTest[0]) ? 1 : 0;
+    }
+#endif
+    {
+        const char *assertTest = getenv("GX_DEBUG_ASSERT_TEST");
+        if (assertTest && assertTest[0])
+        {
+            env->assertSet = 1;
+            env->assertFrame = atoll(assertTest);
+        }
+    }
+    env->ready = 1;
+    return env;
+}
+
 // ---------------------------------------------------------------------------
 // Crash handler — registers, stack, addr2line recipe
 // ---------------------------------------------------------------------------
@@ -385,8 +435,9 @@ static gX_I0 gX_Debug_ParseEnv(gX_I0) {
 
 gX_I0 gX_Debug_Update(gX_I0) {
     if (!gX_Debug_EnvParsed) gX_Debug_ParseEnv();
-    const char *test = getenv("GX_DEBUG_WATCH_TEST");
-    if (test && test[0] == '1' && !gX_Debug_TestWatchDone) {
+    const DebugEnv *env = Debug_Env();
+    if (env->watchTest && !gX_Debug_TestWatchDone)
+    {
         gX_I32 index = gX_Debug_Watch_AddFrameCount();
         gX_Debug_TestWatchDone = 1;
         //opencode: GX_DEBUG_WATCH_TEST_THRESHOLD=<N> arms the frameCount
@@ -422,11 +473,11 @@ gX_I0 gX_Debug_Update(gX_I0) {
     //   dedup gate coverage; never set it in normal runs)
     {
         static gX_I1 repeatDone = 0;
-        const char *repeat = getenv("GX_LOG_TEST_REPEAT");
-        if (!repeatDone && repeat && repeat[0]
-            && maindata.frameCount >= 5) {
+        if (!repeatDone && env->repeatSet
+            && maindata.frameCount >= 5)
+        {
             repeatDone = 1;
-            gX_I32 count = atoi(repeat);
+            gX_I32 count = env->repeatCount;
             for (gX_I32 i = 0; i < count; i++)
                 gX_TraceLog(gX_LOG_INFO, "GX_LOG_TEST: repeat");
         }
@@ -436,9 +487,9 @@ gX_I0 gX_Debug_Update(gX_I0) {
 #ifndef GX_LEAN_RELEASE
     {
         static gX_I1 eventDone = 0;
-        const gX_I8 *eventTest = getenv("GX_LOG_TEST_EVENT");
-        if (!eventDone && eventTest && eventTest[0]
-            && maindata.frameCount >= 5) {
+        if (!eventDone && env->eventTest
+            && maindata.frameCount >= 5)
+        {
             eventDone = 1;
             gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_INFO,
                 (const gX_I8 *)__FILE__, __LINE__,
@@ -459,9 +510,9 @@ gX_I0 gX_Debug_Update(gX_I0) {
     //   assert (gate coverage; never set it in normal runs)
     {
         static gX_I1 assertTestDone = 0;
-        const char *assertTest = getenv("GX_DEBUG_ASSERT_TEST");
-        if (!assertTestDone && assertTest && assertTest[0]
-            && (gX_I64)maindata.frameCount >= atoll(assertTest)) {
+        if (!assertTestDone && env->assertSet
+            && (gX_I64)maindata.frameCount >= env->assertFrame)
+        {
             assertTestDone = 1;
             GX_ASSERT(1 == 2);
         }

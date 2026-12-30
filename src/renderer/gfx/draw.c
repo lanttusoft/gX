@@ -81,6 +81,125 @@ static gX_U32 g_planarDepthTex = 0;
 #include <stdlib.h>
 #include "../../rhi/gl_state.h"
 
+//[ai: idea=GX-I349] cache hot draw-pass diagnostic hooks once per process.
+typedef struct DrawEnv
+{
+    gX_I1 ready;
+    gX_I1 shadowAdmitTrace;
+#if !defined(GX_GLES)
+    gX_I1 planarDepthStats;
+#endif
+    gX_I1 reflectionCaptureTrace;
+    gX_I32 planarMax;
+    gX_I1 cubemapSkipSet;
+    gX_U64 cubemapSkipFrame;
+    gX_I1 dynamicOriginTrace;
+    gX_I1 ssrMapStats;
+    gX_I1 ssrMarchTrace;
+    gX_I1 ssrDeferSet;
+    gX_I32 ssrDefer;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 blendInherit;
+    gX_I1 blendTrace;
+    gX_I1 planarCaptureTrace;
+    gX_I1 cubemapReuseTrace;
+    gX_I1 depthPrecisionProbe;
+    gX_I1 drawProgramTrace;
+#endif
+} DrawEnv;
+
+static DrawEnv drawEnv;
+
+static const DrawEnv *Draw_Env(gX_I0)
+{
+    DrawEnv *env = &drawEnv;
+    if (env->ready) return env;
+    env->shadowAdmitTrace = getenv("GX_T_SHADOW_ADMIT_TRACE") != NULL;
+#if !defined(GX_GLES)
+    env->planarDepthStats = getenv("GX_T_PLANAR_DEPTH_STATS") != NULL;
+#endif
+    env->reflectionCaptureTrace =
+        getenv("GX_T_REFLECTION_CAPTURE_TRACE") != NULL;
+    env->planarMax = GFX_PLANAR_MAX;
+    {
+        const gX_I8 *limitHook = getenv("GX_PLANAR_MAX");
+        if (limitHook && limitHook[0])
+        {
+            gX_I32 requested = atoi((const char *)limitHook);
+            if (requested >= 1 && requested <= GFX_PLANAR_MAX)
+                env->planarMax = requested;
+        }
+    }
+    {
+        const gX_I8 *cubeSkipHook = getenv("GX_T_CUBEMAP_SKIP_FROM");
+        if (cubeSkipHook && cubeSkipHook[0])
+        {
+            env->cubemapSkipSet = 1;
+            env->cubemapSkipFrame = (gX_U64)strtoull(
+                (const char *)cubeSkipHook, NULL, 10);
+        }
+    }
+    env->dynamicOriginTrace = getenv("GX_DYNAMIC_ORIGIN_TRACE") != NULL;
+    env->ssrMapStats = getenv("GX_T_SSR_MAP_STATS") != NULL;
+    env->ssrMarchTrace = getenv("GX_T_SSR_MARCH_TRACE") != NULL;
+    {
+        const gX_I8 *deferHook = getenv("GX_T_DEFER");
+        if (deferHook && deferHook[0])
+        {
+            env->ssrDeferSet = 1;
+            env->ssrDefer = atoi((const char *)deferHook);
+        }
+    }
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *hook = getenv("GX_T_BLEND_INHERIT");
+        env->blendInherit = (hook && hook[0] == '1') ? 1 : 0;
+    }
+    {
+        const gX_I8 *hook = getenv("GX_T_BLEND_TRACE");
+        env->blendTrace = (hook && hook[0] == '1') ? 1 : 0;
+    }
+    env->planarCaptureTrace =
+        getenv("GX_T_PLANAR_CAPTURE_TRACE") != NULL;
+    env->cubemapReuseTrace = getenv("GX_T_CUBEMAP_REUSE_TRACE") != NULL;
+    {
+        const gX_I8 *probe = getenv("GX_DEPTH_PRECISION_PROBE");
+        env->depthPrecisionProbe = (probe && probe[0] == '1') ? 1 : 0;
+    }
+    env->drawProgramTrace = getenv("GX_T_DRAW_PROGRAM_TRACE") != NULL;
+#endif
+    env->ready = 1;
+    return env;
+}
+
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I349] cache the launch-time glass debug admission once per process.
+typedef struct GlassDebugEnv
+{
+    gX_I1 ready;
+    gX_I1 admitted;
+} GlassDebugEnv;
+
+static GlassDebugEnv glassDebugEnv;
+#endif
+
+//[ai: idea=GX-I349] single shared glass-debug admission cache for all callers.
+gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0)
+{
+#ifndef GX_LEAN_RELEASE
+    GlassDebugEnv *env = &glassDebugEnv;
+    if (!env->ready)
+    {
+        const gX_I8 *hook = getenv("GX_T_GLASS_DEBUG");
+        env->admitted = (hook && hook[0] == '1') ? 1 : 0;
+        env->ready = 1;
+    }
+    return env->admitted;
+#else
+    return 0;
+#endif
+}
+
 //opencode: cubemap draw state — set by Draw_Reflections before rendering
 static gX_RendererGFX *g_cubemap_gfx = NULL;
 //ai: classify capture contents across all six callback invocations.
@@ -98,8 +217,7 @@ static gX_U32 g_cubemap_render_size = 0;
 static gX_I0 gfx_blend_test_seed(const char *label)
 {
     (void)label;
-    const gX_I8 *hook = getenv("GX_T_BLEND_INHERIT");
-    if (!hook || hook[0] != '1') return;
+    if (!Draw_Env()->blendInherit) return;
     gX_RHI_Enable(gX_RHI_BLEND);
     gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE,
         gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_ZERO);
@@ -109,8 +227,7 @@ static gX_I0 gfx_blend_test_seed(const char *label)
 
 static gX_I0 gfx_blend_test_trace(const char *label)
 {
-    const gX_I8 *hook = getenv("GX_T_BLEND_TRACE");
-    if (!hook || hook[0] != '1') return;
+    if (!Draw_Env()->blendTrace) return;
     gX_RHI_BlendState state = {0};
     gX_RHI_Blend_Save(&state);
     gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -2011,7 +2128,7 @@ gX_I1 gX_RendererGFX_Shadow_GetSun(gX_RendererGFX *gfx,
 //ai: L05 — report post-production admission, not the requested allocation.
 gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx)
 {
-    if (!getenv("GX_T_SHADOW_ADMIT_TRACE")) return;
+    if (!Draw_Env()->shadowAdmitTrace) return;
     gX_U64 frame = maindata.frameCount;
     gX_I1 sunCurrent = gX_RendererGFX_Shadow_FrameCurrent(
         gfx->shadowState.sunFrame, frame);
@@ -2218,7 +2335,7 @@ gX_I1 gX_RendererGFX_Planar_GetCapture(gX_RendererGFX *gfx, gX_I32 plane,
             != rt->wrapper.rt.texture.height) reason = "depth-extent";
     if (reason) {
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_PLANAR_CAPTURE_TRACE"))
+        if (Draw_Env()->planarCaptureTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "PLANAR_GETCAP_FAIL: frame=%llu plane=%d reason=%s "
                 "filled=%d capture_frame=%llu gen=%u/%u depth=%u "
@@ -2850,7 +2967,7 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
     (void)gfx;
     return;
 #else
-    if (!getenv("GX_T_PLANAR_DEPTH_STATS")) return;
+    if (!Draw_Env()->planarDepthStats) return;
     GLint previousTexture = 0;
     GLint previousActive = GL_TEXTURE0;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActive);
@@ -2942,6 +3059,7 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 {
+    const DrawEnv *env = Draw_Env();
 
     //opencode: PBR IBL source — generated once from the procedural sky. This
     //   must run before the dynamic scene cube so the next update can generate
@@ -3007,7 +3125,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Float(gfx->shader.shader,
                     captureExposureLoc, 1.0f);
         }
-        if (getenv("GX_T_REFLECTION_CAPTURE_TRACE"))
+        if (env->reflectionCaptureTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "REFLECTION_CAPTURE: frame=%llu enabled=%d saved=%.3f active=%.3f",
                 (unsigned long long)maindata.frameCount,
@@ -3113,15 +3231,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         //    reports the overflow instead of silently aliasing every mirror.
         gX_I32 planarOverflow = 0;
         gX_I32 planarSeen = 0;
-        gX_I32 planarLimit = GFX_PLANAR_MAX;
-        {
-            const gX_I8 *limitHook = getenv("GX_PLANAR_MAX");
-            if (limitHook && limitHook[0]) {
-                gX_I32 requested = atoi((const char *)limitHook);
-                if (requested >= 1 && requested <= GFX_PLANAR_MAX)
-                    planarLimit = requested;
-            }
-        }
+        gX_I32 planarLimit = env->planarMax;
         if (!needRefl && pairCount != 2) {
             //ai: an explicit SSR auxiliary source owns plane 0. Untagged
             //    planar receivers are added after it, so a wall mirror cannot
@@ -4608,10 +4718,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
     //   v0.1.11: SSR is now a cubemap consumer too (env fallback) — render when SSR is on.
     //ai: G08 — water is a cubemap consumer too; a water-only scene must not
     //    sample a never-rendered or retired face set.
-    const gX_I8 *cubeSkipHook = getenv("GX_T_CUBEMAP_SKIP_FROM");
-    gX_I1 cubeSkip = cubeSkipHook && cubeSkipHook[0]
-        && maindata.frameCount >= (gX_U64)strtoull(
-            (const char *)cubeSkipHook, NULL, 10);
+    gX_I1 cubeSkip = env->cubemapSkipSet
+        && maindata.frameCount >= env->cubemapSkipFrame;
     gX_I1 waterUsesCubeOuter = gfx->state.ENABLE_WATER
         && gfx->water.loadingstate.loaded;
     if (!cubeSkip && gfx->reflection.cubeReady
@@ -4780,7 +4888,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gfx->reflection.dynamicSkyOnly = 0;
         }
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_CUBEMAP_REUSE_TRACE"))
+        if (env->cubemapReuseTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "CUBEMAP_CACHE: frame=%llu reused=%d eligible=%d ok=%d "
                 "callbacks=%u",
@@ -4788,7 +4896,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 cubeCacheEligible ? 1 : 0, cubeOk ? 1 : 0,
                 g_cubemap_face_calls);
 #endif
-        if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
+        if (env->dynamicOriginTrace)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DYNAMIC_CAPTURE: frame=%llu pos=(%.4f,%.4f,%.4f) ok=%d "
                 "skyOnly=%d", (unsigned long long)maindata.frameCount,
@@ -5215,8 +5323,7 @@ gX_I0 gX_RendererGFX_Draw_Opaque(gX_RendererGFX *gfx)
 
 #ifndef GX_LEAN_RELEASE
     static gX_I1 DepthProbed = false;
-    const gX_I8 *DepthProbe = getenv("GX_DEPTH_PRECISION_PROBE");
-    if (!DepthProbed && DepthProbe && DepthProbe[0] == '1'
+    if (!DepthProbed && Draw_Env()->depthPrecisionProbe
         && gfx->bloom.hdrScene.wrapper.loadingState.loaded && gfx->bloom.hdrMSAA.wrapper.loadingState.loaded)
     {
         DepthProbed = true;
@@ -5229,7 +5336,7 @@ gX_I0 gX_RendererGFX_Draw_Opaque(gX_RendererGFX *gfx)
 #ifndef GX_LEAN_RELEASE
     {
         static gX_U64 tracedFrame = (gX_U64)-1;
-        if (getenv("GX_T_DRAW_PROGRAM_TRACE")
+        if (Draw_Env()->drawProgramTrace
             && tracedFrame != maindata.frameCount) {
             tracedFrame = maindata.frameCount;
             gX_TraceLog(gX_LOG_NOTICE,
@@ -5445,7 +5552,7 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
 //ai: GX-I164 — debug-only numeric readback of the SSR map for gate evidence.
 gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx)
 {
-    if (!getenv("GX_T_SSR_MAP_STATS")
+    if (!Draw_Env()->ssrMapStats
         || !gfx->ssr.map.wrapper.loadingState.loaded) return;
     gX_U32 width = gfx->ssr.map.wrapper.width;
     gX_U32 height = gfx->ssr.map.wrapper.height;
@@ -5931,6 +6038,7 @@ gX_I1 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 {
+    const DrawEnv *env = Draw_Env();
     gfx->ssr.drewThisFrame = 0;
     //opencode: SSR — screen-space reflections pass
     //opencode: hunt - the M2-era !sceneHasPlanarRefl skip is GONE: it
@@ -5955,7 +6063,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             && gfx->reflection.planarCount > 0)
             ssrPlanarDefer = 1;
         //opencode: hunt - GX_T_DEFER forces the defer switch for A/B runs
-        { const gX_I8 *td = getenv("GX_T_DEFER"); if (td && td[0]) ssrPlanarDefer = atoi(td); }
+        if (env->ssrDeferSet) ssrPlanarDefer = env->ssrDefer;
         //opencode: hunt - one-shot gate audit (dead visualizer triage)
         {
             static gX_I1 ssrGateAudit = 0;
@@ -6813,7 +6921,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
         gX_RHI_Blend_Restore(&ssrPB);
         GFX_BLEND_TRACE("ssr");
         GX_PROFILE_ZONE_END("gfx:ssr");
-        if (getenv("GX_T_SSR_MARCH_TRACE") || !marchAccepted)
+        if (env->ssrMarchTrace || !marchAccepted)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "SSR_MARCH: frame=%llu accepted=%d fresh=%d",
                 (unsigned long long)maindata.frameCount,
@@ -6822,7 +6930,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //opencode: v0.1.24 — skipped frames must clear the flag so the
             //   composite pass never blends stale map content (black-frame bug)
             gfx->ssr.drewThisFrame = 0;
-            if (getenv("GX_T_SSR_MARCH_TRACE"))
+            if (env->ssrMarchTrace)
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "SSR_MARCH: frame=%llu accepted=0 fresh=%d skipped=1",
                     (unsigned long long)maindata.frameCount,

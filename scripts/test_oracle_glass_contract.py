@@ -59,9 +59,10 @@ class OracleGlassContract(unittest.TestCase):
                       "unclampedUv", "interfaceDepth",
                       "gX_GlassDebugRecord.a > 0.5", "vec4(0.0)"):
             self.assertIn(token, shader)
-        for token in ("GX_T_GLASS_DEBUG", "glassRecord",
-                      "glassRecordFrame"):
+        for token in ("glassRecord", "glassRecordFrame"):
             self.assertIn(token, debug)
+        #ai: GX-I349 — the shared glass-debug cache and hook live in draw.c.
+        self.assertIn("GX_T_GLASS_DEBUG", draw)
         for token in ("gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 0.0f)",
                       "gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT)",
                       "gX_RHI_DEPTH_BUFFER_BIT",

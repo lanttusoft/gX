@@ -46,11 +46,31 @@ static const gX_F32 s_viewportGridYaw[GX_GFX_VIEWPORT_GRID_COUNT] = {
     -42.0f, 42.0f, 138.0f, -138.0f
 };
 
+//[ai: idea=GX-I349] cache the parsed viewport-grid flag once per process.
+typedef struct ViewportGridEnv
+{
+    gX_I1 ready;
+    gX_I1 enabled;
+} ViewportGridEnv;
+
+static ViewportGridEnv viewportGridEnv;
+
+static const ViewportGridEnv *ViewportGrid_Env(gX_I0)
+{
+    ViewportGridEnv *env = &viewportGridEnv;
+    if (env->ready) return env;
+    {
+        const gX_I8 *value = getenv("GX_GFX_GRID");
+        env->enabled = (value && atoi((const char *)value) != 0) ? 1 : 0;
+    }
+    env->ready = 1;
+    return env;
+}
+
 gX_I1 gX_RendererGFX_ViewportGrid_Enabled(gX_I0)
 {
-    const gX_I8 *value = getenv("GX_GFX_GRID");
     return (arguments.showcase && !arguments.disableModuleGUI
-        && value && atoi(value) != 0) ? 1 : 0;
+        && ViewportGrid_Env()->enabled) ? 1 : 0;
 }
 
 gX_I0 gX_RendererGFX_ViewportGrid_Init(gX_RendererGFX *gfx)

@@ -452,6 +452,27 @@ static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
         gfx->sun.brightness);
 }
 
+//[ai: idea=GX-I349] cache the launch-time GLB TRS trace flag.
+typedef struct GlbLoaderEnv
+{
+    gX_I1 ready;
+    gX_I1 trsTrace;
+} GlbLoaderEnv;
+
+static GlbLoaderEnv glbLoaderEnv;
+
+static const GlbLoaderEnv *GlbLoader_Env(gX_I0)
+{
+    GlbLoaderEnv *env = &glbLoaderEnv;
+    if (env->ready) return env;
+    {
+        const gX_I8 *trace = getenv("GX_GLB_TRS_TRACE");
+        env->trsTrace = (trace && trace[0] && trace[0] != '0') ? 1 : 0;
+    }
+    env->ready = 1;
+    return env;
+}
+
 //[ai: reason="imported lights and owned sun follow the model instance TRS"]
 gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model)
@@ -473,8 +494,8 @@ gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
     if (glb->sunApplied && gfx->sun.ownerUid == model->uid)
         gfx->sun.dir = glb_rotate_model_direction(glb->sunBaseDir,
             model->params.rotation);
-    const gX_I8 *Trace = getenv("GX_GLB_TRS_TRACE");
-    if (Trace && Trace[0] && Trace[0] != '0') {
+    if (GlbLoader_Env()->trsTrace)
+    {
         gX_RendererGFX_Light *First = NULL;
         if (glb->lightCount > 0 && glb->lightIndices[0] >= 0
             && (gX_U32)glb->lightIndices[0] < gfx->lights.amount)

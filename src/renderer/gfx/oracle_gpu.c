@@ -88,10 +88,30 @@ typedef struct gX_RendererGFX_OracleGPU_BvhNode {
     gX_I32 data[4];
 } gX_RendererGFX_OracleGPU_BvhNode;
 
+//[ai: idea=GX-I349] cache the launch-time oracle GPU admission hook.
+typedef struct OracleGPUEnv
+{
+    gX_I1 ready;
+    gX_I1 hookOn;
+} OracleGPUEnv;
+
+static OracleGPUEnv oracleGpuEnv;
+
+static const OracleGPUEnv *OracleGPU_Env(gX_I0)
+{
+    OracleGPUEnv *env = &oracleGpuEnv;
+    if (env->ready) return env;
+    {
+        const gX_I8 *hook = getenv("GX_T_ORACLE_GPU");
+        env->hookOn = (hook && hook[0] != '0') ? 1 : 0;
+    }
+    env->ready = 1;
+    return env;
+}
+
 static gX_I1 gX_OracleGPU_HookOn(gX_I0)
 {
-    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU");
-    return hook && hook[0] != '0';
+    return OracleGPU_Env()->hookOn;
 }
 
 //opencode: signatures invalidate progressive samples on all authored inputs

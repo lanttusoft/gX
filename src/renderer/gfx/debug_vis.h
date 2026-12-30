@@ -52,15 +52,8 @@ typedef struct gX_RendererGFX_DebugVis {
 } gX_RendererGFX_DebugVis;
 
 //ai: the glass-record target and pass are opt-in and absent from Lean builds.
-static inline gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0)
-{
-#ifndef GX_LEAN_RELEASE
-    const gX_I8 *hook = getenv("GX_T_GLASS_DEBUG");
-    return (hook && hook[0] == '1') ? 1 : 0;
-#else
-    return 0;
-#endif
-}
+//[ai: idea=GX-I349] one cached glass-debug admission implementation in draw.c.
+gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0);
 
 #ifdef __cplusplus
 }

@@ -268,6 +268,43 @@ default/init cache reuse and lookup counts, field mappings, empty/malformed/
 whitespace/negative/wide numeric edges, isolated flag pairs, owned schedule
 copies, pointer-free structs and compute/Lean compile variants.
 
+<!-- [ai: idea=GX-I349] profiler-led remaining runtime diagnostic env cache measurement. -->
+### Measured optimization: remaining hot runtime diagnostic env caches (2026-12-30)
+
+Callgrind on the same Debug `--gfx` 1024x768 recipe with a shared warm shader
+cache still showed per-frame environment scans in draw-target/GL/clock/oracle/
+shader-reload/GLB/renderer/debug/grid/editor-input paths. This slice caches
+those launch-time values once per process in compact static records with no
+retained environment pointers: `drawing.c` (`DrawingEnv`: draw-target trace
+and split-frame parse), `wrappers.c` (`FrameTimeEnv`: parsed `GX_FIXED_DT`
+with simulation override priority), `oracle_gpu.c` (`OracleGPUEnv` admission),
+`shader_compiler.c` (`ShaderReloadEnv`: owned 256-byte reload filter and
+permanently unmatched overlong filters), `glb_loader.c` (`GlbLoaderEnv` under
+the existing Lean guard), `draw.c` (`DrawEnv`: hot reflection/cubemap/SSR/
+planar/depth/program/glass diagnostic flags, parsed `GX_PLANAR_MAX` out of
+GLES builds and shared `gX_RendererGFX_GlassRecordAdmitted` implementation
+also consumed by `model.c`), `renderer.c` (`RendererEnv` raymarch/postprocess
+hooks), `debug.c` (`DebugEnv` watch/repeat/event/assert hooks),
+`viewport_grid.c` (`ViewportGridEnv` parsed grid flag) and `editor_input.c`
+(`EditorInputEnv` trace flag). Live rendered-state checks remain outside the
+caches and no default, preset, schema or quality policy changed.
+Same-configuration Callgrind `180-minus-60-frame` delta
+(`--collect-atstart=no --toggle-collect=gX_Loop`): 6,532,470 -> 6,385,502
+Ir/frame (-2.25%, -146,967 Ir/frame); `getenv` 109,300 -> 20,594 (-81.2%,
+-88,706), `__strncmp_avx2` 50,858 -> 9,246 (-81.8%, -41,612),
+`__strcmp_avx2` 69,813 -> 68,860 (-952) and `__strlen_avx2` 5,512 -> 3,722
+(-1,790). Nine rolling snapshots from three 320-frame `GX_PROFILE_DUMP=100`
+runs were flat within run-to-run noise: `section:draw` p50/p95 1.78/4.12 ->
+1.76/4.20 ms, `gfx:opaque_pass` 0.64/0.86 -> 0.65/0.75 ms and
+`section:update` 0.19/0.31 -> 0.20/0.25 ms. Five interleaved 600-frame CPU CSV
+runs (frame 61-600 median, median of five) were 2.0151 -> 2.0253 ms within
+host noise. Before/after `--gfx` and `--showcase --seed 1` 1024x768 frame-60
+captures were pixel-identical (max delta 0.0). Compiled native probes in
+`scripts/test_view_effect_contract.py` (14 new tests, 36 total) cover cache
+reuse/lookup counts, field mappings, numeric/empty/malformed edge values,
+GLES and Lean variants, shader reload boundary lengths and shared glass
+ownership; `scripts/test_oracle_glass_contract.py` tracks the moved hook.
+
 <!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 

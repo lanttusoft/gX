@@ -2548,19 +2548,6 @@ static gX_RendererGFX_Probe *gfx_probe_debug_select(gX_RendererGFX *gfx)
 //ai: normalize native material indices before reading per-mesh file opacity.
 //ai: blended-loop upload scratch is draw-local; first opacity always uploads and repair flag stays phase-constant.
 //ai: optional conservative file-mesh culling replaces unsafe model-corner rejection; non-main/unsupported geometry stays visible.
-static gX_I1 gfx_glass_debug_enabled(gX_I0) {
-#ifndef GX_LEAN_RELEASE
-    static gX_I32 enabled = -1;
-    if (enabled < 0) {
-        const gX_I8 *hook = getenv("GX_T_GLASS_DEBUG");
-        enabled = hook && hook[0] == '1' ? 1 : 0;
-    }
-    return enabled ? 1 : 0;
-#else
-    return 0;
-#endif
-}
-
 //[ai: reason="draw-local map state and native material index bounds"]
 static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_U32 instanceCount, gX_Matrix *transforms,
@@ -2596,6 +2583,7 @@ static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
 }
 #endif
 
+//[ai: idea=GX-I349] use the shared glass-debug admission cache.
 gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
     gX_I1 accepted = 1;
     const gfx_model_env_cache *env = gfx_model_env_get();
@@ -2955,7 +2943,8 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableRefractionLoc,
             model->params.enableRefraction && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.glassDebugLoc,
-            gfx_glass_debug_enabled() && gfx->state.glassRecordPass
+            gX_RendererGFX_GlassRecordAdmitted()
+                && gfx->state.glassRecordPass
                 && model->params.enableRefraction
                 && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.refractiveIndexLoc, model->params.refractiveIndex);

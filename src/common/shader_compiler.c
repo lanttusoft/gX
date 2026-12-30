@@ -1858,15 +1858,50 @@ static gX_I64 gX_Shader_Compiler_NowMs(gX_I0) {
 //   processedGeo may be NULL for V+F only.
 //   Captures glGetShaderInfoLog per stage + link error into errorLog (up to errorLogSize).
 //   Returns program id, or 0 on failure.
+//[ai: idea=GX-I349] cache an owned copy of the launch-time shader reload hook.
+typedef struct ShaderReloadEnv
+{
+    gX_I1 checked;
+    gX_I1 absent;
+    gX_I1 forced;
+    gX_I8 hook[GX_SHADER_COMPILER_WATCH_PATH];
+} ShaderReloadEnv;
+
+static ShaderReloadEnv shaderReloadEnv;
+
+static const gX_I8 *gX_Shader_Compiler_ReloadHook(gX_I0)
+{
+    ShaderReloadEnv *env = &shaderReloadEnv;
+    if (!env->checked)
+    {
+        const char *hook = getenv("GX_T_SHADER_FORCE_RELOAD");
+        if (!hook || !hook[0])
+        {
+            env->absent = 1;
+        }
+        else
+        {
+            size_t length = strlen(hook);
+            if (length < sizeof(env->hook))
+                memcpy(env->hook, hook, length + 1);
+            else
+                env->absent = 1;
+        }
+        env->checked = 1;
+    }
+    if (env->absent) return NULL;
+    return env->hook;
+}
+
 //ai: GX-I111 — test hook: force one automatic reload of a named source so
 //    the file-watch validator path can be exercised without editing a file.
 static gX_I1 gX_Shader_Compiler_ForceReload(const gX_I8 *fragPath) {
-    const char *hook = getenv("GX_T_SHADER_FORCE_RELOAD");
+    ShaderReloadEnv *env = &shaderReloadEnv;
+    if (env->forced) return 0;
+    const char *hook = (const char *)gX_Shader_Compiler_ReloadHook();
     if (!hook || !hook[0] || !fragPath || !fragPath[0]) return 0;
-    static gX_I1 forced = 0;
-    if (forced) return 0;
     if (strstr((const char *)fragPath, hook) == NULL) return 0;
-    forced = 1;
+    env->forced = 1;
     return 1;
 }
 

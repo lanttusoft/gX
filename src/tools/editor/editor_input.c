@@ -48,10 +48,30 @@ static const gX_I8 *editor_input_owner_name(gX_EditorInputOwner owner)
     }
 }
 
+//[ai: idea=GX-I349] cache the launch-time editor input trace flag.
+typedef struct EditorInputEnv
+{
+    gX_I1 ready;
+    gX_I1 trace;
+} EditorInputEnv;
+
+static EditorInputEnv editorInputEnv;
+
+static const EditorInputEnv *EditorInput_Env(gX_I0)
+{
+    EditorInputEnv *env = &editorInputEnv;
+    if (env->ready) return env;
+    {
+        const gX_I8 *trace = getenv("GX_EDITOR_INPUT_TRACE");
+        env->trace = (trace && trace[0] && trace[0] != '0') ? 1 : 0;
+    }
+    env->ready = 1;
+    return env;
+}
+
 static gX_I0 editor_input_trace(gX_I0)
 {
-    const gX_I8 *trace = getenv("GX_EDITOR_INPUT_TRACE");
-    if (!trace || !trace[0] || trace[0] == '0') return;
+    if (!EditorInput_Env()->trace) return;
     if (s_traced && s_tracedOwner == s_owner && s_tracedReason == s_reason) return;
     s_traced = 1;
     s_tracedOwner = s_owner;

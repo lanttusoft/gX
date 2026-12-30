@@ -207,16 +207,42 @@ gX_I1 gX_FrameTime_TestSimulationActive(gX_I0) {
 }
 #endif
 
+//[ai: idea=GX-I349] cache the parsed fixed-frame override once per process.
+typedef struct FrameTimeEnv
+{
+    gX_I1 fixedReady;
+    gX_I1 fixedValid;
+    gX_F64 fixedDt;
+} FrameTimeEnv;
+
+static FrameTimeEnv frameTimeEnv;
+
+static gX_F64 FrameTime_FixedDt(gX_I0)
+{
+    if (!frameTimeEnv.fixedReady)
+    {
+        const char *fixed = getenv("GX_FIXED_DT");
+        frameTimeEnv.fixedReady = 1;
+        if (fixed && fixed[0])
+        {
+            char *end = NULL;
+            gX_F64 dt = strtod(fixed, &end);
+            if (end != fixed && dt > 0.0)
+            {
+                frameTimeEnv.fixedValid = 1;
+                frameTimeEnv.fixedDt = dt;
+            }
+        }
+    }
+    return frameTimeEnv.fixedValid ? frameTimeEnv.fixedDt : 0.0;
+}
+
 //opencode: deterministic capture hook — GX_FIXED_DT overrides the backend
 //   frame clock without changing normal runtime timing.
 gX_F64 gX_FrameTime_Get(gX_I0) {
     if (gx_frameTimeSimulationActive) return gx_frameTimeSimulation;
-    const char *fixed = getenv("GX_FIXED_DT");
-    if (fixed && fixed[0]) {
-        char *end = NULL;
-        gX_F64 dt = strtod(fixed, &end);
-        if (end != fixed && dt > 0.0) return dt;
-    }
+    gX_F64 fixed = FrameTime_FixedDt();
+    if (fixed > 0.0) return fixed;
     return GetFrameTime();
 }
 
