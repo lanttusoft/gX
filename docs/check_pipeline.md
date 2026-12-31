@@ -844,6 +844,78 @@ hooks), which created no ambient files, `save/script_state.json` or
 `report.json` and seven pixel-identical screenshots (max delta 0 for all seven
 captures).
 
+<!-- [ai: idea=GX-I349] bounded parallel water-pool scenario launches. -->
+## Parallel water-pool scenarios
+
+`scripts/water_pool_check.py` submits all six independent `capture_case`
+launches (`default`, `small`, `none`, `repeat`, `steps`, `outside`) upfront to
+a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound) after `source_checks()`, and resolves them in the
+original order. A local `capture()` preserves the imported
+`water_refraction_check.capture` command, `--gfx --gfx-editor` args, frames 30,
+shot frame 30, dimensions, preset/log writes, `GL_INVALID_OPERATION` rejection,
+newest-shot load and dock crop while using `scenario_env`. All case specs,
+fixtures, hooks (including footstep/outside ripple controls), CPU pool masks,
+masked comparisons, outside/inside/core/repeat/footstep thresholds, report write
+on success/failure, `; evidence retained at` failure text, PASS output and run
+directory retention remain unchanged. `scenario_env` wraps
+`audit.scene_env({}, clean=True)`, strips additional ambient hook
+prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`,
+`GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`,
+`GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`,
+`GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_REFLECTION_DEBUG`/`GX_RUN_TESTS`/`GX_GLASS_TEST_MOVE`/`GX_GTAO`, and any
+`GX_*_DUMP` suffix),
+forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1` without mutating
+`os.environ`, then applies explicit overrides. `capture_cases` preserves
+earlier-capture failure precedence over later submit failures by resolving
+previously submitted futures in manifest order, propagates submit interrupts
+immediately (capture/fixture exceptions surface in ordered result retrieval),
+closes the pool in `finally` before metrics/report/PASS,
+cancels pending work on failure, preserves primary exceptions and reports
+cleanup errors with empty-message type fallback.
+
+`scripts/test_water_pool_check.py` grows 12 -> 26 tests: parallel constants/case
+manifest and CPU-manifest membership, pool concurrency/default bound/close/
+cancel/duplicate/unknown keys, direct/full ambient stripping with
+`GX_RUN_TESTS=1`/`GX_SKIP_TESTS=0`, hostile `GX_DOCK_*`/`GX_SSR_*`/
+`GX_REFLECTION_DEBUG` values and `os.environ` immutability, all-six exact
+capture/case hooks/args/preset/log/GL-error/dock-crop checks, exact
+submit/result order and cleanup/interrupt/mixed-failure precedence, synthetic metrics/report/
+PASS output, all threshold/footstep failure report contents, capture/report-
+write failures, main missing-binary/error/settings-order controls, and a
+normalized top-level AST digest with negative controls. The file is added to
+`scripts/fixtures/check_cpu_tests.txt` (131-test manifest). Sixty-seven mutations
+fail the unit suite. Two GPT-6.3 Astra read-only review agents over
+initial/fix/final confirmation rounds finished clean; fixed findings were
+upstream ambient `GX_DOCK_*`/`GX_SSR_*`/`GX_REFLECTION_DEBUG` isolation,
+all-six capture hook/crop assertions, mask routing, cleanup interrupt
+coverage and hook-subset isolation per case.
+
+Fresh check-fast profile on published main `485ad8c4`
+(2026-12-31T17:34:24Z-17:42:06Z, 462 s wall; 362 commands / 297 leaves;
+retained in `2026-12-31/gx349-slice26-profile/`) ranks
+`water_pool_check.py` 15.71 s top remaining unparallelized gate (ahead of
+`led_cluster_check.py` 15.24 s and `texture_assets_check.py` 14.97 s).
+
+Measured on the same clean Debug binary at `485ad8c4`
+(`f16eec1ebb278c29992a192d41eaa90ef0559bdffbb55e60724ed39cb85e05a1`,
+24,176,912 B)/display: three-run median gate wall time 15.2593 -> 5.6854 s
+(-9.5739 s, -62.74%); 6/6 profile events both; profiled process seconds median
+14.6965 -> 15.7896 (+7.44% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`651c0109d0fecf9692db2dcc513316be2e2deee3f564a712ab11d227a1869b51` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(5.479 s, including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+`GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`, `GX_SSR_HIZ_LEGACY_FEEDBACK=1`,
+`GX_SSR_NORMAL_FALLBACK_DEG=60`, `GX_REFLECTION_DEBUG=1`, ambient water
+ripple/preset/AI-input hooks and script/cursor/physics/glass/GTAO/water/ambient
+hooks), which created no ambient files,
+`save/script_state.json` or `resources/settings.json`. Kept baseline/final
+runs produced byte-identical `report.json` and all six cropped capture images
+were pixel-identical (max delta 0; raw full PNGs differ only outside the dock
+crop).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

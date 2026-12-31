@@ -9,6 +9,7 @@
 #   known-answer boundary instead of only comparing screenshots.
 """Check authored pool bounds, edge transparency and SSR footprint."""
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import copy
 import json
@@ -19,9 +20,10 @@ import sys
 import tempfile
 
 import numpy as np
+from PIL import Image
 
 import audit_common as audit
-from water_refraction_check import capture, scene
+from water_refraction_check import scene
 
 
 OUT = audit.SCRATCH / "water_pool_check"
@@ -38,6 +40,82 @@ CORE_CHANGED_MAX = 32
 TRACE_RE = re.compile(
     r"WATER_RIPPLE_TRACE: count=(\d+) heightScale=([0-9.]+) "
     r"heightAbsSum=([0-9.]+)")
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_CURSOR_", "GX_DEBUG_", "GX_DOCK_",
+    "GX_GLASS_", "GX_HDRDUMP_", "GX_LOG_", "GX_PHYSICS_", "GX_SCRIPT_",
+    "GX_SKY_", "GX_SSR_", "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_",
+    "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_REFLECTION_DEBUG", "GX_RAW_OUTPUT",
+    "GX_RUN_TESTS", "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+CAPTURE_CASES = (
+    ("default", (20.0, True), {}),
+    ("small", (POOL_HALF, True), {}),
+    ("none", (20.0, False), {}),
+    ("repeat", (POOL_HALF, True), {}),
+    ("steps", (POOL_HALF, True), {"footsteps": True}),
+    ("outside", (POOL_HALF, True),
+     {"footsteps": True, "outside_step": True}),
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    environment["GX_SKIP_TESTS"] = "1"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def fixture(half, water=True):
@@ -70,6 +148,33 @@ def fixture(half, water=True):
 
 def camera():
     return scene()["camera"]
+
+
+def capture(out, tag, preset, binary, hooks, width=1024, height=768):
+    directory = out / tag
+    directory.mkdir()
+    source = directory / "input.json"
+    source.write_text(json.dumps(preset))
+    env = scenario_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_DOCK_TRACE": "1",
+        "GX_GFX_PRESET_LOAD": str(source),
+        **hooks,
+    })
+    run = audit.run_scene(
+        "--gfx", env, binary=binary, width=width, height=height, fps=None,
+        frames=30, shot_frame=30, screenshot_dir=directory,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(run.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if "GL_INVALID_OPERATION" in log:
+        raise RuntimeError("water draw reported GL_INVALID_OPERATION")
+    image = np.asarray(
+        Image.open(audit.newest_shot(directory)).convert("RGB"),
+        dtype=np.float32)
+    x, y, width, height = audit.dock_viewport(
+        log, image.shape[1], image.shape[0])
+    return image[y:y + height, x:x + width], log
 
 
 def capture_case(run, tag, half, water, binary, footsteps=False,
@@ -201,19 +306,52 @@ def source_checks():
         raise RuntimeError(f"pool source wiring missing: {missing}")
 
 
+def capture_cases(run, binary):
+    scenarios = ScenarioPool()
+    failed = False
+    submitted = []
+    pending_error = None
+    try:
+        for tag, args, kwargs in CAPTURE_CASES:
+            try:
+                scenarios.submit(
+                    tag, capture_case, run, tag, *args, binary, **kwargs)
+                submitted.append(tag)
+            except Exception as error:
+                pending_error = error
+                break
+        results = {}
+        for tag in submitted:
+            results[tag] = scenarios.result(tag)
+        if pending_error is not None:
+            raise pending_error
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f"WATER_POOL_CHECK: FAIL — {message}",
+                      file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
+    return results
+
+
 def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     source_checks()
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
-    default, _ = capture_case(run, "default", 20.0, True, binary)
-    small, _ = capture_case(run, "small", POOL_HALF, True, binary)
-    none, _ = capture_case(run, "none", 20.0, False, binary)
-    repeat, _ = capture_case(run, "repeat", POOL_HALF, True, binary)
-    steps, steps_log = capture_case(
-        run, "steps", POOL_HALF, True, binary, footsteps=True)
-    outside, outside_log = capture_case(
-        run, "outside", POOL_HALF, True, binary, footsteps=True,
-        outside_step=True)
+    results = capture_cases(run, binary)
+    default, _ = results["default"]
+    small, _ = results["small"]
+    none, _ = results["none"]
+    repeat, _ = results["repeat"]
+    steps, steps_log = results["steps"]
+    outside, outside_log = results["outside"]
 
     camera_data = camera()
     plane_y = fixture(POOL_HALF)["water"]["planeHeight"]
