@@ -9,6 +9,7 @@
 #   color, normal, backlight and repeat contracts without a new shader path.
 """Check the backlit cellular stained-glass panel through the live renderer."""
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import copy
 import json
@@ -40,6 +41,81 @@ GL_ERROR = re.compile(
     r"GL_DEBUG \[HIGH\].*GL_INVALID_OPERATION|"
     r"\bGL_INVALID_OPERATION\b|"
     r"\b0x502\b")
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_CURSOR_", "GX_DEBUG_", "GX_GLASS_",
+    "GX_HDRDUMP_", "GX_LOG_", "GX_PHYSICS_", "GX_SCRIPT_", "GX_SKY_",
+    "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_", "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT", "GX_RUN_TESTS",
+    "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+CAPTURE_CASES = (
+    ("both", COLOR, NORMAL, True, True),
+    ("off", COLOR, NORMAL, True, False),
+    ("color", COLOR, None, True, True),
+    ("normal", None, NORMAL, True, True),
+    ("none", None, None, True, True),
+    ("dark", COLOR, NORMAL, False, True),
+    ("repeat", COLOR, NORMAL, True, True),
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    environment["GX_SKIP_TESTS"] = "1"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def roi_mask(shape):
@@ -229,13 +305,13 @@ def capture(run, tag, document, binary):
     directory.mkdir()
     preset = run / f"{tag}.json"
     preset.write_text(json.dumps(document))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
         "GX_DOCK_TRACE": "1",
         "GX_AI_INPUT": "0.2 key 295 1",
         "GX_NO_SETTINGS_SAVE": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
         frames=FRAME + 1, shot_frame=FRAME, screenshot_dir=directory,
@@ -253,6 +329,41 @@ def capture(run, tag, document, binary):
     x, y, width, height = audit.dock_viewport(
         log, image.shape[1], image.shape[0])
     return image[y:y + height, x:x + width]
+
+
+def capture_cases(run, binary):
+    scenarios = ScenarioPool()
+    failed = False
+    submitted = []
+    pending_error = None
+    try:
+        for tag, color, normal, backlight, transmission in CAPTURE_CASES:
+            try:
+                document = fixture(color, normal, backlight, transmission)
+                scenarios.submit(tag, capture, run, tag, document, binary)
+                submitted.append(tag)
+            except Exception as error:
+                pending_error = error
+                break
+        cases = {}
+        for tag in submitted:
+            cases[tag] = scenarios.result(tag)
+        if pending_error is not None:
+            raise pending_error
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f"STAINED_GLASS_CHECK: FAIL — {message}",
+                      file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
+    return cases
 
 
 def source_checks():
@@ -281,17 +392,7 @@ def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     source_checks()
-    cases = {
-        "both": capture(run, "both", fixture(COLOR, NORMAL), binary),
-        "off": capture(run, "off",
-                       fixture(COLOR, NORMAL, transmission=False), binary),
-        "color": capture(run, "color", fixture(COLOR, None), binary),
-        "normal": capture(run, "normal", fixture(None, NORMAL), binary),
-        "none": capture(run, "none", fixture(None, None), binary),
-        "dark": capture(run, "dark",
-                        fixture(COLOR, NORMAL, False), binary),
-        "repeat": capture(run, "repeat", fixture(COLOR, NORMAL), binary),
-    }
+    cases = capture_cases(run, binary)
     metrics = {
         "transmission_off_vs_both": compare(cases["off"], cases["both"]),
         "color_vs_none": compare(cases["color"], cases["none"]),

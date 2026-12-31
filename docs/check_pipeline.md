@@ -777,6 +777,73 @@ identical HDR headers and overlap pixel counts, HDR payload max delta
 0.001953125, capacity centers within 0.0009765625 and sort metric deltas
 within 0.0024, with unchanged PASS thresholds.
 
+<!-- [ai: idea=GX-I349] bounded parallel stained-glass scenario launches. -->
+## Parallel stained-glass scenarios
+
+`scripts/stained_glass_check.py` submits all seven independent engine
+captures to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching
+`CapturePool`'s default nested bound) after `source_checks()`: `both`, `off`,
+`color`, `normal`, `none`, `dark` and `repeat`, with the exact original fixture
+arguments (color/normal maps, backlight and colored transmission). All seven
+launches are submitted upfront and results are resolved in the original order.
+All capture specs, `--gfx --gfx-editor` args, env overrides, frames
+(`FRAME + 1`), shot frame, dimensions, timeout, `check=True`, preset/log file
+writes, GL error rejection, newest-shot loading, dock cropping, ROI comparison
+metrics, all `require_change`/`require_exact` thresholds, report writes on both
+success and failure, `; evidence retained at` failure text, PASS output, run
+directory retention and strict fresh gate/plan/receipt/cache policy remain
+unchanged. `scenario_env` wraps `audit.scene_env({}, clean=True)`, strips
+additional ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`,
+`GX_CURSOR_*`, `GX_DEBUG_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LOG_*`,
+`GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`,
+`GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_RUN_TESTS`/`GX_GLASS_TEST_MOVE`/`GX_GTAO`, and any `GX_*_DUMP` suffix),
+forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1` without mutating
+`os.environ`, then applies explicit overrides. `capture_cases` closes the pool
+in `finally` before metrics/report/PASS, cancels pending work on failure,
+preserves primary exceptions and reports cleanup errors with empty-message
+type fallback.
+
+`scripts/test_stained_glass_check.py` grows 12 -> 28 tests: parallel constants/
+case manifest, pool concurrency/default bound/close/cancel/duplicate/unknown
+keys, direct/full ambient-hook stripping with `GX_RUN_TESTS=1`/
+`GX_SKIP_TESTS=0` and `os.environ` immutability, exact capture env/args/crop/
+preset/log/GL-error variants/missing-shot errors, exact fixture-order/submit/
+result manifest and pool cleanup/error/interrupt semantics, synthetic checks
+metrics/report/PASS output and validation-failure report retention, capture/
+report-write failure propagation, mixed fixture/submission vs earlier-capture
+failure precedence and immediate interrupt propagation, main missing-binary/
+error/settings-order controls, and a normalized top-level AST digest with
+negative controls. The
+existing test file is already in `scripts/fixtures/check_cpu_tests.txt`
+(130-test manifest). Sixty-four mutations fail the unit suite. Two GPT-6.3
+Astra read-only review agents over initial/fix/final confirmation rounds
+finished clean; fixed findings were screenshot-argument assertions, complete
+threshold/failure-report coverage, settings cleanup ordering, mixed-failure
+precedence and immediate interrupt propagation.
+
+Fresh check-fast profile on published main `43041105`
+(2026-12-31T16:46:13Z-16:54:30Z, 497 s wall; 362 commands / 297 leaves;
+retained in `2026-12-31/gx349-slice25-profile/`) ranks
+`stained_glass_check.py` 17.01 s as the top remaining unparallelized gate
+(ahead of `water_pool_check.py` 16.38 s and `texture_assets_check.py`
+15.88 s).
+
+Measured on the same clean Debug binary at `43041105`
+(`6e21ef361eec048cdc908daaef6dcafce91cf374b709445f1cdafd35e0e64280`,
+24,179,296 B)/display: three-run median gate wall time 16.6162 -> 5.5888 s
+(-11.0274 s, -66.37%); 7/7 profile events both; profiled process seconds
+median 15.9246 -> 17.6536 (+10.86% contention) show the wall saving comes from
+overlap. Gate stdout sha256
+`6567e1e8d0b16a71577301a7d97389f74f5891164b8686317ad24170a35f14e1` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(5.423 s, including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+ambient preset/AI input, script/cursor/physics/glass/GTAO/water/ambient
+hooks), which created no ambient files, `save/script_state.json` or
+`resources/settings.json`. Kept baseline/final runs produced byte-identical
+`report.json` and seven pixel-identical screenshots (max delta 0 for all seven
+captures).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
