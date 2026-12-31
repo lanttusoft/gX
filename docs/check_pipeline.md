@@ -207,6 +207,60 @@ tags match; image differences are confined to live top-bar FPS digits and the
 temporary preset path text, outside gate assertions. A polluted ambient-hook
 run passed with no ambient files created and identical normalized output.
 
+<!-- [ai: idea=GX-I349] bounded parallel GUI-editor scenario launches. -->
+## Parallel GUI-editor scenarios
+
+`scripts/gui_editor_check.py` submits its 15 independent engine launches
+(open/save, tools-markup, tour/tour-175, add, remove-undo, six disposable
+markup action runs, host undo/redo and the shipped-markup guard) to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s default
+nested bound) and resolves every result in the original validation and print
+order. The dependent `workflow-reopen` launch is submitted only after the
+workflow save result and file have been validated. All fixture copies, shot
+directories, pre-launch fixture reads (`shipped_hello`, `undo_before`,
+`workflow_orig`, `nested_before`) and the guard-probe unlink happen before
+workers start. Each worker strips ambient audit hooks plus GUI-editor
+save/state and debug hooks (`GX_THEME`, `GX_THEME_*`, `GX_SKY_*`,
+`GX_WAVETABLE_*`, `GX_SYNTH_*`, `GX_BG_*`, `GX_PHYSICS_*`,
+`GX_TEXTWRITER_*`, `GX_DEBUG_*`, `GX_ASSERT_FATAL`, `GX_FORCE_BACKEND_FAIL`,
+`GX_FRAME_WATCHDOG_*`), math dump (`GX_MATH_DUMP`) and output hooks
+(`GX_LOG_*`, `GX_HDRDUMP_*`, `GX_GL_MESSAGE_EXPORT`, `GX_DUMP_SHADER`,
+`GX_PROFILE_TRACE*`) before explicit scenario overrides, and injects a private
+missing `GX_SETTINGS_PATH` per call without mutating `os.environ`. Settings
+directory removal failures are reported instead of ignored and preserve any
+primary engine/exception failure; nonzero engine exits are validated before
+settings cleanup. The pool closes before guard-probe and temporary-root
+cleanup; cleanup failures from close, probe unlink and temporary removal are
+collected and reported, interrupts/primary exceptions propagate, and PASS is
+printed only after cleanup succeeds. All 16 launches, actions, frames,
+assertions, thresholds, output text and the strict fresh gate/plan/receipt/
+cache policy remain unchanged.
+
+`scripts/test_gui_editor_frames.py` grows 7 -> 24 tests: budgets/witnesses,
+bounded pool concurrency/close/cancel/key validation, ambient hook stripping
+with explicit overrides preserved, private/concurrent settings and helper
+cleanup-failure semantics, main failure/close/unlink/interrupt cleanup order,
+a mocked full successful `main()` recording the actual 16-key submission order,
+workflow-reopen dependency, and submission-time fixture existence/uniqueness/
+copy checks, plus an ordered normalized submission/setup/helper AST digest
+and negative controls for launches, fixtures, late preparation, premature
+workflow reopen and reversed cleanup order. Thirty-eight mutations fail the
+unit suite. Two GPT-6.3 Astra read-only review agents over initial, fix and
+final confirmation rounds finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `1911a213`
+(`65150c98781ce8d38d76a8f4040e31b6e435c4e86b17278f2129b6e23c44db6b`,
+24,176,912 B)/display: three-run median gate wall time 43.677 -> 12.829 s
+(-30.848 s, -70.63%), with the same 16 launches and 16/16
+profile-instrumented process events; profiled process seconds median
+43.649 -> 44.902 (+2.87% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`ae45b57371711784ccafbc776bf9b0b84b39ec7514b38378b19cb92cfd474f04`
+was byte-identical across all three baseline, three parallel and a heavily
+polluted ambient-hook run (12.897 s), which created no ambient files. A
+preserved-root parity run produced 10 byte-identical JSON artifacts and six
+1024x768 action screenshots with max delta 0.0 and 0 changed pixels.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
