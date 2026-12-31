@@ -413,6 +413,58 @@ polluted ambient-hook run (9.909 s, including `GX_RAW_OUTPUT=1`,
 `GX_CUBEMAP_HDR_*` and `GX_SCRIPT_STATE`), which created no ambient files or
 `save/script_state.json`. `resources/settings.json` remained unchanged.
 
+<!-- [ai: idea=GX-I349] bounded parallel water-wade scenario launches. -->
+## Parallel water-wade scenarios
+
+`scripts/water_wade_check.py` submits all nine independent wade launches
+(30/60/120/240 fps inside-pool traces, outside-pool trace, repeat pair and
+audio enabled/disabled pair) to a bounded `ThreadPoolExecutor`
+(`PARALLEL_JOBS = 4`, matching `CapturePool`'s default nested bound), ordered
+longest-first for overlap, and resolves and validates results in the original
+launch order. All nine launch tuples, paths/tags, frame counts (`fps + 2`),
+fixed-dt/duration/start/end/z values, audio flags, window size,
+`--gfx-editor` argument, timeout, assertions, report schema and PASS/FAIL text
+remain unchanged. `scenario_env` wraps `audit.scene_env({}, clean=True)`,
+strips additional ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`,
+`GX_DEBUG_*`, `GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`, `GX_SKY_*`,
+`GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`,
+listed output keys and any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and
+applies explicit overrides without mutating `os.environ`. `settings_preserved()`
+remains around the run; `ScenarioPool` closes in `finally` before
+`report.json`/PASS, cancels pending work on failure, reports shutdown errors
+while preserving primary exceptions and falls back to the exception type for
+empty messages. Strict fresh gate/plan/receipt/cache policy remains unchanged.
+
+`scripts/test_water_wade_check.py` grows 5 -> 20 tests: parallel constants and
+exact nine-task manifest/order, pool concurrency/close/cancel/default
+bound/key validation, direct and full `scenario_env` ambient-hook stripping
+with overrides, `GX_SCRIPT_STATE` isolation and full `os.environ` snapshot
+immutability, exact `run_case` fixture/log/env/command/audio arguments and
+error propagation, mocked full `checks()` recording all submissions before
+ordered results, validation-before-close and report-after-close ordering,
+every validation predicate negative control, task/validation cancellation,
+cleanup error and empty-message/base-exception preservation, source-wiring
+negative control, and a normalized top-level AST source digest (including
+imports and the main guard) with function/module-assignment negative controls
+including main-guard removal. Forty-three mutations fail the unit suite. Two
+GPT-6.3 Astra read-only review agents over initial, fix and final confirmation
+rounds finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `f44be549`
+(`596dc7802187463e4d2ac1e880f5c193bb339c41ad1380894566ecca8d98e968`,
+24,176,912 B)/display: three-run median gate wall time 25.330 -> 7.481 s
+(-17.849 s, -70.46%), with the same 9 launches and 9/9 profile-instrumented
+process events; profiled process seconds median 25.295 -> 26.887 (+6.29%
+contention) show the wall saving comes from overlap. Gate stdout sha256
+`1156ce6339af291e9c5ddf0696b1cd3e9a6679f35bb564064bb3cfcb17f4917e`
+was byte-identical across all three baseline, three parallel and a heavily
+polluted ambient-hook run (7.414 s, including `GX_RAW_OUTPUT=1`, water,
+cubemap and script-state hooks), which created no ambient files,
+`save/script_state.json` or `resources/settings.json`. Generated
+`report.json` metrics were byte-identical sha256
+`8441963d47541fee1920b2efb010abe959ddaa4cbaf516462d11747b599e96b6`
+across the baseline, parallel, draft and polluted runs.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
