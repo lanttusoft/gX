@@ -511,7 +511,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SSR_NORMALS` | `documented` | `src/renderer/gfx/load.c:873` | `scripts/aov_bundle_check.py`, `scripts/gfx_raymarch_reflection_check.py` (+7) | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/ideas.md` (+7) |
 | `GX_SSR_NORMAL_ACCEPT_MODE` | `documented` | `src/renderer/gfx/draw.c:6190` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
 | `GX_SSR_NORMAL_DUMP` | `diagnostic` | `src/renderer/gfx/draw.c:5389` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
-| `GX_SSR_NORMAL_FALLBACK_DEG` | `documented` | `src/renderer/gfx/draw.c:6162` | `scripts/ssr_normal_check.py`, `scripts/test_water_pool_check.py` | `docs/check_pipeline.md`, `docs/reflection_pack.md` |
+| `GX_SSR_NORMAL_FALLBACK_DEG` | `documented` | `src/renderer/gfx/draw.c:6162` | `scripts/ssr_normal_check.py`, `scripts/test_water_pool_check.py` | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
 | `GX_SSR_NORMAL_LIFTOFF_DEG` | `documented` | `src/renderer/gfx/draw.c:6181` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
 | `GX_SSR_NORMAL_LIFTOFF_MODE` | `documented` | `src/renderer/gfx/draw.c:6172` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
 | `GX_SSR_PREBLOOM` | `documented` | `src/renderer/gfx/load.c:251` | `scripts/test_ssr_hdr_contract.py` | `docs/gfx_pipeline_contract.md` |
