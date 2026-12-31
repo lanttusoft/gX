@@ -471,7 +471,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SILENTHILL` | `gate-only` | `src/renderer/gfx/scene.c:1007,1085`, `src/renderer/gfx/showcase.c:467` | `scripts/fog_light_check.py` | - |
 | `GX_SKIN_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:224` | `scripts/gfx_skin_bones_check.py`, `scripts/test_lighting_model_contract.py` | - |
 | `GX_SKIPTITLE` | `documented` | `src/main_load.c:271` | `scripts/title_flow_check.py` | `docs/dogfooding.md`, `docs/getting_started.md` |
-| `GX_SKIP_TESTS` | `documented` | `src/main.c:209` | `scripts/analog_reduced_check.py`, `scripts/aov_bundle_check.py` (+57) | `docs/check_pipeline.md`, `docs/debugging.md` (+4) |
+| `GX_SKIP_TESTS` | `documented` | `src/main.c:209` | `scripts/analog_reduced_check.py`, `scripts/aov_bundle_check.py` (+57) | `docs/check_pipeline.md`, `docs/debugging.md` (+5) |
 | `GX_SKY_CHECK` | `documented` | `src/renderer/sky.c:207` | `scripts/audit_common.py`, `scripts/gfx_raymarch_check.py` (+1) | `docs/sky_render_tests.md` |
 | `GX_SKY_DENSITY` | `internal-unreferenced` | `src/renderer/gfx/showcase.c:445` | - | - |
 | `GX_SKY_HORIZON` | `gate-only` | `src/renderer/gfx/showcase.c:453` | `scripts/sky_azimuth_check.py` | - |
