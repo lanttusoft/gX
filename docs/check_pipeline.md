@@ -706,6 +706,77 @@ ambient-hook run (5.4042 s, including `GX_RAW_OUTPUT=1`, cursor, physics,
 editor-host, script-state, glass/GTAO, water and ambient hooks), which created
 no ambient files, `save/script_state.json` or `resources/settings.json`.
 
+<!-- [ai: idea=GX-I349] bounded parallel transparency scenario launches. -->
+## Parallel transparency scenarios
+
+`scripts/transparency_check.py` submits all 13 independent engine launches to a
+bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound): four `--transparency-lab` overlay captures
+(front/back/both/swap), six `--gfx --gfx-editor` transparent-sort HDR captures
+(mirror and rotated, each behind/front/both), two capacity captures (solo and
+129-model crowded), and the blend-trace restore launch. Results are resolved and
+validated in the original order: front/back/both/swap, mirror metrics then
+rotated metrics and `sort_report.json`, capacity solo/129 comparison and
+`capacity_report.json`, then blend restore fields. All 13 launch specs, scene
+args, env overrides, fixed timestep, frame counts, shot frame, dimensions,
+timeout, `check=True`, HDR identity/size/finite checks, mirror/rotated/capacity
+fixture cameras, transforms, model order and 129th-model witness, overlay color
+and corner checks, report contents, scratch removal/retention, PASS/FAIL output
+and strict fresh gate/plan/receipt/cache policy remain unchanged. `main()`
+still runs overlay validation only after `audit.scratch_run` exits.
+`scenario_env` wraps `audit.scene_env({}, clean=True)`, strips additional
+ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`,
+`GX_DEBUG_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`,
+`GX_SCRIPT_*`, `GX_SKY_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`,
+`GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_RUN_TESTS`/`GX_GLASS_TEST_MOVE`/`GX_GTAO`, and any `GX_*_DUMP` suffix),
+forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1` without mutating `os.environ`,
+then applies explicit overrides. `ScenarioPool` closes in `finally` before
+`checks()` returns, cancels pending work on failure, preserves primary
+exceptions and reports cleanup errors with empty-message type fallback.
+
+`scripts/test_transparency_check.py` grows 9 -> 28 tests: parallel constants,
+pool concurrency/default bound/close/cancel/duplicate/unknown keys,
+direct/full ambient-hook stripping with `GX_RUN_TESTS=1`/`GX_SKIP_TESTS=0` and
+`os.environ` snapshot immutability, exact capture/sort/blend env/args/ANSI/HDR
+identity/dimension/channel/nonfinite checks and missing errors, complete
+mirror/rotated/capacity camera/transform/model-order/all-128-blockers/
+solo-equals-129th preset assertions, mocked ordered submission/result/validation
+with report contents, synthetic overlay `main()` PASS/FAIL/scratch cleanup/
+failure-retention tests with `GX_KEEP_EVIDENCE=0` pinned, validation/capacity
+worker/partial-submit/report-write failures with cancellation and report
+presence, cleanup error/empty-message/BaseException preservation, and a
+normalized top-level AST digest with negative controls. The file is added to
+`scripts/fixtures/check_cpu_tests.txt`. Seventy-four mutations fail the unit
+suite. Two GPT-6.3 Astra read-only review agents over initial/fix/final
+confirmation rounds finished clean; fixed findings were forcing
+`GX_SKIP_TESTS=1`/stripping `GX_RUN_TESTS`, adding overlay/scratch lifecycle
+and failure coverage, completing preset geometry assertions and pinning
+`GX_KEEP_EVIDENCE=0` in `main()` tests.
+
+Fresh check-fast profile on published main `277d3a7c`
+(2026-12-31T16:01:47Z-16:09:34Z, 467 s wall; 362 commands / 297 leaves;
+retained in `2026-12-31/gx349-slice24-profile/`) ranks
+`transparency_check.py` 17.31 s as the top remaining unparallelized gate
+(ahead of `stained_glass_check.py` 16.54 s and `water_pool_check.py` 15.22 s).
+
+Measured on the same clean Debug binary at `277d3a7c`
+(`799716794eeade9426d28db909bd074398b4836062c6de3340acea1f87711e04`,
+24,178,504 B)/display: three-run median gate wall time 17.1276 -> 5.5808 s
+(-11.5468 s, -67.42%); 13/13 profile events both; profiled process seconds
+median 16.8608 -> 18.5052 (+9.75% contention) show the wall saving comes from
+overlap. Gate stdout sha256
+`1a497fee8874d3601eb99993f8f77eddb4ea852fd39b96c771a0143b5b194ed7` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(5.625 s, including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+`GX_T_TRANSPARENCY_ONE=back`, `GX_T_TRANSPARENCY_SWAP=1`, script/cursor/
+physics/glass/GTAO/water/ambient hooks), which created no ambient files,
+`save/script_state.json` or `resources/settings.json`. Kept baseline/final
+runs had all five overlay/blend screenshots pixel-identical (max delta 0),
+identical HDR headers and overlap pixel counts, HDR payload max delta
+0.001953125, capacity centers within 0.0009765625 and sort metric deltas
+within 0.0024, with unchanged PASS thresholds.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

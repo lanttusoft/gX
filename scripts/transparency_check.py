@@ -9,6 +9,7 @@
 #   exposure and material defaults.
 """Check the known-alpha transparency lab against the over-composite law."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import struct
 import sys
@@ -24,6 +25,72 @@ FRAME = 15
 WIDTH = 1024
 HEIGHT = 768
 TOL = 4.0
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_CURSOR_", "GX_DEBUG_", "GX_GLASS_",
+    "GX_HDRDUMP_", "GX_LOG_", "GX_PHYSICS_", "GX_SCRIPT_", "GX_SKY_",
+    "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_", "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT", "GX_RUN_TESTS",
+    "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    environment["GX_SKIP_TESTS"] = "1"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def capture_directory(run, name):
@@ -43,7 +110,7 @@ def capture(run, name, extra):
     }
     env.update(extra)
     result = audit.run_scene(
-        "--transparency-lab", audit.scene_env(env, clean=True),
+        "--transparency-lab", scenario_env(env),
         width=WIDTH, height=HEIGHT, frames=20, fps=60, shot_frame=FRAME,
         screenshot_dir=directory, timeout=180, check=True)
     shot = audit.newest_shot(directory)
@@ -103,7 +170,7 @@ def sort_capture(run, name, preset):
     hooks = {"GX_FIXED_DT": "0.0166666667", "GX_GFX_PRESET_LOAD": str(source),
              "GX_T_HDRDUMP": "1", "GX_HDRDUMP_FRAME": "13", "GX_HDRDUMP_PATH": str(dump)}
     result = audit.run_scene(
-        "--gfx", audit.scene_env(hooks, clean=True), width=800, height=600,
+        "--gfx", scenario_env(hooks), width=800, height=600,
         fps=None, frames=14, timeout=180, check=True, extra_args=("--gfx-editor",))
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
@@ -116,13 +183,27 @@ def sort_capture(run, name, preset):
     return array
 
 
-def check_sort_pair(run, name, camera, target, behind, front, metrics):
-    def render(tag, models):
-        return sort_capture(run, f"{name}_{tag}",
-                            sort_preset(camera, target, models))[..., :3]
-    behind_single = render("behind", [behind])
-    front_single = render("front", [front])
-    both = render("both", [behind, front])
+def sort_control_cases():
+    camera_mirror = [1.8, 0.0, -6.0]
+    target_mirror = [0.2, 0.0, 0.7]
+    red = [255, 20, 20, 255]
+    green = [20, 255, 20, 255]
+    red_behind = sort_pane([0.0, 0.0, 1.0], [1.5, 1.5, 0.05], red)
+    green_mirror = sort_pane([0.0, 0.0, 0.4], [-1.5, 1.5, 0.05], green)
+    camera_rot = [0.0, 0.0, -6.0]
+    target_rot = [0.0, 0.0, 0.0]
+    red_plane = sort_pane([0.0, 0.0, -1.45], [2.0, 2.0, 0.05], red)
+    green_rotated = sort_pane([0.0, 0.0, 0.0], [3.0, 1.0, 0.05], green,
+                              [0.0, 45.0, 0.0])
+    return (
+        ("mirror", camera_mirror, target_mirror,
+         red_behind, green_mirror),
+        ("rotated", camera_rot, target_rot,
+         red_plane, green_rotated),
+    )
+
+
+def sort_pair_metrics(name, behind_single, front_single, both, metrics):
     mask = (behind_single.max(axis=2) > 0.02) & (front_single.max(axis=2) > 0.02)
     if int(mask.sum()) < 50:
         raise RuntimeError(f"{name} control has insufficient overlap: {int(mask.sum())}")
@@ -140,24 +221,15 @@ def check_sort_pair(run, name, camera, target, behind, front, metrics):
         raise RuntimeError(f"{name} transparent order mismatch: {metrics[name]}")
 
 
-def check_sort_controls(run):
+def validate_sort_controls(scenarios, run):
     metrics = {}
-    camera_mirror = [1.8, 0.0, -6.0]
-    target_mirror = [0.2, 0.0, 0.7]
-    red = [255, 20, 20, 255]
-    green = [20, 255, 20, 255]
-    red_behind = sort_pane([0.0, 0.0, 1.0], [1.5, 1.5, 0.05], red)
-    green_mirror = sort_pane([0.0, 0.0, 0.4], [-1.5, 1.5, 0.05], green)
-    check_sort_pair(run, "mirror", camera_mirror, target_mirror,
-                    red_behind, green_mirror, metrics)
-    camera_rot = [0.0, 0.0, -6.0]
-    target_rot = [0.0, 0.0, 0.0]
-    red_plane = sort_pane([0.0, 0.0, -1.45], [2.0, 2.0, 0.05], red)
-    green_rotated = sort_pane([0.0, 0.0, 0.0], [3.0, 1.0, 0.05], green,
-                              [0.0, 45.0, 0.0])
-    check_sort_pair(run, "rotated", camera_rot, target_rot,
-                    red_plane, green_rotated, metrics)
-    (Path(run) / "sort_report.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    for name, _camera, _target, _behind, _front in sort_control_cases():
+        behind_single = scenarios.result(f"{name}_behind")[..., :3]
+        front_single = scenarios.result(f"{name}_front")[..., :3]
+        both = scenarios.result(f"{name}_both")[..., :3]
+        sort_pair_metrics(name, behind_single, front_single, both, metrics)
+    (Path(run) / "sort_report.json").write_text(
+        json.dumps(metrics, indent=2) + "\n")
 
 
 #ai: GX-I251 — the 129th transparent model must remain visible when 128
@@ -181,7 +253,7 @@ def check_capacity_images(label, alone, crowded):
     return expected, actual
 
 
-def check_model_capacity(run):
+def capacity_case():
     camera = [0.0, 0.0, -6.0]
     target = [0.0, 0.0, 0.0]
     visible = sort_pane([0.0, 0.0, 0.0], [2.0, 2.0, 0.05],
@@ -191,11 +263,12 @@ def check_model_capacity(run):
                   [255, 20, 20, 255])
         for index in range(128)
     ]
-    alone = sort_capture(run, "capacity_alone",
-                         sort_preset(camera, target, [visible]))[..., :3]
-    overflow = sort_capture(
-        run, "capacity_129",
-        sort_preset(camera, target, blockers + [visible]))[..., :3]
+    return camera, target, visible, blockers
+
+
+def validate_capacity(scenarios, run):
+    alone = scenarios.result("capacity_alone")[..., :3]
+    overflow = scenarios.result("capacity_129")[..., :3]
     expected, actual = check_capacity_images(
         "transparent 129th", alone, overflow)
     (Path(run) / "capacity_report.json").write_text(json.dumps({
@@ -208,13 +281,13 @@ def check_model_capacity(run):
 def blend_trace_capture(run, label):
     directory = Path(run) / "blend_trace"
     directory.mkdir(parents=True, exist_ok=True)
-    env = audit.scene_env({
+    env = scenario_env({
         "GX_SKIP_TESTS": "1",
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_BLEND_INHERIT": "1",
         "GX_T_BLEND_TRACE": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--transparency-lab", env, width=WIDTH, height=HEIGHT, frames=20,
         fps=60, shot_frame=FRAME, screenshot_dir=directory, timeout=180,
@@ -238,16 +311,65 @@ def blend_trace_capture(run, label):
     return fields
 
 
+def submit_tasks(scenarios, run):
+    scenarios.submit("front", capture, run, "front",
+                     {"GX_T_TRANSPARENCY_ONE": "front"})
+    scenarios.submit("back", capture, run, "back",
+                     {"GX_T_TRANSPARENCY_ONE": "back"})
+    scenarios.submit("both", capture, run, "both", {})
+    scenarios.submit("swap", capture, run, "swap",
+                     {"GX_T_TRANSPARENCY_SWAP": "1"})
+    for name, camera, target, behind, front in sort_control_cases():
+        scenarios.submit(
+            f"{name}_behind", sort_capture, run, f"{name}_behind",
+            sort_preset(camera, target, [behind]))
+        scenarios.submit(
+            f"{name}_front", sort_capture, run, f"{name}_front",
+            sort_preset(camera, target, [front]))
+        scenarios.submit(
+            f"{name}_both", sort_capture, run, f"{name}_both",
+            sort_preset(camera, target, [behind, front]))
+    camera, target, visible, blockers = capacity_case()
+    scenarios.submit(
+        "capacity_alone", sort_capture, run, "capacity_alone",
+        sort_preset(camera, target, [visible]))
+    scenarios.submit(
+        "capacity_129", sort_capture, run, "capacity_129",
+        sort_preset(camera, target, blockers + [visible]))
+    scenarios.submit("blend_trace", blend_trace_capture, run, "transparent")
+
+
+def checks(run):
+    scenarios = ScenarioPool()
+    failed = False
+    try:
+        submit_tasks(scenarios, run)
+        front = scenarios.result("front")
+        back = scenarios.result("back")
+        both = scenarios.result("both")
+        swap = scenarios.result("swap")
+        validate_sort_controls(scenarios, run)
+        validate_capacity(scenarios, run)
+        scenarios.result("blend_trace")
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f"TRANSPARENCY: FAIL — {message}", file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
+    return front, back, both, swap
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with audit.scratch_run("transparency", root=OUT) as run:
-        front = capture(run, "front", {"GX_T_TRANSPARENCY_ONE": "front"})
-        back = capture(run, "back", {"GX_T_TRANSPARENCY_ONE": "back"})
-        both = capture(run, "both", {})
-        swap = capture(run, "swap", {"GX_T_TRANSPARENCY_SWAP": "1"})
-        check_sort_controls(run)
-        check_model_capacity(run)
-        blend_trace_capture(run, "transparent")
+        front, back, both, swap = checks(run)
     front_c = center_rgb(front)
     back_c = center_rgb(back)
     both_c = center_rgb(both)

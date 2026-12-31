@@ -15,6 +15,7 @@ python3 -m unittest discover -s scripts -p test_cursor_check.py
 python3 -m unittest discover -s scripts -p test_glass_refraction_check.py
 python3 -m unittest discover -s scripts -p test_water_depth_tint_check.py
 python3 -m unittest discover -s scripts -p test_transparent_shadow_check.py
+python3 -m unittest discover -s scripts -p test_transparency_check.py
 python3 -m unittest discover -s scripts -p test_water_wade_check.py
 python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 python3 -m unittest discover -s scripts -p test_release.py
