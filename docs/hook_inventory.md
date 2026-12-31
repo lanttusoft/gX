@@ -244,7 +244,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GL31_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:63` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL32_CONTEXT` | `gate-only` | `src/wrappers/wrappers.c:64` | `scripts/gl_legacy_native_check.py` | - |
 | `GX_GL43_CONTEXT` | `documented` | `src/wrappers/wrappers.c:61` | `scripts/gfx_gl_level_ui_check.py`, `scripts/gfx_layered_shadows_check.py` (+9) | `docs/backends.md`, `docs/hardware.md` (+3) |
-| `GX_GLASS_TEST_MOVE` | `documented` | `src/renderer/gfx/update.c:286` | `scripts/glass_refraction_check.py`, `scripts/test_glass_refraction_check.py` (+1) | `docs/check_pipeline.md` |
+| `GX_GLASS_TEST_MOVE` | `documented` | `src/renderer/gfx/update.c:286` | `scripts/glass_refraction_check.py`, `scripts/test_glass_refraction_check.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_GLB_TRS_TRACE` | `diagnostic` | `src/renderer/gfx/glb_loader.c:469` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` (+1) | - |
 | `GX_GLSL130` | `gate-only` | `src/main_load.c:560`, `src/rhi/rhi_caps.c:606` | `scripts/gl_legacy_native_check.py`, `scripts/glsl130_check.py` | - |
 | `GX_GL_BACKTRACE` | `diagnostic` | `src/rhi/rhi_debug.c:224` | - | `docs/debugging.md`, `docs/error_hints.md` (+2) |
@@ -255,7 +255,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GL_MESSAGE_RING` | `documented` | `src/rhi/rhi_debug.c:726` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/test_rhi_boundary_contract.py` | `docs/debugging.md`, `docs/error_hints.md` (+3) |
 | `GX_GL_UI_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:8982` | `scripts/gfx_gl_level_ui_check.py` | - |
 | `GX_GTA3` | `gate-only` | `src/renderer/gfx/scene.c:917` | `scripts/fog_light_check.py` | - |
-| `GX_GTAO` | `documented` | `src/renderer/gfx/load.c:1010` | `scripts/gfx_buffer_audit.py`, `scripts/glass_refraction_check.py` (+4) | `docs/check_pipeline.md` |
+| `GX_GTAO` | `documented` | `src/renderer/gfx/load.c:1010` | `scripts/gfx_buffer_audit.py`, `scripts/glass_refraction_check.py` (+4) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_GUEST_MODEL` | `documented` | `src/main_load.c:416` | - | `docs/architecture.md`, `docs/dogfooding.md` (+1) |
 | `GX_GUI_CURSOR_GLINT` | `documented` | `src/gui/widgetsdf.c:100` | `scripts/gui_cursor_light_check.py` | `docs/gui_testing.md`, `docs/gui_visual_backlog.md` |
 | `GX_GUI_DEPTH_TRACE` | `diagnostic` | `src/gui/widgetsdf.c:88` | `scripts/gui_depth_check.py` | - |
