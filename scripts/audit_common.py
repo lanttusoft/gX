@@ -420,7 +420,8 @@ def run_scene(scene, env=None, *, binary=None, width=MATRIX_WIDTH,
         label = ":".join(parts)
     result = gate_profile.run(
         command, label=label, cwd=ROOT, env=environment, text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=timeout)
     if check and result.returncode != 0:
         raise RuntimeError(f"{scene} exited {result.returncode}\n"
                            f"{strip_ansi(result.stdout)[-2000:]}")

@@ -198,6 +198,12 @@ class SceneEnvironmentTests(unittest.TestCase):
         self.assertEqual(environment["LC_ALL"], "C")
         self.assertEqual(environment["LANG"], "C")
 
+    def test_run_scene_decodes_output_as_utf8(self):
+        environment = audit_common.scene_env(clean=True)
+        _, kwargs = self.run_prebuilt(environment)
+        self.assertIs(kwargs["text"], True)
+        self.assertEqual(kwargs["encoding"], "utf-8")
+
     def test_prebuilt_environment_does_not_readd_ambient_hooks(self):
         with mock.patch.dict(os.environ, {
                 "GX_CONSOLE_PRISM": "1",

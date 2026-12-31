@@ -1080,6 +1080,101 @@ DDS); probe logs differ by timestamps, temporary paths, the probe
 `GX_SCRIPT_STATE=0` environment entry and resource/model loading durations
 while parsed values, report and stdout are identical.
 
+<!-- [ai: idea=GX-I349] bounded parallel water-fixture scenarios. -->
+## Parallel water-fixture scenarios
+
+`scripts/water_fixture_check.py` submits all six independent captures
+(`ripple_stop`, `ripple_move`, `ripple_repeat`, `ripple_zero`, `wave_move`,
+`none_move`) upfront to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`,
+matching `CapturePool`'s default nested bound) after creating the retained run
+directory, and resolves/validates them in the original order. A local
+`capture()` preserves the imported `water_refraction_check.capture` command
+and behavior (`--gfx --gfx-editor` args, 1024x768, `fps=None`, frames 30, shot
+frame 30, `input.json`/preset JSON writes, `renderer.log` write and
+`GL_INVALID_OPERATION` rejection, newest-shot load, float32 dock crop and
+width/height hook order) while routing through `scenario_env`, writing
+fixture/log/report files with explicit UTF-8 (shared
+`audit_common.run_scene` pins UTF-8 subprocess decode). All six case
+specs, fixture documents, tag `.json`/`.log` writes, `GX_GFX_PRESET_LOAD`/
+`GX_AI_INPUT` hooks, metric computation/order, `require_change`/`require_exact`
+thresholds/messages, report JSON, evidence-retained failure suffix, PASS output
+and retained run directory remain unchanged. `capture_cases` preserves earlier
+capture failure precedence over later submit failures by resolving
+previously submitted futures in manifest order, propagates submit/result
+interrupts immediately, closes the pool in `finally` before metrics/report/
+PASS, cancels pending work on failure, preserves primary exceptions and
+reports cleanup errors to stderr with empty-message type fallback;
+`ScenarioPool.close` drains/cancels workers before re-raising interrupts.
+`scenario_env` wraps `audit.scene_env({}, clean=True)`, strips extra ambient
+hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`,
+`GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LED_*`, `GX_LOG_*`,
+`GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`,
+`GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`, listed output/run keys including `GX_NO_TEXTURE_DDS`,
+`GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`, `GX_GLASS_TEST_MOVE`, `GX_GTAO`, and
+any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1`
+without mutating `os.environ`, then applies explicit overrides and per-capture
+hooks.
+
+`scripts/test_water_fixture_check.py` grows 5 -> 18 tests covering fixture
+isolation and copy semantics, compare shape mismatch/metrics, change/exact
+boundaries, pool concurrency/construction limits/close/cancel/keys and
+interrupt-resistant drain, ambient stripping with hostile
+material-debug/SSR/DOCK/LED/water/texture hooks and env immutability, local
+capture exact args/env/default-preset/crop/non-ASCII UTF-8 log/GL
+error/existing-dir errors, capture-case fixture/log/hook/error controls,
+exact capture-case submission/result order, submit/result/cleanup/interrupt
+precedence, checks success with distinct metric changes/means, validation
+failures/boundary passes/report/evidence retention, and main missing-binary/
+settings-order/relative-path/error controls, plus strict C-locale UTF-8
+source/log writes and shared `audit_common.run_scene` UTF-8 decode coverage,
+precise Makefile recipe assertions and a normalized top-level AST digest with
+negative controls. 108 mutations fail the unit suite with an isolated
+bytecode cache (104 detected by non-digest assertions in addition to the AST
+digest, 4 digest-only). Two GPT-6.3 Astra read-only review agents cover the
+implementation, tests and docs; follow-up confirmation is recorded in the
+slice evidence notes.
+
+Fresh check-fast profile on published main `1c0364c9`
+(2026-12-31T18:54:49Z-19:02:21Z, 452 s wall; 363 commands; retained in
+`2026-12-31/gx349-slice28-profile/`) ranked `water_fixture_check.py`
+15.1648 s next among remaining unparallelized gates after slice 28's
+`texture_assets_check.py` 15.1688 s (ahead of `gui_editor_check.py`
+13.3846 s and `physics_water_entry_check.py` 13.1381 s).
+
+Measured on the same clean Debug binary at stacked slice-28 base `18e665e5`
+(`a8379d776e48030bf72c0f16c97a2ccc9db41db53d320b211880aa85954ed947`,
+24,179,296 B)/display: three-run median gate wall time 14.4912 -> 5.4427 s
+(-9.0485 s, -62.44%); 6/6 profile events both; profiled process seconds median
+14.1289 -> 15.8750 (+12.36% contention) show the wall saving comes from
+overlap. Gate stdout sha256
+`2710932d15840f133936a0f247cc49035b891cb7b83ce55e085554ffa45c4748` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+`GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`, `GX_SSR_HIZ_LEGACY_FEEDBACK=1`,
+`GX_SSR_NORMAL_FALLBACK_DEG=60`, `GX_REFLECTION_DEBUG=1`,
+`GX_MATERIAL_DEBUG_MODE=baseColorMap`, `GX_MATERIAL_DEBUG_RESOURCE`,
+`GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`, `GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`,
+`GX_WATER_AMBIENT=1`, `GX_TEXTURE_PROBE=/nonexistent/ambient.dds`,
+`GX_NO_TEXTURE_DDS=1`, ambient script-state/log/LED/glass/GTAO hooks), which
+created no ambient files, `save/script_state.json` or
+`resources/settings.json`. Sequential baseline and parallel final modules
+produced byte-identical `report.json`
+(sha256 `b109ef773460a744216d6665c557d660ea4bfeabc97ae4bbac646dbbe836979b`),
+all six screenshots (`ripple_stop`
+`f5947c708ad1caaea77016cb9286aa764156fcf413b24e50862998699500bc74`,
+`ripple_move`/`ripple_repeat`
+`813590efeb24a6ef791143b8542136dd65798307bbe32747df2478008d099119`,
+`ripple_zero`/`none_move`
+`e1c4234dc16e5ab415c32d256fb332d65ad3f41825e8aa6f13534f6270d893a5`,
+`wave_move`
+`ce99f3916ee2f1ab8e0ec68730cad5a3e7ca1781ee548bde6b0ae15896a9bfc2`) and
+all six fixture JSON files, with capture logs differing by timestamps, run
+paths, the local `GX_SCRIPT_STATE=0` environment entry and load durations.
+Strict C locale (`LC_ALL=C PYTHONUTF8=0`) unit suites and the live water-fixture
+gate pass with UTF-8 log writes/shared subprocess decode pinned in
+`audit_common.run_scene`.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
