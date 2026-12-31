@@ -379,8 +379,8 @@ tests are excluded from references to avoid self-references.
 | `GX_PHYSICS_TUNE` | `documented` | `src/physics/physics.c:91`, `src/physics/physics_tests.c:1007` | - | `docs/physics.md`, `docs/physics_systems_audit_2026-11.md` |
 | `GX_PHYSICS_WADER` | `documented` | `src/scene/physics.c:762,2845` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/check_pipeline.md`, `docs/ideas.md` (+2) |
 | `GX_PHYSICS_WADER_TRACE` | `diagnostic` | `src/scene/physics.c:4068` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/check_pipeline.md` |
-| `GX_PHYSICS_WATER` | `documented` | `src/scene/physics.c:2756` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/api_reference.md`, `docs/check_pipeline.md` (+1) |
-| `GX_PHYSICS_WATER_TRACE` | `diagnostic` | `src/scene/physics.c:1736` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/check_pipeline.md` |
+| `GX_PHYSICS_WATER` | `documented` | `src/scene/physics.c:2756` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/api_reference.md`, `docs/check_pipeline.md` (+2) |
+| `GX_PHYSICS_WATER_TRACE` | `diagnostic` | `src/scene/physics.c:1736` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_PICKER_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:10012` | `scripts/gfx_picker_check.py` | - |
 | `GX_PLANAR_AUX` | `documented` | `src/renderer/gfx/draw.c:6556` | `scripts/ssr_aux_pair_check.py`, `scripts/ssr_aux_plane_check.py` (+2) | `docs/ideas.md`, `docs/reflection_alignment.md` |
 | `GX_PLANAR_BOUNCES` | `documented` | `src/renderer/gfx/draw.c:3362` | `scripts/gfx_planar_material_check.py`, `scripts/test_reflection_limit_contract.py` | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` (+2) |
@@ -1036,7 +1036,7 @@ tests are excluded from references to avoid self-references.
 | `GX_WATER_RIPPLE_TEST` | `documented` | `src/renderer/water.c:1305` | `scripts/test_led_cluster_check.py`, `scripts/test_water_pool_check.py` (+2) | `docs/ideas.md`, `docs/release_candidate.md` |
 | `GX_WATER_RIPPLE_TEST_AMP` | `gate-only` | `src/renderer/water.c:1310` | `scripts/test_water_pool_check.py`, `scripts/water_footstep_check.py` (+1) | - |
 | `GX_WATER_RIPPLE_TEST_OUTSIDE` | `gate-only` | `src/renderer/water.c:1328` | `scripts/test_water_pool_check.py`, `scripts/water_pool_check.py` | - |
-| `GX_WATER_RIPPLE_TRACE` | `diagnostic` | `src/renderer/water.c:1338` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` (+4) | `docs/check_pipeline.md` |
+| `GX_WATER_RIPPLE_TRACE` | `diagnostic` | `src/renderer/water.c:1338` | `scripts/physics_water_entry_check.py`, `scripts/test_physics_water_entry_check.py` (+4) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_WATER_WADE_AUDIO` | `documented` | `src/renderer/water.c:1385` | `scripts/test_glass_refraction_check.py`, `scripts/test_transparent_shadow_check.py` (+3) | `docs/api_reference.md`, `docs/release_candidate.md` |
 | `GX_WATER_WADE_DURATION` | `gate-only` | `src/renderer/water.c:1369` | `scripts/test_water_wade_check.py`, `scripts/water_wade_check.py` | - |
 | `GX_WATER_WADE_END` | `gate-only` | `src/renderer/water.c:1365` | `scripts/test_water_wade_check.py`, `scripts/water_wade_check.py` | - |
