@@ -649,6 +649,63 @@ files or `save/script_state.json`. All 10 generated `report.json` files
 (default-output and preserved-root base/after) were byte-identical sha256
 `d337635be32c521e2aad01103c2ac4e66881a6bd405a7888a16419e0f83aa660`.
 
+<!-- [ai: idea=GX-I349] bounded parallel cursor state-machine scenario launches. -->
+## Parallel cursor scenarios
+
+`scripts/cursor_check.py` submits its five independent cursor state-machine
+engine launches (title 40 frames, GFX editor 90, host 220, physics freecam 260,
+host over freecam 240) to a bounded `ThreadPoolExecutor`
+(`PARALLEL_JOBS = 4`, matching `CapturePool`'s default nested bound) in
+longest-first order and resolves and validates them in the original order:
+title, GFX editor, host, physics freecam, host over freecam. All five launch
+specs, scenes, overrides, frame budgets, window size, fixed timestep,
+`GX_NO_SETTINGS_SAVE=1`, timeout, `check=False`, state/priority/close/F9
+assertions, error-message precedence and PASS/FAIL text remain unchanged.
+`assert_automation_safe()` now also requires at least one applied cursor row
+before checking `hidden=0`, closing the zero-apply evidence hole documented as
+I13 in `docs/input_camera_systems_audit_2026-11.md`. `scenario_env` wraps
+`audit.scene_env({}, clean=True)`, strips additional ambient hook prefixes
+(`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`, `GX_GLASS_*`,
+`GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`,
+`GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`), listed output/diagnostic keys (`GX_GL_MESSAGE_EXPORT`,
+`GX_DUMP_SHADER`, `GX_MATH_DUMP`, `GX_PROFILE_TRACE`,
+`GX_PROFILE_TRACE_EVENTS`, `GX_THEME`, `GX_ASSERT_FATAL`,
+`GX_FORCE_BACKEND_FAIL`, `GX_FRAME_WATCHDOG_MS`, `GX_FRAME_WATCHDOG_ABORT`,
+`GX_HIZ_DUMP`, `GX_LABEL_DUMP`, `GX_PROFILE_DUMP`, `GX_RAW_OUTPUT`,
+`GX_GLASS_TEST_MOVE`, `GX_GTAO`) and any `GX_*_DUMP` suffix, forces
+`GX_SCRIPT_STATE=0` and applies explicit overrides without mutating
+`os.environ`. `ScenarioPool` closes in `finally` before PASS, cancels pending
+work on failure, reports shutdown errors while preserving primary exceptions
+and falls back to the exception type for empty messages.
+
+`scripts/test_cursor_check.py` adds 16 tests covering cursor state helpers,
+automation-safety applied-row/hidden requirements, pool concurrency, bounds,
+close/cancel/key validation, direct and full ambient-hook stripping with
+`GX_SCRIPT_STATE` and `os.environ` snapshot immutability, exact `run()` args
+and ANSI stripping, mocked full submission/result/validation order, every
+validation branch and per-run automation-safety negative, cleanup error,
+empty-message and BaseException preservation, plus a normalized top-level AST
+source digest with negative controls. The Makefile `cursor-check` target now
+runs these unit tests before the live gate, and the file is in
+`scripts/fixtures/check_cpu_tests.txt`. Forty-five mutations fail the unit
+suite. Two GPT-6.3 Astra read-only review agents over initial/fix/final
+confirmation rounds finished clean; fixed findings were the missing applied-row
+guard, per-run automation-safety negatives, exact cleanup-error assertions,
+hook-inventory refresh and focused-target unit test wiring.
+
+Measured on the same clean Debug binary at `bd14a413`
+(`3a5073b518ec584e120553315511d85ff0a1cd710fea9d4c0b30d9c73a4abe05`,
+24,173,720 B)/display: three-run median gate wall time 18.3524 -> 5.5709 s
+(-12.7815 s, -69.64%), 5/5 profile-instrumented launch events in both modes;
+profiled process seconds median 18.3340 -> 19.4092 (+5.86% contention) show
+the wall saving comes from overlap. Gate stdout sha256
+`654c7b5c2f82e80855303d84748727b54cda463a5a7e3d9f261c47ff19950483` was
+byte-identical across all three baseline, three parallel and a polluted
+ambient-hook run (5.4042 s, including `GX_RAW_OUTPUT=1`, cursor, physics,
+editor-host, script-state, glass/GTAO, water and ambient hooks), which created
+no ambient files, `save/script_state.json` or `resources/settings.json`.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

@@ -946,6 +946,7 @@ gui-interaction-check: all
 #   oversized demos are allowlisted inside the script with a rationale.
 cursor-check: all
 	@echo "== [gX CI] cursor state machine =="
+	python3 -m unittest discover -s scripts -p test_cursor_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/cursor_check.py
 
 #ai: GX-I188 — make target for the gates.toml title-flow proof gate pointer.

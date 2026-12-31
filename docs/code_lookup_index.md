@@ -24,7 +24,7 @@ Full literal diagnostic-hook references and classes live in
 ## Summary
 
 - Gates: 241 across 3 plans
-- Make targets: 438 (170 non-lane aggregate targets)
+- Make targets: 438 (171 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 1015
 - Checked-in fixtures: 16
 - Source basenames with multiple qualified paths: 54
@@ -317,6 +317,7 @@ summarized by `check-plan` and the gate table instead.
 | `cube-projection-check` | `scripts/cube_projection_check.py`, `scripts/test_cube_projection_contract.py` |
 | `cubemap-geometry-check` | `scripts/cubemap_geometry_check.py`, `scripts/test_cubemap_geometry_check.py` |
 | `cubemap-state-check` | `scripts/cubemap_state_check.py`, `scripts/test_cubemap_state_contract.py` |
+| `cursor-check` | `scripts/cursor_check.py`, `scripts/test_cursor_check.py` |
 | `cutout-shadow-check` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` |
 | `cylinder-normals-check` | `scripts/smooth_cylinder_normals.py`, `scripts/test_cylinder_normals.py` |
 | `decorative-glass-check` | `scripts/decorative_glass_check.py`, `scripts/test_decorative_glass_check.py` |
