@@ -1267,6 +1267,111 @@ with renderer logs differing by timestamps, run paths, the local
 `GX_SCRIPT_STATE=0` environment entry and load durations; strict C locale
 (`LC_ALL=C PYTHONUTF8=0`) unit tests and the live gate pass.
 
+<!-- [ai: idea=GX-I349] bounded parallel reflection-independence scenarios. -->
+## Parallel reflection-independence scenarios
+
+`scripts/reflection_independence_check.py` submits all five independent
+captures (`neither`, `ssr`, `planar`, `both`, `ssr_repeat`) upfront to a
+bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound) after loading the public reflection-lab preset and
+creating the retained run directory, then resolves/validates them in original
+order. `run_case` computes each deep-copied `variant(source, ssr, planar)` in
+its worker while preserving the exact variant flags/model-param mapping. Local
+`capture()` preserves the `--gfx --gfx-editor` invocation (1024x768, frames
+31, shot frame 30, timeout 180, `check=True`), per-tag preset JSON and
+renderer.log UTF-8 writes, environment overrides (`GX_FIXED_DT`,
+`GX_GFX_PRESET_LOAD`, `GX_DOCK_TRACE`, `GX_AI_INPUT`, `GX_NO_SETTINGS_SAVE`),
+GL-error rejection message, newest-shot load, NaN-safe RGB image load, dock
+crop and `has_planar_capture()` return while routing through `scenario_env`.
+`scenario_env` wraps `audit.scene_env({}, clean=True)`, strips extra ambient
+hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`,
+`GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LED_*`, `GX_LOG_*`,
+`GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`,
+`GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`, listed output/run keys including `GX_NO_TEXTURE_DDS`,
+`GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`, `GX_GLASS_TEST_MOVE`, `GX_GTAO`, and
+any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1`
+without mutating `os.environ`, then applies explicit overrides.
+`capture_cases` preserves earlier capture failure precedence over later
+submit failures, propagates submit/result interrupts immediately, closes the
+pool in `finally` before metrics/validation/report/PASS, cancels pending work
+on failure, preserves primary exceptions and reports cleanup errors to stderr
+with empty-message type fallback; `ScenarioPool.close` cancels queued futures
+when requested, waits outstanding futures (including after an interrupted
+wait), then shuts down workers before re-raising interrupts. Variant
+validation, metric thresholds (2.0/0.05 planar arms, 0.2/0.01 SSR-add arms),
+exact repeat, failure retention suffix, report JSON, PASS output and retained
+run directory remain unchanged.
+
+`scripts/test_reflection_independence_check.py` grows 8 -> 24 tests covering
+variant flags/deep-copy isolation and planar-capture detection, compare/repeat/
+shape and threshold boundaries, GL-error regex, preset existence, pool
+concurrency/construction limits/close/cancel/pending-task cancellation/keys
+and interrupt-resistant future-wait/shutdown drain, ambient stripping with
+hostile hooks and env immutability, local capture exact env/args/preset/
+UTF-8 log/GL/missing-shot/existing-dir/crop controls, run_case variant
+arguments, exact capture-case submission/result event order, submit/result/
+cleanup/interrupt precedence, checks success
+metrics/report/PASS, planar-flag and each threshold failure path, boundary
+passes, source/preset read errors, main missing-binary/settings-order/relative-
+path/error controls, precise Makefile recipe assertions and a normalized
+top-level AST digest with negative controls. 93 distinct valid mutations fail
+the unit suite with an isolated bytecode cache (87 detected by non-digest
+assertions in addition to the AST digest, 6 digest-only; 11 duplicate mutation
+definitions skipped by normalized AST digest). Two GPT-6.3 Astra read-only
+review agents cover the implementation, tests and docs; follow-up confirmation
+is recorded in the slice evidence notes.
+
+Fresh check-fast profile on published main `1c0364c9`
+(2026-12-31T18:54:49Z-19:02:21Z, 452 s wall; 363 commands; retained in
+`2026-12-31/gx349-slice28-profile/`) ranks `reflection_independence_check.py`
+12.4153 s next remaining unparallelized gate after slices 28-30 (ahead of
+`decorative_glass_check.py` 11.44 s and `water_footstep_check.py` 10.75 s).
+
+Measured with the same clean Debug binary built from published base
+`25b828cf` (`4c3261b53f08852722df1e8122409c9fe00e1231979eb441e0aa54c3fe3bf648`,
+24,184,080 B)/display: three-run median gate wall time 11.6932 -> 5.1460 s
+(-6.5472 s, -55.99%); 5/5 profile events both; profiled process seconds median
+11.1558 -> 12.7414 (+14.21% contention) show the wall saving comes from
+overlap. Across all ten runs (three baseline timed, three parallel timed,
+baseline/parallel parity, polluted ambient-hook and strict-C live), gate
+stdout sha256
+`4157c05bcf000c35f8a09b0082f7e5cfa71a5bef42dbeef8ae5d1e7cf2a5f8a8` was
+byte-identical (polluted run included `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`,
+`GX_RAW_OUTPUT=1`, `GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`,
+`GX_SSR_HIZ_LEGACY_FEEDBACK=1`, `GX_SSR_NORMAL_FALLBACK_DEG=60`,
+`GX_REFLECTION_DEBUG=1`, `GX_MATERIAL_DEBUG_MODE=baseColorMap`,
+`GX_MATERIAL_DEBUG_RESOURCE`, `GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`,
+`GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`, `GX_TEXTURE_PROBE`/`GX_NO_TEXTURE_DDS`,
+ambient script-state/log/LED/glass/GTAO hooks, and created no ambient files,
+`save/script_state.json` or `resources/settings.json`). All five per-tag
+preset JSON fixtures were byte-identical across baseline/parallel/polluted
+runs. `ssr`, `planar` and `ssr_repeat` screenshots were byte-identical across
+all ten runs (`ssr`/`ssr_repeat`
+`9b038c7f35284339662428608dbc770524d6378ef72997ee66f649da0ee5199b`,
+`planar`
+`3ced1aba5c8132e7986907ba349db8237339753861ba05678fe6856806b8cb39`).
+`neither` and `both` each produced two baseline hashes whose images differ by
+at most one channel-intensity level (max absolute channel delta 1; `neither`
+`15ed704cea9c7b0d117ce8e6bd009d7a4f42fbdd94dce8d235212c94bac4ddc6`/
+`f441a14ef0c171827846b2e625740bedeed0c61ea1662d47417380556950bdae`, max 18,593
+pixels changed between hashes; `both`
+`bdaa325d04f2d288c985a253dd52e24c89ddf92551e148e52bb38966721f1010`/
+`c5c0fbab77cf3e2526ac3abf916379be63914d254f3a6678d517aebb91102693`, max 1 pixel).
+Every parallel, parity, polluted and strict-C hash was one of these baseline
+hashes (the four baseline timed/parity runs themselves produced both variants
+for each tag). The one-level difference is consistent with rendering-rounding
+variation; the cause was not independently established. Report JSON is
+likewise not byte-identical but every value stays within baseline-observed
+ranges: `planar_vs_neither` mean 10.228324-10.232990 (span 0.0046663);
+`ssr_vs_neither` mean 2.993595-2.994374 (span 0.0007787), `changed_2`
+325388-325406 (span 18) and fraction 0.4137522379557292-0.41377512613932294
+(span 2.29e-5); `both_vs_planar` mean 0.6463758945465088-0.6463763117790222
+(span 4.17e-7); all other metric fields constant; repeat exact (zero); every
+run passes the unchanged thresholds. Renderer logs differ by timestamps, run
+paths, the local `GX_SCRIPT_STATE=0` environment entry and load durations;
+strict C locale (`LC_ALL=C PYTHONUTF8=0`) 24 unit tests and the live gate pass.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
