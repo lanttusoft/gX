@@ -528,6 +528,73 @@ base/after runs produced byte-identical `report.json`
 (`6c9b78d41cbd61377a3d0446c9ec7d4a3d1d36ce3f1b0871e3a34839684c51eb`) plus
 identical PASS output.
 
+<!-- [ai: idea=GX-I349] bounded parallel water-depth-tint scenarios. -->
+## Parallel water-depth-tint scenarios
+
+`scripts/water_depth_tint_check.py` submits all 9 independent capture cases
+(shallow/deep off/on, density-zero, missing-depth, repeat, shallow/deep
+diagnostic) to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching
+`CapturePool`'s default nested bound) and resolves/validates in original order
+before the existing mask/metrics/report/FAIL/PASS logic. All 9 tasks (tags,
+depths, enabled/density/diagnostic/missing arguments), fixture documents,
+duplicate `run/<tag>.json` + `run/<tag>/input.json` writes, `GX_GFX_PRESET_LOAD`
+override to `run/<tag>.json`, screenshot dir/frames/dock crop, GL error check,
+thresholds (mask >=100000, CHANGED_MIN, LUMA_MIN, DELTA_MIN, DIAG_SEPARATION),
+assertions, report schema and PASS/FAIL text remain unchanged. Local `capture()`
+replaces the imported water-refraction capture with the same command/crop
+behavior while using `scenario_env`: wraps `audit.scene_env({}, clean=True)`,
+strips extra ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_DEBUG_*`,
+`GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`,
+`GX_SKY_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`, listed output keys including `GX_GLASS_TEST_MOVE`/`GX_GTAO`,
+and any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and applies explicit
+overrides without mutating `os.environ`. `settings_preserved()` remains around
+the run; `ScenarioPool` closes in `finally` before PASS, cancels pending work on
+failure, reports cleanup errors while preserving primary exceptions and falls
+back to exception type for empty messages. Strict fresh gate/plan/receipt/cache
+policy unchanged; legacy run directories are retained on success/failure as
+before.
+
+`scripts/test_water_depth_tint_check.py` grows 6 -> 21 tests: parallel
+constants/exact 9-task manifest/CPU-manifest membership, pool
+concurrency/close/cancel/default bound/duplicate/unknown keys, direct/full
+`scenario_env` stripping with overrides and full `os.environ` immutability,
+capture-case env/file/log/crop/GL-error checks and exact run_scene arguments,
+mocked full `checks()` submission/result/validation order, metrics/report/PASS
+check, every validation predicate negative control, task/validation
+cancellation, cleanup error/empty-message/BaseException preservation,
+source-wiring negative control, and a normalized top-level AST digest with
+negative controls. The test is added to `scripts/fixtures/check_cpu_tests.txt`.
+Fifty-four mutations fail the unit suite. Two GPT-6.3 Astra read-only review
+agents over initial/fix/final confirmation rounds finished clean with no
+remaining P0-P3.
+
+Fresh check-fast profile on published main `bd14a413` (2026-12-31T14:04:32Z-
+14:13:19Z, 527 s wall; 362 commands / 297 leaves; retained in
+`2026-12-31/gx349-slice21-profile/`) kept `water_depth_tint_check.py` as the
+largest remaining gate at 22.20 s (runner nested 22.51 s), ahead of
+`transparent_shadow_check.py` 21.06 s, `cursor_check.py` 18.29 s and
+`transparency_check.py` 17.96 s.
+
+Measured on the same clean Debug binary at `bd14a413`
+(`ac7ecc8f65dc22c4f8ea6c07e54047c26d1eb6d1d8f9b7b2b08c8ee9c989916a`,
+24,181,688 B)/display: three-run median gate wall time 21.899 -> 8.023 s
+(-13.876 s, -63.36%); 9/9 profile events both; profiled process seconds median
+21.375 -> 23.888 (+11.76% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`e55333ae7364e914f3139a2d16b31d47e6d8292a06b7d593c8ef02fb4646b400`
+was byte-identical across 3 baseline, 3 parallel, 1 polluted ambient-hook run
+(8.100 s, including `GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`,
+`GX_WATER_REFRACTION_MISSING=1`, `GX_WATER_REFRACTION_PIXELS=1`,
+`GX_GLASS_TEST_MOVE=camera`, `GX_SCRIPT_*` and `GX_RAW_OUTPUT=1`) and 2
+preserved-root base/after parity runs, which created no ambient files or
+`save/script_state.json`. Default-output reports (8 runs) were byte-identical
+`bb603c464896dcabb2f90f4267773877420193f6dfd0e539f254e07e6871ae4c`;
+preserved-root base/after reports were byte-identical
+`c5a9a3f5c7b07e8884c4d98a0df39080ea6f4ad1f8ef9f76bea1cae3ec62f029`
+(cross-batch screenshot float variation stayed sub-0.002 in luma/diagnostic
+metrics with PASS/thresholds unchanged).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

@@ -479,9 +479,9 @@ user settings remain the authority.
 | Class | Count |
 |---|---:|
 | `diagnostic` | 488 |
-| `documented` | 273 |
+| `documented` | 276 |
 | `failure-injection` | 70 |
-| `gate-only` | 165 |
+| `gate-only` | 162 |
 | `internal-unreferenced` | 19 |
 
 ## Checked-in fixture index
