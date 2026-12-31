@@ -423,7 +423,7 @@ tests are excluded from references to avoid self-references.
 | `GX_RAIN_SPEED` | `gate-only` | `src/renderer/gfx/weather.c:121` | `scripts/test_weather_editor_persistence.py` | - |
 | `GX_RAIN_WIND` | `documented` | `src/renderer/gfx/weather.c:119` | `scripts/gfx_benchmark.py`, `scripts/gfx_feature_matrix.py` (+2) | `docs/ideas.md` |
 | `GX_RAIN_WINDZ` | `gate-only` | `src/renderer/gfx/weather.c:120` | `scripts/test_weather_editor_persistence.py` | - |
-| `GX_RAW_OUTPUT` | `documented` | `src/renderer/gfx/update.c:156` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+1) | `docs/check_pipeline.md` |
+| `GX_RAW_OUTPUT` | `documented` | `src/renderer/gfx/update.c:156` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_RAYMARCH_BOUNCES` | `documented` | `src/renderer/raymarch.c:1209` | - | `docs/raymarch.md` |
 | `GX_RAYMARCH_CAMERA_MOTION` | `gate-only` | `src/renderer/raymarch.c:1425` | `scripts/gfx_raymarch_temporal_check.py` | - |
 | `GX_RAYMARCH_DEPTH_CAMERA` | `gate-only` | `src/renderer/raymarch.c:1423` | `scripts/gfx_raymarch_depth_check.py`, `scripts/gfx_raymarch_reflection_check.py` (+1) | - |
