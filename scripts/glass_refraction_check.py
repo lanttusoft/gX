@@ -6,12 +6,14 @@
 #ai: GX-I254 — label glass HDR/blit captures in GX_GATE_PROFILE_JSON.
 #ai: GX-I260 — capture frames 13/29 in one HDR launch per moved/fresh variant.
 #ai: native routing/feature predicates and HDR moved-vs-fresh full-opacity regressions; no authored asset writes.
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import copy
 import json
 from pathlib import Path
 import re
 import struct
+import sys
 
 import numpy as np
 
@@ -22,6 +24,77 @@ from water_refraction_check import scene
 HDR_FRAMES = (13, 29)
 HDR_WIDTH = 800
 HDR_HEIGHT = 600
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_DEBUG_", "GX_GLASS_", "GX_HDRDUMP_",
+    "GX_LOG_", "GX_PHYSICS_", "GX_SCRIPT_", "GX_SKY_", "GX_SYNTH_",
+    "GX_TEXTWRITER_", "GX_THEME_", "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT", "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+DEPTH_STAGES = ('beauty_before', 'beauty_after', 'repair_before',
+                'repair_after', 'decals_before', 'decals_after')
+DEPTH_ARMS = (
+    ('blend_off', False, 1.0),
+    ('opacity_one', True, 1.0),
+    ('opacity_half', True, 0.5),
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def routing(out):
@@ -154,7 +227,7 @@ def decal_capture(out, tag, preset, binary):
     dump = directory / 'hdr.bin'
     hooks = {'GX_FIXED_DT': '0.0166666667', 'GX_GFX_PRESET_LOAD': str(source),
              'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '13', 'GX_HDRDUMP_PATH': str(dump)}
-    run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True), binary=binary,
+    run = audit.run_scene('--gfx', scenario_env(hooks), binary=binary,
         width=800, height=600, fps=None, frames=14, extra_args=('--gfx-editor',), check=True,
         profile_label=f'glass-decal:{tag}')
     log = audit.strip_ansi(run.stdout or '')
@@ -168,10 +241,7 @@ def decal_capture(out, tag, preset, binary):
     return array
 
 
-def decal_roughness_control(run, binary):
-    baseline = decal_capture(run, 'decal_base', decal_fixture(False, False), binary)
-    decal_only = decal_capture(run, 'decal_only', decal_fixture(True, False), binary)
-    after_repair = decal_capture(run, 'decal_repair', decal_fixture(True, True), binary)
+def record_decal_metrics(run, baseline, decal_only, after_repair):
     visible = int((np.abs(decal_only - baseline).max(axis=2) > 1e-5).sum())
     delta = np.abs(after_repair - decal_only)
     rgb_max = float(delta[..., :3].max())
@@ -183,6 +253,14 @@ def decal_roughness_control(run, binary):
         raise RuntimeError('Decal witness did not cover the expected ROI: ' + str(metrics))
     if rgb_max > 1e-5 or alpha_max > 1e-5:
         raise RuntimeError('Decal inherited roughness-alpha state: ' + str(metrics))
+    return metrics
+
+
+def decal_roughness_control(run, binary):
+    baseline = decal_capture(run, 'decal_base', decal_fixture(False, False), binary)
+    decal_only = decal_capture(run, 'decal_only', decal_fixture(True, False), binary)
+    after_repair = decal_capture(run, 'decal_repair', decal_fixture(True, True), binary)
+    return record_decal_metrics(run, baseline, decal_only, after_repair)
 
 
 def load_hdr(path, log, frame):
@@ -217,7 +295,7 @@ def hdr_pair(out, tag, preset, binary, moved, frames=HDR_FRAMES):
     }
     if moved:
         hooks['GX_WATER_REFRACTION_TEST_TRANSITION'] = '1'
-    run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True),
+    run = audit.run_scene('--gfx', scenario_env(hooks),
         binary=binary, width=1024 if moved else 800,
         height=768 if moved else 600, fps=None, frames=max(frames) + 1,
         extra_args=('--gfx-editor',), check=True,
@@ -248,7 +326,7 @@ def blit_trace(run, tag, preset, index, extra, binary):
         **extra,
     }
     result = audit.run_scene(
-        '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
+        '--gfx', scenario_env(hooks), binary=binary,
         width=800, height=600, fps=None, frames=14, shot_frame=None,
         timeout=120, check=True, extra_args=('--gfx-editor',),
         profile_label=f'glass-blit:{tag}')
@@ -264,90 +342,105 @@ DEPTH_TRACE_RE = re.compile(
 REPAIR_TRACE_RE = re.compile(
     r'TRANSPARENT_REPAIR_STATE: frame=(\d+) path=(\S+) mesh=(\d+) '
     r'blend=(\d) depthWrite=(\d)')
-DEPTH_STAGES = ('beauty_before', 'beauty_after', 'repair_before',
-                'repair_after', 'decals_before', 'decals_after')
+
+
+def depth_capture(run, tag, blending, opacity, preset, index, binary):
+    variant = copy.deepcopy(preset)
+    variant['models'][index]['params'].update(
+        enableBlending=blending, blendOpacity=opacity,
+        enableRefraction=True, refractiveIndex=1.5)
+    variant['state']['ENABLE_DECALS'] = True
+    variant['decals'] = [{
+        'pos': [0.0, 0.0, -1.53], 'normal': [0.0, 0.0, -1.0],
+        'size': 0.9, 'rotation': 0.0, 'textureIndex': -1,
+        'alpha': 0.8, 'snowLayer': False, 'expireTime': -1.0,
+    }]
+    source = run / f'depth_{tag}.json'
+    source.write_text(json.dumps(variant))
+    hooks = {
+        'GX_FIXED_DT': '0.0166666667',
+        'GX_GFX_PRESET_LOAD': str(source),
+        'GX_T_TRANSPARENT_DEPTH_TRACE': '1',
+        'GX_T_TRANSPARENT_DEPTH_FRAME': '13',
+        'GX_T_REFRACTION_TRACE': '1',
+    }
+    result = audit.run_scene(
+        '--gfx', scenario_env(hooks), binary=binary,
+        width=800, height=600, fps=None, frames=14, shot_frame=None,
+        timeout=180, check=True, extra_args=('--gfx-editor',),
+        profile_label=f'glass-depth:{tag}')
+    log = audit.strip_ansi(result.stdout or '')
+    (run / f'depth_{tag}.log').write_text(log)
+    return log
+
+
+def validate_depth_log(tag, log):
+    if 'REFRACTION_BG: frame=13 accepted=1' not in log:
+        raise RuntimeError(f'{tag}: refraction pre-copy was not accepted')
+    stages = {}
+    for frame, stage, digest, nonfar, objects in \
+            DEPTH_TRACE_RE.findall(log):
+        if int(frame) != 13:
+            continue
+        if stage in stages:
+            raise RuntimeError(f'{tag}: duplicate depth stage {stage}')
+        stages[stage] = {
+            'hash': digest, 'nonfar': int(nonfar),
+            'objects': int(objects),
+        }
+    if set(stages) != set(DEPTH_STAGES):
+        raise RuntimeError(f'{tag}: incomplete depth trace {sorted(stages)}')
+    if len({item['hash'] for item in stages.values()}) != 1:
+        raise RuntimeError(
+            f'{tag}: transparent/repair/decal wrote scene depth '
+            f'({stages})')
+    if any(item['nonfar'] < 1000 for item in stages.values()):
+        raise RuntimeError(f'{tag}: baseline depth is empty ({stages})')
+    if stages['decals_after']['objects'] < 1:
+        raise RuntimeError(f'{tag}: decal did not draw')
+    repair = [(path, blend, depth) for frame, path, mesh, blend, depth in
+              REPAIR_TRACE_RE.findall(log) if int(frame) == 13]
+    if not repair or any(blend != '1' or depth != '0'
+                         for _, blend, depth in repair):
+        raise RuntimeError(
+            f'{tag}: repair blend/depth policy wrong ({repair})')
+    return {
+        'hash': stages['beauty_before']['hash'],
+        'nonfar': stages['beauty_before']['nonfar'],
+        'repair_draws': len(repair),
+    }
+
+
+def save_depth_report(run, metrics):
+    (run / 'depth_report.json').write_text(json.dumps(metrics, indent=2) + '\n')
 
 
 def transparent_depth_trace(run, preset, index, binary):
-    arms = (
-        ('blend_off', False, 1.0),
-        ('opacity_one', True, 1.0),
-        ('opacity_half', True, 0.5),
-    )
     metrics = {}
-    for tag, blending, opacity in arms:
-        variant = copy.deepcopy(preset)
-        variant['models'][index]['params'].update(
-            enableBlending=blending, blendOpacity=opacity,
-            enableRefraction=True, refractiveIndex=1.5)
-        variant['state']['ENABLE_DECALS'] = True
-        variant['decals'] = [{
-            'pos': [0.0, 0.0, -1.53], 'normal': [0.0, 0.0, -1.0],
-            'size': 0.9, 'rotation': 0.0, 'textureIndex': -1,
-            'alpha': 0.8, 'snowLayer': False, 'expireTime': -1.0,
-        }]
-        source = run / f'depth_{tag}.json'
-        source.write_text(json.dumps(variant))
-        hooks = {
-            'GX_FIXED_DT': '0.0166666667',
-            'GX_GFX_PRESET_LOAD': str(source),
-            'GX_T_TRANSPARENT_DEPTH_TRACE': '1',
-            'GX_T_TRANSPARENT_DEPTH_FRAME': '13',
-            'GX_T_REFRACTION_TRACE': '1',
-        }
-        result = audit.run_scene(
-            '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
-            width=800, height=600, fps=None, frames=14, shot_frame=None,
-            timeout=180, check=True, extra_args=('--gfx-editor',),
-            profile_label=f'glass-depth:{tag}')
-        log = audit.strip_ansi(result.stdout or '')
-        (run / f'depth_{tag}.log').write_text(log)
-        if 'REFRACTION_BG: frame=13 accepted=1' not in log:
-            raise RuntimeError(f'{tag}: refraction pre-copy was not accepted')
-        stages = {}
-        for frame, stage, digest, nonfar, objects in \
-                DEPTH_TRACE_RE.findall(log):
-            if int(frame) != 13:
-                continue
-            if stage in stages:
-                raise RuntimeError(f'{tag}: duplicate depth stage {stage}')
-            stages[stage] = {
-                'hash': digest, 'nonfar': int(nonfar),
-                'objects': int(objects),
-            }
-        if set(stages) != set(DEPTH_STAGES):
-            raise RuntimeError(f'{tag}: incomplete depth trace {sorted(stages)}')
-        if len({item['hash'] for item in stages.values()}) != 1:
-            raise RuntimeError(
-                f'{tag}: transparent/repair/decal wrote scene depth '
-                f'({stages})')
-        if any(item['nonfar'] < 1000 for item in stages.values()):
-            raise RuntimeError(f'{tag}: baseline depth is empty ({stages})')
-        if stages['decals_after']['objects'] < 1:
-            raise RuntimeError(f'{tag}: decal did not draw')
-        repair = [(path, blend, depth) for frame, path, mesh, blend, depth in
-                  REPAIR_TRACE_RE.findall(log) if int(frame) == 13]
-        if not repair or any(blend != '1' or depth != '0'
-                             for _, blend, depth in repair):
-            raise RuntimeError(
-                f'{tag}: repair blend/depth policy wrong ({repair})')
-        metrics[tag] = {
-            'hash': stages['beauty_before']['hash'],
-            'nonfar': stages['beauty_before']['nonfar'],
-            'repair_draws': len(repair),
-        }
-    (run / 'depth_report.json').write_text(json.dumps(metrics, indent=2) + '\n')
+    for tag, blending, opacity in DEPTH_ARMS:
+        log = depth_capture(run, tag, blending, opacity, preset, index,
+                            binary)
+        metrics[tag] = validate_depth_log(tag, log)
+    save_depth_report(run, metrics)
     return metrics
+
+
+def validate_blit_accept(log):
+    if 'REFRACTION_BG:' not in log or 'accepted=1' not in log:
+        raise RuntimeError('refraction copy did not publish an accepted blit')
+
+
+def validate_blit_reject(log):
+    if 'accepted=0' not in log:
+        raise RuntimeError('rejected refraction blit was still published')
 
 
 def refraction_blit_controls(run, preset, index, binary):
     accepted = blit_trace(run, 'blit_accept', preset, index, {}, binary)
-    if 'REFRACTION_BG:' not in accepted or 'accepted=1' not in accepted:
-        raise RuntimeError('refraction copy did not publish an accepted blit')
+    validate_blit_accept(accepted)
     rejected = blit_trace(run, 'blit_reject', preset, index,
                           {'GX_T_REFRACTION_BLIT_FAIL': '1'}, binary)
-    if 'accepted=0' not in rejected:
-        raise RuntimeError('rejected refraction blit was still published')
+    validate_blit_reject(rejected)
 
 
 def checks_run(run, binary, preset_path=None, keep_ao=False):
@@ -360,13 +453,7 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
         index = indices[0]
     else:
         preset, index = fixture()
-    refraction_blit_controls(run, preset, index, binary)
-    transparent_depth_trace(run, preset, index, binary)
-    if not preset_path:
-        decal_roughness_control(run, binary)
-    metrics = {}
-    failures = []
-    fresh_controls = {}
+    variants = []
     for opacity in (0.5, 1.0):
         for enabled in (False, True):
             variant = copy.deepcopy(preset)
@@ -375,10 +462,49 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
             if not keep_ao:
                 variant['ssao']['useGTAO'] = False
             base_tag = f'o{opacity}_r{int(enabled)}'
-            moved = hdr_pair(run, base_tag + '_moved', variant,
-                binary, True)
-            fresh = hdr_pair(run, base_tag + '_fresh', variant,
-                binary, False)
+            variants.append((opacity, enabled, base_tag, variant))
+    scenarios = ScenarioPool()
+    failed = False
+    try:
+        scenarios.submit('blit_accept', blit_trace, run, 'blit_accept',
+                         preset, index, {}, binary)
+        scenarios.submit('blit_reject', blit_trace, run, 'blit_reject',
+                         preset, index, {'GX_T_REFRACTION_BLIT_FAIL': '1'},
+                         binary)
+        for tag, blending, opacity in DEPTH_ARMS:
+            scenarios.submit(f'depth_{tag}', depth_capture, run, tag,
+                             blending, opacity, preset, index, binary)
+        if not preset_path:
+            scenarios.submit('decal_base', decal_capture, run, 'decal_base',
+                             decal_fixture(False, False), binary)
+            scenarios.submit('decal_only', decal_capture, run, 'decal_only',
+                             decal_fixture(True, False), binary)
+            scenarios.submit('decal_repair', decal_capture, run,
+                             'decal_repair', decal_fixture(True, True), binary)
+        for opacity, enabled, base_tag, variant in variants:
+            scenarios.submit(base_tag + '_moved', hdr_pair, run,
+                             base_tag + '_moved', variant, binary, True)
+            scenarios.submit(base_tag + '_fresh', hdr_pair, run,
+                             base_tag + '_fresh', variant, binary, False)
+
+        validate_blit_accept(scenarios.result('blit_accept'))
+        validate_blit_reject(scenarios.result('blit_reject'))
+        depth_metrics = {}
+        for tag, blending, opacity in DEPTH_ARMS:
+            log = scenarios.result(f'depth_{tag}')
+            depth_metrics[tag] = validate_depth_log(tag, log)
+        save_depth_report(run, depth_metrics)
+        if not preset_path:
+            decal_base = scenarios.result('decal_base')
+            decal_only = scenarios.result('decal_only')
+            decal_repair = scenarios.result('decal_repair')
+            record_decal_metrics(run, decal_base, decal_only, decal_repair)
+        metrics = {}
+        failures = []
+        fresh_controls = {}
+        for opacity, enabled, base_tag, variant in variants:
+            moved = scenarios.result(base_tag + '_moved')
+            fresh = scenarios.result(base_tag + '_fresh')
             for frame in HDR_FRAMES:
                 tag = f'{base_tag}_f{frame}'
                 metrics[tag] = compare(moved[frame], fresh[frame])
@@ -394,9 +520,21 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
                 else:
                     fresh_controls[(opacity, frame)] = fresh[frame]
                 (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
-    (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
-    if failures:
-        raise RuntimeError('HDR freshness/effect bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
+        (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
+        if failures:
+            raise RuntimeError('HDR freshness/effect bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f'GLASS_REFRACTION_CHECK: FAIL — {message}', file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
     print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness, transparent/repair/decal depth policy, refraction-effect controls and decal roughness-alpha reset')
 
 

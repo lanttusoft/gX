@@ -465,6 +465,69 @@ cubemap and script-state hooks), which created no ambient files,
 `8441963d47541fee1920b2efb010abe959ddaa4cbaf516462d11747b599e96b6`
 across the baseline, parallel, draft and polluted runs.
 
+<!-- [ai: idea=GX-I349] bounded parallel glass-refraction scenario launches. -->
+## Parallel glass-refraction scenarios
+
+`scripts/glass_refraction_check.py` submits all 16 independent engine launches
+(2 refraction blit controls, 3 transparent/repair/decal depth arms, 3 decal
+roughness captures, and 8 moved/fresh HDR freshness/effect captures) to a
+bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound) after the native routing compile/probe, and resolves and
+validates results in the original order: blit accept then reject, depth arms,
+depth report, decal captures/report (unless `--preset`), then HDR variants and
+frames with the r0 fresh controls feeding r1 effect checks. All 16 launch
+specs, args/frames/timeouts/dimensions/flags/paths, validation queries,
+failure precedence, report writes, PASS/FAIL text and strict fresh gate/plan/
+receipt/cache policy remain unchanged. `scenario_env` wraps
+`audit.scene_env({}, clean=True)`, strips additional ambient hook
+prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_DEBUG_*`, `GX_GLASS_*`,
+`GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`,
+`GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`,
+listed output keys including `GX_GLASS_TEST_MOVE`/`GX_GTAO`, and any
+`GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and applies explicit overrides
+without mutating `os.environ`. `settings_preserved()` and `scratch_run()`
+behavior are unchanged; `ScenarioPool` closes in `finally` before returning,
+cancels pending work on failure, reports cleanup errors while preserving
+primary exceptions and falls back to exception type for empty messages.
+
+`scripts/test_glass_refraction_check.py` grows 8 -> 26 tests: parallel
+constants and exact 16-task manifest, pool concurrency/close/cancel/default
+bound/keys, direct/full `scenario_env` ambient hook stripping with overrides,
+`GX_SCRIPT_*`/`GX_GLASS_*`/`GX_GTAO` isolation and full `os.environ` snapshot
+immutability, capture-helper env/file/args checks, mocked full `checks_run()`
+with complete submission/result/validation order, distinct per-variant/frame
+HDR controls and distinct decal base/only/repair arrays with independently
+computed report metrics, `--preset` decal skip and authored `useGTAO`
+retention/forcing for `--keep-ao`, validation negative controls for blit,
+depth and decal predicates, HDR freshness/effect bound failures retaining
+report metrics, task/validation cancellation, cleanup error/empty-message/
+BaseException preservation, source-wiring negative control, and a normalized
+top-level AST digest (including imports and main guard) with negative controls.
+The test file is added to the CPU admission manifest
+(`scripts/fixtures/check_cpu_tests.txt`). Fifty-four mutations fail the unit
+suite. Two GPT-6.3 Astra read-only review agents over initial/fix/final
+confirmation rounds finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `f44be549`
+(`9821f736c6011be91d437bae89acd936dc5b9bf817322645cf9a68f63a3d2052`,
+24,181,688 B)/display: three-run median gate wall time 25.422 -> 7.297 s
+(-18.126 s, -71.30%); 18/18 profile events in both modes (compile/native plus
+16 engine launches); profiled process seconds median 24.768 -> 27.406
+(+10.65% contention) show the wall saving comes from overlap. Gate stdout
+sha256
+`983aee15e6a3c420c03e67a612ddff6709b4f21dcd57a113829414c62bfe1a3a`
+was byte-identical across 3 baseline, 3 parallel and a heavily polluted
+ambient-hook run (7.488 s, including `GX_GLASS_TEST_MOVE`, `GX_GTAO`,
+`GX_SCRIPT_*`, `GX_WATER_REFRACTION_*`, `GX_RAW_OUTPUT=1` and output hooks),
+which created no ambient files or `save/script_state.json`. Preserved-root
+base/after runs produced byte-identical `report.json`
+(`1297afe517f62c14fa43fc56561a6e50f1f50d67b8aea26599b0c2e293383d45`),
+`decal_report.json`
+(`eab334204da45906f04a8ca5163b963a2866179e1c280ea6deb87f8b47c55ca1`) and
+`depth_report.json`
+(`6c9b78d41cbd61377a3d0446c9ec7d4a3d1d36ce3f1b0871e3a34839684c51eb`) plus
+identical PASS output.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
