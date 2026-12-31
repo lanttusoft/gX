@@ -8,10 +8,17 @@
 #ai: GX-I261 — paired off/on temporal-capture controls.
 """Unit tests for the alpha-tested cutout shadow gate."""
 
+from concurrent.futures import ThreadPoolExecutor
+import ast
+import contextlib
+import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
+import threading
 from types import SimpleNamespace
 from unittest import mock
 import unittest
@@ -20,6 +27,68 @@ import numpy as np
 
 import cutout_shadow_check as check
 import gen_foliage_cards as cards
+
+
+EXPECTED_SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT",
+)
+AMBIENT_PREFIX_HOOKS = (
+    "GX_T_AMBIENT_HOOK", "GX_TOOLS_OPEN", "GX_TOOLS_SELECT",
+    "GX_EDITOR_HOST", "GX_AI_INPUT", "GX_THEME_SAVE", "GX_SKY_TEST_SAVE",
+    "GX_LOG_FILE", "GX_LOG_CONSOLE", "GX_LOG_CONSOLE_LEVEL",
+    "GX_LOG_MODULE_LEVELS", "GX_LOG_JSON", "GX_LOG_ERROR_REPORT",
+    "GX_LOG_TEST_EVENT", "GX_HDRDUMP_FRAME", "GX_HDRDUMP_PATH",
+    "GX_HDRDUMP_RT", "GX_DEBUG_CRASH_TEST", "GX_DEBUG_WATCH_TEST",
+)
+EXPECTED_PAIR_ORDER = tuple(
+    f"{mode}_{tag}" for mode in ("sun", "point")
+    for tag in ("opaque", "cutout", "discard", "albedo", "cutout_repeat"))
+EXPECTED_GATE_SOURCE_DIGEST = (
+    "ade2f86d1bdcf3f883ec3f1618cb30921b865d178bbf5d2274d21f12397c139e")
+
+
+def normalize_node(node):
+    if isinstance(node, ast.AST):
+        fields = []
+        for name, value in ast.iter_fields(node):
+            if value is None:
+                continue
+            if isinstance(value, list) and not value:
+                continue
+            fields.append((name, normalize_node(value)))
+        return (type(node).__name__, tuple(fields))
+    if isinstance(node, list):
+        return tuple(normalize_node(item) for item in node)
+    if isinstance(node, (str, int, float, bool)) or node is None:
+        return node
+    return str(node)
+
+
+def gate_source_digest(source):
+    tree = ast.parse(source)
+    parts = []
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.FunctionDef)):
+            parts.append(normalize_node(node))
+        elif isinstance(node, ast.ClassDef) and node.name == "ScenarioPool":
+            parts.append(normalize_node(node))
+    encoded = json.dumps(
+        parts, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def replace_in_function(source, name, old, new):
+    start = source.index(f"def {name}(")
+    next_start = source.find("\ndef ", start + 1)
+    end = len(source) if next_start == -1 else next_start
+    block = source[start:end]
+    if old not in block:
+        raise AssertionError(f"pattern not found in {name}: {old}")
+    return source[:start] + block.replace(old, new, 1) + source[end:]
 
 
 SIZE = 240
@@ -258,7 +327,11 @@ class CutoutFixtureTests(unittest.TestCase):
             self.assertTrue(calls[0][2]["screenshot_after"])
             self.assertEqual(calls[0][2]["profile_label"],
                              "cutout:sun_pair")
+            self.assertEqual(sun_env["GX_UI_LEVEL"], "advanced")
+            self.assertEqual(sun_env["GX_EDITOR_DEFAULT_SCENE"], "0")
             point_env = calls[1][1]
+            self.assertEqual(point_env["GX_UI_LEVEL"], "advanced")
+            self.assertEqual(point_env["GX_EDITOR_DEFAULT_SCENE"], "0")
             self.assertEqual(point_env["GX_T_POINT_SHADOWS_FROM"],
                              str(check.PAIR_TOGGLE_FRAME))
             self.assertNotIn("GX_T_SHADOWS_FROM", point_env)
@@ -401,6 +474,471 @@ class FoliageCardsFixtureTests(unittest.TestCase):
         unique = {tuple(round(value, 6) for value in normals[i:i + 3])
                   for i in range(0, len(normals), 3)}
         self.assertEqual(len(unique), cards.CARD_COUNT)
+
+
+class ParallelSuccessPool:
+    def __init__(self, events, jobs=None, fail_key=None, close_error=None):
+        self.events = events
+        self.jobs = jobs
+        self.fail_key = fail_key
+        self.close_error = close_error
+        self.order = []
+        self.submitted = {}
+        self.closed = []
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self.submitted:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self.order.append(key)
+        self.submitted[key] = (function, args, kwargs)
+        self.events.append(("submit", key))
+
+    def result(self, key):
+        if key not in self.submitted:
+            raise KeyError(f"unknown scenario key: {key}")
+        self.events.append(("result", key))
+        if key == self.fail_key:
+            raise RuntimeError("injected pair failure")
+        index = self.order.index(key)
+        off = np.full((2, 2, 3), float(index), dtype=np.float32)
+        on = np.full((2, 2, 3), float(index) + 0.5, dtype=np.float32)
+        return off, on
+
+    def close(self, cancel=False):
+        self.closed.append(cancel)
+        self.events.append(("close", cancel))
+        if self.close_error is not None:
+            raise self.close_error
+
+
+class CutoutShadowParallelTests(unittest.TestCase):
+    def test_gate_constants(self):
+        self.assertEqual(check.PARALLEL_JOBS, 4)
+        self.assertEqual(check.WIDTH, 1024)
+        self.assertEqual(check.HEIGHT, 768)
+        self.assertEqual(check.FRAME, 40)
+        self.assertEqual(check.PAIR_OFF_FRAME, 40)
+        self.assertEqual(check.PAIR_ON_FRAME, 79)
+        self.assertEqual(check.PAIR_TOGGLE_FRAME, 40)
+        self.assertEqual(check.PAIR_SPECS, (
+            ("opaque", 0.0, True, "opaque_off", "opaque_on"),
+            ("cutout", 0.5, True, "cutout_off", "cutout_on"),
+            ("discard", 1.01, True, "discard_off", "discard_on"),
+            ("albedo", 0.5, False, "albedo_off_base", "albedo_off"),
+            ("cutout_repeat", 0.5, True, None, "cutout_repeat"),
+        ))
+
+    def test_scenario_pool_runs_independent_tasks_concurrently(self):
+        barrier = threading.Barrier(2)
+        lock = threading.Lock()
+        active = 0
+        peak = 0
+        calls = {}
+
+        def fake(tag, **kwargs):
+            nonlocal active, peak
+            calls[tag] = kwargs
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            barrier.wait(timeout=5)
+            with lock:
+                active -= 1
+            return f"result:{tag}"
+
+        with check.ScenarioPool(jobs=2) as pool:
+            pool.submit("first", fake, "first")
+            pool.submit("second", fake, "second", frames=12)
+            self.assertEqual(pool.result("second"), "result:second")
+            self.assertEqual(pool.result("first"), "result:first")
+        self.assertEqual(peak, 2)
+        self.assertEqual(calls, {
+            "first": {},
+            "second": {"frames": 12},
+        })
+
+    def test_scenario_pool_close_cancels_only_on_error(self):
+        with mock.patch.object(check, "ThreadPoolExecutor") as executor_class:
+            pool = check.ScenarioPool(jobs=1)
+            executor = executor_class.return_value
+            self.assertFalse(pool.__exit__(None, None, None))
+            executor.shutdown.assert_called_once_with(
+                wait=True, cancel_futures=False)
+            pool.close()
+            self.assertEqual(executor.shutdown.call_count, 1)
+        with mock.patch.object(check, "ThreadPoolExecutor") as executor_class:
+            pool = check.ScenarioPool(jobs=1)
+            executor = executor_class.return_value
+            self.assertFalse(
+                pool.__exit__(RuntimeError, RuntimeError("boom"), None))
+            executor.shutdown.assert_called_once_with(
+                wait=True, cancel_futures=True)
+
+    def test_scenario_pool_default_jobs_is_bounded(self):
+        self.assertEqual(check.PARALLEL_JOBS, 4)
+        pool = check.ScenarioPool()
+        try:
+            self.assertEqual(pool.jobs, 4)
+        finally:
+            pool.close()
+
+    def test_scenario_pool_rejects_duplicate_and_unknown_keys(self):
+        with check.ScenarioPool(jobs=1) as pool:
+            pool.submit("same", lambda: "ok")
+            with self.assertRaisesRegex(
+                    ValueError, "duplicate scenario key: same"):
+                pool.submit("same", lambda: "ok")
+            with self.assertRaisesRegex(
+                    KeyError, "unknown scenario key"):
+                pool.result("missing")
+            self.assertEqual(pool.result("same"), "ok")
+
+    def test_scenario_environment_strips_ambient_hooks(self):
+        self.assertEqual(
+            check.SCENARIO_HOOK_KEYS, EXPECTED_SCENARIO_HOOK_KEYS)
+        ambient = {"GX_SETTINGS_PATH": "/ambient/settings.json"}
+        for index, key in enumerate(
+                AMBIENT_PREFIX_HOOKS + check.SCENARIO_HOOK_KEYS):
+            ambient[key] = (
+                "0" if key == "GX_LOG_CONSOLE" else f"/ambient/hook-{index}")
+        ambient.update({
+            "GX_GFX_PRESET_LOAD": "/ambient/preset.json",
+            "GX_T_HDRDUMP": "1",
+            "GX_PASS_DUMP": "/ambient/pass.dump",
+        })
+        extra_prefixes = (
+            "GX_LOG_", "GX_HDRDUMP_", "GX_DEBUG_", "GX_THEME_", "GX_SKY_",
+            "GX_WAVETABLE_", "GX_SYNTH_", "GX_BG_", "GX_PHYSICS_",
+            "GX_TEXTWRITER_",
+        )
+        raw = dict(ambient)
+        check.strip_scenario_hooks(raw)
+        for key in list(raw):
+            if key in check.SCENARIO_HOOK_KEYS or key.startswith(extra_prefixes):
+                self.fail(f"extra hook survived direct strip: {key}")
+            if key.startswith("GX_") and key.endswith("_DUMP"):
+                self.fail(f"dump suffix survived direct strip: {key}")
+        self.assertEqual(raw["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertEqual(raw["GX_T_AMBIENT_HOOK"], ambient["GX_T_AMBIENT_HOOK"])
+        self.assertEqual(raw["GX_AI_INPUT"], ambient["GX_AI_INPUT"])
+        with mock.patch.dict(os.environ, ambient, clear=True):
+            environment = check.scenario_env({
+                "GX_GFX_PRESET_LOAD": "explicit.json",
+                "GX_TEMPORAL_CAPTURE": "explicit-dir",
+                "GX_HDRDUMP_FRAME": "29",
+                "GX_HDRDUMP_PATH": "explicit.bin",
+                "GX_RAW_OUTPUT": "1",
+                "GX_T_HDRDUMP": "1",
+                "GX_T_SHADOWS_FROM": "40",
+            })
+            self.assertEqual(
+                os.environ["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertIsInstance(
+            environment, check.audit.SceneEnvironment)
+        for key in (*AMBIENT_PREFIX_HOOKS, *check.SCENARIO_HOOK_KEYS,
+                    "GX_PASS_DUMP"):
+            if key in ("GX_HDRDUMP_FRAME", "GX_HDRDUMP_PATH",
+                       "GX_RAW_OUTPUT"):
+                continue
+            self.assertNotIn(key, environment, key)
+        self.assertEqual(environment["GX_GFX_PRESET_LOAD"], "explicit.json")
+        self.assertEqual(environment["GX_TEMPORAL_CAPTURE"], "explicit-dir")
+        self.assertEqual(environment["GX_HDRDUMP_FRAME"], "29")
+        self.assertEqual(environment["GX_HDRDUMP_PATH"], "explicit.bin")
+        self.assertEqual(environment["GX_RAW_OUTPUT"], "1")
+        self.assertEqual(environment["GX_T_HDRDUMP"], "1")
+        self.assertEqual(environment["GX_T_SHADOWS_FROM"], "40")
+        self.assertEqual(
+            environment["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertEqual(environment["GX_UI_LEVEL"], "advanced")
+        self.assertEqual(environment["GX_EDITOR_DEFAULT_SCENE"], "0")
+        self.assertEqual(environment["GX_SKIP_TESTS"], "1")
+        self.assertEqual(environment["GX_NO_SETTINGS_SAVE"], "1")
+        self.assertEqual(environment["GX_AUDIT_WINDOW"], "hidden")
+
+    def test_checks_run_submits_and_awaits_pairs_in_order(self):
+        events = []
+        pools = []
+        fixture_calls = []
+        metric_calls = []
+        mask_calls = []
+        validation_calls = []
+        metric = {
+            "opaque_count": 5000,
+            "cutout_count": 2000,
+            "holes": 500,
+            "ratio": 0.4,
+            "outside": 0,
+            "discard_count": 0,
+            "repeat_max": 0.0,
+            "repeat_mask": 0,
+        }
+
+        def fake_fixture(cutoff, shadows, mode="sun", albedo_map=True):
+            fixture_calls.append((cutoff, shadows, mode, albedo_map))
+            events.append(("fixture", cutoff, mode, albedo_map))
+            return {
+                "cutoff": cutoff,
+                "shadows": shadows,
+                "mode": mode,
+                "albedo_map": albedo_map,
+            }
+
+        def factory(*args, **kwargs):
+            pool = ParallelSuccessPool(events)
+            pools.append(pool)
+            return pool
+
+        real_dumps = json.dumps
+
+        def recording_dumps(*args, **kwargs):
+            events.append(("report", None))
+            return real_dumps(*args, **kwargs)
+
+        def fake_metrics(*args):
+            metric_calls.append(tuple(float(arg.flat[0]) for arg in args))
+            events.append(("metrics", len(metric_calls)))
+            return dict(metric)
+
+        def fake_mask(off, on):
+            mask_calls.append((float(off.flat[0]), float(on.flat[0])))
+            return np.zeros((4, 4), dtype=bool)
+
+        def fake_require(result, mode):
+            validation_calls.append((float(result["opaque_count"]), mode))
+            events.append(("validate", mode))
+
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "run"
+            run.mkdir()
+            with mock.patch.object(
+                    check, "source_checks", return_value=None):
+                with mock.patch.object(
+                        check, "fixture", side_effect=fake_fixture):
+                    with mock.patch.object(
+                            check, "ScenarioPool", side_effect=factory):
+                        with mock.patch.object(
+                                check, "metrics", side_effect=fake_metrics):
+                            with mock.patch.object(
+                                    check, "shadow_mask",
+                                    side_effect=fake_mask):
+                                with mock.patch.object(
+                                        check, "require_metrics",
+                                        side_effect=fake_require):
+                                    with mock.patch.object(
+                                            check.json, "dumps",
+                                            side_effect=recording_dumps):
+                                        with contextlib.redirect_stdout(
+                                                stdout):
+                                            check.checks_run(
+                                                run, Path("/unused"))
+            report = json.loads((run / "report.json").read_text())
+        self.assertEqual(len(pools), 1)
+        pool = pools[0]
+        self.assertEqual(pool.order, list(EXPECTED_PAIR_ORDER))
+        result_order = [event[1] for event in events
+                        if isinstance(event, tuple) and event[0] == "result"]
+        self.assertEqual(result_order, list(EXPECTED_PAIR_ORDER))
+        self.assertEqual(pool.closed, [False])
+        self.assertEqual(fixture_calls, [
+            (cutoff, False, mode, albedo)
+            for mode in ("sun", "point")
+            for _, cutoff, albedo, _, _ in check.PAIR_SPECS
+        ])
+        submit_indices = [index for index, event in enumerate(events)
+                          if isinstance(event, tuple)
+                          and event[0] == "submit"]
+        result_indices = [index for index, event in enumerate(events)
+                          if isinstance(event, tuple)
+                          and event[0] == "result"]
+        self.assertEqual(len(submit_indices), 10)
+        self.assertEqual(len(result_indices), 10)
+        first_submit = min(submit_indices)
+        self.assertLess(max(submit_indices), min(result_indices))
+        for index, event in enumerate(events):
+            if isinstance(event, tuple) and event[0] == "fixture":
+                self.assertLess(index, first_submit)
+        sun_results = [index for index, event in enumerate(events)
+                       if isinstance(event, tuple) and event[0] == "result"
+                       and event[1].startswith("sun_")]
+        point_results = [index for index, event in enumerate(events)
+                         if isinstance(event, tuple) and event[0] == "result"
+                         and event[1].startswith("point_")]
+        metrics_indices = [index for index, event in enumerate(events)
+                           if isinstance(event, tuple)
+                           and event[0] == "metrics"]
+        validation_indices = [index for index, event in enumerate(events)
+                              if isinstance(event, tuple)
+                              and event[0] == "validate"]
+        self.assertEqual(len(metrics_indices), 2)
+        self.assertEqual(len(validation_indices), 2)
+        self.assertLess(max(sun_results), metrics_indices[0])
+        self.assertLess(metrics_indices[0], validation_indices[0])
+        self.assertLess(validation_indices[0], min(point_results))
+        self.assertLess(max(point_results), metrics_indices[1])
+        self.assertLess(metrics_indices[1], validation_indices[1])
+        close_index = next(index for index, event in enumerate(events)
+                           if isinstance(event, tuple)
+                           and event[0] == "close")
+        report_index = next(index for index, event in enumerate(events)
+                            if isinstance(event, tuple)
+                            and event[0] == "report")
+        self.assertLess(validation_indices[1], close_index)
+        self.assertLess(close_index, report_index)
+        self.assertEqual(metric_calls, [
+            (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 4.5),
+            (5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 9.5),
+        ])
+        self.assertEqual(mask_calls, [
+            (0.0, 0.5), (3.0, 3.5), (5.0, 5.5), (8.0, 8.5),
+        ])
+        self.assertEqual(validation_calls, [
+            (5000.0, "sun"), (5000.0, "point"),
+        ])
+        for key in EXPECTED_PAIR_ORDER:
+            function, args, kwargs = pool.submitted[key]
+            self.assertIs(function, check.capture_pair)
+            mode, tag = key.split("_", 1)
+            spec = next(entry for entry in check.PAIR_SPECS
+                        if entry[0] == tag)
+            _, cutoff, albedo, _, _ = spec
+            self.assertEqual(args[0], run)
+            self.assertEqual(args[1], f"{mode}_{tag}_pair")
+            self.assertEqual(args[2], {
+                "cutoff": cutoff,
+                "shadows": False,
+                "mode": mode,
+                "albedo_map": albedo,
+            })
+            self.assertEqual(args[3], Path("/unused"))
+            self.assertEqual(args[4], mode)
+            self.assertEqual(kwargs, {})
+        self.assertEqual(report["sun"]["opaque_count"], 5000)
+        self.assertEqual(report["point"]["albedo_off_mask"], 0)
+        output = stdout.getvalue()
+        self.assertIn("CUTOUT_SHADOW_CHECK: PASS sun opaque=5000", output)
+        self.assertIn("point opaque=5000", output)
+
+    def test_checks_run_failure_closes_pool_cancel_and_preserves_primary(self):
+        events = []
+        pools = []
+
+        def factory(*args, **kwargs):
+            pool = ParallelSuccessPool(
+                events, fail_key="sun_cutout",
+                close_error=OSError("close cleanup failed"))
+            pools.append(pool)
+            return pool
+
+        stderr = io.StringIO()
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "run"
+            run.mkdir()
+            with mock.patch.object(
+                    check, "source_checks", return_value=None):
+                with mock.patch.object(
+                        check, "fixture", return_value={"fixture": True}):
+                    with mock.patch.object(
+                            check, "ScenarioPool", side_effect=factory):
+                        with mock.patch.object(
+                                check, "metrics", return_value={}):
+                            with contextlib.redirect_stderr(stderr):
+                                with contextlib.redirect_stdout(stdout):
+                                    with self.assertRaisesRegex(
+                                            RuntimeError,
+                                            "injected pair failure"):
+                                        check.checks_run(
+                                            run, Path("/unused"))
+            self.assertFalse((run / "report.json").is_file())
+        self.assertEqual(pools[0].order, list(EXPECTED_PAIR_ORDER))
+        self.assertEqual(pools[0].closed, [True])
+        self.assertIn(
+            "CUTOUT_SHADOW_CHECK: FAIL — close cleanup failed",
+            stderr.getvalue())
+        self.assertNotIn("CUTOUT_SHADOW_CHECK: PASS", stdout.getvalue())
+
+    def test_checks_run_validation_failure_cancels_pool(self):
+        events = []
+        pools = []
+        validation_modes = []
+
+        def factory(*args, **kwargs):
+            pool = ParallelSuccessPool(events)
+            pools.append(pool)
+            return pool
+
+        def reject_bad(result, mode):
+            validation_modes.append(mode)
+            if mode == "point":
+                raise RuntimeError("metric validation rejected")
+
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "run"
+            run.mkdir()
+            with mock.patch.object(
+                    check, "source_checks", return_value=None):
+                with mock.patch.object(
+                        check, "fixture", return_value={"fixture": True}):
+                    with mock.patch.object(
+                            check, "ScenarioPool", side_effect=factory):
+                        with mock.patch.object(
+                                check, "metrics",
+                                side_effect=lambda *args: {
+                                    "opaque_count": 5000,
+                                    "cutout_count": 2000,
+                                    "holes": 500,
+                                    "ratio": 0.4,
+                                    "outside": 0,
+                                    "discard_count": 0,
+                                    "repeat_max": 0.0,
+                                    "repeat_mask": 0,
+                                }):
+                            with mock.patch.object(
+                                    check, "shadow_mask",
+                                    side_effect=lambda *args: np.zeros(
+                                        (4, 4), dtype=bool)):
+                                with mock.patch.object(
+                                        check, "require_metrics",
+                                        side_effect=reject_bad):
+                                    with contextlib.redirect_stdout(stdout):
+                                        with self.assertRaisesRegex(
+                                                RuntimeError,
+                                                "metric validation rejected"):
+                                            check.checks_run(
+                                                run, Path("/unused"))
+            self.assertFalse((run / "report.json").is_file())
+        self.assertEqual(validation_modes, ["sun", "point"])
+        self.assertEqual(pools[0].closed, [True])
+        self.assertEqual(pools[0].order, list(EXPECTED_PAIR_ORDER))
+        self.assertNotIn("CUTOUT_SHADOW_CHECK: PASS", stdout.getvalue())
+
+    def test_gate_source_manifest_matches_contract(self):
+        source = (check.ROOT / "scripts" /
+                  "cutout_shadow_check.py").read_text()
+        self.assertEqual(
+            gate_source_digest(source), EXPECTED_GATE_SOURCE_DIGEST)
+        base = gate_source_digest(source)
+        mutations = (
+            ("frames", "capture_pair", "frames=PAIR_ON_FRAME + 1,",
+             "frames=PAIR_ON_FRAME + 2,"),
+            ("timeout", "capture_pair", "screenshot_after=True, timeout=180,",
+             "screenshot_after=True, timeout=181,"),
+            ("editor_arg", "capture_pair", 'extra_args=("--gfx-editor",)',
+             'extra_args=("--gfx-editor", "--changed")'),
+            ("fixed_dt", "capture_pair", '"GX_FIXED_DT": "0.0166666667"',
+             '"GX_FIXED_DT": "0.02"'),
+            ("capture_every", "capture_pair",
+             '"GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME)',
+             '"GX_CAPTURE_EVERY": str(PAIR_ON_FRAME)'),
+        )
+        for name, function, old, new in mutations:
+            with self.subTest(name=name):
+                mutated = replace_in_function(source, function, old, new)
+                self.assertNotEqual(mutated, source)
+                self.assertNotEqual(gate_source_digest(mutated), base)
 
 
 if __name__ == "__main__":

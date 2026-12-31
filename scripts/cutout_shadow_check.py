@@ -14,6 +14,7 @@
 """Check alpha-tested foliage cards cast cutout sun and point shadows."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 from pathlib import Path
@@ -47,6 +48,75 @@ GL_ERROR = re.compile(
     r"GL_DEBUG \[HIGH\].*GL_INVALID_OPERATION|"
     r"\bGL_INVALID_OPERATION\b|"
     r"\b0x502\b")
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_DEBUG_", "GX_HDRDUMP_", "GX_LOG_", "GX_PHYSICS_",
+    "GX_SKY_", "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT",
+)
+PAIR_SPECS = (
+    ("opaque", 0.0, True, "opaque_off", "opaque_on"),
+    ("cutout", 0.5, True, "cutout_off", "cutout_on"),
+    ("discard", 1.01, True, "discard_off", "discard_on"),
+    ("albedo", 0.5, False, "albedo_off_base", "albedo_off"),
+    ("cutout_repeat", 0.5, True, None, "cutout_repeat"),
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def _luma(image):
@@ -295,13 +365,13 @@ def capture(run, tag, document, binary):
     directory.mkdir()
     preset = run / f"{tag}.json"
     preset.write_text(json.dumps(document))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
         "GX_DOCK_TRACE": "1",
         "GX_AI_INPUT": "0.2 key 295 1",
         "GX_NO_SETTINGS_SAVE": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
         frames=FRAME + 1, shot_frame=FRAME, screenshot_dir=directory,
@@ -320,7 +390,7 @@ def capture_pair(run, tag, document, binary, mode):
     preset.write_text(json.dumps(document))
     toggle_hook = ("GX_T_SHADOWS_FROM" if mode == "sun"
         else "GX_T_POINT_SHADOWS_FROM")
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
         "GX_DOCK_TRACE": "1",
@@ -332,7 +402,7 @@ def capture_pair(run, tag, document, binary, mode):
         "GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME),
         toggle_hook: str(PAIR_TOGGLE_FRAME),
         "GX_T_AUTOEXPOSURE_RESET_FROM": str(PAIR_TOGGLE_FRAME),
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
         frames=PAIR_ON_FRAME + 1, shot_frame=PAIR_OFF_FRAME,
@@ -423,42 +493,58 @@ def source_checks():
 def checks_run(run, binary):
     source_checks()
     report = {}
-    for mode in ("sun", "point"):
-        captures = {}
-        for tag, cutoff, albedo, off_key, on_key in (
-                ("opaque", 0.0, True, "opaque_off", "opaque_on"),
-                ("cutout", 0.5, True, "cutout_off", "cutout_on"),
-                ("discard", 1.01, True, "discard_off", "discard_on"),
-                ("albedo", 0.5, False, "albedo_off_base", "albedo_off")):
-            off, on = capture_pair(
-                run, f"{mode}_{tag}_pair",
-                fixture(cutoff, False, mode, albedo), binary, mode)
-            captures[off_key] = off
-            captures[on_key] = on
-        _, repeated_on = capture_pair(
-            run, f"{mode}_cutout_repeat_pair",
-            fixture(0.5, False, mode), binary, mode)
-        captures["cutout_repeat"] = repeated_on
-        result = metrics(captures["opaque_off"], captures["opaque_on"],
-                         captures["cutout_off"], captures["cutout_on"],
-                         captures["discard_off"], captures["discard_on"],
-                         captures["cutout_repeat"])
-        opaque_mask = shadow_mask(captures["opaque_off"], captures["opaque_on"])
-        disabled_mask = shadow_mask(captures["albedo_off_base"],
-                                    captures["albedo_off"])
-        result["albedo_off_mask"] = int((opaque_mask ^ disabled_mask).sum())
-        result["albedo_off_changed"] = abs(int(disabled_mask.sum())
-                                           - int(opaque_mask.sum()))
-        report[mode] = result
-        require_metrics(result, mode)
-        allowed_disabled = max(100, int(0.002 * result["opaque_count"]))
-        if result["albedo_off_mask"] > allowed_disabled \
-                or result["albedo_off_changed"] > allowed_disabled:
-            raise RuntimeError(
-                f"{mode}: disabled hasAlbedoMap still cut shadow by "
-                f"{result['albedo_off_mask']} px / "
-                f"{result['albedo_off_changed']} count delta "
-                f"(allowed {allowed_disabled})")
+    scenarios = ScenarioPool()
+    failed = False
+    try:
+        tasks = []
+        for mode in ("sun", "point"):
+            for tag, cutoff, albedo, _, _ in PAIR_SPECS:
+                tasks.append((
+                    f"{mode}_{tag}", run, f"{mode}_{tag}_pair",
+                    fixture(cutoff, False, mode, albedo), binary, mode))
+        for key, *args in tasks:
+            scenarios.submit(key, capture_pair, *args)
+        for mode in ("sun", "point"):
+            captures = {}
+            for tag, _, _, off_key, on_key in PAIR_SPECS:
+                off, on = scenarios.result(f"{mode}_{tag}")
+                if off_key is not None:
+                    captures[off_key] = off
+                captures[on_key] = on
+            result = metrics(captures["opaque_off"], captures["opaque_on"],
+                             captures["cutout_off"], captures["cutout_on"],
+                             captures["discard_off"], captures["discard_on"],
+                             captures["cutout_repeat"])
+            opaque_mask = shadow_mask(captures["opaque_off"],
+                                      captures["opaque_on"])
+            disabled_mask = shadow_mask(captures["albedo_off_base"],
+                                        captures["albedo_off"])
+            result["albedo_off_mask"] = int(
+                (opaque_mask ^ disabled_mask).sum())
+            result["albedo_off_changed"] = abs(int(disabled_mask.sum())
+                                               - int(opaque_mask.sum()))
+            report[mode] = result
+            require_metrics(result, mode)
+            allowed_disabled = max(100, int(0.002 * result["opaque_count"]))
+            if result["albedo_off_mask"] > allowed_disabled \
+                    or result["albedo_off_changed"] > allowed_disabled:
+                raise RuntimeError(
+                    f"{mode}: disabled hasAlbedoMap still cut shadow by "
+                    f"{result['albedo_off_mask']} px / "
+                    f"{result['albedo_off_changed']} count delta "
+                    f"(allowed {allowed_disabled})")
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            if failed:
+                print(f"CUTOUT_SHADOW_CHECK: FAIL — {error}",
+                      file=sys.stderr)
+            else:
+                raise
     (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     sun = report["sun"]
     point = report["point"]

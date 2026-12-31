@@ -315,6 +315,54 @@ preserved-root parity run produced byte-identical stdout and `report.json`
 identical final baseline `hdr.bin` vs after `confinement_symlink/hdr.bin`
 (7,680,020 B).
 
+<!-- [ai: idea=GX-I349] bounded parallel cutout-shadow pair launches. -->
+## Parallel cutout-shadow scenarios
+
+`scripts/cutout_shadow_check.py` submits all 10 independent temporal-capture
+pair launches (sun/point x opaque/cutout/discard/albedo/cutout-repeat) to a
+bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s
+default nested bound) after prebuilding all fixture documents, and resolves
+the pairs in the original sun-then-point validation order per mode. All 10
+launches, tags, paths, temporal capture frames/toggle/reset hooks, fixtures,
+frame counts, timeouts, assertions, thresholds, metrics and output text remain
+unchanged. `scenario_env` wraps `audit.scene_env({}, clean=True)` and applies
+only additional scenario hook filtering (`GX_LOG_*`, `GX_HDRDUMP_*`,
+`GX_DEBUG_*`, editor save/state prefixes, `GX_THEME`, `GX_MATH_DUMP`,
+`GX_HIZ_DUMP`, `GX_LABEL_DUMP`, `GX_PROFILE_DUMP`, any `GX_*_DUMP` suffix and
+`GX_RAW_OUTPUT`) before explicit overrides, preserving `scene_env` defaults
+(`GX_UI_LEVEL=advanced`, `GX_EDITOR_DEFAULT_SCENE=0`, `GX_SKIP_TESTS=1`,
+`GX_NO_SETTINGS_SAVE=1`, `GX_AUDIT_WINDOW=hidden`) and process `os.environ`.
+The pool closes before report writing/PASS and before `scratch_run` cleanup;
+shutdown failures preserve active primary exceptions and report cleanup
+errors. All assertions, output and the strict fresh gate/plan/receipt/cache
+policy remain unchanged.
+
+`scripts/test_cutout_shadow_check.py` grows 23 -> 33 tests: pool
+concurrency/close/cancel/keys/default bound, direct and full `scenario_env`
+hook stripping with audit defaults and explicit overrides preserved, ordered
+10-key submission/result orchestration with distinct per-key marker images,
+exact fixture/model/task argument and metric/mask/validation argument checks,
+submission-before-result and sun-validation-before-point-result ordering,
+failure cancel-on-shutdown/primary preservation, validation failure
+cancellation without report/PASS, and a normalized source AST digest with
+function-scoped negative controls for frames, timeout, editor argument,
+fixed-DT and capture-every changes. Twenty-seven mutations fail the unit
+suite. Two GPT-6.3 Astra read-only review agents over initial, fix and final
+confirmation rounds finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `f44be549`
+(`ab47545e96788cf7d9939e95b1d76905285f9e23dcc8a5bc8e4029001d09004e`,
+24,179,296 B)/display: three-run median gate wall time 34.893 -> 11.261 s
+(-23.632 s, -67.73%), with the same 10 launches and 10/10 profile-instrumented
+process events; profiled process seconds median 33.651 -> 35.819 (+6.44%
+contention) show the wall saving comes from overlap. Gate stdout sha256
+`a3ce1eec433d98b602fdd82e0ad2ce81b5a81058f31a27a36f5d8cace01d140a`
+was byte-identical across all three baseline, three parallel and a heavily
+polluted ambient-hook run (11.392 s, including `GX_RAW_OUTPUT=1`), which
+created no ambient files. A preserved-root parity run produced byte-identical
+`report.json`, equal PASS output, the same 10 pair directories, and 20
+captured screenshots with max delta 0.0 and 0 changed pixels.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
