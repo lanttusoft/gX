@@ -990,6 +990,96 @@ water/script/glass/GTAO/ambient hooks), which created no ambient files,
 Sequential baseline and parallel final modules produced exact-equal images
 (all six 720x1280 float32) and traces for every case.
 
+<!-- [ai: idea=GX-I349] bounded parallel texture-asset probe launches. -->
+## Parallel texture-asset scenarios
+
+`scripts/texture_assets_check.py` submits its ten independent launches (PNG
+and DDS captures, missing/real fallback probes, normal/rejected mip probes and
+four BC1/BC3 format probes) upfront to a bounded `ThreadPoolExecutor`
+(`PARALLEL_JOBS = 4`, matching `CapturePool`'s default nested bound), plus the
+optional FIFO sidecar probe on POSIX (11 launches). `checks` resolves and
+validates results in the original order: captures, sidecar sizes, fallback
+pair, mip pair, format probes, optional FIFO; `dds_format_probe` takes a log
+fetcher so a per-case validation failure prevents fetching later format logs
+while the launches still overlap. Fixture setup and submissions are staged in
+original launch order (captures, fallback pair, mip pair, per-case format
+files, optional FIFO): ordinary setup/submission exceptions are recorded and
+deferred until all earlier scenarios have been resolved and validated, keeping
+earlier result/parse/validation failures ahead of later setup or submission
+failures, while interruptions propagate immediately. Capture/probe arguments
+(`--gfx-editor` 1024x768 frames 80/shot 60/timeout 120/`--showcase-minimal`;
+`--showcase` 320x240 or 64x64 frames 2/shot 1/timeout 30 with check flags,
+probe paths and `GX_T_DDS_*` hooks), temp directory prefixes/content,
+byte-exact DDS fixtures, log writes, report schema/JSON ordering, validation
+thresholds/messages, PASS/FAIL output and cleanup remain unchanged;
+`fifo_available()` preserves the Windows branch. Temp directories are entered
+in an `ExitStack`; `checks` closes the pool then the stack in `finally` before
+writing `report.json`/stdout, cancels pending work on failure, preserves
+primary exceptions, and reports pool or temp-directory cleanup errors to
+stderr with empty-message type fallback; `ScenarioPool.close` drains/cancels
+workers before re-raising `KeyboardInterrupt`/`SystemExit`. `scenario_env`
+wraps `audit.scene_env({}, clean=True)`, strips extra ambient hook
+prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`,
+`GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LED_*`, `GX_LOG_*`,
+`GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`,
+`GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`, listed output/run keys including `GX_NO_TEXTURE_DDS`,
+`GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`, `GX_GLASS_TEST_MOVE`, `GX_GTAO`, and
+any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1`
+without mutating `os.environ`, then applies explicit overrides and per-probe
+extra hooks.
+
+`scripts/test_texture_assets_check.py` adds 27 tests covering finite/infinite
+metrics, capture args/env/cleanup/errors, probe wrappers and environment
+immutability, byte-exact DDS fixtures and headers, parser/log write/error
+controls, `dds_format_probe` fetch/validation precedence, pool
+concurrency/bounds/construction limits/close/cancel/key validation and
+interrupt-resistant drain, ambient stripping with hostile
+material-debug/SSR/DOCK/LED/DDS hooks, mocked `checks`
+success/validation/boundary/cleanup/setup/submission/interrupt behavior
+including sequential setup/submit precedence and temp-cleanup secondary error
+preservation, isolated rejected-mip failures, FIFO loaded/error arms, `main`
+missing-sidecar/dispatch/default-out and script error-handler tests, precise
+Makefile recipe/CPU-manifest assertions, UTF-8-stable checked source/AST reads
+and a normalized top-level AST digest with negative controls. It is wired into
+`Makefile` `texture-assets-check` before the live gate and
+`scripts/fixtures/check_cpu_tests.txt` (133-test manifest). 135 mutations fail
+the unit suite. Two GPT-6.3 Astra read-only review agents cover the
+implementation, tests and docs; follow-up confirmation is recorded in the
+slice evidence notes.
+
+Fresh check-fast profile on published main `1c0364c9`
+(2026-12-31T18:54:49Z-19:02:21Z, 452 s wall; 363 commands; retained in
+`2026-12-31/gx349-slice28-profile/`) ranked `texture_assets_check.py`
+15.1688 s narrowly ahead of `water_fixture_check.py` 15.1648 s among remaining
+unparallelized gates (ahead of `gui_editor_check.py` 13.3846 s and
+`physics_water_entry_check.py` 13.1381 s).
+
+Measured on the same clean Debug binary at `1c0364c9`
+(`354757268efb9db2120fcda51ba9d2fde160a46853dccdecc0b5d9905f230a14`,
+24,180,096 B)/display: three-run median gate wall time 14.9253 -> 4.2851 s
+(-10.6402 s, -71.29%); 11/11 profile events both; profiled process seconds
+median 14.7623 -> 15.3418 (+3.93% contention) show the wall saving comes from
+overlap. Gate stdout sha256
+`34752d151b13c70d46ceffaa7040f7ab90df8e88e61eaa1ca129ea77d78d4a2e` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+`GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`, `GX_SSR_HIZ_LEGACY_FEEDBACK=1`,
+`GX_SSR_NORMAL_FALLBACK_DEG=60`, `GX_REFLECTION_DEBUG=1`,
+`GX_MATERIAL_DEBUG_MODE=baseColorMap`, `GX_MATERIAL_DEBUG_RESOURCE`,
+`GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`,
+`GX_TEXTURE_PROBE=/nonexistent/ambient.dds`, `GX_NO_TEXTURE_DDS=1`,
+`GX_T_DDS_FORMAT_TRACE=1`, `GX_T_DDS_MIP_FAIL=1`, ambient script-state/log/
+LED/water/glass/GTAO hooks), which created no ambient files,
+`save/script_state.json` or `resources/settings.json`. Sequential baseline and
+parallel final modules produced byte-identical `report.json`
+(sha256 `234b6493f91464f216845c4a356ebbba324c825d5a2884f3b333e1e35311f489`)
+and PNG screenshots (`d75ffff42b8b70e7ec69a8bb1ba51003cf01495eee6e6e438bd766c7dc7cbc92`
+PNG, `a435f63c59a5724ac23745067c4b99f5829f2fc6cae8b9a85357593e5c792962`
+DDS); probe logs differ by timestamps, temporary paths, the probe
+`GX_SCRIPT_STATE=0` environment entry and resource/model loading durations
+while parsed values, report and stdout are identical.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

@@ -24,7 +24,7 @@ Full literal diagnostic-hook references and classes live in
 ## Summary
 
 - Gates: 241 across 3 plans
-- Make targets: 438 (172 non-lane aggregate targets)
+- Make targets: 438 (173 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 1015
 - Checked-in fixtures: 16
 - Source basenames with multiple qualified paths: 54
@@ -448,6 +448,7 @@ summarized by `check-plan` and the gate table instead.
 | `taa-video-check` | `scripts/taa_video_check.py`, `scripts/test_taa_video_check_contract.py` |
 | `temporal-capture-check` | `scripts/temporal_capture_check.py`, `scripts/test_temporal_capture_contract.py` |
 | `terrain-shadow-check` | `scripts/terrain_shadow_check.py`, `scripts/test_shadow_terrain_contract.py` |
+| `texture-assets-check` | `scripts/test_texture_assets_check.py`, `scripts/texture_assets_check.py` |
 | `texture-filter-asset-check` | `scripts/test_texture_filter_contract.py`, `scripts/texture_filter_asset_check.py` |
 | `texture-registry-check` | `scripts/test_texture_registry.py`, `scripts/unit_result.py` |
 | `textwriter-render-check` | `scripts/test_textwriter_render_check.py`, `scripts/textwriter_render_check.py` |

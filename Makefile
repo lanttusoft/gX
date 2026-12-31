@@ -2866,6 +2866,7 @@ lineage-audit:
 #ai: committed compressed sidecars — image budget + storage gate.
 .PHONY: texture-assets-check
 texture-assets-check: all
+	python3 -m unittest discover -s scripts -p test_texture_assets_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 
 #ai: E6 compressed texture sidecars — encode, probe and PSNR/VRAM gate.
