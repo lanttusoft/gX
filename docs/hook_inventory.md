@@ -320,9 +320,9 @@ tests are excluded from references to avoid self-references.
 | `GX_MAPPROBE` | `internal-unreferenced` | `src/renderer/gfx/scene.c:1649` | - | - |
 | `GX_MATERIALS_OFF` | `documented` | `src/renderer/gfx/model.c:560` | `scripts/material_debug_check.py`, `scripts/phong_ambient_check.py` | `docs/lean_headroom_audit_2026-12-13.md` |
 | `GX_MATERIAL_DEBUG_MATERIAL` | `diagnostic` | `src/renderer/gfx/model.c:785` | `scripts/material_debug_check.py`, `scripts/test_lighting_model_contract.py` | - |
-| `GX_MATERIAL_DEBUG_MATERIAL_INDEX` | `diagnostic` | `src/renderer/gfx/model.c:786` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+1) | `docs/check_pipeline.md` |
-| `GX_MATERIAL_DEBUG_MODE` | `diagnostic` | `src/renderer/gfx/model.c:226` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+2) | `docs/check_pipeline.md` |
-| `GX_MATERIAL_DEBUG_RESOURCE` | `diagnostic` | `src/renderer/gfx/model.c:784` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+1) | `docs/check_pipeline.md` |
+| `GX_MATERIAL_DEBUG_MATERIAL_INDEX` | `diagnostic` | `src/renderer/gfx/model.c:786` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` |
+| `GX_MATERIAL_DEBUG_MODE` | `diagnostic` | `src/renderer/gfx/model.c:226` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+2) | `docs/check_pipeline.md`, `docs/ideas.md` |
+| `GX_MATERIAL_DEBUG_RESOURCE` | `diagnostic` | `src/renderer/gfx/model.c:784` | `scripts/material_debug_check.py`, `scripts/test_led_cluster_check.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_MATERIAL_UNIFORM_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:256` | `scripts/reflection_source_roles_check.py`, `scripts/test_lighting_model_contract.py` | `docs/lean_headroom_audit_2026-12-13.md` |
 | `GX_MATH_DUMP` | `diagnostic` | `src/main.c:174` | `scripts/csm_contract_check.py`, `scripts/cubemap_geometry_check.py` (+39) | `docs/check_pipeline.md`, `docs/gxmath_systems_audit_2026-11.md` (+3) |
 | `GX_MATH_RANDOM_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1435` | `scripts/math_random_check.py` | `docs/math_pass.md` |
@@ -344,7 +344,7 @@ tests are excluded from references to avoid self-references.
 | `GX_NO_IMMUTABLE_STORAGE` | `documented` | `src/rhi/rhi_tex.c:315` | `scripts/fixtures/rhi_gl33/main.c`, `scripts/gl_legacy_native_check.py` (+1) | `docs/ideas.md`, `docs/rhi_boundary_audit_2026-11.md` |
 | `GX_NO_SETTINGS_SAVE` | `documented` | `src/audio/opx_schema.c:44`, `src/audio/opx_tests.c:503`, (+17 files) | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+101) | `docs/check_pipeline.md`, `docs/console_240p.md` (+15) |
 | `GX_NO_SHADER_CACHE` | `documented` | `src/wrappers/shader.c:125` | `scripts/audit_common.py`, `scripts/gfx_color_decode_check.py` (+5) | `docs/gate_determinism_audit_2026-12.md`, `docs/ideas.md` (+1) |
-| `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/test_texture_assets_check.py` (+1) | `docs/check_pipeline.md`, `docs/texture_compression.md` |
+| `GX_NO_TEXTURE_DDS` | `documented` | `src/wrappers/texture.c:340` | `scripts/gfx_color_decode_check.py`, `scripts/test_texture_assets_check.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
 | `GX_OFFSCREEN_HIDE` | `gate-only` | `src/renderer/gfx/scene.c:1357` | `scripts/offscreen_reflection_check.py`, `scripts/test_offscreen_reflection_check.py` | - |
 | `GX_OPX_MUTE` | `documented` | `src/audio/opx.c:320` | `scripts/gx_diagnose.py`, `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/audio.md` (+1) |
 | `GX_PAD_MUTE` | `documented` | `src/audio/pad.c:321` | `scripts/gx_diagnose.py`, `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/audio.md` (+2) |
@@ -535,7 +535,7 @@ tests are excluded from references to avoid self-references.
 | `GX_TAA_REPROJECTION_DEBUG_FRAME` | `diagnostic` | `src/renderer/gfx/taa.c:548` | `scripts/gfx_raymarch_temporal_check.py` | `docs/raymarch.md` |
 | `GX_TAA_UNSAFE_REPROJECTION` | `gate-only` | `src/renderer/gfx/taa.c:457` | `scripts/gfx_raymarch_temporal_check.py` | - |
 | `GX_TEMPORAL_CAPTURE` | `documented` | `src/main_update.c:462` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+4) | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
-| `GX_TEXTURE_PROBE` | `documented` | `src/main_load.c:592` | `scripts/gfx_color_decode_check.py`, `scripts/test_texture_assets_check.py` (+2) | `docs/check_pipeline.md`, `docs/texture_compression.md` |
+| `GX_TEXTURE_PROBE` | `documented` | `src/main_load.c:592` | `scripts/gfx_color_decode_check.py`, `scripts/test_texture_assets_check.py` (+2) | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
 | `GX_TEXTURE_PROBE_SRGB` | `gate-only` | `src/main_load.c:602` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` | - |
 | `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:972` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
 | `GX_TEXTWRITER_LINE` | `documented` | `src/renderer/textwriter.c:978` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
@@ -625,8 +625,8 @@ tests are excluded from references to avoid self-references.
 | `GX_T_CURVED_LEGACY_BOX` | `diagnostic` | `src/renderer/gfx/model.c:204` | `scripts/planar_owner_gate_check.py`, `scripts/test_lighting_model_contract.py` (+1) | `docs/gfx_editor_rework.md`, `docs/ideas.md` (+2) |
 | `GX_T_CURVED_NORMAL_WEIGHT` | `diagnostic` | `src/renderer/gfx/model.c:198` | `scripts/planar_owner_gate_check.py`, `scripts/test_lighting_model_contract.py` (+1) | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
 | `GX_T_CURVED_OWNER_FALLBACK` | `diagnostic` | `src/renderer/gfx/draw.c:6664` | `scripts/planar_owner_gate_check.py`, `scripts/test_planar_owner_gate_contract.py` | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
-| `GX_T_DDS_FORMAT_TRACE` | `diagnostic` | `src/wrappers/texture.c:206` | `scripts/test_texture_assets_check.py`, `scripts/texture_assets_check.py` | `docs/check_pipeline.md` |
-| `GX_T_DDS_MIP_FAIL` | `failure-injection` | `src/wrappers/texture.c:257` | `scripts/test_texture_assets_check.py`, `scripts/test_texture_sidecar_contract.py` (+1) | `docs/check_pipeline.md` |
+| `GX_T_DDS_FORMAT_TRACE` | `diagnostic` | `src/wrappers/texture.c:206` | `scripts/test_texture_assets_check.py`, `scripts/texture_assets_check.py` | `docs/check_pipeline.md`, `docs/ideas.md` |
+| `GX_T_DDS_MIP_FAIL` | `failure-injection` | `src/wrappers/texture.c:257` | `scripts/test_texture_assets_check.py`, `scripts/test_texture_sidecar_contract.py` (+1) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_T_DECALS` | `diagnostic` | `src/renderer/gfx/scene.c:2074,2074`, `src/renderer/gfx/showcase.c:515,515` | `scripts/bloom_audit.py`, `scripts/contact_freshness_check.py` (+24) | - |
 | `GX_T_DECALTEX` | `diagnostic` | `src/renderer/gfx/draw.c:7408` | `scripts/gfx_feature_matrix.py` | - |
 | `GX_T_DEFER` | `diagnostic` | `src/renderer/gfx/draw.c:146` | `scripts/reflection_source_roles_check.py`, `scripts/test_reflection_source_roles_contract.py` (+1) | `docs/reflection_alignment.md`, `docs/ssr_planar_curved_audit_2026-12-12.md` |
