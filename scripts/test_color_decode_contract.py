@@ -6,11 +6,24 @@
 #ai: GX-I112 C1 — glTF color/data interpretation, opt-in schema and exact IEC
 #   sRGB known answers. CPU-only; the GPU color-decode gate is separate.
 
+from concurrent.futures import ThreadPoolExecutor
+import ast
+import contextlib
+import hashlib
+import io
+import json
+import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
+import threading
+from unittest import mock
 import unittest
 
+import numpy as np
+
+import gfx_color_decode_check as check
 from gfx_editor_sources import editor_source_text
 
 
@@ -31,6 +44,69 @@ MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
 CONTRACT = ROOT / "docs/gfx_pipeline_contract.md"
 API = ROOT / "docs/api_reference.md"
+EXPECTED_SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP",
+)
+AMBIENT_PREFIX_HOOKS = (
+    "GX_T_AMBIENT_HOOK", "GX_TOOLS_OPEN", "GX_TOOLS_SELECT",
+    "GX_EDITOR_HOST", "GX_AI_INPUT", "GX_THEME_SAVE", "GX_SKY_TEST_SAVE",
+    "GX_LOG_FILE", "GX_LOG_CONSOLE", "GX_LOG_CONSOLE_LEVEL",
+    "GX_LOG_MODULE_LEVELS", "GX_LOG_JSON", "GX_LOG_ERROR_REPORT",
+    "GX_LOG_TEST_EVENT", "GX_HDRDUMP_FRAME", "GX_HDRDUMP_PATH",
+    "GX_HDRDUMP_RT", "GX_DEBUG_CRASH_TEST", "GX_DEBUG_WATCH_TEST",
+)
+EXPECTED_SUBMIT_ORDER = (
+    "light_promotion", "confinement", "emissive_roundtrip",
+    "light_promotion_wide", "preset_compaction", "preview_label",
+    "srgb_mips", "color_on_repeat", "factor", "data_on",
+    "data_on_repeat", "data_off", "color_off", "color_on",
+    "map_metadata", "map_cycle", "light_suppression_sparse",
+    "environment_sun_ambiguous", "model_trs",
+)
+EXPECTED_RESULT_ORDER = (
+    "color_off", "color_on", "color_on_repeat", "data_off", "data_on",
+    "data_on_repeat", "factor", "srgb_mips", "confinement",
+    "map_metadata", "environment_sun_ambiguous", "model_trs",
+    "map_cycle", "preset_compaction", "preview_label",
+    "light_promotion", "light_promotion_wide",
+    "light_suppression_sparse", "emissive_roundtrip",
+)
+EXPECTED_GATE_SOURCE_DIGEST = (
+    "21654db8faa4eeee6e8f09ad770cddffef91dc20785fe1ff55d40f00395dec66")
+
+
+def normalize_node(node):
+    if isinstance(node, ast.AST):
+        fields = []
+        for name, value in ast.iter_fields(node):
+            if value is None:
+                continue
+            if isinstance(value, list) and not value:
+                continue
+            fields.append((name, normalize_node(value)))
+        return (type(node).__name__, tuple(fields))
+    if isinstance(node, list):
+        return tuple(normalize_node(item) for item in node)
+    if isinstance(node, (str, int, float, bool)) or node is None:
+        return node
+    return str(node)
+
+
+def gate_source_digest(source):
+    tree = ast.parse(source)
+    parts = []
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.FunctionDef)):
+            parts.append(normalize_node(node))
+        elif isinstance(node, ast.ClassDef) and node.name == "ScenarioPool":
+            parts.append(normalize_node(node))
+    encoded = json.dumps(
+        parts, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class ColorDecodeContract(unittest.TestCase):
@@ -532,6 +608,695 @@ int main(void) {
         self.assertIn("Texture_DecodeSRGB", self.api)
         self.assertIn("gltfColorDecode", self.api)
         self.assertIn("Normal, height, ORM", self.contract)
+
+
+def recording_temporary_directory(events, cleanup_error=None):
+    real_directory = tempfile.TemporaryDirectory
+
+    class RecordingTemporaryDirectory:
+        def __init__(self, *args, **kwargs):
+            self.holder = real_directory(*args, **kwargs)
+            self.name = self.holder.name
+
+        def cleanup(self):
+            events.append("cleanup")
+            self.holder.cleanup()
+            if cleanup_error is not None:
+                raise cleanup_error
+
+    return RecordingTemporaryDirectory
+
+
+class SuccessScenarioPool:
+    def __init__(self, events, jobs=None, close_error=None, overrides=None):
+        self.events = events
+        self.jobs = jobs
+        self.close_error = close_error
+        self.overrides = overrides or {}
+        self.order = []
+        self.submitted = {}
+        self.closed = []
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self.submitted:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self.order.append(key)
+        self.submitted[key] = (function, args, kwargs)
+        self.events.append(("submit", key))
+
+    def close(self, cancel=False):
+        self.closed.append(cancel)
+        self.events.append(("close", cancel))
+        if self.close_error is not None:
+            raise self.close_error
+
+    def result(self, key):
+        if key not in self.submitted:
+            raise KeyError(f"unknown scenario key: {key}")
+        self.events.append(("result", key))
+        if key in self.overrides:
+            value = self.overrides[key]
+            return value() if callable(value) else value
+        return self.make_result(key)
+
+    @staticmethod
+    def make_result(key):
+        height, width = 400, 800
+        color_off = np.full((height, width, 4), 0.9, dtype=np.float32)
+        color_on = np.full((height, width, 4), 0.8, dtype=np.float32)
+        data = np.full((height, width, 4), 0.5, dtype=np.float32)
+        factor = np.zeros((height, width, 4), dtype=np.float32)
+        factor[:, 388:412, :3] = 0.2
+        factor[:, 208:232, :3] = 0.5
+        decoded = [("ALBEDO", 1), ("ALBEDO", 2), ("ALBEDO", 3)]
+        results = {
+            "color_off": (color_off, [], "color_off_log\n"),
+            "color_on": (color_on, decoded, "color_on_log\n"),
+            "color_on_repeat": (color_on.copy(), decoded,
+                                "color_on_repeat_log\n"),
+            "data_off": (data, [], "data_off_log\n"),
+            "data_on": (data, [], "data_on_log\n"),
+            "data_on_repeat": (data, [], "data_on_repeat_log\n"),
+            "factor": (factor, [], "factor_log\n"),
+            "srgb_mips": {
+                "declared": 3,
+                "max_level": 2,
+                "min": 0x2700,
+                "rejected_declared": 1,
+                "rejected_max_level": 0,
+                "rejected_min": 0x2600,
+            },
+            "confinement": (
+                "safe log\n",
+                "GLTF_CONFINEMENT: lexical\n",
+                "GLTF_CONFINEMENT: symlink\n",
+            ),
+        }
+        if key in ("map_metadata", "environment_sun_ambiguous", "model_trs",
+                   "map_cycle", "preset_compaction", "preview_label",
+                   "light_promotion", "light_promotion_wide",
+                   "light_suppression_sparse", "emissive_roundtrip"):
+            return {"case": key}
+        return results[key]
+
+
+class ColorDecodeParallelContract(unittest.TestCase):
+    def test_scenario_pool_runs_independent_tasks_concurrently(self):
+        barrier = threading.Barrier(2)
+        lock = threading.Lock()
+        active = 0
+        peak = 0
+        calls = {}
+
+        def fake(tag, **kwargs):
+            nonlocal active, peak
+            calls[tag] = kwargs
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            barrier.wait(timeout=5)
+            with lock:
+                active -= 1
+            return f"result:{tag}"
+
+        with check.ScenarioPool(jobs=2) as pool:
+            pool.submit("first", fake, "first")
+            pool.submit("second", fake, "second", frames=12)
+            self.assertEqual(pool.result("second"), "result:second")
+            self.assertEqual(pool.result("first"), "result:first")
+        self.assertEqual(peak, 2)
+        self.assertEqual(calls, {
+            "first": {},
+            "second": {"frames": 12},
+        })
+
+    def test_scenario_pool_close_cancels_only_on_error(self):
+        with mock.patch.object(check, "ThreadPoolExecutor") as executor_class:
+            pool = check.ScenarioPool(jobs=1)
+            executor = executor_class.return_value
+            self.assertFalse(pool.__exit__(None, None, None))
+            executor.shutdown.assert_called_once_with(
+                wait=True, cancel_futures=False)
+            pool.close()
+            self.assertEqual(executor.shutdown.call_count, 1)
+        with mock.patch.object(check, "ThreadPoolExecutor") as executor_class:
+            pool = check.ScenarioPool(jobs=1)
+            executor = executor_class.return_value
+            self.assertFalse(
+                pool.__exit__(RuntimeError, RuntimeError("boom"), None))
+            executor.shutdown.assert_called_once_with(
+                wait=True, cancel_futures=True)
+
+    def test_scenario_pool_default_jobs_is_bounded(self):
+        self.assertEqual(check.PARALLEL_JOBS, 4)
+        pool = check.ScenarioPool()
+        try:
+            self.assertEqual(pool.jobs, 4)
+        finally:
+            pool.close()
+
+    def test_scenario_pool_rejects_duplicate_and_unknown_keys(self):
+        with check.ScenarioPool(jobs=1) as pool:
+            pool.submit("same", lambda: "ok")
+            with self.assertRaisesRegex(
+                    ValueError, "duplicate scenario key: same"):
+                pool.submit("same", lambda: "ok")
+            with self.assertRaisesRegex(
+                    KeyError, "unknown scenario key"):
+                pool.result("missing")
+            self.assertEqual(pool.result("same"), "ok")
+
+    def test_gate_constants(self):
+        self.assertEqual(check.PARALLEL_JOBS, 4)
+        self.assertEqual(check.WIDTH, 800)
+        self.assertEqual(check.HEIGHT, 600)
+        self.assertEqual(check.FRAME, 29)
+        self.assertEqual(
+            check.DECODE_RE.pattern,
+            r"GLTF_COLOR_DECODE: map=(\w+) src=(\d+) dst=(\d+)")
+
+    def test_gate_source_manifest_matches_contract(self):
+        source = COLOR_GATE.read_text()
+        self.assertEqual(
+            gate_source_digest(source), EXPECTED_GATE_SOURCE_DIGEST)
+        mutations = (
+            ("frames", "frames=18,", "frames=19,"),
+            ("timeout", "timeout=120", "timeout=121"),
+            ("save_frame", '"GX_GFX_PRESET_SAVE_FRAME": "10"',
+             '"GX_GFX_PRESET_SAVE_FRAME": "11"'),
+            ("fixed_dt", '"GX_FIXED_DT": "0.0166666667"',
+             '"GX_FIXED_DT": "0.02"'),
+            ("editor_arg", 'extra_args=("--gfx-editor",)',
+             'extra_args=("--gfx-editor", "--changed")'),
+        )
+        base = gate_source_digest(source)
+        for name, old, new in mutations:
+            with self.subTest(name=name):
+                self.assertIn(old, source)
+                mutated = source.replace(old, new, 1)
+                self.assertNotEqual(mutated, source)
+                self.assertNotEqual(gate_source_digest(mutated), base)
+
+    def test_scenario_environment_strips_ambient_hooks(self):
+        self.assertEqual(
+            check.SCENARIO_HOOK_KEYS, EXPECTED_SCENARIO_HOOK_KEYS)
+        ambient = {"GX_SETTINGS_PATH": "/ambient/settings.json"}
+        for index, key in enumerate(
+                AMBIENT_PREFIX_HOOKS + check.SCENARIO_HOOK_KEYS):
+            ambient[key] = (
+                "0" if key == "GX_LOG_CONSOLE" else f"/ambient/hook-{index}")
+        ambient.update({
+            "GX_GFX_PRESET_LOAD": "/ambient/preset.json",
+            "GX_T_HDRDUMP": "1",
+            "GX_PASS_DUMP": "/ambient/pass.dump",
+        })
+        extra_prefixes = (
+            "GX_LOG_", "GX_HDRDUMP_", "GX_DEBUG_", "GX_THEME_", "GX_SKY_",
+            "GX_WAVETABLE_", "GX_SYNTH_", "GX_BG_", "GX_PHYSICS_",
+            "GX_TEXTWRITER_",
+        )
+        raw = dict(ambient)
+        check.strip_scenario_hooks(raw)
+        for key in list(raw):
+            if key in check.SCENARIO_HOOK_KEYS or key.startswith(extra_prefixes):
+                self.fail(f"extra hook survived direct strip: {key}")
+            if key.startswith("GX_") and key.endswith("_DUMP"):
+                self.fail(f"dump suffix survived direct strip: {key}")
+        self.assertEqual(raw["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertEqual(raw["GX_T_AMBIENT_HOOK"], ambient["GX_T_AMBIENT_HOOK"])
+        self.assertEqual(raw["GX_AI_INPUT"], ambient["GX_AI_INPUT"])
+        with mock.patch.dict(os.environ, ambient, clear=True):
+            environment = check.scenario_env({
+                "GX_GFX_PRESET_LOAD": "explicit.json",
+                "GX_HDRDUMP_FRAME": "29",
+                "GX_HDRDUMP_PATH": "explicit.bin",
+                "GX_T_HDRDUMP": "1",
+                "GX_T_SRGB_MIP_FAIL": "1",
+            })
+            self.assertEqual(
+                os.environ["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertIsInstance(
+            environment, check.audit.SceneEnvironment)
+        for key in (*AMBIENT_PREFIX_HOOKS, *check.SCENARIO_HOOK_KEYS,
+                    "GX_PASS_DUMP"):
+            if key in ("GX_HDRDUMP_FRAME", "GX_HDRDUMP_PATH"):
+                continue
+            self.assertNotIn(key, environment, key)
+        self.assertEqual(environment["GX_GFX_PRESET_LOAD"], "explicit.json")
+        self.assertEqual(environment["GX_HDRDUMP_FRAME"], "29")
+        self.assertEqual(environment["GX_HDRDUMP_PATH"], "explicit.bin")
+        self.assertEqual(environment["GX_T_HDRDUMP"], "1")
+        self.assertEqual(environment["GX_T_SRGB_MIP_FAIL"], "1")
+        self.assertEqual(
+            environment["GX_SETTINGS_PATH"], "/ambient/settings.json")
+        self.assertEqual(environment["GX_UI_LEVEL"], "advanced")
+        self.assertEqual(environment["GX_EDITOR_DEFAULT_SCENE"], "0")
+        self.assertEqual(environment["GX_SKIP_TESTS"], "1")
+        self.assertEqual(environment["GX_NO_SETTINGS_SAVE"], "1")
+        self.assertEqual(environment["GX_AUDIT_WINDOW"], "hidden")
+
+    def test_render_uses_distinct_tag_directories(self):
+        wrote = []
+        lock = threading.Lock()
+        barrier = threading.Barrier(3)
+
+        def fake_run_scene(*args, **kwargs):
+            environment = dict(kwargs.get("env", args[1]))
+            source = environment["GX_GFX_PRESET_LOAD"]
+            dump = Path(environment["GX_HDRDUMP_PATH"])
+            with lock:
+                wrote.append((source, str(dump), environment, args, kwargs))
+            data = struct.pack(
+                "<8sIII", b"GXHDR1\0\0", check.WIDTH, check.HEIGHT, 4)
+            data += np.zeros(
+                (check.HEIGHT, check.WIDTH, 4), dtype="<f4").tobytes()
+            dump.write_bytes(data)
+            barrier.wait(timeout=5)
+            return mock.Mock(returncode=0, stdout="")
+
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with mock.patch.object(check, "WIDTH", 4):
+                with mock.patch.object(check, "HEIGHT", 3):
+                    with mock.patch.object(
+                            check.audit, "run_scene",
+                            side_effect=fake_run_scene):
+                        with ThreadPoolExecutor(max_workers=3) as executor:
+                            first = executor.submit(
+                                check.render, work / "model.glb", False,
+                                "color", "one", work)
+                            second = executor.submit(
+                                check.render, work / "model.glb", True,
+                                "data", "two", work)
+                            third = executor.submit(
+                                check.render, work / "model.glb", False,
+                                "factor", "three", work)
+                            first_value = first.result(timeout=10)
+                            second_value = second.result(timeout=10)
+                            third_value = third.result(timeout=10)
+        self.assertEqual(len(wrote), 3)
+        sources = [entry[0] for entry in wrote]
+        dumps = [entry[1] for entry in wrote]
+        self.assertEqual(len(set(sources)), 3)
+        self.assertEqual(len(set(dumps)), 3)
+        self.assertEqual(
+            {Path(path).parent.name for path in sources},
+            {"one", "two", "three"})
+        self.assertEqual(
+            {Path(path).parent.name for path in dumps},
+            {"one", "two", "three"})
+        by_tag = {Path(source).parent.name: (environment, args, kwargs)
+                  for source, _, environment, args, kwargs in wrote}
+        self.assertEqual(by_tag["one"][0]["GX_T_NO_ALBEDO_MAP"], "0")
+        self.assertEqual(by_tag["two"][0]["GX_T_NO_ALBEDO_MAP"], "0")
+        self.assertEqual(by_tag["three"][0]["GX_T_NO_ALBEDO_MAP"], "1")
+        for tag, (environment, args, kwargs) in by_tag.items():
+            self.assertEqual(
+                environment["GX_HDRDUMP_FRAME"], str(check.FRAME))
+            self.assertEqual(environment["GX_FIXED_DT"], "0.0166666667")
+            self.assertEqual(environment["GX_T_HDRDUMP"], "1")
+            self.assertEqual(environment["GX_NO_SHADER_CACHE"], "1")
+            self.assertEqual(args[0], "--gfx")
+            self.assertEqual(kwargs["width"], 4)
+            self.assertEqual(kwargs["height"], 3)
+            self.assertEqual(kwargs["frames"], check.FRAME + 1)
+            self.assertIsNone(kwargs["fps"])
+            self.assertEqual(kwargs["extra_args"], ("--gfx-editor",))
+            self.assertIs(kwargs["check"], True)
+            self.assertEqual(kwargs["profile_label"], f"color-decode:{tag}")
+        self.assertEqual(first_value[0].shape, (3, 4, 4))
+        self.assertEqual(second_value[0].shape, (3, 4, 4))
+        self.assertEqual(third_value[0].shape, (3, 4, 4))
+        self.assertEqual(first_value[1], [])
+        self.assertEqual(second_value[1], [])
+        self.assertEqual(third_value[1], [])
+
+    def test_main_success_records_tasks_fixtures_and_cleanup(self):
+        events = []
+        pools = []
+        fixture_records = []
+        real_dumps = json.dumps
+
+        def fake_fixture(path, **kwargs):
+            fixture_records.append((str(path), kwargs))
+            events.append(("fixture", str(path)))
+            return None
+
+        def recording_dumps(*args, **kwargs):
+            events.append(("report", None))
+            return real_dumps(*args, **kwargs)
+
+        def factory(*args, **kwargs):
+            pool = SuccessScenarioPool(events)
+            pools.append(pool)
+            return pool
+
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(
+                    check, "OUT", Path(directory) / "out"):
+                with mock.patch.object(
+                        check, "fixture", side_effect=fake_fixture):
+                    with mock.patch.object(
+                            check, "ScenarioPool", side_effect=factory):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(events)):
+                            with mock.patch.object(
+                                    check.json, "dumps",
+                                    side_effect=recording_dumps):
+                                with contextlib.redirect_stdout(stdout):
+                                    code = check.main()
+            report_path = Path(directory) / "out" / "report.json"
+            self.assertTrue(report_path.is_file())
+            report = json.loads(report_path.read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(len(pools), 1)
+        pool = pools[0]
+        self.assertEqual(pool.order, list(EXPECTED_SUBMIT_ORDER))
+        self.assertEqual(pool.closed, [False])
+        result_order = [event[1] for event in pool.events
+                        if isinstance(event, tuple) and event[0] == "result"]
+        self.assertEqual(result_order, list(EXPECTED_RESULT_ORDER))
+        case_functions = {
+            "light_promotion": check.light_promotion_case,
+            "confinement": check.confinement_case,
+            "emissive_roundtrip": check.emissive_roundtrip_case,
+            "light_promotion_wide": check.light_promotion_wide_case,
+            "preset_compaction": check.preset_compaction_case,
+            "preview_label": check.preview_label_case,
+            "srgb_mips": check.srgb_mip_probe,
+            "map_metadata": check.map_metadata_case,
+            "map_cycle": check.map_cycle_case,
+            "light_suppression_sparse": check.light_suppression_sparse_case,
+            "environment_sun_ambiguous":
+                check.environment_sun_ambiguous_case,
+            "model_trs": check.model_trs_case,
+        }
+        render_modes = {
+            "color_off": (False, "color"),
+            "color_on": (True, "color"),
+            "color_on_repeat": (True, "color"),
+            "data_off": (False, "data"),
+            "data_on": (True, "data"),
+            "data_on_repeat": (True, "data"),
+            "factor": (False, "factor"),
+        }
+        work_paths = set()
+        for key, function in case_functions.items():
+            task_function, args, kwargs = pool.submitted[key]
+            self.assertIs(task_function, function)
+            self.assertEqual(len(args), 1)
+            self.assertEqual(kwargs, {})
+            work_paths.add(args[0])
+        self.assertEqual(len(fixture_records), 3)
+        fixture_names = [Path(path).name for path, _ in fixture_records]
+        self.assertEqual(
+            fixture_names, ["color.glb", "data.glb", "factor.glb"])
+        self.assertEqual(fixture_records[0][1], {
+            "albedo_gray": (128, 128, 128)})
+        self.assertEqual(fixture_records[1][1], {
+            "surface_case": "normal"})
+        self.assertEqual(fixture_records[2][1], {
+            "surface_case": "factor",
+            "factor_panel_colors": (
+                [0, 0, 0, 1], [0.5, 0.5, 0.5, 1], None),
+        })
+        work_root = Path(fixture_records[0][0]).parent
+        self.assertEqual(
+            {Path(path).parent for path, _ in fixture_records}, {work_root})
+        expected_models = {
+            "color_off": work_root / "color.glb",
+            "color_on": work_root / "color.glb",
+            "color_on_repeat": work_root / "color.glb",
+            "data_off": work_root / "data.glb",
+            "data_on": work_root / "data.glb",
+            "data_on_repeat": work_root / "data.glb",
+            "factor": work_root / "factor.glb",
+        }
+        for key, (decode, mode) in render_modes.items():
+            task_function, args, kwargs = pool.submitted[key]
+            self.assertIs(task_function, check.render)
+            self.assertEqual(kwargs, {})
+            self.assertEqual(args[0], expected_models[key])
+            self.assertEqual(args[1], decode)
+            self.assertEqual(args[2], mode)
+            self.assertEqual(args[3], key)
+            work_paths.add(args[4])
+        self.assertEqual(work_paths, {work_root})
+        first_submit = next(index for index, event in enumerate(events)
+                            if isinstance(event, tuple)
+                            and event[0] == "submit")
+        last_submit = max(index for index, event in enumerate(events)
+                          if isinstance(event, tuple)
+                          and event[0] == "submit")
+        first_result = min(index for index, event in enumerate(events)
+                           if isinstance(event, tuple)
+                           and event[0] == "result")
+        self.assertLess(last_submit, first_result)
+        for index, event in enumerate(events):
+            if isinstance(event, tuple) and event[0] == "fixture":
+                self.assertLess(index, first_submit)
+        self.assertEqual(events[-3:], [
+            ("close", False), "cleanup", ("report", None)])
+        output_lines = stdout.getvalue().splitlines()
+        self.assertEqual(len(output_lines), 6)
+        self.assertEqual(
+            output_lines[-1],
+            "GFX_COLOR_DECODE_CHECK: PASS — glTF color decodes; "
+            "data maps stay raw; black stays black")
+        self.assertEqual(report["confinement_safe"], True)
+        self.assertEqual(report["confinement_lexical"], True)
+        self.assertEqual(report["confinement_symlink"], True)
+
+    def test_main_failure_closes_pool_before_cleanup(self):
+        events = []
+        pools = []
+
+        class FailingPool:
+            def __init__(self, jobs=None):
+                self.jobs = jobs
+                self.submitted = []
+
+            def submit(self, key, function, *args, **kwargs):
+                self.submitted.append(key)
+
+            def result(self, key):
+                events.append(("result", key))
+                raise RuntimeError("injected failure")
+
+            def close(self, cancel=False):
+                events.append(("close", cancel))
+
+        def factory(*args, **kwargs):
+            pool = FailingPool(*args, **kwargs)
+            pools.append(pool)
+            return pool
+
+        real_directory = tempfile.TemporaryDirectory
+        with real_directory() as directory:
+            with mock.patch.object(
+                    check, "OUT", Path(directory) / "out"):
+                with mock.patch.object(
+                        check, "fixture", return_value=None):
+                    with mock.patch.object(
+                            check, "ScenarioPool", side_effect=factory):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(events)):
+                            with self.assertRaisesRegex(
+                                    RuntimeError, "injected failure"):
+                                check.main()
+        self.assertEqual(pools[0].submitted,
+                         list(EXPECTED_SUBMIT_ORDER))
+        self.assertEqual(events, [
+            ("result", "color_off"), ("close", True), "cleanup"])
+
+    def test_main_cleanup_failures_do_not_print_pass(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        events = []
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "out"
+            with mock.patch.object(check, "OUT", out_dir):
+                with mock.patch.object(
+                        check, "fixture", return_value=None):
+                    with mock.patch.object(
+                            check, "ScenarioPool",
+                            side_effect=lambda *args, **kwargs:
+                            SuccessScenarioPool(
+                                events,
+                                close_error=OSError("close failed"))):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(events)):
+                            with contextlib.redirect_stdout(stdout):
+                                with contextlib.redirect_stderr(stderr):
+                                    with self.assertRaisesRegex(
+                                            OSError, "close failed"):
+                                        check.main()
+            self.assertFalse((out_dir / "report.json").is_file())
+        self.assertNotIn("GFX_COLOR_DECODE_CHECK: PASS",
+                         stdout.getvalue())
+        self.assertEqual(events[-2:], [("close", False), "cleanup"])
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        events = []
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "out"
+            with mock.patch.object(check, "OUT", out_dir):
+                with mock.patch.object(
+                        check, "fixture", return_value=None):
+                    with mock.patch.object(
+                            check, "ScenarioPool",
+                            side_effect=lambda *args, **kwargs:
+                            SuccessScenarioPool(events)):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(
+                                    events, OSError("temp failed"))):
+                            with contextlib.redirect_stdout(stdout):
+                                with contextlib.redirect_stderr(stderr):
+                                    with self.assertRaisesRegex(
+                                            OSError, "temp failed"):
+                                        check.main()
+            self.assertFalse((out_dir / "report.json").is_file())
+        self.assertNotIn("GFX_COLOR_DECODE_CHECK: PASS",
+                         stdout.getvalue())
+        self.assertEqual(events[-2:], [("close", False), "cleanup"])
+
+    def test_main_cleanup_errors_preserve_primary_exception(self):
+        events = []
+
+        class FailingPool:
+            def __init__(self, jobs=None):
+                self.jobs = jobs
+
+            def submit(self, key, function, *args, **kwargs):
+                return None
+
+            def result(self, key):
+                raise RuntimeError("primary failure")
+
+            def close(self, cancel=False):
+                events.append(("close", cancel))
+                raise OSError("close cleanup failed")
+
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(
+                    check, "OUT", Path(directory) / "out"):
+                with mock.patch.object(
+                        check, "fixture", return_value=None):
+                    with mock.patch.object(
+                            check, "ScenarioPool", FailingPool):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(
+                                    events, OSError("temp cleanup failed"))):
+                            with contextlib.redirect_stderr(stderr):
+                                with self.assertRaisesRegex(
+                                        RuntimeError, "primary failure"):
+                                    check.main()
+        self.assertEqual(events, [("close", True), "cleanup"])
+        self.assertIn(
+            "GFX_COLOR_DECODE_CHECK: FAIL — close cleanup failed",
+            stderr.getvalue())
+        self.assertIn(
+            "GFX_COLOR_DECODE_CHECK: FAIL — temp cleanup failed",
+            stderr.getvalue())
+
+    def test_main_double_cleanup_failure_preserves_first_error(self):
+        events = []
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "out"
+            with mock.patch.object(check, "OUT", out_dir):
+                with mock.patch.object(
+                        check, "fixture", return_value=None):
+                    with mock.patch.object(
+                            check, "ScenarioPool",
+                            side_effect=lambda *args, **kwargs:
+                            SuccessScenarioPool(
+                                events,
+                                close_error=OSError("close failed"))):
+                        with mock.patch.object(
+                                check.tempfile, "TemporaryDirectory",
+                                recording_temporary_directory(
+                                    events, OSError("temp failed"))):
+                            with contextlib.redirect_stdout(stdout):
+                                with contextlib.redirect_stderr(stderr):
+                                    with self.assertRaisesRegex(
+                                            OSError, "close failed"):
+                                        check.main()
+            self.assertFalse((out_dir / "report.json").is_file())
+        self.assertNotIn("GFX_COLOR_DECODE_CHECK: PASS",
+                         stdout.getvalue())
+        self.assertIn(
+            "GFX_COLOR_DECODE_CHECK: FAIL — temp failed",
+            stderr.getvalue())
+        self.assertEqual(events[-2:], [("close", False), "cleanup"])
+
+    def test_main_validation_rejects_changed_results(self):
+        def result(key):
+            return SuccessScenarioPool.make_result(key)
+
+        cases = (
+            ("repeat", lambda: {
+                "color_on_repeat": (
+                    result("color_on")[0] + 0.1,
+                    result("color_on")[1],
+                    "log\n"),
+            }, "color decode repeat is not deterministic"),
+            ("decoded", lambda: {
+                "color_on": (
+                    result("color_on")[0],
+                    [("NORMAL", 1)],
+                    "log\n"),
+            }, "color arm decoded wrong maps"),
+            ("factor", lambda: {
+                "factor": (
+                    np.zeros((400, 800, 4), dtype=np.float32),
+                    [],
+                    "log\n"),
+            }, "gray factor did not separate from black"),
+            ("srgb", lambda: {
+                "srgb_mips": {
+                    **result("srgb_mips"),
+                    "declared": 2,
+                },
+            }, "sRGB clone did not allocate 3 levels"),
+        )
+        for name, overrides, message in cases:
+            with self.subTest(name=name):
+                events = []
+                stdout = io.StringIO()
+                with tempfile.TemporaryDirectory() as directory:
+                    with mock.patch.object(
+                            check, "OUT", Path(directory) / "out"):
+                        with mock.patch.object(
+                                check, "fixture", return_value=None):
+                            with mock.patch.object(
+                                    check, "ScenarioPool",
+                                    side_effect=lambda *args, **kwargs:
+                                    SuccessScenarioPool(
+                                        events, overrides=overrides())):
+                                with mock.patch.object(
+                                        check.tempfile,
+                                        "TemporaryDirectory",
+                                        recording_temporary_directory(
+                                            events)):
+                                    with contextlib.redirect_stdout(stdout):
+                                        code = check.main()
+                self.assertEqual(code, 1)
+                self.assertIn(message, stdout.getvalue())
+                self.assertIn("  FAIL ", stdout.getvalue())
+                self.assertNotIn("GFX_COLOR_DECODE_CHECK: PASS",
+                                 stdout.getvalue())
+                self.assertEqual(events[-2:], [
+                    ("close", False), "cleanup"])
 
 
 if __name__ == "__main__":

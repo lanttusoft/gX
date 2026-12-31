@@ -10,6 +10,7 @@
 #   keep authored black black separately from a missing/default white. Scene-
 #   linear HDR dumps keep the test independent of the display transform.
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import struct
@@ -31,6 +32,68 @@ WIDTH = 800
 HEIGHT = 600
 FRAME = 29
 DECODE_RE = re.compile(r"GLTF_COLOR_DECODE: map=(\w+) src=(\d+) dst=(\d+)")
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_DEBUG_", "GX_HDRDUMP_", "GX_LOG_", "GX_PHYSICS_",
+    "GX_SKY_", "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP",
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def confinement_case(work):
@@ -92,13 +155,13 @@ def map_metadata_case(work):
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
     saved = folder / "saved.json"
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_GFX_PRESET_SAVE": str(saved),
         "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_GLB_OWNER_TEST": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=18, fps=None,
         timeout=120, check=False, extra_args=("--gfx-editor",))
@@ -178,10 +241,10 @@ def environment_sun_ambiguous_case(work):
     }
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=10, fps=None,
         timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -217,11 +280,11 @@ def model_trs_case(work):
     }
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_FIXED_DT": "0.0166666667",
         "GX_GLB_TRS_TRACE": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=10, fps=None,
         timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -258,10 +321,10 @@ def map_cycle_case(work):
     }
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=12, fps=None,
         timeout=40, check=False, extra_args=("--gfx-editor",))
@@ -318,12 +381,12 @@ def preset_compaction_case(work):
         return preset
 
     def run(tag, source, save_path, expect_clean_load=False):
-        environment = audit.scene_env({
+        environment = scenario_env({
             "GX_GFX_PRESET_LOAD": str(source),
             "GX_GFX_PRESET_SAVE": str(save_path),
             "GX_GFX_PRESET_SAVE_FRAME": "8",
             "GX_FIXED_DT": "0.0166666667",
-        }, clean=True)
+        })
         result = audit.run_scene(
             "--gfx", environment, width=320, height=240, frames=10,
             fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -393,10 +456,10 @@ def preview_label_case(work):
         }
         source = folder / f"{tag}.json"
         source.write_text(json.dumps(preset))
-        environment = audit.scene_env({
+        environment = scenario_env({
             "GX_GFX_PRESET_LOAD": str(source),
             "GX_FIXED_DT": "0.0166666667",
-        }, clean=True)
+        })
         result = audit.run_scene(
             "--gfx", environment, width=320, height=240, frames=8, fps=None,
             timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -443,13 +506,13 @@ def light_promotion_case(work):
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
     saved = folder / "promoted.json"
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_GFX_PRESET_SAVE": str(saved),
         "GX_GFX_PRESET_SAVE_FRAME": "14",
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_GLB_PROMOTE_TEST": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=20,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -491,12 +554,12 @@ def light_promotion_case(work):
             f"light promotion did not suppress source definition 1: {mask!r}")
 
     resaved = folder / "resaved.json"
-    environment2 = audit.scene_env({
+    environment2 = scenario_env({
         "GX_GFX_PRESET_LOAD": str(saved),
         "GX_GFX_PRESET_SAVE": str(resaved),
         "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result2 = audit.run_scene(
         "--gfx", environment2, width=320, height=240, frames=14,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -544,12 +607,12 @@ def light_promotion_case(work):
     legacy_body.setdefault("models", []).insert(0, None)
     legacy.write_text(json.dumps(legacy_body))
     migrated = folder / "legacy_migrated.json"
-    environment3 = audit.scene_env({
+    environment3 = scenario_env({
         "GX_GFX_PRESET_LOAD": str(legacy),
         "GX_GFX_PRESET_SAVE": str(migrated),
         "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result3 = audit.run_scene(
         "--gfx", environment3, width=320, height=240, frames=14,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -580,10 +643,10 @@ def light_promotion_case(work):
     overflow_model["params"]["glbSuppressedLights"] = [
         (1 << 17) - 1] + [0] * 7
     overflow.write_text(json.dumps(overflow_body))
-    environment4 = audit.scene_env({
+    environment4 = scenario_env({
         "GX_GFX_PRESET_LOAD": str(overflow),
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result4 = audit.run_scene(
         "--gfx", environment4, width=320, height=240, frames=8,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -605,12 +668,12 @@ def light_promotion_case(work):
         2] + [0] * 7
     mixed.write_text(json.dumps(mixed_body))
     migrated_mixed = folder / "mixed_capacity_migrated.json"
-    environment5 = audit.scene_env({
+    environment5 = scenario_env({
         "GX_GFX_PRESET_LOAD": str(mixed),
         "GX_GFX_PRESET_SAVE": str(migrated_mixed),
         "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result5 = audit.run_scene(
         "--gfx", environment5, width=320, height=240, frames=14,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -662,13 +725,13 @@ def light_promotion_wide_case(work):
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
     saved = folder / "promoted.json"
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_GFX_PRESET_SAVE": str(saved),
         "GX_GFX_PRESET_SAVE_FRAME": "14",
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_GLB_PROMOTE_TEST": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=20,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -695,12 +758,12 @@ def light_promotion_wide_case(work):
     if len(body.get("lights", [])) != 1:
         raise RuntimeError("wide light promotion did not save one authored light")
     resaved = folder / "resaved.json"
-    environment2 = audit.scene_env({
+    environment2 = scenario_env({
         "GX_GFX_PRESET_LOAD": str(saved),
         "GX_GFX_PRESET_SAVE": str(resaved),
         "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result2 = audit.run_scene(
         "--gfx", environment2, width=320, height=240, frames=14,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -741,10 +804,10 @@ def light_suppression_sparse_case(work):
     }
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_FIXED_DT": "0.0166666667",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=320, height=240, frames=14,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
@@ -808,14 +871,14 @@ def emissive_roundtrip_case(work):
 
     def run(tag, preset_path, save_path=None):
         dump = folder / f"{tag}.bin"
-        environment = audit.scene_env({
+        environment = scenario_env({
             "GX_GFX_PRESET_LOAD": str(preset_path),
             "GX_FIXED_DT": "0.0166666667",
             "GX_T_HDRDUMP": "1",
             "GX_HDRDUMP_FRAME": "16",
             "GX_HDRDUMP_PATH": str(dump),
             "GX_NO_SHADER_CACHE": "1",
-        }, clean=True)
+        })
         if save_path:
             environment["GX_GFX_PRESET_SAVE"] = str(save_path)
             environment["GX_GFX_PRESET_SAVE_FRAME"] = "10"
@@ -903,13 +966,13 @@ def srgb_mip_probe(work):
     Image.fromarray(pixels, "RGBA").save(source)
 
     def run(extra):
-        environment = audit.scene_env({
+        environment = scenario_env({
             "GX_TEXTURE_PROBE": str(source),
             "GX_TEXTURE_PROBE_SRGB": "1",
             "GX_NO_TEXTURE_DDS": "1",
             "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
             **extra,
-        }, clean=True)
+        })
         result = audit.run_scene(
             "--showcase-minimal", environment, width=64, height=64,
             frames=2, shot_frame=1, timeout=60, check=False)
@@ -989,11 +1052,12 @@ def preset_for(model, decode, mode):
 
 
 def render(model, decode, mode, tag, folder):
+    folder = Path(folder) / tag
     folder.mkdir(parents=True, exist_ok=True)
     source = folder / "input.json"
     source.write_text(json.dumps(preset_for(model, decode, mode)))
     dump = folder / "hdr.bin"
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_HDRDUMP": "1",
@@ -1001,7 +1065,7 @@ def render(model, decode, mode, tag, folder):
         "GX_HDRDUMP_PATH": str(dump),
         "GX_T_NO_ALBEDO_MAP": "1" if mode == "factor" else "0",
         "GX_NO_SHADER_CACHE": "1",
-    }, clean=True)
+    })
     result = audit.run_scene(
         "--gfx", environment, width=WIDTH, height=HEIGHT, frames=FRAME + 1,
         fps=None, extra_args=("--gfx-editor",), check=True,
@@ -1025,9 +1089,13 @@ def render(model, decode, mode, tag, folder):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     failures = []
-    with tempfile.TemporaryDirectory(prefix="gfx_color_decode_",
-                                     dir="/tmp/opencode") as temporary:
-        work = Path(temporary)
+    temporary = tempfile.TemporaryDirectory(
+        prefix="gfx_color_decode_", dir="/tmp/opencode")
+    work = Path(temporary.name)
+    scenarios = None
+    failed = False
+    try:
+        scenarios = ScenarioPool()
         color_model = work / "color.glb"
         data_model = work / "data.glb"
         factor_model = work / "factor.glb"
@@ -1035,32 +1103,83 @@ def main():
         fixture(data_model, surface_case='normal')
         fixture(factor_model, surface_case='factor',
                 factor_panel_colors=([0, 0, 0, 1], [0.5, 0.5, 0.5, 1], None))
-        color_off, color_off_decoded, _ = render(
-            color_model, False, "color", "color_off", work)
-        color_on, color_on_decoded, _ = render(
-            color_model, True, "color", "color_on", work)
-        color_repeat, color_repeat_decoded, _ = render(
-            color_model, True, "color", "color_on_repeat", work)
-        data_off, data_off_decoded, _ = render(
-            data_model, False, "data", "data_off", work)
-        data_on, data_on_decoded, _ = render(
-            data_model, True, "data", "data_on", work)
-        data_repeat, data_repeat_decoded, _ = render(
-            data_model, True, "data", "data_on_repeat", work)
-        factor, factor_decoded, _ = render(
-            factor_model, False, "factor", "factor", work)
-        srgb_mips = srgb_mip_probe(work)
-        confinement = confinement_case(work)
-        map_metadata = map_metadata_case(work)
-        environment_sun_ambiguous = environment_sun_ambiguous_case(work)
-        model_trs = model_trs_case(work)
-        map_cycle = map_cycle_case(work)
-        preset_compaction = preset_compaction_case(work)
-        preview_label = preview_label_case(work)
-        light_promotion = light_promotion_case(work)
-        light_promotion_wide = light_promotion_wide_case(work)
-        light_suppression_sparse = light_suppression_sparse_case(work)
-        emissive_roundtrip = emissive_roundtrip_case(work)
+        tasks = (
+            ("light_promotion", light_promotion_case, work),
+            ("confinement", confinement_case, work),
+            ("emissive_roundtrip", emissive_roundtrip_case, work),
+            ("light_promotion_wide", light_promotion_wide_case, work),
+            ("preset_compaction", preset_compaction_case, work),
+            ("preview_label", preview_label_case, work),
+            ("srgb_mips", srgb_mip_probe, work),
+            ("color_on_repeat", render, color_model, True, "color",
+             "color_on_repeat", work),
+            ("factor", render, factor_model, False, "factor", "factor", work),
+            ("data_on", render, data_model, True, "data", "data_on", work),
+            ("data_on_repeat", render, data_model, True, "data",
+             "data_on_repeat", work),
+            ("data_off", render, data_model, False, "data", "data_off",
+             work),
+            ("color_off", render, color_model, False, "color", "color_off",
+             work),
+            ("color_on", render, color_model, True, "color", "color_on",
+             work),
+            ("map_metadata", map_metadata_case, work),
+            ("map_cycle", map_cycle_case, work),
+            ("light_suppression_sparse", light_suppression_sparse_case,
+             work),
+            ("environment_sun_ambiguous", environment_sun_ambiguous_case,
+             work),
+            ("model_trs", model_trs_case, work),
+        )
+        for key, function, *args in tasks:
+            scenarios.submit(key, function, *args)
+        color_off, color_off_decoded, _ = scenarios.result("color_off")
+        color_on, color_on_decoded, _ = scenarios.result("color_on")
+        color_repeat, color_repeat_decoded, _ = scenarios.result(
+            "color_on_repeat")
+        data_off, data_off_decoded, _ = scenarios.result("data_off")
+        data_on, data_on_decoded, _ = scenarios.result("data_on")
+        data_repeat, data_repeat_decoded, _ = scenarios.result(
+            "data_on_repeat")
+        factor, factor_decoded, _ = scenarios.result("factor")
+        srgb_mips = scenarios.result("srgb_mips")
+        confinement = scenarios.result("confinement")
+        map_metadata = scenarios.result("map_metadata")
+        environment_sun_ambiguous = scenarios.result(
+            "environment_sun_ambiguous")
+        model_trs = scenarios.result("model_trs")
+        map_cycle = scenarios.result("map_cycle")
+        preset_compaction = scenarios.result("preset_compaction")
+        preview_label = scenarios.result("preview_label")
+        light_promotion = scenarios.result("light_promotion")
+        light_promotion_wide = scenarios.result("light_promotion_wide")
+        light_suppression_sparse = scenarios.result(
+            "light_suppression_sparse")
+        emissive_roundtrip = scenarios.result("emissive_roundtrip")
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            try:
+                if scenarios is not None:
+                    scenarios.close(cancel=failed)
+            except Exception as error:
+                if failed:
+                    print(f"GFX_COLOR_DECODE_CHECK: FAIL — {error}",
+                          file=sys.stderr)
+                else:
+                    failed = True
+                    raise
+        finally:
+            try:
+                temporary.cleanup()
+            except Exception as error:
+                if failed:
+                    print(f"GFX_COLOR_DECODE_CHECK: FAIL — {error}",
+                          file=sys.stderr)
+                else:
+                    raise
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())

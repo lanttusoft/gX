@@ -261,6 +261,60 @@ polluted ambient-hook run (12.897 s), which created no ambient files. A
 preserved-root parity run produced 10 byte-identical JSON artifacts and six
 1024x768 action screenshots with max delta 0.0 and 0 changed pixels.
 
+<!-- [ai: idea=GX-I349] bounded parallel color-decode scenario launches. -->
+## Parallel color-decode scenarios
+
+`scripts/gfx_color_decode_check.py` submits its 19 independent tasks (12 case
+tasks covering sRGB mip probe, confinement, map metadata/cycle, model TRS,
+preset compaction, preview labels, light promotion/wide/sparse and emissive
+roundtrip, plus 7 color/data/factor HDR renders) to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s default
+nested bound) in a balanced order and resolves every result in the original
+validation order. All 31 engine launches, commands, frame counts, timeouts,
+assertions, thresholds and output text remain unchanged. Each `render()` call
+writes its own `work/<tag>/input.json` and `hdr.bin` (the three confinement
+renders included); all other cases already used unique folders, and the
+shared color/data/factor fixture models are generated before workers start.
+`scenario_env` wraps `audit.scene_env({}, clean=True)` and applies only the
+additional scenario hook filtering (`GX_LOG_*`, `GX_HDRDUMP_*`, `GX_DEBUG_*`,
+editor save/state prefixes, `GX_THEME`, explicit dump keys and the
+`GX_*_DUMP` suffix) before explicit overrides, preserving `scene_env` defaults
+(`GX_UI_LEVEL=advanced`, `GX_EDITOR_DEFAULT_SCENE=0`, etc.) and process
+`os.environ`. The pool closes before temporary-root cleanup; close/temporary
+cleanup failures are reported while preserving any active primary exception,
+and validation/report writing/PASS run only after cleanup succeeds. All 31
+launches, assertions, output and the strict fresh gate/plan/receipt/cache
+policy remain unchanged.
+
+`scripts/test_color_decode_contract.py` grows 13 -> 27 tests: pool
+concurrency/close/cancel/keys, direct and full `scenario_env` hook stripping
+with audit defaults and explicit overrides preserved, concurrent render
+directories and command kwargs including the factor-only override, a mocked
+full successful `main()` recording fixture paths/kwargs, model arguments,
+19-task submission order and result order, fixture-before-submit and
+cleanup-before-report/PASS order, cleanup failure and primary/double-failure
+preservation, validation negative controls for repeat pixels, decoded roles,
+factor values and mip metadata, and a normalized source AST manifest digest
+with negative controls for frames, timeout, save-frame, fixed-DT and editor
+argument changes. Thirty mutations fail the unit suite. Two GPT-6.3 Astra
+read-only review agents over initial, fix and final confirmation rounds
+finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `f44be549`
+(`d63a07abbec7c57f71b14f5912be16667d1c75486a9e520223b6d5b72d06ad13`,
+24,181,688 B)/display: three-run median gate wall time 42.644 -> 11.648 s
+(-30.995 s, -72.68%), with the same 31 launches and 31/31
+profile-instrumented process events; profiled process seconds median
+42.450 -> 44.810 (+5.56% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`1d65dda03bc423e074eee2c7f8a70900a124465b0054538e2094666e9bbe35f9`
+was byte-identical across all three baseline, three parallel and a heavily
+polluted ambient-hook run (11.489 s), which created no ambient files. A
+preserved-root parity run produced byte-identical stdout and `report.json`
+(`e456d1eeb82bc037b76f9e5ff773bb743e6b2385c925cd5bb1eef5edabe53139`) and
+identical final baseline `hdr.bin` vs after `confinement_symlink/hdr.bin`
+(7,680,020 B).
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
