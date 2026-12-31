@@ -41,7 +41,7 @@ tests are excluded from references to avoid self-references.
 | `GX_ANIM_SIDECAR_SAVE` | `gate-only` | `src/tools/gfx/animation_panel.cpp:482` | `scripts/gfx_animation_check.py` | - |
 | `GX_ANIM_TRACE` | `diagnostic` | `src/renderer/gfx/animation.c:417` | `scripts/gfx_animation_check.py` | - |
 | `GX_ANIM_UI_TRACE` | `diagnostic` | `src/tools/gfx/animation_panel.cpp:144,234,495` | `scripts/gfx_animation_check.py` | - |
-| `GX_ASSERT_FATAL` | `documented` | `src/common/error.c:75` | `scripts/debug_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/check_pipeline.md`, `docs/debugging.md` |
+| `GX_ASSERT_FATAL` | `documented` | `src/common/error.c:75` | `scripts/debug_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/check_pipeline.md`, `docs/debugging.md` (+1) |
 | `GX_ASSETS` | `documented` | `src/main_load.c:436`, `src/tools/gfx/gfx_editor.cpp:1202,3973` | `scripts/editor_host_check.py`, `scripts/gfx_asset_roots_check.py` (+3) | `docs/architecture.md`, `docs/dogfooding.md` (+4) |
 | `GX_ASSET_TRACE` | `diagnostic` | `src/tools/gfx/gfx_editor.cpp:4079` | `scripts/gfx_asset_roots_check.py` | - |
 | `GX_AUDIO_MUTE` | `documented` | `src/audio.c:428` | `scripts/gui_editor_check.py`, `scripts/gx_diagnose.py` (+4) | `docs/api_reference.md`, `docs/architecture.md` (+1) |
@@ -150,7 +150,7 @@ tests are excluded from references to avoid self-references.
 | `GX_FOG_FAR` | `gate-only` | `src/renderer/gfx/showcase.c:405` | `scripts/fog_sky_check.py` | - |
 | `GX_FOG_NEAR` | `gate-only` | `src/renderer/gfx/showcase.c:404` | `scripts/fog_sky_check.py` | - |
 | `GX_FOG_SCATTER` | `gate-only` | `src/renderer/gfx/showcase.c:399` | `scripts/fog_light_check.py` | - |
-| `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:109` | `scripts/gui_editor_check.py`, `scripts/gx_diagnose.py` (+3) | `docs/check_pipeline.md` |
+| `GX_FORCE_BACKEND_FAIL` | `failure-injection` | `src/wrappers/wrappers.c:109` | `scripts/gui_editor_check.py`, `scripts/gx_diagnose.py` (+3) | `docs/check_pipeline.md`, `docs/ideas.md` |
 | `GX_FRAMES` | `documented` | `src/input.c:503`, `src/main_loop.c:250`, (+1 files) | `scripts/analog_reduced_check.py`, `scripts/audit_cache.py` (+106) | `docs/dogfooding.md`, `docs/engine_frontend_contract.md` (+10) |
 | `GX_FRAME_WATCHDOG_ABORT` | `documented` | `src/common/profiler.c:412` | `scripts/debug_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/debugging.md` |
 | `GX_FRAME_WATCHDOG_MS` | `documented` | `src/common/profiler.c:372` | `scripts/debug_check.py`, `scripts/gui_editor_check.py` (+1) | `docs/debugging.md`, `docs/ideas.md` |
@@ -324,7 +324,7 @@ tests are excluded from references to avoid self-references.
 | `GX_MATERIAL_DEBUG_MODE` | `diagnostic` | `src/renderer/gfx/model.c:226` | `scripts/material_debug_check.py`, `scripts/test_lighting_model_contract.py` | - |
 | `GX_MATERIAL_DEBUG_RESOURCE` | `diagnostic` | `src/renderer/gfx/model.c:784` | `scripts/material_debug_check.py`, `scripts/test_lighting_model_contract.py` | - |
 | `GX_MATERIAL_UNIFORM_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:256` | `scripts/reflection_source_roles_check.py`, `scripts/test_lighting_model_contract.py` | `docs/lean_headroom_audit_2026-12-13.md` |
-| `GX_MATH_DUMP` | `diagnostic` | `src/main.c:174` | `scripts/csm_contract_check.py`, `scripts/cubemap_geometry_check.py` (+13) | `docs/check_pipeline.md`, `docs/gxmath_systems_audit_2026-11.md` (+2) |
+| `GX_MATH_DUMP` | `diagnostic` | `src/main.c:174` | `scripts/csm_contract_check.py`, `scripts/cubemap_geometry_check.py` (+13) | `docs/check_pipeline.md`, `docs/gxmath_systems_audit_2026-11.md` (+3) |
 | `GX_MATH_RANDOM_DUMP` | `diagnostic` | `src/gxmath/gxmath_tests.c:1435` | `scripts/math_random_check.py` | `docs/math_pass.md` |
 | `GX_MATH_RANDOM_PROBES` | `documented` | `src/gxmath/gxmath_tests.c:872` | `scripts/math_random_check.py` | `docs/math_pass.md` |
 | `GX_MATMAP_UI_TRACE` | `diagnostic` | `src/tools/gfx/model_overrides_panel.cpp:140` | `scripts/gfx_material_asset_check.py` | - |
@@ -540,7 +540,7 @@ tests are excluded from references to avoid self-references.
 | `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:972` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
 | `GX_TEXTWRITER_LINE` | `documented` | `src/renderer/textwriter.c:978` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
 | `GX_TEXTWRITER_TEST_EDIT` | `gate-only` | `src/tools/textwriter/textwriter_editor.cpp:159` | `scripts/editor_input_check.py`, `scripts/test_editor_host_check.py` (+1) | - |
-| `GX_THEME` | `documented` | `src/main_parse.c:1130` | `scripts/gui_editor_check.py`, `scripts/test_gui_editor_frames.py` | `docs/check_pipeline.md`, `docs/dogfooding.md` |
+| `GX_THEME` | `documented` | `src/main_parse.c:1130` | `scripts/gui_editor_check.py`, `scripts/test_gui_editor_frames.py` | `docs/check_pipeline.md`, `docs/dogfooding.md` (+1) |
 | `GX_THEME_EDIT` | `documented` | `src/main_tests.c:5410,5883`, `src/tools/theme/theme_editor.cpp:606` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/theme_editor_tutorial.md` (+1) |
 | `GX_THEME_EDIT_FRAME` | `documented` | `src/tools/theme/theme_editor.cpp:617,694` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
 | `GX_THEME_PROBE` | `documented` | `src/tools/theme/theme_editor.cpp:824` | `scripts/editor_input_check.py` | `docs/gui_testing.md`, `docs/ideas.md` |
