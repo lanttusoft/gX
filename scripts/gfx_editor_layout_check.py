@@ -6,6 +6,7 @@
 #ai: GFX editor narrow-layout gate — pin the scene/preset rows, renderer-lab
 #   strip and shortcut footer at 1024x768 and 1600x900, including 150/175%
 #   tool text scales. GFX_LAYOUT reports post-layout fit flags; display hidden.
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import subprocess
@@ -20,6 +21,21 @@ import gate_profile
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "build" / "gX_build"
 SETTINGS = ROOT / "resources" / "settings.json"
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_DEBUG_", "GX_HDRDUMP_", "GX_LOG_",
+    "GX_PHYSICS_", "GX_SKY_", "GX_SYNTH_", "GX_TEXTWRITER_", "GX_THEME_",
+    "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT",
+)
 #ai: GX-I258 — per-hook frame budgets: layout traces at 30/60, close hooks 3/5/50.
 LAYOUT_FRAMES = 65
 DOCUMENT_FRAMES = 40
@@ -43,14 +59,65 @@ PICKER_ITEM_RE = re.compile(
     r"EDITOR_PICKER: item id=(\S+) path=(\S+) avail=(\d+) item=(\d+)")
 
 
-def run(name, width, height, scale, level, frames=LAYOUT_FRAMES):
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
     environment = dict(os.environ)
+    audit.strip_hooks(environment)
+    strip_scenario_hooks(environment)
     environment.update({
         "DISPLAY": audit.display(),
         "GX_AUDIT_WINDOW": "hidden",
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
+        "GX_SCRIPT_STATE": "0",
+    })
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
+
+
+def run(name, width, height, scale, level, frames=LAYOUT_FRAMES):
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_UI_LEVEL": level,
@@ -81,13 +148,7 @@ def require(condition, message):
 
 
 def check_asset_grid(name, width, height, scale, frames=LAYOUT_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -119,13 +180,7 @@ def check_asset_grid(name, width, height, scale, frames=LAYOUT_FRAMES):
 
 
 def check_preset_picker(name, width, height, scale, frames=LAYOUT_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -163,13 +218,7 @@ def check_preset_picker(name, width, height, scale, frames=LAYOUT_FRAMES):
 
 
 def check_preset_document(name, frames=DOCUMENT_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -199,13 +248,7 @@ def check_preset_document(name, frames=DOCUMENT_FRAMES):
 
 
 def check_preset_close(name, frames=CLOSE_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -240,13 +283,7 @@ def check_preset_close(name, frames=CLOSE_FRAMES):
 
 
 def check_preset_mutation(name, extra, marker, frames=MUTATION_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_UI_LEVEL": "advanced",
@@ -282,13 +319,7 @@ def check_preset_mutation(name, extra, marker, frames=MUTATION_FRAMES):
 
 
 def check_preset_switch(name, dirty, frames=SWITCH_FRAMES):
-    environment = dict(os.environ)
-    environment.update({
-        "DISPLAY": audit.display(),
-        "GX_AUDIT_WINDOW": "hidden",
-        "GX_NO_SETTINGS_SAVE": "1",
-        "GX_SKIP_TESTS": "1",
-        "GX_DOCK_DISABLE": "1",
+    environment = scenario_env({
         "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -356,8 +387,45 @@ def main():
     before = SETTINGS.read_bytes() if SETTINGS.exists() else None
     settings_ok = True
     failure = None
+    scenarios = ScenarioPool()
+    failed = False
     try:
-        narrow = run("1024-125", 1024, 768, "1.25", "advanced")
+        tasks = (
+            ("1024-125", run, "1024-125", 1024, 768, "1.25", "advanced"),
+            ("1024-100", run, "1024-100", 1024, 768, "1.00", "advanced"),
+            ("1024-150", run, "1024-150", 1024, 768, "1.50", "advanced"),
+            ("1024-175-expert", run, "1024-175-expert", 1024, 768,
+             "1.75", "expert"),
+            ("asset-1024-100", check_asset_grid, "asset-1024-100",
+             1024, 768, "1.00"),
+            ("asset-1024-175", check_asset_grid, "asset-1024-175",
+             1024, 768, "1.75"),
+            ("preset-1024-100", check_preset_picker, "preset-1024-100",
+             1024, 768, "1.00"),
+            ("preset-1024-175", check_preset_picker, "preset-1024-175",
+             1024, 768, "1.75"),
+            ("preset-document", check_preset_document, "preset-document"),
+            ("preset-close-dirty", check_preset_close, "preset-close-dirty"),
+            ("preset-close-camera", check_preset_mutation,
+             "preset-close-camera", {"GX_GFX_CAMERA_TEST": "1"},
+             "GFX_CAMERA_TEST: added count="),
+            ("preset-close-fog", check_preset_mutation,
+             "preset-close-fog",
+             {"GX_GFX_PANEL_LABS": "0x8", "GX_GFX_FOG_TEST": "1"},
+             "GFX_FOG_TEST: visible defaults set"),
+            ("preset-close-feature", check_preset_mutation,
+             "preset-close-feature",
+             {"GX_GFX_PANEL_LABS": "0x20", "GX_GFX_FEATURE_TEST": "1"},
+             "GFX_FEATURE_TEST: toggled bloom"),
+            ("preset-switch-dirty", check_preset_switch,
+             "preset-switch-dirty", True),
+            ("preset-switch-clean", check_preset_switch,
+             "preset-switch-clean", False),
+            ("1600-125", run, "1600-125", 1600, 900, "1.25", "advanced"),
+        )
+        for key, function, *args in tasks:
+            scenarios.submit(key, function, *args)
+        narrow = scenarios.result("1024-125")
         check_common("1024-125", narrow, 1024, 768, 300)
         require(narrow["footer"] == 1,
                 f"1024-125: footer mode {narrow['footer']} is not minimal")
@@ -366,44 +434,38 @@ def main():
         require(narrow["footerW"] <= narrow["stage"],
                 "1024-125: footer is wider than the stage")
 
-        base = run("1024-100", 1024, 768, "1.00", "advanced")
+        base = scenarios.result("1024-100")
         check_common("1024-100", base, 1024, 768, 300)
         require(base["footer"] == 1,
                 f"1024-100: footer mode {base['footer']} is not minimal")
         require(base["footerH"] <= 60,
                 f"1024-100: minimal footer is {base['footerH']}px tall")
 
-        middle = run("1024-150", 1024, 768, "1.50", "advanced")
+        middle = scenarios.result("1024-150")
         check_common("1024-150", middle, 1024, 768, 200)
         require(middle["footer"] == 0,
                 "1024-150: footer should yield the stage")
 
-        large = run("1024-175-expert", 1024, 768, "1.75", "expert")
+        large = scenarios.result("1024-175-expert")
         check_common("1024-175-expert", large, 1024, 768, 150)
         require(large["rows"] >= 3,
                 f"1024-175-expert: lab strip only used {large['rows']} rows")
         require(large["footer"] == 0,
                 "1024-175-expert: footer should yield the stage")
 
-        check_asset_grid("asset-1024-100", 1024, 768, "1.00")
-        check_asset_grid("asset-1024-175", 1024, 768, "1.75")
-        check_preset_picker("preset-1024-100", 1024, 768, "1.00")
-        check_preset_picker("preset-1024-175", 1024, 768, "1.75")
-        check_preset_document("preset-document")
-        check_preset_close("preset-close-dirty")
-        check_preset_mutation("preset-close-camera",
-            {"GX_GFX_CAMERA_TEST": "1"},
-            "GFX_CAMERA_TEST: added count=")
-        check_preset_mutation("preset-close-fog",
-            {"GX_GFX_PANEL_LABS": "0x8", "GX_GFX_FOG_TEST": "1"},
-            "GFX_FOG_TEST: visible defaults set")
-        check_preset_mutation("preset-close-feature",
-            {"GX_GFX_PANEL_LABS": "0x20", "GX_GFX_FEATURE_TEST": "1"},
-            "GFX_FEATURE_TEST: toggled bloom")
-        check_preset_switch("preset-switch-dirty", True)
-        check_preset_switch("preset-switch-clean", False)
+        scenarios.result("asset-1024-100")
+        scenarios.result("asset-1024-175")
+        scenarios.result("preset-1024-100")
+        scenarios.result("preset-1024-175")
+        scenarios.result("preset-document")
+        scenarios.result("preset-close-dirty")
+        scenarios.result("preset-close-camera")
+        scenarios.result("preset-close-fog")
+        scenarios.result("preset-close-feature")
+        scenarios.result("preset-switch-dirty")
+        scenarios.result("preset-switch-clean")
 
-        wide = run("1600-125", 1600, 900, "1.25", "advanced")
+        wide = scenarios.result("1600-125")
         check_common("1600-125", wide, 1600, 900, 600)
         require(wide["footer"] == 2,
                 f"1600-125: footer mode {wide['footer']} is not compact")
@@ -412,16 +474,34 @@ def main():
         require(wide["footerW"] <= wide["stage"],
                 "1600-125: footer is wider than the stage")
     except RuntimeError as error:
+        failed = True
         failure = str(error)
+    except BaseException:
+        failed = True
+        raise
     finally:
-        after = SETTINGS.read_bytes() if SETTINGS.exists() else None
-        if after != before:
-            settings_ok = False
+        try:
+            try:
+                scenarios.close(cancel=failed)
+            except Exception as error:
+                message = str(error) or type(error).__name__
+                if failed:
+                    print(f"GFX_EDITOR_LAYOUT_CHECK: FAIL — {message}",
+                          file=sys.stderr)
+                elif failure is None:
+                    failure = message
+                else:
+                    print(f"GFX_EDITOR_LAYOUT_CHECK: FAIL — {message}",
+                          file=sys.stderr)
+        finally:
+            after = SETTINGS.read_bytes() if SETTINGS.exists() else None
+            if after != before:
+                settings_ok = False
     if not settings_ok:
         print("GFX_EDITOR_LAYOUT_CHECK: FAIL — resources/settings.json changed",
               file=sys.stderr)
         return 1
-    if failure:
+    if failure is not None:
         print(f"GFX_EDITOR_LAYOUT_CHECK: FAIL — {failure}", file=sys.stderr)
         return 1
     print("GFX_EDITOR_LAYOUT_CHECK: PASS scene/preset/lab rows fit at "

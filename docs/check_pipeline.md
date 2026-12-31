@@ -363,6 +363,56 @@ created no ambient files. A preserved-root parity run produced byte-identical
 `report.json`, equal PASS output, the same 10 pair directories, and 20
 captured screenshots with max delta 0.0 and 0 changed pixels.
 
+<!-- [ai: idea=GX-I349] bounded parallel GFX editor layout scenarios. -->
+## Parallel GFX editor layout scenarios
+
+`scripts/gfx_editor_layout_check.py` submits its 16 independent engine launches
+(four narrow/large layout probes, two asset-grid runs, two preset picker runs,
+preset document and dirty-close probes, three dirty-mutation probes, two
+workspace-switch probes and a 1600x900 layout probe) to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s default
+nested bound) and resolves and validates them in the original fixed order. All
+16 launches, window sizes, scales, UI levels, frame budgets, flags, arguments,
+assertions, thresholds and output text remain unchanged. `scenario_env` copies
+`os.environ`, runs `audit.strip_hooks` plus additional scenario hook filtering
+(`GX_BG_*`, `GX_CUBEMAP_*`, `GX_DEBUG_*`, `GX_HDRDUMP_*`, `GX_LOG_*`,
+`GX_PHYSICS_*`, `GX_SKY_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`,
+`GX_WAVETABLE_*`, listed output/diagnostic keys and any `GX_*_DUMP` suffix)
+before injecting hidden-window/audit defaults (`GX_NO_SETTINGS_SAVE=1`,
+`GX_SKIP_TESTS=1`, `GX_DOCK_DISABLE=1`, `GX_SCRIPT_STATE=0`) and explicit
+per-scenario overrides. The pool closes in `finally` before the final
+`resources/settings.json` snapshot; shutdown errors are reported and preserve
+primary failures (including propagated base exceptions), and the settings
+snapshot still runs during interrupted shutdown. All strict fresh gate/plan/
+receipt/cache policy remains unchanged.
+
+`scripts/test_gfx_editor_layout_frames.py` grows 7 -> 21 tests: budgets,
+bounded pool concurrency/close/cancel/key validation, base default bound,
+direct and full `scenario_env` ambient-hook stripping with explicit overrides
+and inherited `GX_SCRIPT_STATE` isolation preserved, ordered 16-key submission
+with complete task tuples, submission-before-result and validation-before-close
+order, malformed grid/picker/document/close/mutation/switch log negative
+controls, task/validation failure cancellation, settings mutation during
+result resolution and during close, cleanup error preservation including
+empty-message and BaseException paths plus interrupted-shutdown snapshot, and
+a normalized source AST digest with function-scoped and module-assignment
+negative controls. Thirty-four mutations fail the unit suite. Two GPT-6.3
+Astra read-only review agents over initial, fix and final confirmation rounds
+finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `f44be549`
+(`007119122e585aa5dd217cd524d3b74683c241fc0df195658bbf9045f5ceecb8`,
+24,182,488 B)/display: three-run median gate wall time 31.671 -> 10.035 s
+(-21.637 s, -68.32%), with the same 16 launches and 16/16
+profile-instrumented process events; profiled process seconds median
+31.627 -> 37.852 (+19.68% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`7420f2286c432fe921fad06de7720abf7c585aa509262efdb8247a2ad3b498db`
+was byte-identical across all three baseline, three parallel and a heavily
+polluted ambient-hook run (9.909 s, including `GX_RAW_OUTPUT=1`,
+`GX_CUBEMAP_HDR_*` and `GX_SCRIPT_STATE`), which created no ambient files or
+`save/script_state.json`. `resources/settings.json` remained unchanged.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
