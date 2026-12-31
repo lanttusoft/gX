@@ -24,7 +24,7 @@ Full literal diagnostic-hook references and classes live in
 ## Summary
 
 - Gates: 241 across 3 plans
-- Make targets: 438 (171 non-lane aggregate targets)
+- Make targets: 438 (172 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 1015
 - Checked-in fixtures: 16
 - Source basenames with multiple qualified paths: 54
@@ -366,6 +366,7 @@ summarized by `check-plan` and the gate table instead.
 | `jitter-boundary-check` | `scripts/jitter_boundary_check.py`, `scripts/test_jitter_boundary_contract.py` |
 | `lean-bump-advice` | `scripts/lean_bump_advice.py`, `scripts/test_lean_bump_advice.py` |
 | `lean-profile-check` | `scripts/lean_profile_check.py`, `scripts/test_lean_profile_check.py` |
+| `led-cluster-check` | `scripts/led_cluster_check.py`, `scripts/test_led_cluster_check.py` |
 | `light-bounds-check` | `scripts/light_bounds_check.py`, `scripts/test_light_bounds_contract.py` |
 | `light-culling-specular-check` | `scripts/light_culling_specular_check.py`, `scripts/test_light_culling_specular_check.py` |
 | `logging-check` | `scripts/log_level_audit.py`, `scripts/test_log_level_audit.py` |

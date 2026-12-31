@@ -916,6 +916,80 @@ runs produced byte-identical `report.json` and all six cropped capture images
 were pixel-identical (max delta 0; raw full PNGs differ only outside the dock
 crop).
 
+<!-- [ai: idea=GX-I349] bounded parallel LED-cluster scenario launches. -->
+## Parallel LED-cluster scenarios
+
+`scripts/led_cluster_check.py` submits all six independent captures (`one`,
+`off`, `color`, `extent`, `cookie`, `repeat`) upfront to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s default
+nested bound) and resolves them in the original order before validation.
+`CAPTURE_CASES` preserves the exact source/mutation mapping (`off` with
+`GX_T_LEDCLUSTER=0`, deep-copied `color`/`extent`/`cookie` mutations, source
+and repeat controls), and `capture` preserves `--gfx --gfx-editor` args,
+960x720, `fps=None`, frames 60, shot frame 55, timeout 180, `check=True`,
+preset path/write, trace parsing (last match), missing-shot/trace errors,
+image load/dtype and return values. `audit.settings_preserved()` moves from
+per-capture inside `capture` to one outer context around `capture_cases` in
+`main` so contexts never mutate `os.environ` concurrently; temp-directory
+cleanup, validation predicates/thresholds, PASS/FAIL output and error handling
+remain unchanged. `scenario_env` wraps `audit.scene_env({}, clean=True)`,
+strips extra ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`,
+`GX_CURSOR_*`, `GX_DEBUG_*`, `GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`,
+`GX_LED_*`, `GX_LOG_*`, `GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`,
+`GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`, `GX_SYNTH_*`, `GX_TEXTWRITER_*`,
+`GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_REFLECTION_DEBUG`/`GX_RUN_TESTS`/`GX_GLASS_TEST_MOVE`/`GX_GTAO`, and any
+`GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1` without
+mutating `os.environ`, then applies explicit overrides and per-case extra
+hooks. `capture_cases` preserves earlier-capture failure precedence over later
+mutation/submit failures by resolving previously submitted futures, propagates
+submit interrupts immediately (capture/mutation exceptions surface in ordered
+retrieval), closes the pool in `finally` before validation/PASS, cancels on
+failure, preserves primary exceptions and reports cleanup errors with
+empty-message type fallback.
+
+`scripts/test_led_cluster_check.py` adds 17 tests covering fixture mutations
+and deepcopy isolation, sanity/trace/image-delta helpers and exact diagnostics,
+exact case/mutation/results submission order, parameterized six-case
+env/args/preset/pixel/trace parsing and missing-shot/trace errors, pool
+concurrency/bounds/close/cancel/key validation and interrupt-resistant shutdown
+worker draining, ambient stripping with hostile `GX_MATERIAL_DEBUG_*`/
+`GX_DOCK_*`/`GX_SSR_*`/`GX_REFLECTION_DEBUG`/`GX_LED_*` values and env
+immutability, failure/cleanup/interrupt precedence, main settings/temp/error
+handling and every validation failure plus isolated/boundary predicate passes,
+and a normalized top-level AST digest with negative controls. It is wired into
+`Makefile` `led-cluster-check` before the renderer invocation and
+`scripts/fixtures/check_cpu_tests.txt` (132-test manifest). Seventy-two
+mutations fail the unit suite. Two GPT-6.3 Astra read-only review agents over
+initial/fix/final confirmation rounds finished clean; fixed findings were
+interrupt-resistant worker draining before context exit, complete mutation
+deepcopy checks, independent/boundary validation coverage, exact Makefile
+recipe assertion and upstream `GX_MATERIAL_DEBUG_*` isolation.
+
+Fresh check-fast profile on published main `a5b5fd07`
+(2026-12-31T18:12:38Z-18:19:52Z, 434 s wall; 362 commands / 297 leaves;
+retained in `2026-12-31/gx349-slice27-profile/`) ranks
+`led_cluster_check.py` 14.73 s top remaining unparallelized gate (ahead of
+`texture_assets_check.py` 14.60 s and `water_fixture_check.py` 14.27 s).
+
+Measured on the same clean Debug binary at `a5b5fd07`
+(`508697262a492e70a820cf019f4dd24347a69d9be1d3d121ffb4bc91aa2b1d18`,
+24,177,704 B)/display: three-run median gate wall time 14.7198 -> 5.3355 s
+(-9.3843 s, -63.75%); 6/6 profile events both; profiled process seconds median
+14.4366 -> 15.7530 (+9.12% contention) show the wall saving comes from overlap.
+Gate stdout sha256
+`5a2a42a13c12c1a39a051548cbc3d183154259ed5fc8572a97492228376ae0d5` was
+byte-identical across 3 baseline, 3 parallel and a polluted ambient-hook run
+(5.192 s, including `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`, `GX_RAW_OUTPUT=1`,
+`GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`, `GX_SSR_HIZ_LEGACY_FEEDBACK=1`,
+`GX_SSR_NORMAL_FALLBACK_DEG=60`, `GX_REFLECTION_DEBUG=1`,
+`GX_MATERIAL_DEBUG_MODE=baseColorMap`, `GX_MATERIAL_DEBUG_RESOURCE`,
+`GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`, ambient LED trace/cluster/panel hooks and
+water/script/glass/GTAO/ambient hooks), which created no ambient files,
+`save/script_state.json` or `resources/settings.json`.
+Sequential baseline and parallel final modules produced exact-equal images
+(all six 720x1280 float32) and traces for every case.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

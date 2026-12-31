@@ -1610,6 +1610,7 @@ gfx-display-raw-check: all
 .PHONY: led-cluster-check
 led-cluster-check: all
 	@echo "== [gX CI] LED cluster LOD =="
+	python3 -m unittest discover -s scripts -p test_led_cluster_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/led_cluster_check.py
 
 #ai: label placement/history, water height preservation and production ImGui ID/edit isolation.

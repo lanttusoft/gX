@@ -93,6 +93,7 @@ python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
 python3 -m unittest discover -s scripts -p test_cylinder_normals.py
 python3 -m unittest discover -s scripts -p test_led_cluster_contract.py
+python3 -m unittest discover -s scripts -p test_led_cluster_check.py
 python3 -m unittest discover -s scripts -p test_reflection_normal_contract.py
 python3 -m unittest discover -s scripts -p test_gfx_scene_live_audit_check.py
 python3 -m unittest discover -s scripts -p test_secret_scan.py
