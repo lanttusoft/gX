@@ -10,6 +10,7 @@
 # [ai: idea=GX-I349] pair shadow-off/on captures in one temporal launch.
 """Check that post-capture transparent models do not cast opaque shadows."""
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import copy
 import json
@@ -38,6 +39,70 @@ ROI_TOP = 0.30
 ROI_BOTTOM = 0.95
 ROI_X0 = 0.05
 ROI_X1 = 0.95
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_DEBUG_", "GX_GLASS_", "GX_HDRDUMP_",
+    "GX_LOG_", "GX_PHYSICS_", "GX_SCRIPT_", "GX_SKY_", "GX_SYNTH_",
+    "GX_TEXTWRITER_", "GX_THEME_", "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_RAW_OUTPUT", "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        self._executor.shutdown(wait=True, cancel_futures=cancel)
+        self._executor = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def model(cube, position, scale, tint, extra=None):
@@ -170,7 +235,7 @@ def capture_pair(run, tag, document, binary, point, layered=False):
     preset.write_text(json.dumps(document))
     toggle_hook = ("GX_T_POINT_SHADOWS_FROM" if point
                    else "GX_T_SHADOWS_FROM")
-    environment = audit.scene_env({
+    environment = scenario_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
         "GX_DOCK_TRACE": "1",
@@ -189,7 +254,7 @@ def capture_pair(run, tag, document, binary, point, layered=False):
         "GX_T_AUTOEXPOSURE_RESET_FROM": str(PAIR_TOGGLE_FRAME),
         **({"GX_GL43_CONTEXT": "1", "GX_LAYERED_SHADOWS": "1"}
            if layered else {}),
-    }, clean=True)
+    })
     if not layered:
         environment.pop("GX_GL43_CONTEXT", None)
         environment.pop("GX_LAYERED_SHADOWS", None)
@@ -317,30 +382,59 @@ def checks(out, binary):
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     native(run)
     source_checks()
-    metrics = {}
-    failures = []
     arms = (("point", True, False), ("point_layered", True, True),
             ("sun", False, False))
+    tasks = []
     for label, point, layered in arms:
-        base_off, base_on = capture_pair(
-            run, f"{label}_base_pair",
-            fixture(False, False, point, layered), binary, point, layered)
-        glass_off, glass_on = capture_pair(
-            run, f"{label}_glass_pair",
-            fixture(True, False, point, layered), binary, point, layered)
-        if layered:
-            log = (run / f"{label}_base_pair" / "renderer.log").read_text()
-            if "LAYERED_SHADOWS: active" not in log:
-                raise RuntimeError(
-                    f"{label}: layered path did not activate")
-        metrics[label] = shadow_metrics(base_off, base_on, glass_off, glass_on)
+        tasks.append((
+            f"{label}_base_pair",
+            fixture(False, False, point, layered), point, layered))
+        tasks.append((
+            f"{label}_glass_pair",
+            fixture(True, False, point, layered), point, layered))
+    scenarios = ScenarioPool()
+    failed = False
+    try:
+        for tag, document, point, layered in tasks:
+            scenarios.submit(
+                tag, capture_pair, run, tag, document, binary, point,
+                layered)
+        metrics = {}
+        failures = []
+        for label, point, layered in arms:
+            base_off, base_on = scenarios.result(f"{label}_base_pair")
+            glass_off, glass_on = scenarios.result(f"{label}_glass_pair")
+            if layered:
+                for tag in (f"{label}_base_pair",
+                            f"{label}_glass_pair"):
+                    log = (run / tag / "renderer.log").read_text()
+                    if "LAYERED_SHADOWS: active" not in log:
+                        raise RuntimeError(
+                            f"{label}: layered path did not activate")
+            metrics[label] = shadow_metrics(
+                base_off, base_on, glass_off, glass_on)
+            try:
+                require_shadow_match(label, metrics[label])
+            except RuntimeError as error:
+                failures.append(str(error))
+            (run / "report.json").write_text(
+                json.dumps(metrics, indent=2) + "\n")
+        if failures:
+            raise RuntimeError(
+                "; ".join(failures) + f"; evidence retained at {run}")
+    except BaseException:
+        failed = True
+        raise
+    finally:
         try:
-            require_shadow_match(label, metrics[label])
-        except RuntimeError as error:
-            failures.append(str(error))
-        (run / "report.json").write_text(json.dumps(metrics, indent=2) + "\n")
-    if failures:
-        raise RuntimeError("; ".join(failures) + f"; evidence retained at {run}")
+            scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f"TRANSPARENT_SHADOW_CHECK: FAIL — {message}",
+                      file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
     print("TRANSPARENT_SHADOW_CHECK: PASS "
           f"sun diff={metrics['sun']['mask_diff']} "
           f"point diff={metrics['point']['mask_diff']} "

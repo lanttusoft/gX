@@ -595,6 +595,60 @@ preserved-root base/after reports were byte-identical
 (cross-batch screenshot float variation stayed sub-0.002 in luma/diagnostic
 metrics with PASS/thresholds unchanged).
 
+<!-- [ai: idea=GX-I349] bounded parallel transparent-shadow scenario launches. -->
+## Parallel transparent-shadow scenarios
+
+`scripts/transparent_shadow_check.py` submits all 6 independent
+temporal-capture pair launches (point base/glass, point_layered base/glass and
+sun base/glass) to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`,
+matching `CapturePool`'s default nested bound) after native routing
+compile/probe, and resolves/validates them in the original point ->
+point_layered -> sun order. All 6 launch specs, tags, fixture arguments,
+temporal frames/start/every/toggle/reset hooks, timeout, dimensions,
+witness/reset/manifest checks, `GX_GL43_CONTEXT`/`GX_LAYERED_SHADOWS`
+set/pop handling, per-arm report writes, combined failure text, PASS text and
+strict fresh gate/plan/receipt/cache policy remain unchanged. Layered arms now
+require the `LAYERED_SHADOWS: active` witness in both base and glass renderer
+logs (tightening the previous base-only witness check). `scenario_env` wraps
+`audit.scene_env({}, clean=True)`, strips additional ambient hook
+prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_DEBUG_*`, `GX_GLASS_*`,
+`GX_HDRDUMP_*`, `GX_LOG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`,
+`GX_SYNTH_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`,
+listed output keys including `GX_GLASS_TEST_MOVE`/`GX_GTAO` and any
+`GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and applies explicit overrides
+without mutating `os.environ`; non-layered GL43/layered hooks remain popped.
+`ScenarioPool` closes in `finally` before PASS, cancels pending work on
+failure, reports cleanup errors while preserving primary exceptions and falls
+back to exception type for empty messages.
+
+`scripts/test_transparent_shadow_check.py` grows 9 -> 23 tests: temporal-pair
+controls, exact 6-task manifest/CPU-manifest membership, pool
+concurrency/close/cancel/default bound/duplicate/unknown keys, direct/full
+`scenario_env` hook stripping with overrides, `SceneEnvironment` type and
+`os.environ` snapshot immutability, distinct per-arm fixture/metrics and
+layered base/glass witness failures, mocked full `checks()` submission/result
+order, all arm validation negatives, task/validation cancellation, cleanup
+error/empty-message/BaseException preservation, source-wiring negative and a
+normalized top-level AST digest with negative controls. The test is added to
+`scripts/fixtures/check_cpu_tests.txt`. Fifty mutations fail the unit suite.
+Two GPT-6.3 Astra read-only review agents over initial/fix/final confirmation
+rounds finished clean with no remaining P0-P3.
+
+Measured on the same clean Debug binary at `bd14a413`
+(`c18eca6a2c00b14885b976aa2b8b72cd281cf8a9ed41add93e3a20703c9031c7`,
+24,183,288 B)/display: three-run median gate wall time 20.350 -> 6.934 s
+(-13.416 s, -65.92%); 8/8 profile events both (compile/native + 6 engine
+launches); profiled process seconds median 19.791 -> 20.358 (+2.86%
+contention) show the wall saving comes from overlap. Gate stdout sha256
+`6ce66acbd844f367b0d09f5b92fa50c19edf038fbf64523a306071c1930ba1d2`
+was byte-identical across 3 baseline, 3 parallel, a heavily polluted
+ambient-hook run (6.961 s, including `GX_GLASS_TEST_MOVE`, `GX_GTAO`,
+`GX_SCRIPT_*`, water hooks, `GX_LAYERED_SHADOWS`/`GX_GL43_CONTEXT` and
+`GX_RAW_OUTPUT=1`) and 2 preserved-root parity runs, which created no ambient
+files or `save/script_state.json`. All 10 generated `report.json` files
+(default-output and preserved-root base/after) were byte-identical sha256
+`d337635be32c521e2aad01103c2ac4e66881a6bd405a7888a16419e0f83aa660`.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
