@@ -118,7 +118,7 @@ tests are excluded from references to avoid self-references.
 | `GX_EDITOR_CLOSE` | `documented` | `src/tools/editor_host.cpp:1077` | `scripts/editor_input_check.py`, `scripts/gfx_editor_layout_check.py` | `docs/release_candidate.md` |
 | `GX_EDITOR_CLOSE_TRACE` | `diagnostic` | `src/tools/editor/editor_closeguard.c:47` | `scripts/editor_host_check.py`, `scripts/editor_input_check.py` (+1) | `docs/api_reference.md` |
 | `GX_EDITOR_COMMAND_SEQUENCE` | `documented` | `src/tools/editor_host.cpp:1142` | `scripts/editor_input_check.py`, `scripts/gui_editor_check.py` | `docs/editors.md`, `docs/ideas.md` |
-| `GX_EDITOR_DEFAULT_SCENE` | `failure-injection` | `src/renderer/gfx/scene.c:1955` | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+16) | `docs/check_pipeline.md`, `docs/gfx_editor_rework.md` (+1) |
+| `GX_EDITOR_DEFAULT_SCENE` | `failure-injection` | `src/renderer/gfx/scene.c:1955` | `scripts/aov_bundle_check.py`, `scripts/audit_common.py` (+16) | `docs/check_pipeline.md`, `docs/gfx_editor_rework.md` (+2) |
 | `GX_EDITOR_FOCUS_VIEWPORT` | `documented` | `src/tools/gfx/gfx_editor.cpp:9763` | `scripts/gfx_camera_render_check.py`, `scripts/gfx_model_import_check.py` (+4) | `docs/gfx_editor_rework.md` |
 | `GX_EDITOR_HOST` | `documented` | `src/tools/editor_host.cpp:962` | `scripts/cursor_check.py`, `scripts/debug_check.py` (+8) | `docs/api_reference.md`, `docs/editors.md` |
 | `GX_EDITOR_HOST_TAB_TRACE` | `diagnostic` | `src/tools/editor_host.cpp:1280` | `scripts/editor_host_check.py` | `docs/ideas.md` |
@@ -292,7 +292,7 @@ tests are excluded from references to avoid self-references.
 | `GX_IBL_PAIR_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:269` | `scripts/ibl_pair_acceptance_check.py`, `scripts/test_view_effect_contract.py` | - |
 | `GX_IBL_SOURCE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:247` | `scripts/pbr_night_check.py`, `scripts/test_pbr_night_contract.py` (+1) | `docs/ideas.md` |
 | `GX_IBL_STATE_TRACE` | `diagnostic` | `src/renderer/gfx/update.c:270` | `scripts/cubemap_state_check.py`, `scripts/ibl_pair_acceptance_check.py` (+1) | - |
-| `GX_LABEL_DUMP` | `diagnostic` | `src/common/utils/billboard.c:271` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_label_font_check.py` (+1) | - |
+| `GX_LABEL_DUMP` | `diagnostic` | `src/common/utils/billboard.c:271` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_label_font_check.py` (+1) | `docs/ideas.md` |
 | `GX_LAYERED_SHADOWS` | `documented` | `src/renderer/gfx/draw.c:790` | `scripts/gfx_layered_shadows_check.py`, `scripts/shadow_admission_check.py` (+2) | `docs/ideas.md`, `docs/layered_shadows.md` |
 | `GX_LAYOUT_DUMP` | `diagnostic` | `src/renderer/gfx/layout.c:141` | - | - |
 | `GX_LAYOUT_LIGHT_CONFIG` | `gate-only` | `src/renderer/gfx/scene.c:141` | `scripts/gfx_light_check.py` | - |
