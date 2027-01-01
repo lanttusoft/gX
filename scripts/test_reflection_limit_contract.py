@@ -96,10 +96,14 @@ class ReflectionLimitContract(unittest.TestCase):
                       "!forwardOnlySurface"):
             self.assertIn(token, self.model)
         start = self.draw.index(
+            "static gX_I1 gfx_model_planar_plane_eligible(")
+        end = self.draw.index("\n}\n", start) + 3
+        self.assertIn("gfx_glass_post_capture(", self.draw[start:end])
+        source = self.draw.index(
             "static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,\n"
             "    gX_RendererGFX_Model *model)\n{")
-        self.assertIn("gfx_glass_post_capture(",
-                      self.draw[start:start + 1200])
+        self.assertIn("gfx_model_planar_plane_eligible(gfx, model)",
+                      self.draw[source:source + 300])
         self.assertIn("sphere.glb", self.script)
         self.assertIn("refractive planar receiver was active", self.script)
 

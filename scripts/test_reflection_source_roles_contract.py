@@ -36,7 +36,10 @@ class ReflectionSourceRolesContract(unittest.TestCase):
 
     def test_defer_requires_a_forward_planar_receiver(self):
         self.assertIn("if (gfx->state.ENABLE_PLANAR_REFLECTIONS)", DRAW)
-        self.assertIn("planarAuxValid && ssrPlanarDefer", DRAW)
+        for token in ("exactOwnerMode", "ownerMapReady",
+                      "hasPlanarOwner = ssrPlanarDefer",
+                      "exactOwnerMode ? ownerMapReady : planarAuxValid"):
+            self.assertIn(token, DRAW)
         for token in ("defer_off_default", "defer_off_forced", "GX_T_DEFER",
                       "GX_T_PLANAR_OWNER_GATE", "defer_off="):
             self.assertIn(token, GATE)

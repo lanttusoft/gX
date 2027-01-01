@@ -6558,6 +6558,19 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 const char *ae = getenv("GX_PLANAR_AUX");
                 if (ae != NULL && ae[0] == '0') planarAuxOn = 0;
             }
+            //ai: GX-I364 — exact owner-map authority is independent of plane
+            //    0/pair aux admission; per-pixel defer also requires a current
+            //    capture bit in the shader.
+            gX_I1 ownerGateOn = gfx->reflection.planarOwnerGate;
+            gX_I1 fallbackOn = gfx->reflection.planarSsrFallback > 0;
+            gX_I1 exactOwnerMode = ownerGateOn || fallbackOn;
+            gX_I1 ownerMapReady = exactOwnerMode
+                && gfx->reflection.planarOwner.wrapper.loadingState.loaded
+                && gfx->reflection.planarOwnerFrame == maindata.frameCount;
+            if (getenv("GX_T_PLANAR_FALLBACK_NOMAP"))
+                ownerMapReady = 0;
+            gX_I1 hasPlanarOwner = ssrPlanarDefer
+                && (exactOwnerMode ? ownerMapReady : planarAuxValid);
             //ai: GX-I155 — planar suppression follows a current forward-planar
             //    capture, not the optional aux view.
             //ai: GX-I201 — use the validated plane-0/pair tuple, not a
@@ -6592,27 +6605,24 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.hasPlanarOwnerLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
-                    (planarAuxValid && ssrPlanarDefer) ? 1 : 0);
+                    hasPlanarOwner ? 1 : 0);
 #ifndef GX_LEAN_RELEASE
             if (getenv("GX_SSR_AUX_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "SSR_OWNER: frame=%llu planes=%d capture0=%d "
-                    "auxValid=%d owner=%d defer=%d state=%d gate=%d",
+                    "auxValid=%d owner=%d defer=%d state=%d gate=%d "
+                    "ownerMap=%d exactOwner=%d",
                     (unsigned long long)maindata.frameCount,
                     gfx->reflection.planarCount, planarCapture0Valid,
-                    planarAuxValid, planarAuxValid ? 1 : 0, ssrPlanarDefer,
+                    planarAuxValid, hasPlanarOwner ? 1 : 0, ssrPlanarDefer,
                     (gX_I32)gfx->state.ENABLE_PLANAR_REFLECTIONS,
-                    (gX_I32)gfx->reflection.planarOwnerGate);
+                    (gX_I32)gfx->reflection.planarOwnerGate,
+                    ownerMapReady ? 1 : 0, exactOwnerMode ? 1 : 0);
 #endif
             //ai: GX-I168 phase 1 — bind the visible owner mask to SSR.
             //    Missing/stale owner data keeps the gate on with no map so
             //    the shader fails closed instead of sampling plane 0.
             {
-                gX_I1 ownerGateOn = gfx->reflection.planarOwnerGate;
-                gX_I1 fallbackOn = gfx->reflection.planarSsrFallback > 0;
-                gX_I1 ownerMapReady = (ownerGateOn || fallbackOn)
-                    && gfx->reflection.planarOwner.wrapper.loadingState.loaded
-                    && gfx->reflection.planarOwnerFrame == maindata.frameCount;
                 if (gfx->ssr.planarOwnerGateLoc >= 0)
                     gX_Shader_SetValue_Int(sha,
                         gfx->ssr.planarOwnerGateLoc, ownerGateOn ? 1 : 0);
@@ -6623,8 +6633,6 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (gfx->ssr.planarOwnerIdLoc >= 0)
                     gX_Shader_SetValue_Int(sha,
                         gfx->ssr.planarOwnerIdLoc, 1);
-                if (getenv("GX_T_PLANAR_FALLBACK_NOMAP"))
-                    ownerMapReady = 0;
                 // The terminal hit reuses the corrected F0/premultiplied
                 // response; without that opt-in the legacy alpha path would
                 // apply the receiver weight twice. Fail closed, not weaker.

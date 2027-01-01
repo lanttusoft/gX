@@ -95,6 +95,9 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("planarAuxOwned", self.ssr)
         self.assertIn("gOnPlane = gOnPlane", self.ssr)
         self.assertIn("originOnPlane = originOnPlane", self.ssr)
+        self.assertIn("gX_PlanarOwnerCaptured", self.ssr)
+        self.assertIn("planarCaptureMask & (1 << bit)", self.ssr)
+        self.assertIn("GX_SSR_ALPHA_PLANAR", self.standard)
 
     def test_runtime_gate_target(self):
         self.assertIn("planar-owner-gate-check", self.makefile)

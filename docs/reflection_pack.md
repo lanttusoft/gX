@@ -105,8 +105,11 @@ resolved enum is a hardening item, not an implemented contract.
 | None | no reflection flag | none | none |
 
 The target rule is that planar exact wins on a tagged plane and SSR is
-suppressed for on-plane origins. The current defer/admission test is not yet
-the final per-pixel arbitration; see the known gaps in §1.10. A planar
+suppressed for on-plane origins. Exact owner-map arbitration is now used by
+both owner-gate and terminal-fallback modes: defer requires a current owner
+id/confidence and that owner plane's current capture bit, independent of
+plane-0/pair aux admission; fallback-only mode never falls back to plane
+proximity, so a non-owner or rejected sibling keeps ordinary SSR. A planar
 receiver must not be treated as also owning an SSR hit on the same pixel.
 Transparent/refractive surfaces never claim those owners.
 
@@ -240,9 +243,11 @@ A source is usable only when its whole tuple is current:
 
 - Planar: color, sampleable depth, extent, VP, writer frame and generation.
   Any mismatch means no capture. No plane-0 fallback.
-- Owner gate: exact receiver plane id plus G*B confidence. Missing/stale owner data
-  fails closed. The owner prepass publishes the current frame only after its
-  render call is accepted.
+- Owner gate: exact receiver plane id plus G*B confidence. Missing/stale owner
+  data fails closed. Per-pixel SSR defer and terminal fallback require the
+  owner plane's current capture bit and a current owner prepass; plane-0/pair
+  aux validity is not owner-map authority. The owner prepass publishes the
+  current frame only after its render call is accepted.
 - Receiver F0/material: the material prepass publishes the current frame only
   after its render call is accepted; binding, source-map material input and
   terminal-fallback F0 require that current material frame.
@@ -311,18 +316,18 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-independence` | SSR-only, planar-only, both and neither remain distinct |
 | `planar-capture-check` | per-plane failure, no plane-0 substitution, no cross-receiver change |
 | `planar-owner-check` / `planar-owner-gate-check` | exact owner id/confidence and fail-closed admission; a `+1` adjacent-id mutation is rejected (`28,774` changed pixels) |
-| `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate, and a flipped-predicate mutation fails |
+| `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate and flipped-predicate control; plane-0 rejection preserves the plane-1->2 route (`71,678/71,678`) and HDR; rejected plane 1 keeps ordinary SSR (`288,755` pixels, mean `0.0829`) exactly equal to `GX_T_DEFER=0` with no ID 8; refractive glass splits a committed ROI (`34,601/37,077`), clears route/ID 8/SSR alpha and fallback HDR inside glass with velocity on or off, and restores ID 8 (`32,174`) on the uncovered plane-1->2 ROI when glass is removed |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`) |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat, current-pair odd-resize consumer validation, and A view→B slab→histA / B view→A slab→histB correspondence with a swapped-mapping control |
-| `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828`; the planar inspector publishes a valid current capture and rejects a failed one (`1/0`) |
+| `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`118,876` vs `28,276`) while a valid floor is `129,828/129,828`; the planar inspector publishes a valid current capture and rejects a failed one (`1/0`) |
 | `reflection-limit-check` (diagnostic) | per-plane composition: every active plane's native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar; frame-local depth bindings; a plane-1-only exclusion mutation fails (`44,633` green pixels); with volume fog, plane 0 changes under the planar-fog skip hook (`0.007709` mean, `26,808` pixels) while plane 1 is byte-identical; plane 0/1 blue ROIs are pinned at `(430.9,257.3)`/`(78.9,258.5)` with a 100 px minimum extent |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (`206` green, `206` with alpha > `0.01`, `205/206` matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI; controls `0/0`, bounce-0 `207`, rejected march not inspectable) |
 | `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
-| `reflection-ssr-defer-check` (diagnostic) | a vertical mirror defers SSR with aux off/on (`0.0000` wall alpha), a non-planar sphere keeps SSR (`0.7903`), a rejected capture keeps SSR (`0.7932`), the next frame recovers (`0.0000`), and resolved HDR matches the SSR-off reference (`0.0000` vs `0.6577`) |
+| `reflection-ssr-defer-check` (diagnostic) | a vertical mirror defers SSR with aux off/on (`0.0000` wall alpha), a non-planar sphere keeps SSR (`0.7887`), a rejected capture keeps SSR (`0.7931`), the next frame recovers (`0.0000`), resolved HDR matches the SSR-off reference (`0.0000` vs `0.6576`), a non-owner slab `0.05` from the mirror plane keeps ordinary SSR unchanged (`307,073` pixels, mean `0.5050`) against `GX_T_DEFER=0` and fallback-off controls, curved owner alpha `0.5` keeps authored SSR (`2,902` confidence-qualified owner pixels, `2,881` SSR pixels, mean `0.6407`) equal to `GX_T_DEFER=0`, a curved `receiveSSR=0` planar opt-out with fallback enabled leaks zero SSR (`2,902` owner pixels), an authored curved `receiveSSR=1` receiver with fallback enabled and no curved-origin opt-in commits zero routes, and explicit curved-origin fallback splits `865` committed / `2,037` uncommitted marker pixels with zero SSR on the uncommitted set |
 | `reflection-pair-mixed-check` (diagnostic) | a tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history; a rejected plane-0 capture fails closed while planes 1/2 keep regular captures and no pair history binds; an incomplete odd-resize pair supplies no SSR aux (`planes=0 enabled=0 valid=0`) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
@@ -380,7 +385,7 @@ as contract unless a change explicitly updates this table.
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
 | SSR depth | One primary screen-space hit plus up to three extra bounces (`maxBounces` clamped 0..3, default 1, pre-SSR; cumulative `maxDistance` budget); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls; `ssr-hiz-route` covers bounce bounds and cumulative distance. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
-| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; exact owner-texel ids keep seams from inventing same-plane hits; same-plane/self hits and back-face terminal hits rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
+| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; exact owner-texel ids and the origin/hit capture-mask bits are required, owner-plane 0/pair aux is not a veto, and a rejected owner keeps ordinary SSR. Defer never uses plane proximity in map modes; the planar `3.0` alpha marker is distinct from generic/glass `2.0`. Same-plane/self hits and back-face terminal hits are rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
 | Transparent/refractive | Forward-owned; not SSR/planar receivers or planar sources; not recursively reflected. The shared `gfx_glass_post_capture` predicate gates SSR, planar reception and planar source admission. | `glass-refraction-check`, `reflection-limit-check` (refractive sphere remains `plane=-1/active=0`), GX-I052/GX-I084 gates. |
 | Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |
@@ -716,10 +721,14 @@ triage.
 
 `params.receiveSSR` controls whether a model's visible surface can receive the
 screen-space reflection overlay. It defaults to true so existing scenes keep
-their current coverage. Setting it false writes the receiver marker into the
-existing HDR alpha channel; roughness remains in `[0,1]`, and `2.0` marks an
-opted-out surface. The transparent roughness-repair pass writes the same
-marker. No additional render target is required.
+their current coverage. Roughness remains in `[0,1]`; the HDR alpha channel
+carries `2.0` for a generic opt-out (including unlit surfaces and the
+transparent roughness-repair pass) and `3.0` for a valid forward planar
+receiver (`planarReflection` active, `receiveSSR=0`). The opt-in terminal
+fallback accepts only the planar `3.0` marker together with the owner map and
+current capture bit, so a glass/generic `2.0` pixel cannot reopen fallback;
+debug 31 treats both markers as opted out. No additional render target is
+required.
 
 This flag is independent of `params.enableReflections`, which controls direct
 environment/IBL shading. An SSR-opted-out model still appears in the scene
@@ -872,6 +881,56 @@ zero, high, overflow, NaN and infinite values for the clamp/parser helpers.
 Emitted witness ratios are `negative_ratio=0.230`, `high_ratio=0.256`,
 `far_ratio=0.256`, and `showcase_ratio=0.086`, with `near_three=0` and
 `far_three=49`.
+
+<!-- //ai: GX-I364 — exact owner-map defer, capture-mask routing and distinct glass/planar markers. -->
+### Planar/SSR arbitration (GX-I364)
+
+The SSR owner/fallback authority no longer derives from `planarAuxValid` or
+geometry proximity. `draw.c` computes `ownerMapReady` from the current
+owner-prepass frame in owner-gate/fallback modes and uploads
+`hasPlanarOwner = ssrPlanarDefer && (exactOwnerMode ? ownerMapReady :
+planarAuxValid)`. The shader samples only exact owner texels; `planarOwnedAtUv`
+requires id/confidence and `gX_PlanarOwnerCaptured(id)` (the per-plane bit in
+`planarCaptureMask`). Final defer is map-authoritative, not proximity-based;
+missing/stale maps fail closed, and plane-0/pair aux state is not a veto for
+other current planes. Fallback-only mode keeps the non-owner slab's SSR map
+and HDR exactly equal to the `GX_T_DEFER=0` and fallback-off controls.
+
+`standard.frag` writes `GX_SSR_ALPHA_OPT_OUT=2.0` for generic/unlit/glass
+opt-outs (including the transparent roughness-repair pass) and
+`GX_SSR_ALPHA_PLANAR=3.0` for a valid planar receiver with
+`receiveSSR=0`. `gfx_ssr.frag` accepts only the planar `3.0` marker for the
+terminal fallback. A glass overlay therefore leaves `packedRoughness` at the
+generic opt-out, emits zero SSR alpha and publishes neither a committed route
+nor source id 8; the glass test covers half of a known committed plane-1->2
+ROI (`34,601` inside / `37,077` outside of `71,678` pixels, velocity mask
+`108,773`), checks exact HDR identity inside glass and significant fallback
+HDR outside, and restores `32,174` ID 8 pixels on the uncovered plane-1->2 ROI when
+glass is removed. `GX_T_VELOCITY_SKIP_FROM=30` keeps the same zero leak with
+velocity disabled; restored velocity/no-glass and velocity-on controls carry
+`SSR_VELOCITY: frame=30 admitted=1/0` traces.
+
+The route/mask witnesses reject plane 0 and plane 1 persistently on the
+five-plane fixture. With plane 0 rejected (`capture_mask=0x1e`, owner map
+ready/current), the plane-1->2 route stays `71,678/71,678` with identical HDR
+on those pixels and no plane-0 ID 8. With plane 1 rejected (`0x1d`), its
+owner-map pixels remain tagged but receive ordinary SSR (`288,755` pixels with
+alpha > 0.01, mean `0.0829`), exactly matching `GX_T_DEFER=0` in both SSR map
+and HDR on those pixels, with no plane-1 ID 8. The owner trace reports `ownerMap=1` and the fallback trace reports the
+current `capture_mask`, so rejected owner tags cannot silently suppress SSR.
+Explicit curved owners carry owner alpha `0.5`; ordinary map-mode defer uses
+only flat alpha `1.0`, retaining the curved receiver's authored SSR (the
+curved owner control compares defer on/off over `2,902` confidence-qualified
+owner pixels with `2,881` SSR pixels, mean `0.6407`, using frame-matched
+owner dumps). Marker `3.0` fallback admission also requires flat ownership
+unless the explicit curved-origin fallback is enabled, and an admitted
+uncommitted marker pixel is suppressed; the curved `receiveSSR=0` opt-out
+control with fallback enabled leaks zero SSR over those `2,902` owner pixels.
+With `GX_T_CURVED_OWNER_FALLBACK=1`, the terminal route commits `865` pixels
+and leaves `2,037` uncommitted marker pixels suppressed (zero SSR alpha),
+while the committed subset keeps fallback output. Without that opt-in, an
+authored curved `receiveSSR=1` receiver with fallback enabled commits zero
+routes. The opt-in curved-origin fallback remains a separate predicate.
 
 ## Optional normal/height/parallax material gate
 
@@ -1255,8 +1314,8 @@ The proposed slice is opt-in (`GX_T_PLANAR_SSR_FALLBACK=1`), not an
 qualified origins:
 
 1. The C-side multi-plane rule forces planar models to `receiveSSR=0`
-   (`model.c`); forward shading packs `2.0` into HDR alpha and SSR returns on
-   it.
+   (`model.c`); forward shading packs the opt-out marker into HDR alpha
+   (now `2.0` generic/glass, `3.0` planar receiver) and SSR returns on it.
 2. The shader-side `ssrPlanarDefer`/`hasPlanarOwner` conjunction zeroes RGBA on
    plane-hinted pixels, including misses, and the aux-off route leaves the
    plane coefficients and depth state unqualified.
@@ -1373,17 +1432,18 @@ is on, so owner boundaries are not upsampled. Missing owner data, a zero
 capture mask, missing coverage, F0-off, planar-off and SSR-off are exact
 baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
-`changed=384,289` pixels, `mean=0.0138`, `max=0.1683`, `route=391,622`,
-`zero_owner=0` and `overlap=384,289`; forcing plane 0 coverage changes
-280,849 pixels. The exact-owner fixture has no same-plane terminal hit, so the
-mode-2 same-plane mutation changes `0` pixels; the predicate is pinned by the
-display-free contract and the route validator rejects same-plane commits. The
-landmark recolour arm changes 155,023 route pixels with fallback on vs 126,102
-with it off. The source map labels the committed route as id `8`. The resize
-witness alternates 1024x768/641x479 and ends with all five planes at 641x479
-and active; a same-size reload and a preset reload at frame 20 stay
-byte-identical. Still open: the remaining mutation arms and multi-plane
-selection.
+`changed=537,107` pixels, `mean=0.0126`, `max=0.1683`, `route=592,605`,
+`zero_owner=0` and `overlap=537,107`; forcing plane 0 coverage changes
+`414,586` pixels. The exact-owner fixture has no same-plane terminal hit, so
+the mode-2 same-plane mutation changes `0` pixels; the predicate is pinned by
+the display-free contract and the route validator rejects same-plane commits.
+The landmark recolour arm changes `300,454` route pixels with fallback on vs
+`273,274` with it off. The source map labels the committed route as id `8`.
+The resize witness alternates 1024x768/641x479 and ends with all five planes
+at 641x479 and active; a same-size reload and a preset reload at frame 20 stay
+byte-identical. Slice 4 adds the plane-0/plane-1 rejection and glass-marker
+witnesses listed in the verification ladder below; remaining mutation arms
+and multi-plane selection stay open.
 
 ## Known limits
 

@@ -153,6 +153,10 @@ uniform int hasEnvMap = 0;                    //opencode: dynamic cubemap availa
 uniform float edgeFade = 0.08;                //opencode: screen-edge dissolve band (fraction of screen)
 //[ai: idea=GX-I364] hard cap matches the host bounce clamp (0..3).
 const int GX_SSR_MAX_BOUNCE_LIMIT = 3;
+//ai: GX-I364 — distinct HDR alpha markers keep generic/glass opt-outs apart
+//    from the planar receiver marker admitted by the terminal fallback.
+const float GX_SSR_ALPHA_OPT_OUT = 2.0;
+const float GX_SSR_ALPHA_PLANAR = 3.0;
 uniform int maxBounces = 1;                   //opencode: extra ray bounces after the first hit
 uniform int secondaryLegacy = 0;               //ai: GX-I209 P1-5 legacy eye-ray A/B
 uniform int selfDepthFollow = 1;              //ai: 1 = self-plane depth follows each bounce
@@ -1137,6 +1141,13 @@ vec3 gX_PlanarOwnerIdConfAlphaAt(vec2 screenUv) {
     return vec3(id, smoothstep(0.15, 0.55, owner.g * owner.b), owner.a);
 }
 
+//ai: GX-I364 — per-owner defer requires that owner plane's current capture.
+bool gX_PlanarOwnerCaptured(float ownerId) {
+    int bit = int(ownerId + 0.5) - 1;
+    if (ownerId <= 0.5 || bit < 0 || bit >= 31) return false;
+    return (planarCaptureMask & (1 << bit)) != 0;
+}
+
 vec2 gX_PlanarOwnerIdConfAt(vec2 screenUv) {
     return gX_PlanarOwnerIdConfAlphaAt(screenUv).xy;
 }
@@ -1194,10 +1205,18 @@ void main() {
 
     //ai: GX-I173 phase 3 — full-res receiver plane at this pixel. The SSR
     //    pass has no draw-time model, so per-pixel ownership is the authority.
-    vec2 planarOwnerAtUv = (planarSsrFallback > 0 || planarOwnerGate == 1)
-        ? gX_PlanarOwnerIdConfAt(uv) : vec2(0.0);
+    vec3 planarOwnerAtUvFull =
+        (planarSsrFallback > 0 || planarOwnerGate == 1)
+        ? gX_PlanarOwnerIdConfAlphaAt(uv) : vec3(0.0);
+    vec2 planarOwnerAtUv = planarOwnerAtUvFull.xy;
     bool planarOwnedAtUv = planarOwnerAtUv.x > 0.5
-        && planarOwnerAtUv.y > 0.5;
+        && planarOwnerAtUv.y > 0.5
+        && gX_PlanarOwnerCaptured(planarOwnerAtUv.x);
+    bool planarFlatOwnedAtUv = planarOwnedAtUv
+        && planarOwnerAtUvFull.z >= 0.75;
+    bool planarCurvedFallbackOwned = planarOwnedAtUv
+        && curvedOwnerFallback == 1
+        && planarOwnerAtUvFull.z > 0.25 && planarOwnerAtUvFull.z < 0.75;
 
     float rawDepth = texture(depthMap, uv).r;
     if (rawDepth > 0.999) {
@@ -1392,13 +1411,15 @@ void main() {
                                  : vec4(1.0, 0.0, 0.0, 1.0);
         return;
     }
-    //ai: GX-I173 phase 3 — a planar receiver carries alpha 2.0 because the
-    //    multi-plane rule opts it out of ordinary SSR. The opt-in fallback
-    //    admits only owner-map planar pixels with that exact marker; other
-    //    opt-outs keep the early exit.
+    //ai: GX-I173 phase 3 / GX-I364 — a planar receiver carries alpha 3.0
+    //    because the multi-plane rule opts it out of ordinary SSR. The
+    //    opt-in fallback admits only owner-map planar pixels with that exact
+    //    marker; generic/glass 2.0 opt-outs keep the early exit.
     bool planarFallbackPixel = planarSsrFallback > 0
-        && ssrPlanarDefer == 1 && hasPlanarOwner == 1 && planarOwnedAtUv
-        && packedRoughness > 1.5 && packedRoughness < 2.5;
+        && ssrPlanarDefer == 1 && hasPlanarOwner == 1
+        && (planarFlatOwnedAtUv || planarCurvedFallbackOwned)
+        && packedRoughness > GX_SSR_ALPHA_PLANAR - 0.5
+        && packedRoughness < GX_SSR_ALPHA_PLANAR + 0.5;
     if (!isWater && packedRoughness > 1.0 && !planarFallbackPixel) {
         finalColor = vec4(0.0);
         return;
@@ -1504,7 +1525,7 @@ void main() {
         float gAlpha = opacity * gFres * gFade * waterBlend;
         bool gOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                         && abs(dot(normal, planeNormal)) > 0.80;
-        if (planarOwnerGate == 1)
+        if (planarOwnerGate == 1 || planarSsrFallback > 0)
             gOnPlane = gOnPlane && planarOwnedAtUv;
         if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && gOnPlane) {
             finalColor = vec4(0.0);
@@ -1894,7 +1915,7 @@ void main() {
     vec3 originOwner = gX_PlanarOwnerIdConfAlphaAt(uv);
     bool originCurved = curvedOwnerFallback == 1
         && originOwner.z > 0.25 && originOwner.z < 0.75;
-    bool fallbackOriginOwned = planarOwnedAtUv
+    bool fallbackOriginOwned = planarFlatOwnedAtUv
         || (originCurved && originOwner.x > 0.5);
     //ai: GX-I201 — the terminal commit needs its own front-face predicate.
     //    The generic hit-facing test is bypassed at the shipped -1 threshold.
@@ -1974,7 +1995,7 @@ void main() {
         ? dot(normalize(reflectDir), normalize(hnAUX)) : -1.0;
     bool originOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                          && abs(dot(normal, planeNormal)) > 0.80;
-    if (planarOwnerGate == 1)
+    if (planarOwnerGate == 1 || planarSsrFallback > 0)
         originOnPlane = originOnPlane && planarOwnedAtUv;
     //opencode: item-15 - auxMiss requires depth activity along the march
     //   (accepted/rejected crossings or silhouette grazes). A march that
@@ -2188,8 +2209,8 @@ void main() {
     //ai: GX-I173 phase 3 — a committed A->B terminal hit replaces the hole;
     //    everything else stays deferred to the exact forward planar sample.
     bool planarDeferPixel = ssrPlanarDefer == 1 && hasPlanarOwner == 1
-        && (originOnPlane
-            || (planarSsrFallback > 0 && planarOwnedAtUv));
+        && ((hasPlanarOwnerMap == 1)
+            ? (planarFlatOwnedAtUv || planarFallbackPixel) : originOnPlane);
     if (planarDeferPixel && !fallbackCommitted) {
         finalColor = vec4(0.0);
         return;

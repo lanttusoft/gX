@@ -41,6 +41,11 @@ vec3 gX_LightDirNormalize(vec3 value) {
 
 uniform float exposure = 1.0;
 
+//ai: GX-I364 — 2.0 is the generic/glass SSR opt-out; 3.0 is the current
+//    planar receiver marker admitted by the opt-in terminal fallback.
+const float GX_SSR_ALPHA_OPT_OUT = 2.0;
+const float GX_SSR_ALPHA_PLANAR = 3.0;
+
 //opencode: ACES filmic tone mapping (Narkowicz 2014 approximation) - wider
 //   shoulder/rolloff than Reinhard, gives specular highlights a gentler
 //   falloff and better mid-tone contrast.
@@ -1764,7 +1769,9 @@ void main() {
     //   shader uses the full VS_OUT interface (see session notes). The alpha
     //   is unused for opaque draws (blend off); transparent models keep their
     //   blend opacity via the blendOpacity guard.
-    float ssrOutputAlpha = (receiveSSR == 1) ? 0.5 : 2.0;
+    float ssrOutputAlpha = (receiveSSR == 1) ? 0.5 : GX_SSR_ALPHA_OPT_OUT;
+    if (planarReflection == 1 && receiveSSR == 0)
+        ssrOutputAlpha = GX_SSR_ALPHA_PLANAR;
     finalColor = vec4(color.rgb, (blendOpacity < 0.999) ? color.a : ssrOutputAlpha);
     if (roughnessAlpha == 1) finalColor.a = ssrOutputAlpha;
     //ai: GX-I192 — the compatibility program publishes the same isolated
@@ -2614,7 +2621,10 @@ void main() {
     //opencode: alpha stores roughness for receivers; values above one mark
     //   surfaces that explicitly opt out of SSR without a new render target.
     float ssrOutputAlpha = (lightingModel == 0)
-        ? 2.0 : ((receiveSSR == 1) ? ssrRoughness : 2.0);
+        ? GX_SSR_ALPHA_OPT_OUT
+        : ((receiveSSR == 1) ? ssrRoughness : GX_SSR_ALPHA_OPT_OUT);
+    if (planarReflection == 1 && receiveSSR == 0)
+        ssrOutputAlpha = GX_SSR_ALPHA_PLANAR;
     finalColor = vec4(color.rgb, (blendOpacity < 0.999) ? color.a : ssrOutputAlpha);
     //opencode: M1 - roughness-alpha repair (transparent pass 2): emit the
     //   material roughness so SSR reads roughness, not blended opacity.

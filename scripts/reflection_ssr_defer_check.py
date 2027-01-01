@@ -30,11 +30,23 @@ MIN_SPHERE_ALPHA = 0.10
 MIN_FAIL_ALPHA = 0.10
 MIN_HDR_DELTA = 0.01
 MAX_VALID_HDR_RATIO = 0.5
+MIN_PROXIMITY_PIXELS = int(WIDTH * HEIGHT * 0.8)
+MIN_PROXIMITY_ALPHA = 0.20
+MIN_CURVED_OWNER_PIXELS = 1000
+MIN_CURVED_SSR_PIXELS = 500
+MIN_CURVED_SSR_MEAN = 0.01
+MIN_CURVED_COMMIT_PIXELS = 100
+EXACT_EPSILON = 1.0e-6
 WALL_BANDS = ((0.05, 0.20, 0.30, 0.70),
               (0.70, 0.20, 0.95, 0.70))
 SPHERE_ROI = (0.40, 0.40, 0.60, 0.60)
 OWNER_RE = r"SSR_OWNER: frame=(\d+) planes=(\d+) capture0=(\d+) " \
-           r"auxValid=(\d+) owner=(\d+) defer=(\d+)"
+           r"auxValid=(\d+) owner=(\d+) defer=(\d+) state=(\d+) gate=(\d+) " \
+           r"ownerMap=(\d+) exactOwner=(\d+)"
+FALLBACK_RE = r"PLANAR_SSR_FALLBACK: frame=(\d+) enabled=(\d+) " \
+              r"map=(\d+) f0=(\d+) coverage=(\d+) " \
+              r"capture_mask=0x([0-9a-fA-F]+) defer=(\d+) " \
+              r"planar=(\d+) owner=(\d+)"
 
 
 def rgb(value):
@@ -124,13 +136,75 @@ def fixture(aux):
     return data
 
 
+#ai: GX-I364 — non-owner surface close to the mirror plane; fallback-only
+#   defer must follow the owner map, not plane proximity.
+def proximity_fixture():
+    data = fixture(False)
+    slab = copy.deepcopy(data["models"][1])
+    slab["path"] = "resources/model/primitive/cube.glb"
+    slab["useTextures"] = False
+    slab["params"].update({
+        "pos": [0.0, 1.5, 4.95],
+        "scale": [20.0, 20.0, 0.02],
+        "rotation": [0.0, 0.0, 0.0],
+        "planarReflection": False,
+        "nonPlanarReflection": False,
+        "receiveSSR": True,
+        "enableReflections": False,
+        "usePBR": True,
+        "metalness": 1.0,
+        "roughness": 0.02,
+        "albedo": 1.0,
+        "albedoTint": rgb((200, 200, 200)),
+        "emissiveColor": rgb((0, 0, 0)),
+        "emissiveFactor": 0.0,
+    })
+    data["name"] = "Fallback-only proximity negative"
+    data["description"] = (
+        "A non-planar metallic slab sits 0.05 from the planar wall plane. "
+        "Exact owner-map defer must keep its ordinary SSR unchanged.")
+    data["models"].append(slab)
+    return data
+
+
+#ai: GX-I364 — explicit curved planar owner on a nonzero plane; ordinary
+#   map-mode defer must not suppress its authored SSR when fallback is off.
+def curved_owner_fixture(receive_ssr=True):
+    data = fixture(False)
+    sphere = data["models"][1]
+    sphere["params"].update({
+        "pos": [0.0, 0.5, 0.0],
+        "scale": [3.0, 0.75, 3.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "planarReflection": True,
+        "nonPlanarReflection": True,
+        "receiveSSR": receive_ssr,
+        "enableReflections": False,
+        "usePBR": True,
+        "metalness": 1.0,
+        "roughness": 0.02,
+        "albedo": 1.0,
+        "albedoTint": rgb((200, 200, 200)),
+        "emissiveColor": rgb((0, 0, 0)),
+        "emissiveFactor": 0.0,
+        "reflectionNormal": [0.0, 1.0, 0.0],
+        "reflectionPlaneHeight": 0.92,
+        "planarReflectionStrength": 1.0,
+    })
+    data["name"] = "Explicit curved owner SSR defer"
+    data["description"] = (
+        "An explicit curved planar receiver creates a nonzero plane. Ordinary "
+        "owner-map defer must keep its SSR; only flat owners defer.")
+    return data
+
+
 def read_rt(path):
     data = path.read_bytes()
     if len(data) < 20 or data[:8] != b"GXRTF32\0":
         raise RuntimeError(f"{path}: invalid RT dump header")
     width, height, channels = struct.unpack_from("<III", data, 8)
     values = np.frombuffer(data, dtype="<f4", offset=20)
-    if width != WIDTH or height != HEIGHT or channels < 4 \
+    if width != WIDTH or height != HEIGHT or channels != 4 \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid RT dump dimensions")
     pixels = values.reshape((height, width, channels))
@@ -154,11 +228,14 @@ def read_hdr(path):
     return pixels
 
 
-def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True):
+def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True,
+            document=None, with_map=False, frames=None):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
-    preset.write_text(json.dumps(fixture(aux)))
+    if document is None:
+        document = fixture(aux)
+    preset.write_text(json.dumps(document))
     environment = {
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
         "GX_NO_AE": "1",
@@ -189,8 +266,10 @@ def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True):
         })
     result = audit.run_scene(
         "--gfx", audit.scene_env(environment, clean=True),
-        width=WIDTH, height=HEIGHT, frames=FRAME + 10, shot_frame=FRAME,
-        timeout=240, check=False, extra_args=("--gfx-editor",))
+        width=WIDTH, height=HEIGHT,
+        frames=FRAME + 10 if frames is None else frames,
+        shot_frame=FRAME, timeout=240, check=False,
+        extra_args=("--gfx-editor",))
     log = audit.strip_ansi(result.stdout or "")
     (run / (tag + ".log")).write_text(log)
     if result.returncode != 0:
@@ -200,9 +279,18 @@ def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True):
     if "GL_DEBUG [HIGH]" in log or "[ ERROR ]" in log:
         raise RuntimeError(f"{tag}: engine/GL error")
     if hdr:
-        return read_hdr(directory / "hdr.bin")
-    files = sorted(directory.glob(f"ssr_{FRAME:06d}.gxrt"))
-    if len(files) != 1:
+        hdr_pixels = read_hdr(directory / "hdr.bin")
+        if not with_map:
+            return hdr_pixels
+        files = sorted(directory.glob("ssr_*.gxrt"))
+        if len(files) != 1 \
+                or files[0].name != f"ssr_{FRAME:06d}.gxrt":
+            raise RuntimeError(
+                f"{tag}: SSR dump missing/stale ({len(files)} files)")
+        return hdr_pixels, read_rt(files[0])
+    files = sorted(directory.glob("ssr_*.gxrt"))
+    if len(files) != 1 \
+            or files[0].name != f"ssr_{FRAME:06d}.gxrt":
         raise RuntimeError(
             f"{tag}: SSR dump missing/stale ({len(files)} files)")
     return read_rt(files[0])
@@ -232,7 +320,7 @@ def sphere_alpha(pixels):
     return roi_mean(pixels[..., 3], SPHERE_ROI)
 
 
-def owner_state(log, tag):
+def owner_trace(log, tag):
     import re
     rows = re.findall(OWNER_RE, log)
     if not rows:
@@ -241,8 +329,78 @@ def owner_state(log, tag):
     match = [row for row in rows if row[0] == frame]
     if not match:
         raise RuntimeError(f"{tag}: SSR_OWNER frame {FRAME} missing")
-    row = match[-1]
-    return int(row[2]), int(row[4])
+    if len(match) != 1:
+        raise RuntimeError(
+            f"{tag}: duplicate SSR_OWNER trace for frame {FRAME} "
+            f"({len(match)} rows)")
+    row = match[0]
+    return {
+        "planes": int(row[1]), "capture0": int(row[2]),
+        "auxValid": int(row[3]), "owner": int(row[4]),
+        "defer": int(row[5]), "state": int(row[6]), "gate": int(row[7]),
+        "ownerMap": int(row[8]), "exactOwner": int(row[9]),
+    }
+
+
+def fallback_trace(log, tag):
+    import re
+    rows = re.findall(FALLBACK_RE, log)
+    if not rows:
+        raise RuntimeError(f"{tag}: PLANAR_SSR_FALLBACK trace missing")
+    frame = str(FRAME)
+    match = [row for row in rows if row[0] == frame]
+    if not match:
+        raise RuntimeError(
+            f"{tag}: PLANAR_SSR_FALLBACK frame {FRAME} missing")
+    if len(match) != 1:
+        raise RuntimeError(
+            f"{tag}: duplicate PLANAR_SSR_FALLBACK trace for frame {FRAME} "
+            f"({len(match)} rows)")
+    row = match[0]
+    return {
+        "enabled": int(row[1]), "map": int(row[2]),
+        "f0": int(row[3]), "coverage": int(row[4]),
+        "mask": int(row[5], 16), "defer": int(row[6]),
+        "planar": int(row[7]), "owner": int(row[8]),
+    }
+
+
+def owner_state(log, tag):
+    trace = owner_trace(log, tag)
+    return trace["capture0"], trace["owner"]
+
+
+def read_owner(path):
+    data = Path(path).read_bytes()
+    if len(data) < 16 or data[:8] != b"PLANOW01":
+        raise RuntimeError("invalid owner dump header")
+    width, height = struct.unpack_from("<II", data, 8)
+    if (width, height) != (WIDTH, HEIGHT):
+        raise RuntimeError("invalid owner dump dimensions")
+    if len(data) != 16 + width * height * 4:
+        raise RuntimeError("invalid owner dump extent")
+    pixels = np.frombuffer(data, dtype=np.uint8, offset=16).reshape(
+        height, width, 4).copy()
+    return pixels
+
+
+def curved_owner_mask(rgba):
+    owner_g = rgba[..., 1].astype("<f4") / 255.0
+    owner_b = rgba[..., 2].astype("<f4") / 255.0
+    conf_t = np.clip((owner_g * owner_b - 0.15) / 0.40, 0.0, 1.0)
+    owner_conf = conf_t * conf_t * (3.0 - 2.0 * conf_t)
+    return ((rgba[..., 0] == 2)
+            & (rgba[..., 3] > 64)
+            & (rgba[..., 3] < 192)
+            & (owner_conf > 0.5))
+
+
+def require_exact_payload(label, left, right):
+    if left.shape != right.shape:
+        raise RuntimeError(f"{label}: shape {left.shape} != {right.shape}")
+    delta = float(np.abs(left - right).max())
+    if not np.isfinite(delta) or delta > EXACT_EPSILON:
+        raise RuntimeError(f"{label}: payload changed (max {delta:.6f})")
 
 
 def hdr_wall(pixels):
@@ -278,7 +436,7 @@ def checks(run):
             f"fail: sphere SSR was lost ({sphere_alpha(fail):.4f})")
 
     for tag, expected in (("aux_off", (1, 1)), ("aux_on", (1, 1)),
-                          ("aux_off_warm", (1, 1)), ("aux_off_fail", (0, 0))):
+                          ("aux_off_warm", (1, 1)), ("aux_off_fail", (0, 1))):
         log = (run / (tag + ".log")).read_text()
         capture0, owner = owner_state(log, tag)
         if (capture0, owner) != expected:
@@ -304,12 +462,325 @@ def checks(run):
         raise RuntimeError(
             f"sphere HDR changed with the mirror capture ({sphere_delta:.4f})")
 
+    #ai: GX-I364 — fallback-only defer must not use plane proximity to zero
+    #    ordinary SSR on a non-owner surface beside the mirror plane.
+    prox_doc = proximity_fixture()
+    prox_env = {
+        "GX_T_PLANAR_OWNER_GATE": "0",
+        "GX_T_PLANAR_SSR_FALLBACK": "1",
+        "GX_T_REFLECTION_F0": "1",
+        "GX_T_PLANAR_SSR_FALLBACK_TRACE": "1",
+    }
+    prox_owner_paths = {
+        tag: run / f"prox_{tag}_owner.bin"
+        for tag in ("on", "off", "zero")
+    }
+    prox_on_hdr, prox_on_map = capture(
+        run, "prox_on", False,
+        extra_env={**prox_env,
+                   "GX_T_PLANAR_OWNER_DUMP": str(prox_owner_paths["on"])},
+        hdr=True, with_map=True, document=prox_doc, frames=FRAME)
+    prox_off_hdr, prox_off_map = capture(
+        run, "prox_off", False,
+        extra_env={**prox_env, "GX_T_DEFER": "0",
+                   "GX_T_PLANAR_OWNER_DUMP": str(prox_owner_paths["off"])},
+        hdr=True, with_map=True, document=prox_doc, frames=FRAME)
+    prox_zero_hdr, prox_zero_map = capture(
+        run, "prox_zero", False,
+        extra_env={**prox_env, "GX_T_PLANAR_SSR_FALLBACK": "0",
+                   "GX_T_PLANAR_OWNER_DUMP": str(prox_owner_paths["zero"])},
+        hdr=True, with_map=True, document=prox_doc, frames=FRAME)
+    prox_owner = read_owner(prox_owner_paths["on"])[..., 0]
+    if int((prox_owner == 0).sum()) < int(WIDTH * HEIGHT * 0.9):
+        raise RuntimeError("proximity fixture is not a non-owner surface")
+    prox_alpha = prox_on_map[..., 3]
+    nonowner_alpha = prox_alpha[prox_owner == 0]
+    prox_pixels = int((nonowner_alpha > 0.01).sum())
+    prox_mean = float(nonowner_alpha.mean())
+    if prox_pixels < MIN_PROXIMITY_PIXELS \
+            or prox_mean < MIN_PROXIMITY_ALPHA:
+        raise RuntimeError(
+            "proximity positive: non-owner slab lost ordinary SSR "
+            f"(pixels={prox_pixels} mean={prox_mean:.4f})")
+    for label, hdr_img, map_img in (
+            ("defer-off", prox_off_hdr, prox_off_map),
+            ("fallback-off", prox_zero_hdr, prox_zero_map)):
+        require_exact_payload(f"proximity {label} HDR",
+            prox_on_hdr, hdr_img)
+        require_exact_payload(f"proximity {label} SSR map",
+            prox_on_map, map_img)
+    prox_traces = {
+        tag: (owner_trace((run / f"prox_{tag}.log").read_text(), f"prox_{tag}"),
+              fallback_trace((run / f"prox_{tag}.log").read_text(),
+                             f"prox_{tag}"))
+        for tag in ("on", "off", "zero")
+    }
+    on_owner, on_fallback = prox_traces["on"]
+    if (on_owner["state"], on_owner["gate"], on_owner["capture0"],
+            on_owner["owner"], on_owner["defer"], on_owner["ownerMap"],
+            on_owner["exactOwner"]) != (1, 0, 1, 1, 1, 1, 1):
+        raise RuntimeError(
+            f"prox_on: fallback-only owner state changed: {on_owner}")
+    if (on_fallback["enabled"], on_fallback["map"], on_fallback["f0"],
+            on_fallback["coverage"], on_fallback["mask"],
+            on_fallback["defer"], on_fallback["planar"]) \
+            != (1, 1, 1, 1, 0x1, 1, 1):
+        raise RuntimeError(
+            f"prox_on: fallback admission changed: {on_fallback}")
+    off_owner, off_fallback = prox_traces["off"]
+    if (off_owner["owner"], off_owner["defer"], off_owner["ownerMap"],
+            off_owner["exactOwner"]) != (0, 0, 1, 1):
+        raise RuntimeError(f"prox_off: owner state changed: {off_owner}")
+    if (off_fallback["enabled"], off_fallback["map"], off_fallback["f0"],
+            off_fallback["coverage"], off_fallback["mask"],
+            off_fallback["defer"], off_fallback["planar"]) \
+            != (1, 1, 1, 1, 0x1, 0, 1):
+        raise RuntimeError(
+            f"prox_off: fallback state changed: {off_fallback}")
+    zero_owner, zero_fallback = prox_traces["zero"]
+    if (zero_owner["gate"], zero_owner["capture0"], zero_owner["owner"],
+            zero_owner["defer"], zero_owner["ownerMap"],
+            zero_owner["exactOwner"]) != (0, 1, 0, 0, 0, 0):
+        raise RuntimeError(f"prox_zero: owner state changed: {zero_owner}")
+    if (zero_fallback["enabled"], zero_fallback["map"],
+            zero_fallback["f0"], zero_fallback["coverage"],
+            zero_fallback["mask"], zero_fallback["defer"],
+            zero_fallback["planar"]) != (0, 0, 1, 0, 0x1, 0, 1):
+        raise RuntimeError(
+            f"prox_zero: fallback state changed: {zero_fallback}")
+
+    #ai: GX-I364 — explicit curved owners carry alpha 0.5; ordinary defer
+    #    must use flat owner alpha 1.0, not suppress curved SSR.
+    curved_doc = curved_owner_fixture()
+    curved_owner_paths = {
+        "on": run / "curved_on_owner.bin",
+        "off": run / "curved_off_owner.bin",
+    }
+    curved_env = {
+        "GX_T_PLANAR_OWNER_GATE": "1",
+        "GX_T_PLANAR_SSR_FALLBACK": "0",
+        "GX_T_PLANAR_SSR_FALLBACK_TRACE": "1",
+    }
+    curved_on_hdr, curved_on_map = capture(
+        run, "curved_on", False,
+        extra_env={**curved_env,
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_owner_paths["on"])},
+        hdr=True, with_map=True, document=curved_doc, frames=FRAME)
+    curved_off_hdr, curved_off_map = capture(
+        run, "curved_off", False,
+        extra_env={**curved_env, "GX_T_DEFER": "0",
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_owner_paths["off"])},
+        hdr=True, with_map=True, document=curved_doc, frames=FRAME)
+    curved_rgba = read_owner(curved_owner_paths["on"])
+    curved_off_rgba = read_owner(curved_owner_paths["off"])
+    if not np.array_equal(curved_rgba, curved_off_rgba):
+        raise RuntimeError("curved owner map changed with defer")
+    curved_mask = curved_owner_mask(curved_rgba)
+    curved_pixels = int(curved_mask.sum())
+    if curved_pixels < MIN_CURVED_OWNER_PIXELS:
+        raise RuntimeError(
+            f"curved owner mask too small ({curved_pixels})")
+    curved_on_log = (run / "curved_on.log").read_text()
+    curved_on_fallback = fallback_trace(curved_on_log, "curved_on")
+    curved_off_log = (run / "curved_off.log").read_text()
+    curved_off_fallback = fallback_trace(curved_off_log, "curved_off")
+    if (curved_on_fallback["mask"] & 0x2) == 0 \
+            or (curved_off_fallback["mask"] & 0x2) == 0:
+        raise RuntimeError(
+            "curved owner plane capture bit missing: "
+            f"{curved_on_fallback} / {curved_off_fallback}")
+    curved_alpha = curved_on_map[..., 3][curved_mask]
+    curved_ssr_pixels = int((curved_alpha > 0.01).sum())
+    curved_ssr_mean = float(curved_alpha.mean())
+    if curved_ssr_pixels < MIN_CURVED_SSR_PIXELS \
+            or curved_ssr_mean < MIN_CURVED_SSR_MEAN:
+        raise RuntimeError(
+            "curved owner lost authored SSR "
+            f"(pixels={curved_ssr_pixels} mean={curved_ssr_mean:.4f})")
+    require_exact_payload("curved owner SSR map",
+        curved_on_map[curved_mask], curved_off_map[curved_mask])
+    require_exact_payload("curved owner HDR",
+        curved_on_hdr[curved_mask], curved_off_hdr[curved_mask])
+    curved_on_trace = owner_trace(curved_on_log, "curved_on")
+    if (curved_on_trace["gate"], curved_on_trace["capture0"],
+            curved_on_trace["owner"], curved_on_trace["defer"],
+            curved_on_trace["ownerMap"], curved_on_trace["exactOwner"]) \
+            != (1, 1, 1, 1, 1, 1):
+        raise RuntimeError(
+            f"curved_on: owner trace changed: {curved_on_trace}")
+    curved_off_trace = owner_trace(curved_off_log, "curved_off")
+    if (curved_off_trace["gate"], curved_off_trace["capture0"],
+            curved_off_trace["owner"], curved_off_trace["defer"],
+            curved_off_trace["ownerMap"], curved_off_trace["exactOwner"]) \
+            != (1, 1, 0, 0, 1, 1):
+        raise RuntimeError(
+            f"curved_off: owner trace changed: {curved_off_trace}")
+
+    #ai: GX-I364 — a curved planar opt-out must not reopen ordinary SSR
+    #    through the terminal-fallback marker; default admission stays flat.
+    curved_opt_doc = curved_owner_fixture(False)
+    curved_opt_env = {
+        "GX_T_PLANAR_OWNER_GATE": "1",
+        "GX_T_PLANAR_SSR_FALLBACK": "1",
+        "GX_T_REFLECTION_F0": "1",
+        "GX_T_PLANAR_SSR_FALLBACK_TRACE": "1",
+    }
+    curved_opt_owner_paths = {
+        "on": run / "curved_optout_on_owner.bin",
+        "off": run / "curved_optout_off_owner.bin",
+    }
+    curved_opt_on_hdr, curved_opt_on_map = capture(
+        run, "curved_optout_on", False,
+        extra_env={**curved_opt_env,
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_opt_owner_paths["on"])},
+        hdr=True, with_map=True, document=curved_opt_doc, frames=FRAME)
+    curved_opt_off_hdr, curved_opt_off_map = capture(
+        run, "curved_optout_off", False,
+        extra_env={**curved_opt_env, "GX_T_PLANAR_SSR_FALLBACK": "0",
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_opt_owner_paths["off"])},
+        hdr=True, with_map=True, document=curved_opt_doc, frames=FRAME)
+    curved_opt_rgba = read_owner(curved_opt_owner_paths["on"])
+    curved_opt_off_rgba = read_owner(curved_opt_owner_paths["off"])
+    if not np.array_equal(curved_opt_rgba, curved_opt_off_rgba):
+        raise RuntimeError("curved opt-out owner map changed with fallback")
+    if not np.array_equal(curved_opt_rgba, curved_rgba):
+        raise RuntimeError("curved opt-out owner map changed with receiveSSR")
+    curved_opt_mask = curved_owner_mask(curved_opt_rgba)
+    curved_opt_pixels = int(curved_opt_mask.sum())
+    if curved_opt_pixels < MIN_CURVED_OWNER_PIXELS:
+        raise RuntimeError(
+            f"curved opt-out owner mask too small ({curved_opt_pixels})")
+    curved_opt_alpha = curved_opt_on_map[..., 3][curved_opt_mask]
+    curved_opt_leaks = int((np.abs(curved_opt_alpha) > EXACT_EPSILON).sum())
+    if curved_opt_leaks != 0:
+        raise RuntimeError(
+            "curved planar opt-out leaked SSR through terminal fallback "
+            f"({curved_opt_leaks} pixels, "
+            f"max={float(np.abs(curved_opt_alpha).max()):.6f})")
+    require_exact_payload("curved opt-out HDR",
+        curved_opt_on_hdr[curved_opt_mask],
+        curved_opt_off_hdr[curved_opt_mask])
+    curved_opt_log = (run / "curved_optout_on.log").read_text()
+    curved_opt_fallback = fallback_trace(curved_opt_log, "curved_optout_on")
+    if (curved_opt_fallback["enabled"], curved_opt_fallback["map"],
+            curved_opt_fallback["f0"], curved_opt_fallback["coverage"],
+            curved_opt_fallback["defer"]) != (1, 1, 1, 1, 1) \
+            or (curved_opt_fallback["mask"] & 0x2) == 0:
+        raise RuntimeError(
+            f"curved opt-out fallback admission changed: "
+            f"{curved_opt_fallback}")
+    curved_opt_trace = owner_trace(curved_opt_log, "curved_optout_on")
+    if (curved_opt_trace["owner"], curved_opt_trace["defer"],
+            curved_opt_trace["ownerMap"], curved_opt_trace["exactOwner"]) \
+            != (1, 1, 1, 1):
+        raise RuntimeError(
+            f"curved opt-out owner trace changed: {curved_opt_trace}")
+
+    #ai: GX-I364 — authored curved SSR needs the explicit curved-origin
+    #    opt-in; fallback enabled alone must not commit a curved route.
+    curved_auth_owner_path = run / "curved_authored_owner.bin"
+    curved_auth_route_map = capture(
+        run, "curved_authored_fallback_route", False,
+        extra_env={
+            "GX_T_PLANAR_OWNER_GATE": "1",
+            "GX_T_PLANAR_SSR_FALLBACK": "1",
+            "GX_T_REFLECTION_F0": "1",
+            "GX_T_SSRDEBUG": "35",
+            "GX_T_PLANAR_SSR_FALLBACK_TRACE": "1",
+            "GX_T_PLANAR_OWNER_DUMP": str(curved_auth_owner_path),
+        },
+        document=curved_doc, frames=FRAME)
+    if not np.array_equal(read_owner(curved_auth_owner_path), curved_rgba):
+        raise RuntimeError("curved authored fallback owner map changed")
+    curved_auth_flag = curved_auth_route_map[..., 2]
+    if not np.all((np.abs(curved_auth_flag) <= EXACT_EPSILON)
+            | (np.abs(curved_auth_flag - 1.0) <= EXACT_EPSILON)):
+        raise RuntimeError("curved authored fallback route flag malformed")
+    curved_auth_commits = int(
+        (curved_auth_flag[curved_mask] > 0.5).sum())
+    if curved_auth_commits != 0:
+        raise RuntimeError(
+            "authored curved SSR entered terminal fallback without opt-in "
+            f"({curved_auth_commits} commits)")
+    curved_auth_log = (run / "curved_authored_fallback_route.log").read_text()
+    curved_auth_trace = fallback_trace(
+        curved_auth_log, "curved_authored_fallback_route")
+    if (curved_auth_trace["enabled"], curved_auth_trace["map"],
+            curved_auth_trace["f0"], curved_auth_trace["coverage"],
+            curved_auth_trace["defer"]) != (1, 1, 1, 1, 1) \
+            or (curved_auth_trace["mask"] & 0x2) == 0:
+        raise RuntimeError(
+            f"authored curved fallback admission changed: "
+            f"{curved_auth_trace}")
+
+    #ai: GX-I364 — explicit curved-origin fallback admits marker 3.0 owners
+    #    only when enabled; uncommitted marker pixels stay suppressed.
+    curved_fallback_env = {
+        **curved_opt_env,
+        "GX_T_CURVED_OWNER_FALLBACK": "1",
+    }
+    curved_route_owner_path = run / "curved_fallback_route_owner.bin"
+    curved_ssr_owner_path = run / "curved_fallback_ssr_owner.bin"
+    curved_route_map = capture(
+        run, "curved_fallback_route", False,
+        extra_env={**curved_fallback_env, "GX_T_SSRDEBUG": "35",
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_route_owner_path)},
+        document=curved_opt_doc, frames=FRAME)
+    curved_fallback_ssr = capture(
+        run, "curved_fallback_ssr", False,
+        extra_env={**curved_fallback_env,
+                   "GX_T_PLANAR_OWNER_DUMP": str(curved_ssr_owner_path)},
+        document=curved_opt_doc, frames=FRAME)
+    if not np.array_equal(read_owner(curved_route_owner_path), curved_rgba) \
+            or not np.array_equal(read_owner(curved_ssr_owner_path), curved_rgba):
+        raise RuntimeError("curved fallback owner map changed")
+    curved_route_flag = curved_route_map[..., 2]
+    if not np.all((np.abs(curved_route_flag) <= EXACT_EPSILON)
+            | (np.abs(curved_route_flag - 1.0) <= EXACT_EPSILON)):
+        raise RuntimeError("curved fallback route flag malformed")
+    curved_committed = curved_opt_mask & (curved_route_flag > 0.5)
+    curved_uncommitted = curved_opt_mask & ~(curved_route_flag > 0.5)
+    curved_commit_pixels = int(curved_committed.sum())
+    curved_uncommit_pixels = int(curved_uncommitted.sum())
+    if curved_commit_pixels < MIN_CURVED_COMMIT_PIXELS \
+            or curved_uncommit_pixels < MIN_CURVED_OWNER_PIXELS:
+        raise RuntimeError(
+            "curved fallback split too small "
+            f"(committed={curved_commit_pixels} "
+            f"uncommitted={curved_uncommit_pixels})")
+    curved_ssr_alpha = curved_fallback_ssr[..., 3]
+    curved_uncommit_leaks = int(
+        (np.abs(curved_ssr_alpha[curved_uncommitted]) > EXACT_EPSILON).sum())
+    if curved_uncommit_leaks != 0:
+        raise RuntimeError(
+            "uncommitted curved marker pixel leaked SSR "
+            f"({curved_uncommit_leaks})")
+    curved_commit_ssr = int(
+        (curved_ssr_alpha[curved_committed] > 0.01).sum())
+    if curved_commit_ssr < MIN_CURVED_COMMIT_PIXELS:
+        raise RuntimeError(
+            f"curved fallback commit output too weak ({curved_commit_ssr})")
+    curved_fallback_log = (run / "curved_fallback_ssr.log").read_text()
+    curved_fallback_trace = fallback_trace(
+        curved_fallback_log, "curved_fallback_ssr")
+    if (curved_fallback_trace["enabled"], curved_fallback_trace["map"],
+            curved_fallback_trace["f0"], curved_fallback_trace["coverage"],
+            curved_fallback_trace["defer"]) != (1, 1, 1, 1, 1) \
+            or (curved_fallback_trace["mask"] & 0x2) == 0:
+        raise RuntimeError(
+            f"curved fallback trace changed: {curved_fallback_trace}")
+
     print("REFLECTION_SSR_DEFER_CHECK: PASS "
           f"wall_off={wall_alpha(off):.4f} wall_on={wall_alpha(on):.4f} "
           f"wall_fail={wall_alpha(fail):.4f} wall_warm={wall_alpha(warm):.4f} "
           f"sphere={sphere_alpha(off):.4f}/{sphere_alpha(fail):.4f} "
           f"hdr={off_delta:.4f}/{fail_delta:.4f} "
-          f"sphere_hdr={sphere_delta:.4f} owner=1/0")
+          f"sphere_hdr={sphere_delta:.4f} owner=1/1 "
+          f"prox={prox_pixels}/{prox_mean:.4f} "
+          f"curved={curved_pixels}/{curved_ssr_pixels}/{curved_ssr_mean:.4f} "
+          f"curved_optout={curved_opt_leaks}/{curved_opt_pixels} "
+          f"curved_fallback={curved_commit_pixels}/{curved_uncommit_pixels} "
+          f"curved_auth_commits={curved_auth_commits}")
 
 
 def main():
