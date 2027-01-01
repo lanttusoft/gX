@@ -1736,6 +1736,68 @@ unit tests (`LC_ALL=C PYTHONUTF8=0`) 24 tests pass; the live gate passes with
 the same locale plus `PYTHONIOENCODING=utf-8` because the inherited PASS line
 contains an em dash.
 
+<!-- [ai: idea=GX-I349] bounded parallel glass-normal captures. -->
+## Parallel glass-normal scenarios
+
+`scripts/glass_normal_check.py` submits all four independent captures
+(`no_map`, `smudge`, `imperfection`, `smudge_repeat`) upfront to a bounded
+`ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching `CapturePool`'s default
+nested bound) after creating the retained run directory, then resolves and
+validates them in original order. Local `capture()` replaces the imported
+`water_refraction_check.capture` while preserving the exact `--gfx
+--gfx-editor` invocation (1024x768, `fps=None`, frames 30, shot frame 30),
+`input.json` and renderer.log UTF-8 writes, `GL_INVALID_OPERATION` rejection,
+newest-shot RGB float32 load, dock crop and `(image, log)` return via
+`scenario_env` wrapping `audit.scene_env({}, clean=True)`, stripping extra
+ambient prefixes/keys, forcing `GX_SCRIPT_STATE=0`/`GX_SKIP_TESTS=1` and
+removing the injected `GX_EDITOR_DEFAULT_SCENE` opt-out without mutating
+`os.environ`, then applying explicit overrides. `fixture()` preserves
+refractive-sphere injected-normal-map wiring, state flags and source
+deep-copy isolation; `capture_case()` preserves fixture JSON/tag.log UTF-8
+writes and hooks. `capture_cases` preserves earlier capture failure precedence
+over submit failures, propagates interrupts, closes the pool finally, cancels
+pending work and preserves primary failures against ordinary cleanup errors
+with empty-message fallback; `ScenarioPool.close` cancels queued futures when
+requested and waits outstanding futures (including after interrupted wait)
+before shutdown. Metrics/thresholds/report JSON/failure suffix/PASS output and
+run retention remain unchanged.
+
+`scripts/test_glass_normal_check.py` grows 6 -> 11 tests covering fixture
+map wiring/deep-copy/refractive-count controls, compare/require boundaries
+including exact 2.0 pixels and 499/500 map-delta cases, pool concurrency/
+construction limits/close/cancel/pending cancellation/keys and
+interrupt-resistant future-wait plus shutdown drain, ambient stripping with
+hostile hooks/env immutability, local capture exact env/args/binary/dimensions/
+screenshot-dir/newest-shot/dock-viewport/UTF-8 log/varying-RGBA RGB float32
+crop/GL/existing-dir controls, capture_case fixture/JSON/log/hooks/error
+behavior, exact submit tuples/result identities/close order, worker-vs-submit
+precedence and submit interrupts, cleanup errors, checks success/report/
+threshold failures/real repeat drift/boundaries, main missing-binary/settings/
+error controls, precise Makefile recipe assertions and a normalized top-level
+AST digest with negative controls. 66 distinct valid mutations fail with
+isolated bytecode cache (62 detected by non-digest test failures or errors in
+addition to the AST digest, 4 digest-only: three explicit UTF-8 encoding
+writes and `main_guard`; 0 duplicates). Two GPT-6.3 Astra read-only review
+agents cover the implementation, tests and docs; follow-up confirmation is
+recorded in the slice evidence notes.
+
+Fresh profile on published main `15a10010` (`2027-01-01T10:19:06Z`-
+`10:25:54Z`, 408 s; retained in `2026-12-31/gx349-slice34-profile/`) ranks
+`glass_normal_check.py` 9.08 s next top remaining unparallelized gate after
+slice 35.
+
+Measured with the same clean Debug binary built from published base `386590e1`
+(`de3831236cb3ab2ce6369399f7874a1c0dc709536ead7e874b7f1f96512efa0e`,
+24,178,504 B)/display: three-run median gate wall time 8.4346 -> 2.5019 s
+(-5.9327 s, -70.34%); 4/4 profile events both; process seconds median
+8.1781 -> 9.0763 (+10.98% contention). Across all ten runs (3 baseline timed,
+3 parallel timed, baseline/parallel parity, polluted ambient-hook and strict-C
+live), gate stdout sha256
+`e021641c5e671275bf6c6eabc1adc28d32d1f5f8f9eaa3cad2f1a56e6ae25932` was
+byte-identical (polluted included hostile material/SSR/DOCK/reflection/water/
+texture/script/LED/glass/GTAO and default-scene hooks and created no ambient
+files/settings/script state). Strict-C locale 11 tests and live gate pass.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
