@@ -285,7 +285,7 @@ tests are excluded from references to avoid self-references.
 | `GX_GUI_TRACE` | `diagnostic` | `src/gui/gui.c:489` | `scripts/console_shell_check.py`, `scripts/editor_host_check.py` (+6) | `docs/api_reference.md`, `docs/editor_framework.md` (+1) |
 | `GX_HDRDUMP_FRAME` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1629,1737` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+43) | `docs/ideas.md` |
 | `GX_HDRDUMP_PATH` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1630,1769` | `scripts/gfx_color_decode_check.py`, `scripts/gfx_draw_acceptance_check.py` (+34) | `docs/ideas.md` |
-| `GX_HDRDUMP_RT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1637,1742` | `scripts/gfx_water_check.py`, `scripts/planar_capture_check.py` (+15) | `docs/gfx_color_systems_audit_2026-11.md` |
+| `GX_HDRDUMP_RT` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1637,1742` | `scripts/gfx_water_check.py`, `scripts/planar_capture_check.py` (+15) | `docs/gfx_color_systems_audit_2026-11.md`, `docs/ideas.md` |
 | `GX_HIZ_DUMP` | `diagnostic` | `src/renderer/gfx/draw.c:5779` | `scripts/cursor_check.py`, `scripts/cutout_shadow_check.py` (+42) | `docs/check_pipeline.md`, `docs/ideas.md` (+1) |
 | `GX_HIZ_ISOLATE_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5960` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | - |
 | `GX_HW_REPORT` | `documented` | `src/main_load.c:565` | `scripts/gfx_performance_audit.py`, `scripts/gx_diagnose.py` (+2) | `docs/hardware.md`, `docs/ideas.md` (+2) |
