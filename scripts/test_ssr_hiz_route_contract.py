@@ -8,7 +8,13 @@
 #   min oracle and fixed-camera route classification.
 
 from pathlib import Path
+import copy
+import json
 import unittest
+
+import numpy as np
+
+import ssr_hiz_route_check as check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,6 +121,234 @@ class SsrHizRouteContract(unittest.TestCase):
                       "GX_T_SSR_MARCH_FAIL_FRAME",
                       "GX_T_SSR_COMP_TRACE"):
             self.assertIn(token, self.gate)
+
+    #ai: GX-I364 — primary opaque hit admission witnesses and preset cleanup.
+    def test_primary_admission_shader_contract(self):
+        shader = SSR.read_text()
+        for token in (
+                "SELF_HIT_VARIANTS", "self_hit_document",
+                "convex_self_hit_document", "validate_self_hit_maps",
+                "validate_convex_self_hit", "check_self_hit_admission",
+                "MIN_SELF_BEAUTY_MEAN", "MIN_SELF_BEAUTY_CHANGED",
+                "SELF_HIT_MAX_RATIO", "SELF_HIT_MIN_SIGNED",
+                "positive_rois", "negative_rois", "sky_bracket",
+                "debug=39",
+                "beauty_self_follow_repeat", "beauty_self_pinned_repeat",
+                "duplicate geometry masks",
+                "self_hit = check_self_hit_admission(run)"):
+            self.assertIn(token, self.gate)
+        for token in (
+                "int strictPrimaryHit",
+                "bool strictBracketFailed = false",
+                "bool exactDepthResidual(vec3 point, out float residual)",
+                "if (raw >= 0.999) return false;",
+                "float depthFootprintAt(vec2 uv, float raw)",
+                "float rayGapAt(vec3 surfacePoint, vec3 rayOrigin, vec3 rayDir)",
+                "if (strictBracketFailed || !finalProjection || !finalDepth)",
+                "float allowedGap = min(worldGapThreshold, footprint * 4.0);",
+                "r.candidateGapLimit = allowedGap;",
+                "if (facing < 0.0)",
+                "if (reliableNormal) phantom = true;",
+                "float finalAllowed = min(worldGapThreshold,",
+                "for (int k = 0; k < 8; k++)",
+                "depthFootprintAt(um, rawM) * 0.25",
+                "if (debugMode == 39)",
+                "firstMr.candidateGapLimit",
+                "int strictPrimaryHit = (b == 0 && !isWater && "
+                "hybridGapTraversal == 0) ? 1 : 0;"):
+            self.assertIn(token, shader)
+        self.assertEqual(
+            shader.count("if (strictPrimaryHit != 0) t += step; else t += lastStep;"),
+            3)
+        self.assertIn("//[ai: idea=GX-I364]", shader)
+
+    def test_lab_preset_cleanup(self):
+        data = json.loads(
+            (ROOT / "resources/tools/gfx_reflection_lab.json").read_text())
+        self.assertEqual(len(data["models"]), 7)
+        self.assertEqual(
+            data["models"][0]["path"], "resources/model/teapot.glb")
+        self.assertEqual(
+            data["models"][1]["path"],
+            "resources/model/primitive/sphere.glb")
+        self.assertIs(
+            data["models"][2]["params"]["planarReflection"], False)
+        signatures = [json.dumps(model, sort_keys=True)
+                      for model in data["models"]]
+        self.assertEqual(len(signatures), len(set(signatures)))
+        cylinders = [model for model in data["models"]
+                     if model["path"].endswith("primitive/cylinder.glb")]
+        self.assertEqual(len(cylinders), 1)
+
+    def synthetic_self_hit_maps(self):
+        size = 40
+        debug14 = np.zeros((size, size, 4), dtype=np.float32)
+        debug14[..., 1] = 1.0
+        debug14[2, 3] = (1.0, 0.0, 0.0, 1.0)
+        debug39 = np.zeros((size, size, 4), dtype=np.float32)
+        debug39[2, 3] = (0.5, 0.5, 0.01, 1.0)
+        debug36 = np.zeros((size, size, 4), dtype=np.float32)
+        debug36[2, 3] = (0.5, 0.5, 0.01, 1.0)
+        return debug14, debug39, debug36
+
+    def test_primary_admission_map_validation_and_mutations(self):
+        spec = {"min_hits": 1, "max_hits": 1}
+        debug14, debug39, debug36 = self.synthetic_self_hit_maps()
+        metrics = check.validate_self_hit_maps(
+            "fixture", debug14, debug39, debug36, spec)
+        self.assertEqual(metrics["hits"], 1)
+        self.assertEqual(metrics["sky"], 1599)
+        self.assertAlmostEqual(metrics["max_final_ratio"], 0.5, places=6)
+        self.assertAlmostEqual(metrics["max_candidate_ratio"], 0.5, places=6)
+        self.assertAlmostEqual(metrics["min_signed"], 0.01, places=6)
+        self.assertTrue(np.array_equal(metrics["mask"], debug14[..., 0] > 0.5))
+
+        positive_spec = dict(
+            spec, positive_rois=[
+                {"name": "hit", "rows": [2, 3], "cols": [3, 4],
+                 "min_hits": 1}])
+        positive = check.validate_self_hit_maps(
+            "fixture", debug14, debug39, debug36, positive_spec)
+        self.assertEqual(positive["positive_rois"]["hit"], 1)
+        missed_roi = dict(
+            spec, positive_rois=[
+                {"name": "miss", "rows": [0, 2], "cols": [0, 2],
+                 "min_hits": 1}])
+        with self.assertRaisesRegex(RuntimeError, "positive self-reflection ROI"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, debug36, missed_roi)
+        capped = dict(
+            spec, negative_rois=[
+                {"name": "guard", "rows": [2, 3], "cols": [3, 4],
+                 "max_hits": 0}])
+        with self.assertRaisesRegex(RuntimeError, "negative sky-bracket ROI"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, debug36, capped)
+        allowed = dict(
+            spec, negative_rois=[
+                {"name": "guard", "rows": [2, 3], "cols": [3, 4],
+                 "max_hits": 1}])
+        metrics = check.validate_self_hit_maps(
+            "fixture", debug14, debug39, debug36, allowed)
+        self.assertEqual(metrics["negative_rois"]["guard"], 1)
+
+        missing = debug39.copy()
+        missing[2, 3, 3] = 0.0
+        with self.assertRaisesRegex(RuntimeError, "final verification"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, missing, debug36, spec)
+
+        final_ratio = debug39.copy()
+        final_ratio[2, 3, 0] = 1.2
+        with self.assertRaisesRegex(RuntimeError, "final sampled ray-gap"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, final_ratio, debug36, spec)
+
+        candidate_ratio = debug39.copy()
+        candidate_ratio[2, 3, 1] = 1.2
+        with self.assertRaisesRegex(RuntimeError, "candidate ray-gap"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, candidate_ratio, debug36, spec)
+
+        negative_signed = debug39.copy()
+        negative_signed[2, 3, 2] = -0.03
+        with self.assertRaisesRegex(RuntimeError, "signed candidate residuals"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, negative_signed, debug36, spec)
+
+        positive_signed = debug39.copy()
+        positive_signed[2, 3, 2] = 0.07
+        with self.assertRaisesRegex(RuntimeError, "signed candidate residuals"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, positive_signed, debug36, spec)
+
+        zero_depth = debug36.copy()
+        zero_depth[2, 3, 2] = 0.0
+        with self.assertRaisesRegex(RuntimeError, "non-positive final view"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, zero_depth, spec)
+
+        far = debug36.copy()
+        far[2, 3, 2] = 1.0
+        with self.assertRaisesRegex(RuntimeError, "far/sky depth"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, far, spec)
+
+        state = debug36.copy()
+        state[2, 3, 3] = 2.0
+        with self.assertRaisesRegex(RuntimeError, "not geometry state"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, state, spec)
+
+        bad_uv = debug36.copy()
+        bad_uv[2, 3, 0] = 1.2
+        with self.assertRaisesRegex(RuntimeError, "UVs are out of range"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39, bad_uv, spec)
+
+        too_many = debug14.copy()
+        too_many[3, 3] = (1.0, 0.0, 0.0, 1.0)
+        with self.assertRaisesRegex(RuntimeError, "outside admission band"):
+            check.validate_self_hit_maps(
+                "fixture", too_many, debug39, debug36, spec)
+
+        no_sky = debug14.copy()
+        no_sky[..., :3] = 0.0
+        no_sky[2, 3] = (1.0, 0.0, 0.0, 1.0)
+        with self.assertRaisesRegex(RuntimeError, "did not run over the sky"):
+            check.validate_self_hit_maps(
+                "fixture", no_sky, debug39, debug36, spec)
+
+        nonfinite = debug39.copy()
+        nonfinite[2, 3, 0] = np.nan
+        with self.assertRaisesRegex(RuntimeError, "non-finite SSR map"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, nonfinite, debug36, spec)
+
+        with self.assertRaisesRegex(RuntimeError, "map shape mismatch"):
+            check.validate_self_hit_maps(
+                "fixture", debug14, debug39[:-1], debug36, spec)
+
+        cone = debug14.copy()
+        cone[2, 3] = (0.0, 1.0, 0.0, 1.0)
+        self.assertEqual(
+            check.validate_convex_self_hit("sphere", cone)["hits"], 0)
+        with self.assertRaisesRegex(RuntimeError, "convex control accepted"):
+            check.validate_convex_self_hit("sphere", debug14)
+
+    def test_self_hit_fixture_isolation_and_controls(self):
+        source = json.loads(
+            (ROOT / "resources/tools/gfx_reflection_lab.json").read_text())
+        base = check.self_hit_document(
+            source, check.SELF_HIT_VARIANTS["base"])
+        self.assertEqual(len(base["models"]), 1)
+        self.assertEqual(base["models"][0]["path"],
+                         "resources/model/teapot.glb")
+        self.assertIs(base["models"][0]["params"]["receiveSSR"], True)
+        self.assertIs(base["models"][0]["params"]["planarReflection"], False)
+        self.assertIs(base["state"]["ENABLE_SSR"], True)
+        self.assertIs(base["state"]["ENABLE_PLANAR_REFLECTIONS"], False)
+        self.assertIs(base["state"]["ENABLE_SSR_AUXVIEW"], False)
+        self.assertEqual(base["ssr"]["maxBounces"], 0)
+        rotated = check.self_hit_document(
+            source, check.SELF_HIT_VARIANTS["rot35"])
+        self.assertEqual(rotated["models"][0]["params"]["rotation"],
+                         [0.0, 35.0, 0.0])
+        moved = check.self_hit_document(
+            source, check.SELF_HIT_VARIANTS["camleft"])
+        self.assertEqual(moved["camera"]["position"], [4.6, 4.4, 9.2])
+        self.assertEqual(moved["cameras"][0]["view"]["target"],
+                         [-1.45, 0.95, 0.25])
+        close = check.self_hit_document(
+            source, check.SELF_HIT_VARIANTS["closecam"])
+        self.assertEqual(close["camera"]["position"], [0.1, 2.2, 2.4])
+        self.assertEqual(close["models"][0]["params"]["scale"],
+                         [0.55, 0.55, 0.55])
+        sphere = check.convex_self_hit_document(source)
+        self.assertEqual(len(sphere["models"]), 1)
+        self.assertEqual(sphere["models"][0]["path"],
+                         "resources/model/primitive/sphere.glb")
+        self.assertIs(sphere["state"]["ENABLE_SSR"], True)
 
     def test_gate_is_registered(self):
         self.assertIn("ssr-hiz-route-check", self.makefile)

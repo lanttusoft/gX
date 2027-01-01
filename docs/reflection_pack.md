@@ -772,6 +772,49 @@ values remain `maxDepthDelta=0.6` and distance scale `0.5`. Reproduce with
 `GX_T_MAXDEPTH`, `GX_T_MAXDEPTH_SCALE`, and `GX_SSR_SELFPLANE_REJECT`; details
 and multi-angle numbers are in the audit report.
 
+<!-- //ai: GX-I364 — primary opaque SSR hit admission and isolation witnesses. -->
+### Primary opaque hit admission (GX-I364)
+
+Ordinary primary opaque non-hybrid SSR hits now validate geometry before
+sampling, without changing the serialized SSR defaults. A candidate must keep
+a real level-zero signed depth bracket on non-empty samples; if the narrowed
+bisection bracket loses its sign pair, the march retries from the original
+sampled crossing before rejecting the candidate. A signed strict bracket is
+further refined with a bounded eight-step level-zero loop until its width fits
+a quarter screen-pixel footprint, so close-range/high-resolution intersections
+are not rejected solely by the initial refinement width. Missing final
+projection or empty/far final depth fails closed rather than accepting a
+geometry hit. The world-gap bound is capped by four screen-pixel footprints at
+the sampled surface depth (and still by `worldGapThreshold`), and reliable
+facing rejects clearly wrong-side hits while leaving unresolved grazing normal
+neighborhoods to the gap test. The post-accept silhouette re-snap rechecks the
+moved sample against the same ray-gap/footprint limit. For strict primary
+marches the self-plane, silhouette-jump and final phantom rejection branches
+advance by the current step so the next bracket stays consistent; excluded
+water, secondary and hybrid paths keep their previous advancement and
+contracts.
+
+Debug mode 39 exposes the per-hit admission record used by the witness:
+R = post-resnap final ray-gap / local allowed gap, G = pre-resnap candidate
+world-gap / local allowed gap, B = signed candidate view-depth residual, and
+A = 1 only when the final sampled depth is valid and the candidate record is
+present. Debug 36 remains the final hit UV, sampled view depth and terminal
+state record.
+
+`resources/tools/gfx_reflection_lab.json` cleans the fixture data: the torus
+`planarReflection` is the boolean `false` (not a rotation array) and the
+duplicate coincident flat cylinder is removed. `ssr-hiz-route` adds isolated
+teapot admission witnesses at the authored view, +/-35 degree Y rotations, a
+moved camera and a close-range camera, plus known lid/knob and spout
+self-reflection ROIs on the authored view and a moved-camera sky-bracket guard
+ROI. Every accepted geometry hit must carry a valid debug39 record with final
+and candidate gap ratios <= 1, a signed residual in the configured depth
+tolerance, positive non-far final view depth and a geometry terminal state; the
+pose/camera control masks must be distinct, and an isolated convex sphere
+remains a zero-geometry-hit negative control. Both arms of the secondary
+self-depth beauty A/B are repeated byte-exactly and the delta remains nonzero
+at the strict-primary-admission scale.
+
 ## Optional normal/height/parallax material gate
 
 Run `DISPLAY=:1 make material-maps-check` for a live-only A/B gate over the

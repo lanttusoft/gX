@@ -196,6 +196,31 @@ bool worldToUV(vec3 wpos, out vec2 uv) {
     return true;
 }
 
+//[ai: idea=GX-I364] level-zero signed depth residual for bracket verification.
+bool exactDepthResidual(vec3 point, out float residual) {
+    vec2 uv;
+    if (!worldToUV(point, uv)) return false;
+    float raw = hybridGapTraversal == 1 ? hybridDepthAt(uv) : textureLod(hizMap, uv, 0.0).r;
+    if (raw >= 0.999) return false;
+    vec3 surface = worldFromDepth(uv, raw);
+    residual = viewZ(point) - viewZ(surface);
+    return true;
+}
+
+//[ai: idea=GX-I364] screen-pixel footprint and ray-to-surface gap helpers.
+float depthFootprintAt(vec2 uv, float raw) {
+    vec2 texel = 1.0 / vec2(textureSize(depthMap, 0));
+    vec3 center = worldFromDepth(uv, raw);
+    vec3 x = worldFromDepth(clamp(uv + vec2(texel.x, 0.0), 0.001, 0.999), raw);
+    vec3 y = worldFromDepth(clamp(uv + vec2(0.0, texel.y), 0.001, 0.999), raw);
+    return max(max(length(x - center), length(y - center)), 1.0e-5);
+}
+
+float rayGapAt(vec3 surfacePoint, vec3 rayOrigin, vec3 rayDir) {
+    vec3 diff = surfacePoint - rayOrigin;
+    return length(diff - rayDir * dot(diff, rayDir));
+}
+
 //opencode: sky fallback - equirect LUT sample + analytic sun disc.
 //   LUT convention (mirrors sky_new.frag skyEquirect mode):
 //   v = 0 at BOTTOM = straight up (pitch = v*pi from +Y), u = yaw/(2pi) from +X
@@ -471,6 +496,7 @@ struct MarchResult {
     float depthDelta;   // |diff - prevDiff| at the crossing (debug view 4)
     //ai: native candidate residuals distinguish refinement errors from true projection misses.
     vec3 candidateResidual;
+    float candidateGapLimit;
     float minMargin;    // min screen-edge margin over the whole march
     int hitStep;        // march step index at termination
     int steps;          // capped step count (reach = steps * stepSz)
@@ -507,8 +533,10 @@ vec3 hitNormalAt(vec2 hv);
 //   bisection (v0.1.11): coarse-mip sign changes must persist at exact depth,
 //   else the crossing was mip aliasing (blocky edge bands - neighbours cross
 //   at different march steps).
+//[ai: idea=GX-I364] primary opaque hit admission validates level-zero brackets, local world gap and reliable facing.
 MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
-                     float maxT, float maxLodVal, vec2 selfUv, float dSelfSurface) {
+                     float maxT, float maxLodVal, vec2 selfUv, float dSelfSurface,
+                     int strictPrimaryHit) {
     MarchResult r;
     r.hitPos = vec3(0.0);
     r.hitUV = vec2(0.0);
@@ -516,6 +544,7 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
     r.hitType = 0;
     r.depthDelta = 0.0;
     r.candidateResidual = vec3(0.0);
+    r.candidateGapLimit = 0.0;
     r.minMargin = 1.0;
     r.hitStep = 0;
     r.steps = 0;
@@ -679,7 +708,7 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
                        && length(rayUv - selfUv) < 0.02) {
                 r.phantomRejects++;
                 r.selfRejects++;
-                t = t + lastStep;
+                if (strictPrimaryHit != 0) t += step; else t += lastStep;
                 prevDiff = diff; prevRaw = sceneRaw; lastStep = step;
                 continue;
             }
@@ -697,7 +726,7 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
             //   post-refinement phantom validation backstops far ghosts.
             if (!gapCrossing && abs(diff - prevDiff) > maxDepthDelta * (1.0 + t * maxDepthDistanceScale)) {
                 r.phantomRejects++;
-                t = t + lastStep;
+                if (strictPrimaryHit != 0) t += step; else t += lastStep;
                 prevDiff = diff; prevRaw = sceneRaw; lastStep = step;
                 continue;
             }
@@ -750,6 +779,57 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
                 } else tHi = tm;
             }
             float hitT = tHi;
+            bool strictBracketFailed = false;
+            if (strictPrimaryHit != 0) {
+                float resLo = 0.0;
+                float resHi = 0.0;
+                float bracketLo = tLo;
+                float bracketHi = tHi;
+                bool bracketOk = exactDepthResidual(rayStart + reflectDir * bracketLo, resLo)
+                    && exactDepthResidual(rayStart + reflectDir * bracketHi, resHi)
+                    && resLo <= 0.0 && resHi >= 0.0;
+                if (!bracketOk) {
+                    float resPrev = 0.0;
+                    float resCur = 0.0;
+                    bracketLo = tPrev;
+                    bracketHi = t;
+                    bracketOk = exactDepthResidual(rayStart + reflectDir * bracketLo, resPrev)
+                        && exactDepthResidual(rayStart + reflectDir * bracketHi, resCur)
+                        && resPrev <= 0.0 && resCur >= 0.0;
+                    if (bracketOk) {
+                        for (int k = 0; k < 12; k++) {
+                            float tm = (bracketLo + bracketHi) * 0.5;
+                            float resMid = 0.0;
+                            if (!exactDepthResidual(rayStart + reflectDir * tm, resMid)) {
+                                bracketOk = false;
+                                break;
+                            }
+                            if (resMid > 0.0) bracketHi = tm; else bracketLo = tm;
+                        }
+                    }
+                }
+                if (bracketOk) {
+                    for (int k = 0; k < 8; k++) {
+                        float tm = (bracketLo + bracketHi) * 0.5;
+                        vec3 pm = rayStart + reflectDir * tm;
+                        vec2 um;
+                        if (!worldToUV(pm, um)) {
+                            bracketOk = false;
+                            break;
+                        }
+                        float rawM = textureLod(hizMap, um, 0.0).r;
+                        if (rawM >= 0.999) {
+                            bracketOk = false;
+                            break;
+                        }
+                        if (bracketHi - bracketLo <= depthFootprintAt(um, rawM) * 0.25) break;
+                        vec3 sm = worldFromDepth(um, rawM);
+                        float rm = viewZ(pm) - viewZ(sm);
+                        if (rm > 0.0) bracketHi = tm; else bracketLo = tm;
+                    }
+                }
+                if (bracketOk) hitT = bracketHi; else strictBracketFailed = true;
+            }
 
             //opencode: v0.1.23 - phantom-crossing validation. Noise dips in
             //   the reconstructed position fired sign-flips whose bisection
@@ -764,38 +844,85 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
                 bool phantom = false;
                 vec3 hp = rayStart + reflectDir * hitT;
                 vec2 hv2;
-                if (worldToUV(hp, hv2)) {
-                    float sm2 = hybridGapTraversal == 1 ? hybridDepthAt(hv2) : textureLod(hizMap, hv2, 0.0).r;
-                    if (sm2 < 0.999) {
+                bool finalProjection = worldToUV(hp, hv2);
+                float sm2 = 1.0;
+                bool finalDepth = false;
+                if (finalProjection) {
+                    sm2 = hybridGapTraversal == 1 ? hybridDepthAt(hv2) : textureLod(hizMap, hv2, 0.0).r;
+                    finalDepth = sm2 < 0.999;
+                }
+                if (strictPrimaryHit != 0) {
+                    if (strictBracketFailed || !finalProjection || !finalDepth) {
+                        phantom = true;
+                    } else {
                         vec3 sw2 = worldFromDepth(hv2, sm2);
                         float ddFinal = viewZ(hp) - viewZ(sw2);
-                        //ai: debug 32 retains world gap, signed depth residual, and candidate presence.
                         r.candidateResidual = vec3(length(hp - sw2),ddFinal,1.0);
-                        //opencode: v0.3.8 - world-gap ghost test. Depth-space
-                        //   crossing alone cannot distinguish a real surface
-                        //   intersection (ray point ON the surface, world gap
-                        //   ~0) from a projection ghost: rays rising toward a
-                        //   top-down camera slide behind a near object's
-                        //   screen silhouette while passing BESIDE it (the ray
-                        //   point is units away from the surface in world
-                        //   space - the concentric fade-band rings on the
-                        //   top-down mirror). Reject hits whose ray point and
-                        //   sampled surface point do not coincide.
-                        //ai: empty-gap intersections need tight world coincidence, not the legacy silhouette tolerance.
-                        float allowedGap = hybridGapTraversal == 1 ? min(worldGapThreshold,0.02) : worldGapThreshold;
+                        vec2 texel = 1.0 / vec2(textureSize(depthMap, 0));
+                        float footprint = depthFootprintAt(hv2, sm2);
+                        float allowedGap = min(worldGapThreshold, footprint * 4.0);
+                        r.candidateGapLimit = allowedGap;
                         if (length(hp - sw2) > allowedGap) phantom = true;
                         if (ddFinal < finalDepthThreshold) phantom = true;
-                        if (hitFacingThreshold > -0.99) {
+                        if (!phantom) {
                             vec3 hitN = normalize(hitNormalAt(hv2));
                             if (dot(hitN, cameraPos - sw2) < 0.0) hitN = -hitN;
-                            if (dot(hitN, normalize(-reflectDir)) < hitFacingThreshold)
+                            float facing = dot(hitN, normalize(-reflectDir));
+                            if (hitFacingThreshold > -0.99 && facing < hitFacingThreshold)
                                 phantom = true;
+                            if (facing < 0.0) {
+                                vec2 nStep = 2.0 * texel;
+                                float nL = textureLod(depthMap, hv2 - vec2(nStep.x, 0.0), 0.0).r;
+                                float nR = textureLod(depthMap, hv2 + vec2(nStep.x, 0.0), 0.0).r;
+                                float nD = textureLod(depthMap, hv2 - vec2(0.0, nStep.y), 0.0).r;
+                                float nU = textureLod(depthMap, hv2 + vec2(0.0, nStep.y), 0.0).r;
+                                bool reliableNormal = nL < 0.999 && nR < 0.999 && nD < 0.999 && nU < 0.999;
+                                if (reliableNormal) {
+                                    vec3 wL = worldFromDepth(hv2 - vec2(nStep.x, 0.0), nL);
+                                    vec3 wR = worldFromDepth(hv2 + vec2(nStep.x, 0.0), nR);
+                                    vec3 wD = worldFromDepth(hv2 - vec2(0.0, nStep.y), nD);
+                                    vec3 wU = worldFromDepth(hv2 + vec2(0.0, nStep.y), nU);
+                                    float span = max(max(length(wL - sw2), length(wR - sw2)),
+                                                     max(length(wD - sw2), length(wU - sw2)));
+                                    if (span > footprint * 16.0) reliableNormal = false;
+                                }
+                                if (reliableNormal) phantom = true;
+                            }
                         }
+                    }
+                } else {
+                    if (finalProjection) {
+                        if (finalDepth) {
+                            vec3 sw2 = worldFromDepth(hv2, sm2);
+                            float ddFinal = viewZ(hp) - viewZ(sw2);
+                            //ai: debug 32 retains world gap, signed depth residual, and candidate presence.
+                            r.candidateResidual = vec3(length(hp - sw2),ddFinal,1.0);
+                            //opencode: v0.3.8 - world-gap ghost test. Depth-space
+                            //   crossing alone cannot distinguish a real surface
+                            //   intersection (ray point ON the surface, world gap
+                            //   ~0) from a projection ghost: rays rising toward a
+                            //   top-down camera slide behind a near object's
+                            //   screen silhouette while passing BESIDE it (the ray
+                            //   point is units away from the surface in world
+                            //   space - the concentric fade-band rings on the
+                            //   top-down mirror). Reject hits whose ray point and
+                            //   sampled surface point do not coincide.
+                            //ai: empty-gap intersections need tight world coincidence, not the legacy silhouette tolerance.
+                            float allowedGap = hybridGapTraversal == 1 ? min(worldGapThreshold,0.02) : worldGapThreshold;
+                            if (length(hp - sw2) > allowedGap) phantom = true;
+                            if (ddFinal < finalDepthThreshold) phantom = true;
+                            if (hitFacingThreshold > -0.99) {
+                                vec3 hitN = normalize(hitNormalAt(hv2));
+                                if (dot(hitN, cameraPos - sw2) < 0.0) hitN = -hitN;
+                                if (dot(hitN, normalize(-reflectDir)) < hitFacingThreshold)
+                                    phantom = true;
+                            }
+                        } else if (hybridGapTraversal == 1) phantom = true;
                     } else if (hybridGapTraversal == 1) phantom = true;
-                } else if (hybridGapTraversal == 1) phantom = true;
+                }
                 if (phantom && normalAcceptMode == 0) {
                     r.phantomRejects++;
-                    t = t + lastStep;
+                    if (strictPrimaryHit != 0) t += step; else t += lastStep;
                     prevDiff = diff; prevRaw = sceneRaw; lastStep = step;
                     continue;
                 }
@@ -843,7 +970,20 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
                             if (err2 < bestErr * 0.5) { bestErr = err2; bestUV = uv2; }
                         }
                     }
-                    if (bestUV != hitUV) hitUV = bestUV; //opencode: resample from true surface
+                    if (bestUV != hitUV) {
+                        if (strictPrimaryHit != 0) {
+                            float finalRaw = textureLod(hizMap, bestUV, 0.0).r;
+                            if (finalRaw < 0.999) {
+                                vec3 finalPoint = worldFromDepth(bestUV, finalRaw);
+                                float finalGap = rayGapAt(finalPoint, rayStart, reflectDir);
+                                float finalAllowed = min(worldGapThreshold,
+                                    depthFootprintAt(bestUV, finalRaw) * 4.0);
+                                if (finalGap <= finalAllowed) hitUV = bestUV;
+                            }
+                        } else {
+                            hitUV = bestUV;
+                        }
+                    }
                 }
             }
 
@@ -1374,8 +1514,9 @@ void main() {
         //ai: audit A/B — pinning the original receiver depth reproduces the
         //    pre-GX-I132 secondary ownership behavior.
         float selfDepth = (selfDepthFollow == 0) ? dOrigSurface : dSelfSurface;
+        int strictPrimaryHit = (b == 0 && !isWater && hybridGapTraversal == 0) ? 1 : 0;
         MarchResult mr = marchRay(curStart, curDir, curStep, curMax, curMaxT, maxLod, selfUv,
-                                  selfDepth);
+                                  selfDepth, strictPrimaryHit);
         if (b == 0 && isWater && mr.hitType == 1)
         {
             float hitRaw = textureLod(depthMap, mr.hitUV, 0.0).r;
@@ -1951,6 +2092,33 @@ void main() {
             finalColor = vec4(firstMr.hitUV, sampledViewZ / far, resultState);
         } else {
             finalColor = vec4(0.0, 0.0, 0.0, resultState);
+        }
+        return;
+    }
+    if (debugMode == 39) {
+        if (firstMr.hitType == 1) {
+            float finalRaw = textureLod(depthMap, firstMr.hitUV, 0.0).r;
+            float finalDepthOk = finalRaw < 0.999 ? 1.0 : 0.0;
+            float finalRatio = 2.0;
+            if (finalDepthOk > 0.5) {
+                vec3 finalPoint = worldFromDepth(firstMr.hitUV, finalRaw);
+                float finalAllowed = min(worldGapThreshold,
+                    depthFootprintAt(firstMr.hitUV, finalRaw) * 4.0);
+                finalRatio = rayGapAt(finalPoint, rayStart, reflectDir)
+                    / max(finalAllowed, 1.0e-5);
+            }
+            float candidateRatio = 2.0;
+            if (firstMr.candidateResidual.z > 0.5 && firstMr.candidateGapLimit > 0.0) {
+                candidateRatio = firstMr.candidateResidual.x
+                    / max(firstMr.candidateGapLimit, 1.0e-5);
+            }
+            float recordOk = (finalDepthOk > 0.5
+                && firstMr.candidateResidual.z > 0.5
+                && firstMr.candidateGapLimit > 0.0) ? 1.0 : 0.0;
+            finalColor = vec4(finalRatio, candidateRatio,
+                firstMr.candidateResidual.y, recordOk);
+        } else {
+            finalColor = vec4(2.0, 2.0, 0.0, 0.0);
         }
         return;
     }
