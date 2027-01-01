@@ -1107,6 +1107,22 @@ buffer audit plus `GX_DRAW_TARGET_TRACE=1` over `--showcase-planar` and
 requires zero `frame_scope_leak`, zero target-identity mismatches and a nested
 FBO/viewport restore.
 
+Nested planar raw fills own their complete shader state: the tagged pair
+counterpart and the bounded-bounce source upload their own strength, clear the
+owner gate/map/id, owner/pass/curved/skinning flags, reset the fallback
+cubemap/probe and wave state, and the bounce source binds its validated
+capture depth instead of inheriting the previous model draw. The diagnostic
+`GX_T_PLANAR_RAW_POISON=strength0|strength1|owner|depth|fallback` injects
+stale state immediately before a nested raw fill, while
+`GX_T_PLANAR_RAW_NO_DEPTH=1` is the depth-off control. `GX_T_PLANAR_RAW_TRACE=1`
+reads back the actual uniforms and bound depth/cubemap textures after each
+draw upload and emits the frame's indexed capture-depth table;
+`gfx-planar-material-check` parses every frame-300 record strictly, rejects
+missing uniform locations, requires pair/bounce scene invariance to all
+poisons, correlates each bounce source plane/capture id with the indexed
+first-bounce depth texture and size, and requires visible pair-history and
+bounce/depth positive controls in the same crop.
+
 Owner ids are integer labels: the beauty ownership gate and the SSR owner
 reader use exact `texelFetch` samples, so a bilinear adjacent-id blend cannot
 enter the compare. The `GX_T_PLANAR_OWNER_ID_OFFSET` diagnostic is parsed with

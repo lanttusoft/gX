@@ -32,6 +32,61 @@ BOUNCE_DEPTH_RE = re.compile(
 BIND_DEPTH_RE = re.compile(
     r"PLANAR_BIND_DEPTH: frame=(\d+) plane=(\d+) pair=(\d+) "
     r"bounce=(\d+) color=(\d+) depth=(\d+) first=(\d+) legacy=(\d+)")
+RAW_FILL_RE = re.compile(
+    r"PLANAR_RAW_FILL: "
+    r"frame=(?P<frame>\d+) "
+    r"kind=(?P<kind>pair|bounce) "
+    r"capture_plane=(?P<capture_plane>-?\d+) "
+    r"source=(?P<source>-?\d+) "
+    r"capture_plane_id=(?P<capture_plane_id>-?\d+) "
+    r'path="(?P<path>[^"]*)" '
+    r"missing=(?P<missing>\d+) "
+    r"strength=(?P<strength>-?\d+\.\d+) "
+    r"planar=(?P<planar>-?\d+) "
+    r"nonplanar=(?P<nonplanar>-?\d+) "
+    r"owner_gate=(?P<owner_gate>-?\d+) "
+    r"owner_map=(?P<owner_map>-?\d+) "
+    r"owner_id=(?P<owner_id>-?\d+) "
+    r"owner_pass=(?P<owner_pass>-?\d+) "
+    r"owner_curved=(?P<owner_curved>-?\d+) "
+    r"ssr_material=(?P<ssr_material>-?\d+) "
+    r"ssr_normal=(?P<ssr_normal>-?\d+) "
+    r"curved_weight=(?P<curved_weight>-?\d+) "
+    r"skinning=(?P<skinning>-?\d+) "
+    r"has_depth=(?P<has_depth>-?\d+) "
+    r"depth_tex=(?P<depth_tex>\d+) "
+    r"depth_w=(?P<depth_w>\d+) "
+    r"depth_h=(?P<depth_h>\d+) "
+    r"depth_expected=(?P<depth_expected>\d+) "
+    r"depth_unit=(?P<depth_unit>-?\d+) "
+    r"wave=(?P<wave>-?\d+\.\d+) "
+    r"probe_blend=(?P<probe_blend>-?\d+\.\d+) "
+    r"cube_tex=(?P<cube_tex>\d+) "
+    r"cube_expected=(?P<cube_expected>\d+) "
+    r"cube_unit=(?P<cube_unit>-?\d+) "
+    r"cube_unit_b=(?P<cube_unit_b>-?\d+) "
+    r"sky_a=(?P<sky_a>-?\d+) "
+    r"sky_b=(?P<sky_b>-?\d+) "
+    r"cube_pos=(?P<cube_x>-?\d+\.\d+),(?P<cube_y>-?\d+\.\d+),"
+    r"(?P<cube_z>-?\d+\.\d+) "
+    r"cube_pos_b=(?P<cube_bx>-?\d+\.\d+),(?P<cube_by>-?\d+\.\d+),"
+    r"(?P<cube_bz>-?\d+\.\d+) "
+    r"cube_size=(?P<size_x>-?\d+\.\d+),(?P<size_y>-?\d+\.\d+),"
+    r"(?P<size_z>-?\d+\.\d+) "
+    r"reflection_source=(?P<reflection_source>-?\d+) "
+    r"mirror_fill=(?P<mirror_fill>-?\d+)")
+RAW_DEPTH_TABLE_RE = re.compile(
+    r"^PLANAR_RAW_DEPTH_TABLE: frame=(?P<frame>\d+) "
+    r"plane=(?P<plane>-?\d+) tex=(?P<tex>\d+) "
+    r"size=(?P<width>\d+)x(?P<height>\d+)$")
+RAW_INT_FIELDS = (
+    "frame", "capture_plane", "source", "capture_plane_id", "missing",
+    "planar", "nonplanar", "owner_gate", "owner_map", "owner_id",
+    "owner_pass", "owner_curved", "ssr_material", "ssr_normal",
+    "curved_weight", "skinning", "has_depth", "depth_tex", "depth_w",
+    "depth_h", "depth_expected", "depth_unit", "cube_tex",
+    "cube_expected", "cube_unit", "cube_unit_b", "sky_a", "sky_b",
+    "reflection_source", "mirror_fill")
 
 
 #opencode: use the standard material map asset and a fixed horizontal mirror fixture.
@@ -214,6 +269,286 @@ def make_injected_fixture(path):
     source["textureID"] = [0] + [-1] * 7
     source["texturePurpose"] = [5] + [-1] * 7
     path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+
+#ai: GX-I364 — nested pair fill fixture with unequal slab strengths.
+def make_nested_pair_fixture(path):
+    fixture = json.loads(SOURCE_PRESET.read_text())
+    base = copy.deepcopy(fixture["models"][1])
+    base["params"]["materialOverrides"] = []
+    def slab(pos, normal, distance, tag, strength):
+        model = copy.deepcopy(base)
+        model["params"].update({
+            "pos": pos,
+            "scale": [0.06, 1.6, 2.4],
+            "rotation": [0.0, 0.0, 0.0],
+            "planarReflection": True,
+            "mirrorPair": tag,
+            "planarReflectionStrength": strength,
+            "enableReflections": False,
+            "receiveSSR": False,
+            "reflectionNormal": normal,
+            "reflectionPlaneHeight": distance,
+            "usePBR": True,
+            "metalness": 1.0,
+            "roughness": 0.02,
+            "albedo": 1.0,
+            "albedoTint": [255, 255, 255, 255],
+            "emissiveColor": [0, 0, 0, 255],
+            "emissiveFactor": 0.0,
+            "useTextures": False,
+        })
+        return model
+    first = slab([-2.0, 1.0, 0.0], [1.0, 0.0, 0.0], -2.0, 1, 0.4)
+    second = slab([2.0, 1.0, 0.0], [-1.0, 0.0, 0.0], -2.0, 2, 0.8)
+    source = copy.deepcopy(base)
+    source["params"].update({
+        "pos": [0.8, 1.0, 0.0],
+        "scale": [0.12, 0.5, 0.12],
+        "rotation": [0.0, 0.0, 0.0],
+        "planarReflection": False,
+        "mirrorPair": 0,
+        "planarReflectionStrength": 0.0,
+        "enableReflections": False,
+        "receiveSSR": False,
+        "usePBR": True,
+        "metalness": 0.0,
+        "roughness": 0.5,
+        "albedo": 0.1,
+        "albedoTint": [255, 255, 255, 255],
+        "emissiveColor": [255, 170, 55, 255],
+        "emissiveFactor": 2.5,
+        "useTextures": False,
+    })
+    fixture["models"] = [first, second, source]
+    fixture["lights"] = []
+    fixture["camera"] = {
+        "position": [0.0, 1.8, 0.0],
+        "target": [-2.0, 1.0, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fovy": 45.0,
+        "projection": 0,
+    }
+    fixture["cameras"] = [{
+        "name": "Camera 1", "description": "", "view": fixture["camera"]}]
+    fixture["textures"] = []
+    fixture["state"].update({
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": True,
+        "ENABLE_SSR": False,
+        "ENABLE_SSR_AUXVIEW": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_FXAA": False,
+        "ENABLE_TAA": False,
+        "ENABLE_SKYBOX": False,
+        "ENABLE_PROCEDURAL_SKY": False,
+        "ENABLE_SHADOWS": False,
+        "ENABLE_POINT_SHADOWS": False,
+        "ENABLE_COOKIES": False,
+        "ENABLE_PARTICLES": False,
+        "ENABLE_FOG": False,
+        "ENABLE_VOLUME_FOG": False,
+        "ENABLE_MAP_ALBEDO": False,
+    })
+    path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+
+def nested_scene_region(image):
+    height, width = image.shape[:2]
+    return image[int(height * 0.18):int(height * 0.82),
+                 int(width * 0.22):int(width * 0.76)]
+
+
+def parse_nested_raw_trace(log, tag):
+    records = []
+    for raw_line in log.splitlines():
+        marker = raw_line.find("PLANAR_RAW_FILL")
+        if marker < 0:
+            continue
+        record = raw_line[marker:].strip()
+        match = RAW_FILL_RE.fullmatch(record)
+        if not match:
+            raise RuntimeError(
+                f"{tag}: malformed raw fill trace record: {record}")
+        row = {name: int(match.group(name)) for name in RAW_INT_FIELDS}
+        row["kind"] = match.group("kind")
+        row["path"] = match.group("path")
+        row["strength"] = float(match.group("strength"))
+        row["wave"] = float(match.group("wave"))
+        row["probe_blend"] = float(match.group("probe_blend"))
+        row["cube_pos"] = (float(match.group("cube_x")),
+                           float(match.group("cube_y")),
+                           float(match.group("cube_z")))
+        row["cube_pos_b"] = (float(match.group("cube_bx")),
+                             float(match.group("cube_by")),
+                             float(match.group("cube_bz")))
+        row["cube_size"] = (float(match.group("size_x")),
+                            float(match.group("size_y")),
+                            float(match.group("size_z")))
+        records.append(row)
+    if not records:
+        raise RuntimeError(f"{tag}: raw fill state trace missing")
+    rows = [row for row in records if row["frame"] == 300]
+    if not rows:
+        raise RuntimeError(f"{tag}: frame-300 raw fill trace missing")
+    seen = set()
+    for row in rows:
+        key = (row["kind"], row["capture_plane"], row["source"])
+        if key in seen:
+            raise RuntimeError(f"{tag}: duplicate raw fill record {key}")
+        seen.add(key)
+    return rows
+
+
+def parse_nested_depth_table(log, tag):
+    rows = []
+    for raw_line in log.splitlines():
+        marker = raw_line.find("PLANAR_RAW_DEPTH_TABLE")
+        if marker < 0:
+            continue
+        record = raw_line[marker:].strip()
+        match = RAW_DEPTH_TABLE_RE.fullmatch(record)
+        if not match:
+            raise RuntimeError(
+                f"{tag}: malformed depth table record: {record}")
+        rows.append({name: int(match.group(name))
+                     for name in ("frame", "plane", "tex", "width", "height")})
+    frame_rows = [row for row in rows if row["frame"] == 300]
+    if not frame_rows:
+        raise RuntimeError(f"{tag}: frame-300 depth table missing")
+    table = {}
+    for row in frame_rows:
+        plane = row["plane"]
+        if plane in table:
+            raise RuntimeError(f"{tag}: duplicate depth table plane {plane}")
+        if row["tex"] == 0 or row["width"] == 0 or row["height"] == 0:
+            raise RuntimeError(f"{tag}: invalid depth table row {row}")
+        table[plane] = row
+    return table
+
+
+def validate_nested_row(tag, row):
+    if not row["path"]:
+        raise RuntimeError(f"{tag}: raw fill path missing")
+    if row["missing"] != 0:
+        raise RuntimeError(f"{tag}: raw fill uniform locations missing {row}")
+    if row["planar"] != 1 or row["nonplanar"] != 0:
+        raise RuntimeError(
+            f"{tag}: raw fill planar mode state invalid "
+            f"(planar={row['planar']} nonplanar={row['nonplanar']})")
+    if any(row[name] != 0 for name in
+           ("owner_gate", "owner_map", "owner_id", "owner_pass",
+            "owner_curved", "ssr_material", "ssr_normal", "curved_weight",
+            "skinning")):
+        raise RuntimeError(f"{tag}: raw fill inherited pass/owner state {row}")
+    if not (0.0 < row["strength"] <= 1.0):
+        raise RuntimeError(f"{tag}: raw fill strength invalid {row}")
+    if row["depth_unit"] != 27:
+        raise RuntimeError(f"{tag}: raw fill depth sampler unit invalid {row}")
+    if abs(row["wave"]) > 0.000001:
+        raise RuntimeError(f"{tag}: raw fill inherited wave amplitude {row}")
+    if abs(row["probe_blend"]) > 0.000001:
+        raise RuntimeError(f"{tag}: raw fill inherited probe blend {row}")
+    if any(abs(value) > 0.0005
+           for value in (*row["cube_pos"], *row["cube_pos_b"])):
+        raise RuntimeError(f"{tag}: raw fill cube center not reset {row}")
+    expected_size = (50.0, 12.0, 50.0)
+    if any(abs(value - expected) > 0.0005
+           for value, expected in zip(row["cube_size"], expected_size)):
+        raise RuntimeError(f"{tag}: raw fill cube size not reset {row}")
+    if (row["cube_expected"] == 0
+            or row["cube_tex"] != row["cube_expected"]
+            or row["cube_unit"] != 9 or row["cube_unit_b"] != 9):
+        raise RuntimeError(f"{tag}: raw fill fallback cubemap invalid {row}")
+    if row["sky_a"] != 0 or row["sky_b"] != 0:
+        raise RuntimeError(f"{tag}: raw fill inherited sky-only flag {row}")
+    if row["reflection_source"] != 1 or row["mirror_fill"] != 1:
+        raise RuntimeError(f"{tag}: raw fill source/mirror state invalid {row}")
+
+
+def validate_nested_pair_rows(tag, rows):
+    if len(rows) != 2:
+        raise RuntimeError(f"{tag}: expected 2 pair raw fills, got {len(rows)}")
+    mapping = []
+    for row in rows:
+        validate_nested_row(tag, row)
+        if row["kind"] != "pair" or row["capture_plane_id"] != -1:
+            raise RuntimeError(f"{tag}: unexpected pair kind {row}")
+        if row["has_depth"] != 0 or row["depth_tex"] != 0:
+            raise RuntimeError(f"{tag}: pair raw fill has depth state {row}")
+        if (row["depth_w"] != 0 or row["depth_h"] != 0
+                or row["depth_expected"] != 0):
+            raise RuntimeError(f"{tag}: pair raw fill depth size set {row}")
+        mapping.append((row["capture_plane"], row["source"],
+                        round(row["strength"], 3)))
+    if sorted(mapping) != [(0, 0, 0.8), (1, 1, 0.4)]:
+        raise RuntimeError(f"{tag}: pair raw fill mapping mismatch {mapping}")
+
+
+def validate_nested_axis_rows(tag, rows, depth_table):
+    if len(rows) != 4:
+        raise RuntimeError(f"{tag}: expected 4 bounce raw fills, got {len(rows)}")
+    expected = {0: 0.2, 2: 0.2, 3: 0.19, 4: 0.19}
+    seen = {}
+    depth_textures = set()
+    for row in rows:
+        validate_nested_row(tag, row)
+        if row["kind"] != "bounce" or row["capture_plane"] != 1:
+            raise RuntimeError(f"{tag}: unexpected bounce raw fill {row}")
+        source = row["source"]
+        if source not in expected or source in seen:
+            raise RuntimeError(f"{tag}: bounce source mismatch {row}")
+        seen[source] = row
+        if abs(row["strength"] - expected[source]) > 0.0001:
+            raise RuntimeError(f"{tag}: bounce strength mismatch {row}")
+        if row["capture_plane_id"] != source:
+            raise RuntimeError(f"{tag}: capture plane/source mismatch {row}")
+        if row["has_depth"] != 1 or row["depth_expected"] == 0:
+            raise RuntimeError(f"{tag}: bounce depth state missing {row}")
+        if row["depth_tex"] != row["depth_expected"]:
+            raise RuntimeError(f"{tag}: bounce depth binding mismatch {row}")
+        table_row = depth_table.get(source)
+        if table_row is None:
+            raise RuntimeError(f"{tag}: source depth table missing {source}")
+        if row["depth_tex"] != table_row["tex"]:
+            raise RuntimeError(
+                f"{tag}: bounce depth not indexed capture {source}: "
+                f"{row} table={table_row}")
+        if (row["depth_w"] != table_row["width"]
+                or row["depth_h"] != table_row["height"]
+                or row["depth_w"] != 1536 or row["depth_h"] != 1016):
+            raise RuntimeError(f"{tag}: bounce depth size mismatch {row}")
+        if row["depth_tex"] in depth_textures:
+            raise RuntimeError(f"{tag}: bounce depth texture reused {row}")
+        depth_textures.add(row["depth_tex"])
+    if sorted(seen) != [0, 2, 3, 4]:
+        raise RuntimeError(f"{tag}: bounce source planes incomplete {sorted(seen)}")
+
+
+def nested_region_delta(left, right):
+    delta = np.abs(nested_scene_region(left).astype(np.int16)
+                   - nested_scene_region(right).astype(np.int16))
+    return (int((delta.max(axis=2) > 2).sum()), float(delta.mean()),
+            int(delta.max()))
+
+
+def require_nested_match(tag, left, right):
+    changed, _, maximum = nested_region_delta(left, right)
+    if changed != 0 or maximum > 2:
+        raise RuntimeError(
+            f"{tag}: nested planar raw fill changed state "
+            f"(changed={changed} max={maximum})")
+    return maximum
+
+
+def require_nested_visible(tag, left, right, minimum=1000):
+    changed, _, maximum = nested_region_delta(left, right)
+    if changed < minimum or maximum <= 2:
+        raise RuntimeError(
+            f"{tag}: nested control not visible "
+            f"(changed={changed} max={maximum})")
+    return changed
 
 
 #opencode: capture one fixture with the editor's supported deterministic screenshot path.
@@ -482,6 +817,57 @@ def main():
                 raise RuntimeError(
                     "failed two-bounce target did not fall back to the "
                     "one-bounce image")
+            nested_pair_preset = temp_root / "nested_pair.json"
+            make_nested_pair_fixture(nested_pair_preset)
+            nested_pair_base, nested_pair_log = capture_run(
+                temp_root, "nested_pair_base", nested_pair_preset,
+                {"GX_MIRROR_ENERGY": "1.0",
+                 "GX_T_PLANAR_RAW_TRACE": "1"})
+            validate_nested_pair_rows(
+                "nested_pair_base",
+                parse_nested_raw_trace(nested_pair_log, "nested_pair_base"))
+            nested_pair_off, _ = capture_run(
+                temp_root, "nested_pair_off", nested_pair_preset,
+                {"GX_MIRROR_ENERGY": "0.0"})
+            pair_control = require_nested_visible(
+                "pair history control", nested_pair_base, nested_pair_off)
+            nested_max = 0
+            for poison in ("strength0", "strength1", "owner", "depth",
+                           "fallback"):
+                nested_pair, nested_pair_log = capture_run(
+                    temp_root, f"nested_pair_{poison}", nested_pair_preset,
+                    {"GX_MIRROR_ENERGY": "1.0",
+                     "GX_T_PLANAR_RAW_POISON": poison,
+                     "GX_T_PLANAR_RAW_TRACE": "1"})
+                validate_nested_pair_rows(
+                    f"nested_pair_{poison}",
+                    parse_nested_raw_trace(
+                        nested_pair_log, f"nested_pair_{poison}"))
+                nested_max = max(nested_max, require_nested_match(
+                    f"pair {poison}", nested_pair_base, nested_pair))
+            axis_control = require_nested_visible(
+                "axis two-bounce control", axis_bounce, axis_multi)
+            for poison in ("strength0", "strength1", "owner", "depth",
+                           "fallback"):
+                nested_axis, nested_axis_log = capture_run(
+                    temp_root, f"nested_axis_{poison}", AXIS_PRESET,
+                    {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2",
+                     "GX_T_PLANAR_RAW_POISON": poison,
+                     "GX_T_PLANAR_RAW_TRACE": "1"})
+                validate_nested_axis_rows(
+                    f"nested_axis_{poison}",
+                    parse_nested_raw_trace(
+                        nested_axis_log, f"nested_axis_{poison}"),
+                    parse_nested_depth_table(
+                        nested_axis_log, f"nested_axis_{poison}"))
+                nested_max = max(nested_max, require_nested_match(
+                    f"axis {poison}", axis_bounce, nested_axis))
+            nested_axis_nodepth, _ = capture_run(
+                temp_root, "nested_axis_nodepth", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2",
+                 "GX_T_PLANAR_RAW_NO_DEPTH": "1"})
+            depth_control = require_nested_visible(
+                "axis raw depth control", axis_bounce, nested_axis_nodepth)
             #ai: reflected-hit TAA — a static mirror must not accumulate the
             #   moving image it samples. TAA-on should match the fresh TAA-off
             #   mirror instead of leaving an orbit trail.
@@ -526,6 +912,8 @@ def main():
                   f"changed={bounce_changed:.2%} "
                   f"depth={bounce_depth[3]}/{bounce_depth[4]} "
                   f"legacy={legacy_bind[5]}/{legacy_bind[6]}")
+            print(f"  planar nested raw state: max={nested_max} "
+                  f"controls={pair_control}/{axis_control}/{depth_control}")
             print(f"  planar TAA reflected-hit: green on={on_green} off={off_green}, "
                   f"delta mean={taa_delta.mean():.3f}, changed={taa_changed:.2%}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

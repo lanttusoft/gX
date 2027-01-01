@@ -3057,6 +3057,412 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
 #endif
 }
 
+//[ai: idea=GX-I364] diagnostic poison injected before nested raw planar fills.
+static gX_I0 gfx_planar_raw_fill_poison(gX_RendererGFX *gfx)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_PLANAR_RAW_POISON");
+    if (!hook || !hook[0]) return;
+    const gX_RendererGFX_Shader *shader = &gfx->shader;
+    if (strcmp((const char *)hook, "strength0") == 0)
+    {
+        if (shader->locations.planarReflectionStrengthLoc >= 0)
+            gX_Shader_SetValue_Float(shader->shader,
+                shader->locations.planarReflectionStrengthLoc, 0.0f);
+    }
+    else if (strcmp((const char *)hook, "strength1") == 0)
+    {
+        if (shader->locations.planarReflectionStrengthLoc >= 0)
+            gX_Shader_SetValue_Float(shader->shader,
+                shader->locations.planarReflectionStrengthLoc, 1.0f);
+    }
+    else if (strcmp((const char *)hook, "owner") == 0)
+    {
+        if (shader->locations.planarOwnerGateLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.planarOwnerGateLoc, 1);
+        if (shader->locations.hasPlanarOwnerMapLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.hasPlanarOwnerMapLoc, 1);
+        if (shader->locations.planarOwnerIdLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.planarOwnerIdLoc, 1);
+    }
+    else if (strcmp((const char *)hook, "depth") == 0)
+    {
+        if (shader->locations.hasPlanarDepthLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.hasPlanarDepthLoc, 1);
+        if (shader->locations.planarDepthMapLoc >= 0
+            && gfx->bloom.hdrScene.wrapper.rt.depth.id > 0)
+            gX_Shader_SetValue_TextureSlot(shader->shader,
+                shader->locations.planarDepthMapLoc,
+                gfx->bloom.hdrScene.wrapper.rt.depth,
+                gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN);
+    }
+    else if (strcmp((const char *)hook, "fallback") == 0)
+    {
+        if (shader->locations.planarReflectionLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.planarReflectionLoc, 0);
+        if (shader->locations.nonPlanarReflectionLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.nonPlanarReflectionLoc, 1);
+        if (shader->locations.waveAmplitudeLoc >= 0)
+            gX_Shader_SetValue_Float(shader->shader,
+                shader->locations.waveAmplitudeLoc, 0.5f);
+        if (shader->locations.probeBlendBLoc >= 0)
+            gX_Shader_SetValue_Float(shader->shader,
+                shader->locations.probeBlendBLoc, 0.85f);
+        if (shader->locations.cubePosLoc >= 0)
+            gX_Shader_SetValue_V3(shader->shader,
+                shader->locations.cubePosLoc,
+                (gX_F32v3){3.0f, 2.0f, -1.0f});
+        if (shader->locations.cubePosBLoc >= 0)
+            gX_Shader_SetValue_V3(shader->shader,
+                shader->locations.cubePosBLoc,
+                (gX_F32v3){-2.0f, 1.0f, 3.0f});
+        if (shader->locations.cubeSizeLoc >= 0)
+            gX_Shader_SetValue_V3(shader->shader,
+                shader->locations.cubeSizeLoc,
+                (gX_F32v3){1.0f, 1.0f, 1.0f});
+        if (shader->locations.reflectionSourceLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.reflectionSourceLoc, 0);
+        if (shader->locations.planarOwnerPassLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.planarOwnerPassLoc, 1);
+        if (shader->locations.planarOwnerCurvedLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.planarOwnerCurvedLoc, 1);
+        if (shader->locations.ssrMaterialPassLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.ssrMaterialPassLoc, 1);
+        if (shader->locations.ssrNormalPassLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.ssrNormalPassLoc, 1);
+        if (shader->locations.curvedNormalWeightLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.curvedNormalWeightLoc, 1);
+        if (shader->locations.gX_UseSkinningLoc >= 0)
+            gX_Shader_SetValue_Int(shader->shader,
+                shader->locations.gX_UseSkinningLoc, 1);
+        gX_Texture envCube = gfx->sky.skybox.wrapper.texture;
+        if (envCube.id == 0) envCube = gfx->ibl.dummyCubemap;
+        gX_Texture staleCube = gfx->ibl.dummyCubemap;
+        if (staleCube.id == 0 || staleCube.id == envCube.id)
+            staleCube = gfx->reflection.dynamicCubemap;
+        if (staleCube.id == 0 || staleCube.id == envCube.id)
+            staleCube = gfx->sky.skybox.wrapper.texture;
+        if (staleCube.id > 0 && staleCube.id != envCube.id)
+        {
+            if (shader->locations.cubeMapLoc >= 0)
+                gX_Shader_SetValue_CubemapSlot(shader->shader,
+                    shader->locations.cubeMapLoc, staleCube,
+                    gX_MATERIAL_MAP_CUBEMAP);
+            if (shader->locations.cubeMapBLoc >= 0)
+                gX_Shader_SetValue_CubemapSlot(shader->shader,
+                    shader->locations.cubeMapBLoc, staleCube,
+                    gX_MATERIAL_MAP_CUBEMAP);
+        }
+        else
+        {
+            gX_RHI_Shader_Use(shader->shader.id);
+            if (shader->locations.cubeMapLoc >= 0)
+                gX_RHI_UniformInt(shader->locations.cubeMapLoc,
+                    gX_MATERIAL_MAP_CUBEMAP);
+            if (shader->locations.cubeMapBLoc >= 0)
+                gX_RHI_UniformInt(shader->locations.cubeMapBLoc,
+                    gX_MATERIAL_MAP_CUBEMAP);
+        }
+        gX_RHI_Shader_Use(shader->shader.id);
+        gX_I32 skyALoc = gX_RHI_GetUniformLocation(shader->shader.id,
+            (const gX_I8 *)"gXProbeSkyOnlyA");
+        gX_I32 skyBLoc = gX_RHI_GetUniformLocation(shader->shader.id,
+            (const gX_I8 *)"gXProbeSkyOnlyB");
+        if (skyALoc >= 0) gX_RHI_UniformInt(skyALoc, 1);
+        if (skyBLoc >= 0) gX_RHI_UniformInt(skyBLoc, 1);
+    }
+#else
+    (void)gfx;
+#endif
+}
+
+//[ai: idea=GX-I364] raw planar fills own their complete nested shader state.
+static gX_I0 gfx_planar_raw_fill_common(gX_RendererGFX *gfx,
+    const gX_RendererGFX_Model *model)
+{
+    const gX_RendererGFX_Shader *shader = &gfx->shader;
+    if (shader->locations.planarReflectionLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.planarReflectionLoc, 1);
+    if (shader->locations.nonPlanarReflectionLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.nonPlanarReflectionLoc, 0);
+    if (shader->locations.planarOwnerGateLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.planarOwnerGateLoc, 0);
+    if (shader->locations.hasPlanarOwnerMapLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.hasPlanarOwnerMapLoc, 0);
+    if (shader->locations.planarOwnerIdLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.planarOwnerIdLoc, 0);
+    if (shader->locations.planarOwnerPassLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.planarOwnerPassLoc, 0);
+    if (shader->locations.planarOwnerCurvedLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.planarOwnerCurvedLoc, 0);
+    if (shader->locations.ssrMaterialPassLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.ssrMaterialPassLoc, 0);
+    if (shader->locations.ssrNormalPassLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.ssrNormalPassLoc, 0);
+    if (shader->locations.curvedNormalWeightLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.curvedNormalWeightLoc, 0);
+    if (shader->locations.gX_UseSkinningLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.gX_UseSkinningLoc, 0);
+    if (shader->locations.planarReflectionStrengthLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader,
+            shader->locations.planarReflectionStrengthLoc,
+            model->params.planarReflectionStrength);
+    if (shader->locations.hasPlanarDepthLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.hasPlanarDepthLoc, 0);
+    if (shader->locations.waveAmplitudeLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader,
+            shader->locations.waveAmplitudeLoc, 0.0f);
+    if (shader->locations.probeBlendBLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader,
+            shader->locations.probeBlendBLoc, 0.0f);
+    if (shader->locations.cubePosLoc >= 0)
+        gX_Shader_SetValue_V3(shader->shader,
+            shader->locations.cubePosLoc, (gX_F32v3){0.0f, 0.0f, 0.0f});
+    if (shader->locations.cubePosBLoc >= 0)
+        gX_Shader_SetValue_V3(shader->shader,
+            shader->locations.cubePosBLoc, (gX_F32v3){0.0f, 0.0f, 0.0f});
+    if (shader->locations.cubeSizeLoc >= 0)
+        gX_Shader_SetValue_V3(shader->shader,
+            shader->locations.cubeSizeLoc, (gX_F32v3){50.0f, 12.0f, 50.0f});
+    gX_Texture envCube = gfx->sky.skybox.wrapper.texture;
+    if (envCube.id == 0) envCube = gfx->ibl.dummyCubemap;
+    if (envCube.id > 0 && shader->locations.cubeMapLoc >= 0)
+        gX_Shader_SetValue_CubemapSlot(shader->shader,
+            shader->locations.cubeMapLoc, envCube, gX_GFX_TEXUNIT_SKYBOX);
+    if (envCube.id > 0 && shader->locations.cubeMapBLoc >= 0)
+        gX_Shader_SetValue_CubemapSlot(shader->shader,
+            shader->locations.cubeMapBLoc, envCube, gX_GFX_TEXUNIT_SKYBOX);
+    if (shader->locations.reflectionSourceLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.reflectionSourceLoc,
+            gX_REFLECTION_SOURCE_PLANAR);
+    if (shader->locations.mirrorFillLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.mirrorFillLoc, 1);
+    gX_RHI_Shader_Use(shader->shader.id);
+    if (shader->locations.planarDepthMapLoc >= 0)
+        gX_RHI_UniformInt(shader->locations.planarDepthMapLoc,
+            gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN);
+    gX_RHI_Tex_BindOnUnit(0, gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN);
+    gX_I32 skyALoc = gX_RHI_GetUniformLocation(shader->shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyA");
+    gX_I32 skyBLoc = gX_RHI_GetUniformLocation(shader->shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyB");
+    if (skyALoc >= 0) gX_RHI_UniformInt(skyALoc, 0);
+    if (skyBLoc >= 0) gX_RHI_UniformInt(skyBLoc, 0);
+}
+
+static gX_I0 gfx_planar_raw_fill_depth(gX_RendererGFX *gfx,
+    const gX_RendererGFX_PlanarCapture *capture)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *skip = getenv("GX_T_PLANAR_RAW_NO_DEPTH");
+    if (skip && skip[0] && skip[0] != '0') return;
+#endif
+    if (!capture || capture->depthTex == 0
+        || gfx->shader.locations.planarDepthMapLoc < 0) return;
+    gX_Texture depth = {0};
+    depth.id = capture->depthTex;
+    depth.width = (gX_I32)capture->width;
+    depth.height = (gX_I32)capture->height;
+    gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
+        gfx->shader.locations.planarDepthMapLoc, depth,
+        gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN);
+    if (gfx->shader.locations.hasPlanarDepthLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.hasPlanarDepthLoc, 1);
+}
+
+#ifndef GX_LEAN_RELEASE
+static gX_F32 gfx_planar_raw_uniform_float(gX_RendererGFX *gfx,
+    gX_I32 location)
+{
+    gX_F32 value = 0.0f;
+    if (location < 0) return 0.0f;
+    gX_RHI_GetUniformfv(gfx->shader.shader.id, location, 1, &value);
+    return value;
+}
+
+static gX_I32 gfx_planar_raw_uniform_int(gX_RendererGFX *gfx,
+    gX_I32 location)
+{
+    gX_I32 value = 0;
+    if (location < 0) return 0;
+    gX_RHI_GetUniformiv(gfx->shader.shader.id, location, 1, &value);
+    return value;
+}
+
+static gX_U32 gfx_planar_raw_bound_texture(gX_U32 unit, gX_U32 target)
+{
+    gX_I32 previousActive = (gX_I32)gX_RHI_TEXTURE0;
+    gX_I32 binding = 0;
+    gX_I32 pname = (target == gX_RHI_TEXTURE_CUBE_MAP)
+        ? (gX_I32)gX_RHI_TEXTURE_BINDING_CUBE_MAP
+        : (gX_I32)gX_RHI_TEXTURE_BINDING_2D;
+    gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &previousActive);
+    gX_RHI_ActiveTexture((gX_U32)(gX_RHI_TEXTURE0 + unit));
+    gX_RHI_GetIntegerv((gX_U32)pname, &binding);
+    gX_RHI_ActiveTexture((gX_U32)previousActive);
+    return (gX_U32)binding;
+}
+
+static gX_I0 gfx_planar_raw_fill_trace(gX_RendererGFX *gfx,
+    const gX_RendererGFX_Model *model,
+    const gX_RendererGFX_PlanarCapture *capture, const gX_I8 *kind,
+    gX_I32 capturePlane, gX_I32 sourcePlane)
+{
+    if (!getenv("GX_T_PLANAR_RAW_TRACE")) return;
+    const gX_RendererGFX_Shader *shader = &gfx->shader;
+    gX_RHI_Shader_Use(shader->shader.id);
+    gX_F32 cubePos[3] = {0.0f, 0.0f, 0.0f};
+    gX_F32 cubePosB[3] = {0.0f, 0.0f, 0.0f};
+    gX_F32 cubeSize[3] = {0.0f, 0.0f, 0.0f};
+    if (shader->locations.cubePosLoc >= 0)
+        gX_RHI_GetUniformfv(shader->shader.id,
+            shader->locations.cubePosLoc, 3, cubePos);
+    if (shader->locations.cubePosBLoc >= 0)
+        gX_RHI_GetUniformfv(shader->shader.id,
+            shader->locations.cubePosBLoc, 3, cubePosB);
+    if (shader->locations.cubeSizeLoc >= 0)
+        gX_RHI_GetUniformfv(shader->shader.id,
+            shader->locations.cubeSizeLoc, 3, cubeSize);
+    gX_I32 skyALoc = gX_RHI_GetUniformLocation(shader->shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyA");
+    gX_I32 skyBLoc = gX_RHI_GetUniformLocation(shader->shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyB");
+    gX_I32 skyA = 0;
+    gX_I32 skyB = 0;
+    if (skyALoc >= 0)
+        gX_RHI_GetUniformiv(shader->shader.id, skyALoc, 1, &skyA);
+    if (skyBLoc >= 0)
+        gX_RHI_GetUniformiv(shader->shader.id, skyBLoc, 1, &skyB);
+    gX_U32 missing = 0;
+    if (shader->locations.planarReflectionLoc < 0) missing++;
+    if (shader->locations.nonPlanarReflectionLoc < 0) missing++;
+    if (shader->locations.planarOwnerGateLoc < 0) missing++;
+    if (shader->locations.hasPlanarOwnerMapLoc < 0) missing++;
+    if (shader->locations.planarOwnerIdLoc < 0) missing++;
+    if (shader->locations.planarOwnerPassLoc < 0) missing++;
+    if (shader->locations.planarOwnerCurvedLoc < 0) missing++;
+    if (shader->locations.ssrMaterialPassLoc < 0) missing++;
+    if (shader->locations.ssrNormalPassLoc < 0) missing++;
+    if (shader->locations.curvedNormalWeightLoc < 0) missing++;
+    if (shader->locations.gX_UseSkinningLoc < 0) missing++;
+    if (shader->locations.planarReflectionStrengthLoc < 0) missing++;
+    if (shader->locations.hasPlanarDepthLoc < 0) missing++;
+    if (shader->locations.planarDepthMapLoc < 0) missing++;
+    if (shader->locations.waveAmplitudeLoc < 0) missing++;
+    if (shader->locations.probeBlendBLoc < 0) missing++;
+    if (shader->locations.cubePosLoc < 0) missing++;
+    if (shader->locations.cubePosBLoc < 0) missing++;
+    if (shader->locations.cubeSizeLoc < 0) missing++;
+    if (shader->locations.cubeMapLoc < 0) missing++;
+    if (shader->locations.cubeMapBLoc < 0) missing++;
+    if (shader->locations.reflectionSourceLoc < 0) missing++;
+    if (shader->locations.mirrorFillLoc < 0) missing++;
+    if (skyALoc < 0) missing++;
+    if (skyBLoc < 0) missing++;
+    gX_U32 depthTex = gfx_planar_raw_bound_texture(
+        gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN, gX_RHI_TEXTURE_2D);
+    gX_U32 cubeTex = gfx_planar_raw_bound_texture(
+        gX_GFX_TEXUNIT_SKYBOX, gX_RHI_TEXTURE_CUBE_MAP);
+    gX_Texture envCube = gfx->sky.skybox.wrapper.texture;
+    if (envCube.id == 0) envCube = gfx->ibl.dummyCubemap;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "PLANAR_RAW_FILL: frame=%llu kind=%s capture_plane=%d source=%d "
+        "capture_plane_id=%d path=\"%s\" missing=%u strength=%.6f "
+        "planar=%d nonplanar=%d owner_gate=%d owner_map=%d owner_id=%d "
+        "owner_pass=%d owner_curved=%d ssr_material=%d ssr_normal=%d "
+        "curved_weight=%d skinning=%d has_depth=%d depth_tex=%u depth_w=%u "
+        "depth_h=%u depth_expected=%u depth_unit=%d wave=%.6f "
+        "probe_blend=%.6f cube_tex=%u cube_expected=%u cube_unit=%d "
+        "cube_unit_b=%d sky_a=%d sky_b=%d cube_pos=%.3f,%.3f,%.3f "
+        "cube_pos_b=%.3f,%.3f,%.3f cube_size=%.3f,%.3f,%.3f "
+        "reflection_source=%d mirror_fill=%d",
+        (unsigned long long)maindata.frameCount, (const char *)kind,
+        capturePlane, sourcePlane, capture ? capture->plane : -1,
+        (const char *)model->path, missing,
+        (double)gfx_planar_raw_uniform_float(gfx,
+            shader->locations.planarReflectionStrengthLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.planarReflectionLoc),
+        gfx_planar_raw_uniform_int(gfx,
+            shader->locations.nonPlanarReflectionLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.planarOwnerGateLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.hasPlanarOwnerMapLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.planarOwnerIdLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.planarOwnerPassLoc),
+        gfx_planar_raw_uniform_int(gfx,
+            shader->locations.planarOwnerCurvedLoc),
+        gfx_planar_raw_uniform_int(gfx,
+            shader->locations.ssrMaterialPassLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.ssrNormalPassLoc),
+        gfx_planar_raw_uniform_int(gfx,
+            shader->locations.curvedNormalWeightLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.gX_UseSkinningLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.hasPlanarDepthLoc),
+        depthTex, capture ? capture->width : 0u,
+        capture ? capture->height : 0u,
+        capture ? capture->depthTex : 0u,
+        gfx_planar_raw_uniform_int(gfx, shader->locations.planarDepthMapLoc),
+        (double)gfx_planar_raw_uniform_float(gfx,
+            shader->locations.waveAmplitudeLoc),
+        (double)gfx_planar_raw_uniform_float(gfx,
+            shader->locations.probeBlendBLoc),
+        cubeTex, envCube.id,
+        gfx_planar_raw_uniform_int(gfx, shader->locations.cubeMapLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.cubeMapBLoc),
+        skyA, skyB, (double)cubePos[0], (double)cubePos[1],
+        (double)cubePos[2], (double)cubePosB[0], (double)cubePosB[1],
+        (double)cubePosB[2], (double)cubeSize[0], (double)cubeSize[1],
+        (double)cubeSize[2],
+        gfx_planar_raw_uniform_int(gfx, shader->locations.reflectionSourceLoc),
+        gfx_planar_raw_uniform_int(gfx, shader->locations.mirrorFillLoc));
+}
+
+static gX_I0 gfx_planar_raw_fill_depth_table(gX_RendererGFX *gfx)
+{
+    if (!getenv("GX_T_PLANAR_RAW_TRACE")) return;
+    for (gX_I32 plane = 0;
+        plane < gfx->reflection.planarCount && plane < GFX_PLANAR_MAX;
+        plane++)
+    {
+        gX_U32 tex = gfx->reflection.planarDepthTex[plane];
+        if (tex == 0) continue;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PLANAR_RAW_DEPTH_TABLE: frame=%llu plane=%d tex=%u "
+            "size=%ux%u",
+            (unsigned long long)maindata.frameCount, plane, tex,
+            gfx->reflection.planarDepthWidth[plane],
+            gfx->reflection.planarDepthHeight[plane]);
+    }
+}
+
+#endif
+
 gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 {
     const DrawEnv *env = Draw_Env();
@@ -4406,6 +4812,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         if (gfx->shader.locations.planarReflectionLoc >= 0)
                             gX_Shader_SetValue_Int(gfx->shader.shader,
                                 gfx->shader.locations.planarReflectionLoc, 1);
+                        gfx_planar_raw_fill_poison(gfx);
+                        gfx_planar_raw_fill_common(gfx, rmodel);
                         //opencode: the plane-membership gate (standard.frag)
                         //   tests the slab's own plane — the raw fill never
                         //   uploads it, so without this the sample always
@@ -4442,6 +4850,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 (unsigned long long)maindata.frameCount,
                                 planeIndex, rmodel->params.mirrorPair, other,
                                 histTex.id);
+#ifndef GX_LEAN_RELEASE
+                        gfx_planar_raw_fill_trace(gfx, rmodel, NULL,
+                            (const gX_I8 *)"pair", planeIndex, other);
+#endif
                     }
                     //ai: bounce pass includes other planar receivers and
                     //    binds their immutable first-bounce target. The
@@ -4466,10 +4878,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             if (gfx->shader.locations.planarReflectionLoc >= 0)
                                 gX_Shader_SetValue_Int(gfx->shader.shader,
                                     gfx->shader.locations.planarReflectionLoc, 1);
-                            if (gfx->shader.locations.planarReflectionStrengthLoc >= 0)
-                                gX_Shader_SetValue_Float(gfx->shader.shader,
-                                    gfx->shader.locations.planarReflectionStrengthLoc,
-                                    rmodel->params.planarReflectionStrength);
+                            gfx_planar_raw_fill_poison(gfx);
+                            gfx_planar_raw_fill_common(gfx, rmodel);
+                            gfx_planar_raw_fill_depth(gfx, &sourceCapture);
                             if (gfx->shader.locations.reflectionPlaneNormalLoc >= 0)
                                 gX_Shader_SetValue_V3(gfx->shader.shader,
                                     gfx->shader.locations.reflectionPlaneNormalLoc,
@@ -4490,6 +4901,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 gX_Shader_SetValue_Matrix(gfx->shader.shader,
                                     gfx->shader.locations.reflMVPLoc,
                                     sourceCapture.mvp);
+#ifndef GX_LEAN_RELEASE
+                            gfx_planar_raw_fill_trace(gfx, rmodel,
+                                &sourceCapture, (const gX_I8 *)"bounce",
+                                planeIndex, sourcePlane);
+#endif
                         }
                     }
                     gX_Matrix smat = gX_Matrix_Scale(rmodel->params.scale.x, rmodel->params.scale.y, rmodel->params.scale.z);
@@ -4700,6 +5116,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         //opencode: two-mirror feedback commit — fresh bounces to history
         //   with energy decay (pair scenes only; legacy untouched).
         if (pairCount == 2) gX_RendererGFX_Mirror_Commit(gfx);
+#ifndef GX_LEAN_RELEASE
+        gfx_planar_raw_fill_depth_table(gfx);
+#endif
         }
         gfx_planar_depth_stats(gfx);
         gfx->state.exposure = captureSavedExposure;

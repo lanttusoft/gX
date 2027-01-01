@@ -17,6 +17,7 @@ DRAWING = (ROOT / "src/wrappers/drawing.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
 RHI_FBO_H = (ROOT / "src/rhi/rhi_fbo.h").read_text()
 GATE = (ROOT / "scripts/planar_scope_check.py").read_text()
+MATERIAL = (ROOT / "scripts/gfx_planar_material_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 
 
@@ -82,6 +83,66 @@ class PlanarScopeContract(unittest.TestCase):
         self.assertGreater(
             DRAW.find("gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);", anchor),
             anchor)
+
+    def test_nested_raw_fills_upload_complete_state(self):
+        for token in ("gfx_planar_raw_fill_poison",
+                      "gfx_planar_raw_fill_common",
+                      "gfx_planar_raw_fill_depth",
+                      "gfx_planar_raw_fill_trace",
+                      "GX_T_PLANAR_RAW_POISON", "GX_T_PLANAR_RAW_TRACE",
+                      "GX_T_PLANAR_RAW_NO_DEPTH", "PLANAR_RAW_FILL",
+                      "planarOwnerGateLoc, 0",
+                      "hasPlanarOwnerMapLoc, 0",
+                      "planarOwnerIdLoc, 0",
+                      "planarOwnerPassLoc, 0",
+                      "ssrMaterialPassLoc, 0",
+                      "curvedNormalWeightLoc, 0",
+                      "gX_UseSkinningLoc, 0",
+                      "gX_UseSkinningLoc, 1",
+                      "planarOwnerPassLoc, 1",
+                      "planarOwnerCurvedLoc, 1",
+                      "ssrMaterialPassLoc, 1",
+                      "ssrNormalPassLoc, 1",
+                      "PLANAR_RAW_DEPTH_TABLE",
+                      "gfx_planar_raw_fill_depth_table",
+                      "capture ? capture->plane : -1",
+                      "missing=%u", "capture_plane_id=%d",
+                      "cube_pos_b=", "skinning=%d",
+                      "planarReflectionStrengthLoc",
+                      "model->params.planarReflectionStrength",
+                      "hasPlanarDepthLoc, 0",
+                      "waveAmplitudeLoc, 0.0f",
+                      "probeBlendBLoc, 0.0f",
+                      "gXProbeSkyOnlyA", "gXProbeSkyOnlyB",
+                      "cubeMapLoc", "cubeMapBLoc",
+                      "gX_RHI_GetUniformfv", "gX_RHI_GetUniformiv",
+                      "gX_RHI_TEXTURE_BINDING_2D",
+                      "gX_RHI_TEXTURE_BINDING_CUBE_MAP",
+                      "capture->depthTex",
+                      "gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN"):
+            self.assertIn(token, DRAW)
+        self.assertEqual(DRAW.count("gfx_planar_raw_fill_poison(gfx);"), 2)
+        self.assertEqual(DRAW.count("gfx_planar_raw_fill_common(gfx, rmodel);"), 2)
+        self.assertEqual(
+            DRAW.count("gfx_planar_raw_fill_depth(gfx, &sourceCapture);"), 1)
+        self.assertEqual(
+            DRAW.count("gfx_planar_raw_fill_trace(gfx, rmodel,"), 2)
+        for token in ("make_nested_pair_fixture", "require_nested_match",
+                      "require_nested_visible", "nested_region_delta",
+                      "parse_nested_raw_trace", "parse_nested_depth_table",
+                      "RAW_DEPTH_TABLE_RE",
+                      "validate_nested_row", "validate_nested_pair_rows",
+                      "validate_nested_axis_rows", "RAW_FILL_RE",
+                      "fullmatch", "capture_plane_id", "missing",
+                      "owner_pass", "owner_curved", "ssr_material",
+                      "ssr_normal", "curved_weight", "skinning",
+                      "cube_pos_b", "depth_table", "GX_T_PLANAR_RAW_POISON",
+                      "strength0", "strength1", "owner", "depth",
+                      "fallback", "GX_T_PLANAR_RAW_NO_DEPTH",
+                      "GX_MIRROR_ENERGY", "axis_bounce",
+                      "axis_multi", "depth_expected", "depth_unit",
+                      "planar nested raw state"):
+            self.assertIn(token, MATERIAL)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.planar-scope]", MANIFEST)
