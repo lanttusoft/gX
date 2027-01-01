@@ -1652,6 +1652,90 @@ guards
 current. Strict C locale
 (`LC_ALL=C PYTHONUTF8=0`) 27 unit tests and the live gate pass.
 
+<!-- [ai: idea=GX-I349] bounded parallel specular-occlusion captures. -->
+## Parallel specular-occlusion captures
+
+`scripts/gfx_specular_occlusion_check.py` submits all four independent
+showcase captures (`forward_off`, `forward_on`, `ssr_off`, `ssr_on`) upfront
+to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching
+`CapturePool`'s default nested bound) inside one temporary root, then resolves
+the forward pair and validates its mean/max/affected thresholds before
+resolving and validating the SSR pair, preserving serial mixed
+validation-versus-capture failure precedence. Local `capture()` preserves the
+exact `--showcase` invocation (1024x768, frames 45, fps 60, shot frame 40,
+timeout 180, `check=True`), newest-shot/load_rgb behavior and per-strength
+missing-shot diagnostic while routing the child environment through
+`scenario_env`. `scenario_env` wraps `audit.scene_env({}, clean=True)`, strips
+extra ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`,
+`GX_DEBUG_*`, `GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LED_*`,
+`GX_LOG_*`, `GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`,
+`GX_SSR_*`, `GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`,
+`GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_NO_TEXTURE_DDS`, `GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`,
+`GX_GLASS_TEST_MOVE`, `GX_GTAO`, and any `GX_*_DUMP` suffix), forces
+`GX_SCRIPT_STATE=0`/`GX_SKIP_TESTS=1` without mutating `os.environ`, and
+applies the exact fixed-dt/SSAO/forced-AO/SSR/TAA/bloom/fog overrides.
+`capture_case()` creates per-tag run directories inside the temporary root;
+shared forward/SSR pair validation and serial `live_forward_ab()`/
+`live_ssr_ab()` helpers preserve all threshold/attenuation messages.
+`run_live_cases()` preserves submit-result-validation order and deferred
+submit errors; `live_parallel()` cancels pending work on failure and runs both
+pool-close and temporary-directory cleanup so primary failures are preserved
+against ordinary cleanup exceptions (reported to stderr as
+`SPECULAR_OCCLUSION: FAIL — ...` with empty-message type fallback), while
+cleanup interrupts propagate after draining; cleanup errors on success raise
+`RuntimeError` after both cleanups run. The pool close cancels queued futures
+when requested and waits outstanding futures (including after an interrupted
+wait) before shutdown. Formula/source controls, PASS/FAIL output and exit
+codes remain unchanged.
+
+`scripts/test_gfx_specular_occlusion.py` grows 6 -> 24 tests covering formula
+bounds and source-wiring/read errors, pool concurrency/construction limits/
+close/cancel/pending-task cancellation/keys and interrupt-resistant
+future-wait plus shutdown drain, ambient stripping with hostile hooks and env
+immutability, capture exact env/args/newest/load/missing-shot behavior,
+strength/SSR environment overrides across all four combinations, capture_case
+directory/args/error behavior, AB metric shape/mean/max/fraction controls,
+forward/SSR threshold equality and below-threshold failures, luma attenuation
+margins, serial AB helpers,
+exact submit/result order and mixed validation/launch/submit/interrupt
+precedence, live_parallel pool/temp cleanup/error/interrupt behavior, main
+PASS/error/KeyboardInterrupt behavior, precise Makefile recipe assertions and
+a normalized top-level AST digest with negative controls. 93 distinct valid
+mutations fail the unit suite with an isolated bytecode cache (92 detected by
+non-digest test failures or errors in addition to the AST digest, 1
+digest-only: `main_guard`; 0 duplicate definitions). Two GPT-6.3 Astra
+read-only review agents cover the implementation, tests and docs; follow-up
+confirmation is recorded in the slice evidence notes.
+
+Fresh check-fast profile on published main `15a10010`
+(2027-01-01T10:19:06Z-10:25:54Z, 408 s; 363 commands; retained in
+`2026-12-31/gx349-slice34-profile/`) ranks `gfx_specular_occlusion_check.py`
+9.30 s (nested make 9.63 s) top remaining unparallelized gate after slices
+28-34 (ahead of `glass_normal_check.py` 9.08 s and
+`light_culling_specular_check.py` 9.04 s).
+
+Measured with the same clean Debug binary built from published base
+`15a10010` (`7aed35eef4848abe8108e88ebad935927d65a3ad175b0ea1bb638a8e776bc421`,
+24,183,288 B)/display: three-run median gate wall time 11.3282 -> 4.5495 s
+(-6.7787 s, -59.84%); 4/4 profile events both; profiled process seconds median
+11.1118 -> 16.0932 (+44.83% contention) show the wall saving comes from
+overlap. Across all ten runs (three baseline timed, three parallel timed,
+baseline/parallel parity, polluted ambient-hook and strict-C live), gate
+stdout sha256
+`cfc486383febac2e42985debd509d3d04cefdc65d692b0e9cd14d06cffd818a1` was
+byte-identical (polluted run included `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`,
+`GX_RAW_OUTPUT=1`, `GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`,
+`GX_SSR_HIZ_LEGACY_FEEDBACK=1`, `GX_SSR_NORMAL_FALLBACK_DEG=60`,
+`GX_REFLECTION_DEBUG=1`, `GX_MATERIAL_DEBUG_MODE=baseColorMap`,
+`GX_MATERIAL_DEBUG_RESOURCE`, `GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`,
+`GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`, `GX_TEXTURE_PROBE`/`GX_NO_TEXTURE_DDS`,
+ambient script-state/log/LED/glass/GTAO hooks, and created no ambient files,
+`save/script_state.json` or `resources/settings.json`). Strict C locale
+unit tests (`LC_ALL=C PYTHONUTF8=0`) 24 tests pass; the live gate passes with
+the same locale plus `PYTHONIOENCODING=utf-8` because the inherited PASS line
+contains an em dash.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
