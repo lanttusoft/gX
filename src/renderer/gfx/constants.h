@@ -192,8 +192,12 @@ extern "C" {
 #define gX_GFX_SSR_DEPTH_BIAS           0.25f
 #define gX_GFX_SSR_OPACITY              0.8f
 #define gX_GFX_SSR_EDGE_FADE            0.08f   //opencode: screen-edge dissolve band (fraction of screen)
+//[ai: idea=GX-I364] hard runtime/preset bounds for the multi-bounce chain.
 #define gX_GFX_SSR_MAX_BOUNCES          1       //opencode: extra ray bounces after the first hit
+#define gX_GFX_SSR_MAX_BOUNCE_LIMIT     3       //ai: inclusive extra-bounce cap (0..3)
 #define gX_GFX_SSR_BOUNCE_ATTEN         0.4f    //opencode: per-bounce energy attenuation
+#define gX_GFX_SSR_MIN_DISTANCE         1.0f    //ai: cumulative bounce budget floor
+#define gX_GFX_SSR_MAX_DISTANCE_LIMIT   200.0f  //ai: cumulative bounce budget ceiling
 #define gX_GFX_SSR_MAX_DEPTH_DELTA      0.6f    //opencode: silhouette crossing rejection
 #define gX_GFX_SSR_WORLD_GAP_THRESHOLD  0.5f    //opencode: world-space hit validation
 #define gX_GFX_SSR_FINAL_DEPTH_THRESHOLD -0.02f //opencode: post-bisection depth validation

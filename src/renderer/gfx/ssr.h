@@ -32,6 +32,8 @@ extern "C" {
 #endif
 
 #include "../../common/types.h"
+#include <stdlib.h>
+#include "constants.h"
 #include "shader.h"
 #include "texture.h"
 
@@ -263,6 +265,51 @@ typedef struct gX_RendererGFX_SSR {
 } gX_RendererGFX_SSR;
 
 typedef struct gX_RendererGFX gX_RendererGFX;
+
+//[ai: idea=GX-I364] single-source clamp helpers for preset, runtime, editor and
+//    diagnostic uploads; invalid values stay inside the shader's safe budget.
+static inline gX_I32 gX_RendererGFX_SSR_ClampMaxBounces(gX_I32 Value)
+{
+    if (Value < 0) return 0;
+    if (Value > gX_GFX_SSR_MAX_BOUNCE_LIMIT)
+        return gX_GFX_SSR_MAX_BOUNCE_LIMIT;
+    return Value;
+}
+
+static inline gX_F32 gX_RendererGFX_SSR_ClampBounceAtten(gX_F32 Value)
+{
+    if (!(Value > 0.0f)) return 0.0f;
+    if (Value > 1.0f) return 1.0f;
+    return Value;
+}
+
+static inline gX_F32 gX_RendererGFX_SSR_ClampMaxDistance(gX_F32 Value)
+{
+    if (!(Value >= gX_GFX_SSR_MIN_DISTANCE))
+        return gX_GFX_SSR_MIN_DISTANCE;
+    if (Value > gX_GFX_SSR_MAX_DISTANCE_LIMIT)
+        return gX_GFX_SSR_MAX_DISTANCE_LIMIT;
+    return Value;
+}
+
+static inline gX_I32 gX_RendererGFX_SSR_ParseMaxBounces(const gX_I8 *Text)
+{
+    if (!Text || !Text[0]) return 0;
+    long Value = strtol((const char *)Text, NULL, 10);
+    if (Value <= 0) return 0;
+    if (Value > gX_GFX_SSR_MAX_BOUNCE_LIMIT)
+        return gX_GFX_SSR_MAX_BOUNCE_LIMIT;
+    return (gX_I32)Value;
+}
+
+static inline gX_I0 gX_RendererGFX_SSR_NormalizeBounceSettings(
+    gX_RendererGFX_SSR *Ssr)
+{
+    if (!Ssr) return;
+    Ssr->maxBounces = gX_RendererGFX_SSR_ClampMaxBounces(Ssr->maxBounces);
+    Ssr->bounceAtten = gX_RendererGFX_SSR_ClampBounceAtten(Ssr->bounceAtten);
+    Ssr->maxDistance = gX_RendererGFX_SSR_ClampMaxDistance(Ssr->maxDistance);
+}
 
 //ai: GX-I226 P2-3 — a normal-buffer consumer admits only this frame's
 //    accepted normal pass, never an allocated retained target.

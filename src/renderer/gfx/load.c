@@ -134,6 +134,7 @@ gX_I0 gX_RendererGFX_LowGpuPreview_Apply(gX_RendererGFX *gfx)
             "planar=0 env=0 bindless=0 auto_exposure=0 pbr_auto_raise=0)");
     }
 }
+//[ai: idea=GX-I364] defaults pass the same bounce clamp as loaded/runtime state.
 #endif
 
 gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
@@ -259,6 +260,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.edgeFade = gX_GFX_SSR_EDGE_FADE;    //opencode: screen-edge dissolve band
     gfx->ssr.maxBounces = gX_GFX_SSR_MAX_BOUNCES; //opencode: extra ray bounces
     gfx->ssr.bounceAtten = gX_GFX_SSR_BOUNCE_ATTEN; //opencode: per-bounce attenuation
+    gX_RendererGFX_SSR_NormalizeBounceSettings(&gfx->ssr);
     gfx->ssr.maxDepthDelta = gX_GFX_SSR_MAX_DEPTH_DELTA;
     gfx->ssr.worldGapThreshold = gX_GFX_SSR_WORLD_GAP_THRESHOLD;
     gfx->ssr.finalDepthThreshold = gX_GFX_SSR_FINAL_DEPTH_THRESHOLD;

@@ -38,6 +38,7 @@
 static gX_I0 (*s_ssrNormalBufferSet)(gX_RendererGFX *, gX_I1);
 static gX_I0 (*s_textDisabled)(const gX_I8 *);
 
+//[ai: idea=GX-I364] reflect-panel bounce fields share the runtime clamp.
 gX_I0 gfx_editor_reflect_panel(gX_RendererGFX *gfx,
     gX_I0 (*SSRNormalBufferSet)(gX_RendererGFX *, gX_I1),
     gX_I0 (*TextDisabled)(const gX_I8 *))
@@ -86,17 +87,23 @@ gX_I0 gfx_editor_reflect_panel(gX_RendererGFX *gfx,
     if (ms > 256) ms = 256;
     if (ImGui::SliderInt("max steps", &ms, 4, 256)) gfx->ssr.maxSteps = ms;
     ImGui::DragFloat("step size", &gfx->ssr.stepSize, 0.005f, 0.005f, 0.5f, "%.3f");
-    ImGui::DragFloat("max distance", &gfx->ssr.maxDistance, 0.5f, 1.0f, 200.0f);
+    gX_F32 maxDistance = gX_RendererGFX_SSR_ClampMaxDistance(gfx->ssr.maxDistance);
+    if (ImGui::DragFloat("max distance", &maxDistance, 0.5f,
+            gX_GFX_SSR_MIN_DISTANCE, gX_GFX_SSR_MAX_DISTANCE_LIMIT))
+        gfx->ssr.maxDistance = gX_RendererGFX_SSR_ClampMaxDistance(maxDistance);
     ImGui::DragFloat("depth bias", &gfx->ssr.depthBias, 0.0005f, 0.0f, 0.05f, "%.4f");
     ImGui::DragFloat("opacity", &gfx->ssr.opacity, 0.01f, 0.0f, 1.0f);
     ImGui::DragFloat("roughness", &gfx->ssr.roughness, 0.01f, 0.0f, 1.0f);
     ImGui::DragFloat("max lod", &gfx->ssr.maxLod, 0.05f, 0.0f, 8.0f);
     ImGui::DragFloat("edge fade", &gfx->ssr.edgeFade, 0.01f, 0.0f, 1.0f);
-    int mb = gfx->ssr.maxBounces;
-    if (mb < 0) mb = 0;
-    if (mb > 4) mb = 4;
-    if (ImGui::SliderInt("bounces", &mb, 0, 4)) gfx->ssr.maxBounces = mb;
-    ImGui::DragFloat("bounce atten", &gfx->ssr.bounceAtten, 0.01f, 0.0f, 1.0f);
+    int mb = gX_RendererGFX_SSR_ClampMaxBounces(gfx->ssr.maxBounces);
+    if (ImGui::SliderInt("bounces", &mb, 0, gX_GFX_SSR_MAX_BOUNCE_LIMIT))
+        gfx->ssr.maxBounces = gX_RendererGFX_SSR_ClampMaxBounces(mb);
+    gX_F32 bounceAtten = gX_RendererGFX_SSR_ClampBounceAtten(
+        gfx->ssr.bounceAtten);
+    if (ImGui::DragFloat("bounce atten", &bounceAtten, 0.01f, 0.0f, 1.0f))
+        gfx->ssr.bounceAtten = gX_RendererGFX_SSR_ClampBounceAtten(
+            bounceAtten);
     if (ImGui::TreeNode("Hit accuracy")) {
         ImGui::DragFloat("maximum depth delta", &gfx->ssr.maxDepthDelta,
             0.0001f, 0.0001f, 0.05f, "%.5f");

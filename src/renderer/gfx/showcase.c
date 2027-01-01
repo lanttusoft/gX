@@ -149,6 +149,7 @@ static gX_I0 gX_Showcase_FocusModel(gX_RendererGFX *gfx, gX_I32 idx) {
         (models[idx].aabbMin[2] + models[idx].aabbMax[2]) * 0.5f);
 }
 
+//[ai: idea=GX-I364] diagnostic bounce/distance hooks share the runtime clamp.
 gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
     if (!arguments.showcase) return;
 
@@ -303,7 +304,9 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
     //opencode: v0.1.24 — harness hook: GX_T_BOUNCES overrides the extra
     //   SSR bounce count; 0 gives strict single-bounce reflections so
     //   verification scripts can demand EXACTLY one mirrored image
-    if (getenv("GX_T_BOUNCES")) gfx->ssr.maxBounces = atoi(getenv("GX_T_BOUNCES"));
+    if (getenv("GX_T_BOUNCES"))
+        gfx->ssr.maxBounces = gX_RendererGFX_SSR_ParseMaxBounces(
+            (const gX_I8 *)getenv("GX_T_BOUNCES"));
     //opencode: --ledrow night rig - deterministic frameCount-driven light
     //   animation (2 orbiters, hue-cycler, strobe) + LED emissive traveling
     //   wave. Static heap indices: ledrow owns lights 0-3, models 0-12 in
@@ -337,7 +340,9 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
     //opencode: SSR lab - expose the march sliders to deterministic captures.
     if (getenv("GX_T_STEP")) gfx->ssr.stepSize = (gX_F32)atof(getenv("GX_T_STEP"));
     if (getenv("GX_T_MAXSTEPS")) gfx->ssr.maxSteps = atoi(getenv("GX_T_MAXSTEPS"));
-    if (getenv("GX_T_MAXDIST")) gfx->ssr.maxDistance = (gX_F32)atof(getenv("GX_T_MAXDIST"));
+    if (getenv("GX_T_MAXDIST"))
+        gfx->ssr.maxDistance = gX_RendererGFX_SSR_ClampMaxDistance(
+            (gX_F32)atof(getenv("GX_T_MAXDIST")));
     if (getenv("GX_T_MAXLOD")) gfx->ssr.maxLod = (gX_F32)atof(getenv("GX_T_MAXLOD"));
     if (getenv("GX_T_BIAS")) gfx->ssr.depthBias = (gX_F32)atof(getenv("GX_T_BIAS"));
     if (getenv("GX_T_OPACITY")) gfx->ssr.opacity = (gX_F32)atof(getenv("GX_T_OPACITY"));

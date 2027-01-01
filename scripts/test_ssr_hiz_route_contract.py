@@ -8,8 +8,10 @@
 #   min oracle and fixed-camera route classification.
 
 from pathlib import Path
-import copy
 import json
+import re
+import subprocess
+import tempfile
 import unittest
 
 import numpy as np
@@ -24,7 +26,12 @@ DRAW = ROOT / "src/renderer/gfx/draw.c"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
 SSR_H = ROOT / "src/renderer/gfx/ssr.h"
+CONSTANTS = ROOT / "src/renderer/gfx/constants.h"
+SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+SHOWCASE = ROOT / "src/renderer/gfx/showcase.c"
 PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+REFLECT_PANEL = ROOT / "src/tools/gfx/reflect_panel.cpp"
+GFX_EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 GATE = ROOT / "scripts/ssr_hiz_route_check.py"
 MAKEFILE = ROOT / "Makefile"
 
@@ -349,6 +356,340 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertEqual(sphere["models"][0]["path"],
                          "resources/model/primitive/sphere.glb")
         self.assertIs(sphere["state"]["ENABLE_SSR"], True)
+
+    #ai: GX-I364 — validate/clamp bounce settings and cumulative distance.
+    def test_bounce_bounds_source_contract(self):
+        constants = CONSTANTS.read_text()
+        for name, value in (("gX_GFX_SSR_MAX_BOUNCE_LIMIT", "3"),
+                            ("gX_GFX_SSR_MIN_DISTANCE", "1.0f"),
+                            ("gX_GFX_SSR_MAX_DISTANCE_LIMIT", "200.0f")):
+            self.assertRegex(
+                constants,
+                r"#define\s+" + name + r"\s+" + re.escape(value) + r"\b")
+        ssr_h = SSR_H.read_text()
+        self.assertIn('#include "constants.h"', ssr_h)
+        for token in (
+                "gX_RendererGFX_SSR_ClampMaxBounces",
+                "gX_RendererGFX_SSR_ClampBounceAtten",
+                "gX_RendererGFX_SSR_ClampMaxDistance",
+                "gX_RendererGFX_SSR_ParseMaxBounces",
+                "gX_RendererGFX_SSR_NormalizeBounceSettings",
+                "if (Value < 0) return 0;",
+                "if (Value > gX_GFX_SSR_MAX_BOUNCE_LIMIT)",
+                "if (!(Value > 0.0f)) return 0.0f;",
+                "if (!(Value >= gX_GFX_SSR_MIN_DISTANCE))",
+                "if (Value > gX_GFX_SSR_MAX_DISTANCE_LIMIT)",
+                "long Value = strtol((const char *)Text, NULL, 10);"):
+            self.assertIn(token, ssr_h)
+        load = LOAD.read_text()
+        self.assertIn("gX_RendererGFX_SSR_NormalizeBounceSettings(&gfx->ssr);",
+                      load)
+        schema = SCHEMA.read_text()
+        schema_load = schema.index("gX_Schema_JSON_LoadFromObjPath(gfx_root_fields")
+        schema_clamp = schema.index(
+            "gX_RendererGFX_SSR_NormalizeBounceSettings(&gfx->ssr);")
+        self.assertLess(schema_load, schema_clamp)
+        draw = DRAW.read_text()
+        for token in (
+                "gX_RendererGFX_SSR_ClampMaxBounces",
+                "gX_RendererGFX_SSR_ParseMaxBounces",
+                "gX_RendererGFX_SSR_ClampBounceAtten",
+                "gX_RendererGFX_SSR_ClampMaxDistance",
+                'getenv("GX_SSR_BOUNCES")',
+                "gfx->ssr.bounceAttenLoc,",
+                "gfx->ssr.maxDistanceLoc,"):
+            self.assertIn(token, draw)
+        self.assertNotIn("atoi((const char *)bounceHook)", draw)
+        showcase = SHOWCASE.read_text()
+        for token in (
+                'getenv("GX_T_BOUNCES")',
+                'getenv("GX_T_MAXDIST")',
+                "gX_RendererGFX_SSR_ParseMaxBounces",
+                "gX_RendererGFX_SSR_ClampMaxDistance"):
+            self.assertIn(token, showcase)
+        self.assertNotIn('atoi(getenv("GX_T_BOUNCES"))', showcase)
+        self.assertNotIn(
+            'if (getenv("GX_T_BOUNCES")) gfx->ssr.maxBounces = '
+            'atoi(getenv("GX_T_BOUNCES"));', showcase)
+        self.assertNotIn(
+            'if (getenv("GX_T_MAXDIST")) gfx->ssr.maxDistance = '
+            '(gX_F32)atof(getenv("GX_T_MAXDIST"));', showcase)
+        panel = REFLECT_PANEL.read_text()
+        self.assertIn("gX_GFX_SSR_MAX_BOUNCE_LIMIT", panel)
+        self.assertIn("gX_RendererGFX_SSR_ClampBounceAtten", panel)
+        self.assertIn("gX_RendererGFX_SSR_NormalizeBounceSettings",
+                      GFX_EDITOR.read_text())
+
+    def test_bounce_bounds_native_probe(self):
+        constants = CONSTANTS.read_text()
+        macros = re.findall(
+            r"^#define\s+gX_GFX_SSR_(?:MAX_BOUNCE_LIMIT|MIN_DISTANCE|"
+            r"MAX_DISTANCE_LIMIT)\s+[^\n]+$", constants, re.M)
+        self.assertEqual(len(macros), 3)
+        ssr_h = SSR_H.read_text()
+        start = ssr_h.index(
+            "//[ai: idea=GX-I364] single-source clamp helpers")
+        end = ssr_h.index("//ai: GX-I226 P2-3", start)
+        helpers = ssr_h[start:end]
+        probe = r'''
+#include <assert.h>
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+typedef void gX_I0;
+typedef char gX_I8;
+typedef int32_t gX_I32;
+typedef float gX_F32;
+typedef struct gX_RendererGFX_SSR
+{
+    gX_I32 maxBounces;
+    gX_F32 bounceAtten;
+    gX_F32 maxDistance;
+} gX_RendererGFX_SSR;
+''' + "\n".join(macros) + "\n" + helpers + r'''
+int main(void)
+{
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(-7) == 0);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(INT32_MIN) == 0);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(0) == 0);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(1) == 1);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(3) == 3);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(4) == 3);
+    assert(gX_RendererGFX_SSR_ClampMaxBounces(INT32_MAX) == 3);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(-5.0f) == 0.0f);
+    assert(!signbit(gX_RendererGFX_SSR_ClampBounceAtten(-0.0f)));
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(NAN) == 0.0f);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(0.4f) == 0.4f);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(1.0f) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(2.0f) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(INFINITY) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampBounceAtten(-INFINITY) == 0.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(NAN) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(-INFINITY) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(-10.0f) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(0.0f) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(1.0f) == 1.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(100.0f) == 100.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(200.0f) == 200.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(201.0f) == 200.0f);
+    assert(gX_RendererGFX_SSR_ClampMaxDistance(INFINITY) == 200.0f);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces(NULL) == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("") == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("0") == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("1") == 1);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("3") == 3);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("4") == 3);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("-1") == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("4294967295") == 3);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("-4294967295") == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces(
+        "999999999999999999999999") == 3);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces(
+        "-999999999999999999999999") == 0);
+    assert(gX_RendererGFX_SSR_ParseMaxBounces("abc") == 0);
+    gX_RendererGFX_SSR ssr = { -9, -2.0f, -50.0f };
+    gX_RendererGFX_SSR_NormalizeBounceSettings(&ssr);
+    assert(ssr.maxBounces == 0);
+    assert(ssr.bounceAtten == 0.0f);
+    assert(ssr.maxDistance == 1.0f);
+    ssr = (gX_RendererGFX_SSR){ 999, 99.0f, 9999.0f };
+    gX_RendererGFX_SSR_NormalizeBounceSettings(&ssr);
+    assert(ssr.maxBounces == 3);
+    assert(ssr.bounceAtten == 1.0f);
+    assert(ssr.maxDistance == 200.0f);
+    ssr = (gX_RendererGFX_SSR){ 1, 0.4f, 100.0f };
+    gX_RendererGFX_SSR_NormalizeBounceSettings(&ssr);
+    assert(ssr.maxBounces == 1);
+    assert(ssr.bounceAtten == 0.4f);
+    assert(ssr.maxDistance == 100.0f);
+    gX_RendererGFX_SSR_NormalizeBounceSettings(NULL);
+    puts("bounce clamp probe ok");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "probe.c"
+            source.write_text(probe)
+            subprocess.run(
+                ["cc", "-std=gnu11", "-O0", "-g", "-Wall", "-Wextra",
+                 "-Werror", str(source), "-o", str(root / "probe"), "-lm"],
+                check=True)
+            result = subprocess.run(
+                [str(root / "probe")], check=True, capture_output=True,
+                text=True)
+            self.assertIn("bounce clamp probe ok", result.stdout)
+
+    def test_bounce_shader_and_gate_contract(self):
+        shader = SSR.read_text()
+        for token in (
+                "const int GX_SSR_MAX_BOUNCE_LIMIT = 3;",
+                "MarchResult emptyMarchResult(vec3 rayStart, float stepSz)",
+                "MarchResult r = emptyMarchResult(rayStart, stepSz);",
+                "int bounceLimit = clamp(maxBounces, 0, "
+                "GX_SSR_MAX_BOUNCE_LIMIT);",
+                "float travelBudget = (maxDistance > 0.0) ? "
+                "maxDistance : 0.0;",
+                "float bounceAttenClamped = (bounceAtten > 0.0)\n"
+                "        ? min(bounceAtten, 1.0) : 0.0;",
+                "accMul *= bounceAttenClamped;",
+                "float totalTrav = 0.0;",
+                "int geometryHits = 0;",
+                "MarchResult firstMr = emptyMarchResult(rayStart, traceStep);",
+                "for (int b = 0; b <= GX_SSR_MAX_BOUNCE_LIMIT; b++) {",
+                "if (b > bounceLimit) break;",
+                "if (b > 0 && totalTrav >= travelBudget) break;",
+                "float bounceMaxT = max(travelBudget - totalTrav, 0.0);",
+                "mr.trav = clamp(mr.trav, 0.0, bounceMaxT);",
+                "totalTrav += mr.trav;",
+                "geometryHits += 1;",
+                "float lift = curStep * 2.0 * 0.75;",
+                "if (totalTrav + lift >= travelBudget) break;",
+                "totalTrav += lift;",
+                "curStart = mr.hitPos + outDir * lift;",
+                "if (b == 0) firstMr = mr;",
+                "if (b >= bounceLimit) break;",
+                "if (debugMode == 40) {",
+                "finalColor = vec4(totalTrav / budgetDenom,",
+                "if (debugMode == 41) {",
+                "finalColor = vec4(float(geometryHits), float(finalBounce),",
+                "totalTrav / budgetDenom, 1.0);"):
+            self.assertIn(token, shader)
+        for stale in (
+                "for (int b = 0; b <= maxBounces; b++)",
+                "curMaxT = maxDistance - mr.trav;",
+                "if (b >= maxBounces) break;",
+                "bool firstSet = false;",
+                "if (!firstSet) { firstMr = mr; firstSet = true; }",
+                "curStart = mr.hitPos + outDir * (curStep * 2.0 * 0.75);"):
+            self.assertNotIn(stale, shader)
+        gate = GATE.read_text()
+        for token in (
+                "BOUNCE_DEBUG = 40",
+                "BOUNCE_LIMIT = 3",
+                "def bounce_document(overrides):",
+                "def showcase_capture(",
+                "def bounce_metrics(image, label):",
+                "def require_bounce_limit(metrics, expected, label):",
+                "def check_bounce_budget(run):",
+                "bounds_preset_neg",
+                "bounds_hook_neg",
+                "bounds_preset_neg_first",
+                "bounds_preset_high",
+                "bounds_hook_high",
+                "bounds_cumulative_near",
+                "bounds_cumulative_far",
+                "bounds_cumulative_hits_near",
+                "bounds_cumulative_hits_far",
+                "bounds_cumulative_hits_near3",
+                "bounds_maxdist_neg",
+                "bounds_maxdist_floor",
+                "bounds_maxdist_high",
+                "bounds_maxdist_max",
+                "bounds_atten_neg",
+                "bounds_atten_zero",
+                "bounds_atten_high",
+                "bounds_atten_one",
+                "bounds_showcase_neg",
+                "bounds_showcase_high",
+                "bounds_showcase_maxdist",
+                "bounds_showcase_maxdist_floor",
+                "bounds_roundtrip_neg",
+                "bounds_roundtrip_high",
+                "bounds_roundtrip_default",
+                "def bounce_hit_metrics(",
+                "def preset_roundtrip(",
+                "GX_GFX_PRESET_SAVE",
+                "GX_T_BOUNCES",
+                "GX_T_MAXDIST",
+                "cumulative travel ratio out of bounds",
+                "negative maxBounces left firstMr uninitialized",
+                "negative bounceAtten was not clamped to zero",
+                "high bounceAtten was not clamped to one",
+                "cumulative budget did not restrict later geometry hits",
+                "cumulative budget retained",
+                "far fixture missing third geometry hits",
+                "if not np.array_equal(neg_preset, neg_hook):",
+                "if not np.array_equal(high_preset, high_hook):",
+                "if not np.array_equal(md_neg, md_floor):",
+                "if not np.array_equal(md_high, md_max):",
+                "if not np.array_equal(show_md_map, show_md_floor):",
+                "if neg_ssr.get(\"maxBounces\") != 0",
+                "if high_ssr.get(\"maxBounces\") != 3",
+                "if default_ssr.get(\"maxBounces\") != 1",
+                "bounds = check_bounce_budget(run)"):
+            self.assertIn(token, gate)
+
+    def test_bounce_gate_metrics_and_document_helpers(self):
+        source = json.loads(
+            (ROOT / "resources/tools/gfx_reflection_lab.json").read_text())
+        document = check.bounce_document({"maxDistance": 4.0})
+        self.assertEqual(document["ssr"]["maxDistance"], 4.0)
+        self.assertEqual(source["ssr"]["maxDistance"], 100.0)
+        fresh = check.bounce_document({})
+        self.assertEqual(fresh["ssr"]["maxDistance"], 100.0)
+        clean = np.zeros((40, 40, 4), dtype=np.float32)
+        clean[..., 3] = 1.0
+        metrics = check.bounce_metrics(clean, "clean")
+        self.assertEqual(metrics["active"], clean.shape[0] * clean.shape[1])
+        self.assertEqual(float(metrics["ratio"].max()), 0.0)
+        self.assertEqual(set(metrics["limit"].tolist()), {0})
+        check.require_bounce_limit(metrics, 0, "clean")
+        with self.assertRaisesRegex(RuntimeError, "bounce limit"):
+            check.require_bounce_limit(metrics, 1, "clean")
+        with self.assertRaisesRegex(RuntimeError, "too few active"):
+            hidden = clean.copy()
+            hidden[..., 3] = 0.0
+            check.bounce_metrics(hidden, "hidden")
+        nonfinite = clean.copy()
+        nonfinite[0, 0, 0] = np.nan
+        with self.assertRaisesRegex(RuntimeError, "non-finite SSR map"):
+            check.bounce_metrics(nonfinite, "nonfinite")
+        over = clean.copy()
+        over[0, 0, 0] = 1.5
+        with self.assertRaisesRegex(RuntimeError, "cumulative travel ratio"):
+            check.bounce_metrics(over, "over")
+        bad_limit = clean.copy()
+        bad_limit[0, 0, 2] = 1.5
+        with self.assertRaisesRegex(RuntimeError, "decoded bounce limit"):
+            check.bounce_metrics(bad_limit, "bad limit")
+        bad_final = clean.copy()
+        bad_final[0, 0, 1] = 1.0 / 3.0
+        with self.assertRaisesRegex(RuntimeError, "final bounce exceeds"):
+            check.bounce_metrics(bad_final, "bad final")
+        hit_clean = np.zeros((40, 40, 4), dtype=np.float32)
+        hit_clean[..., 3] = 1.0
+        hit_clean[..., 0] = 2.0
+        hit_clean[..., 1] = 2.0
+        hit_clean[..., 2] = 0.5
+        hit_metrics = check.bounce_hit_metrics(hit_clean, "hit clean")
+        self.assertEqual(hit_metrics["active"], 1600)
+        self.assertEqual(set(hit_metrics["hits"].tolist()), {2})
+        self.assertEqual(set(hit_metrics["final"].tolist()), {2})
+        self.assertAlmostEqual(float(hit_metrics["ratio"].max()), 0.5)
+        with self.assertRaisesRegex(RuntimeError, "too few active"):
+            hidden_hits = hit_clean.copy()
+            hidden_hits[..., 3] = 0.0
+            check.bounce_hit_metrics(hidden_hits, "hidden hits")
+        with self.assertRaisesRegex(RuntimeError, "cumulative travel ratio"):
+            over_hits = hit_clean.copy()
+            over_hits[0, 0, 2] = 1.5
+            check.bounce_hit_metrics(over_hits, "over hits")
+        with self.assertRaisesRegex(RuntimeError, "decoded geometry hit"):
+            many_hits = hit_clean.copy()
+            many_hits[0, 0, 0] = 5.0
+            check.bounce_hit_metrics(many_hits, "many hits")
+        with self.assertRaisesRegex(RuntimeError, "decoded final bounce"):
+            far_final = hit_clean.copy()
+            far_final[0, 0, 1] = 4.0
+            check.bounce_hit_metrics(far_final, "far final")
+        with self.assertRaisesRegex(RuntimeError, "geometry hits exceed"):
+            impossible = hit_clean.copy()
+            impossible[0, 0, 0] = 3.0
+            impossible[0, 0, 1] = 1.0
+            check.bounce_hit_metrics(impossible, "impossible hits")
 
     def test_gate_is_registered(self):
         self.assertIn("ssr-hiz-route-check", self.makefile)

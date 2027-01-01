@@ -3390,6 +3390,7 @@ static gX_I0 gfx_renderer_edit_capture(gX_GFX_Renderer_Edit_State *state,
     state->reflectionBias = gfx->reflection.bias;
 }
 
+//[ai: idea=GX-I364] editor apply keeps loaded bounce fields in the runtime range.
 static gX_I0 gfx_renderer_edit_apply(gX_RendererGFX *gfx,
     const gX_GFX_Renderer_Edit_State *state) {
     gfx->state = state->gfxState;
@@ -3410,6 +3411,7 @@ static gX_I0 gfx_renderer_edit_apply(gX_RendererGFX *gfx,
     gfx->ssr.finalDepthThreshold = state->ssrFinalDepthThreshold;
     gfx->ssr.hitFacingThreshold = state->ssrHitFacingThreshold;
     gfx->reflection.bias = state->reflectionBias;
+    gX_RendererGFX_SSR_NormalizeBounceSettings(&gfx->ssr);
     gfx_ssr_normal_buffer_set(gfx, state->normalBufferEnabled);
 }
 

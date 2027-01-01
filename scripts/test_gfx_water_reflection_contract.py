@@ -129,7 +129,7 @@ class WaterReflectionContract(unittest.TestCase):
         self.assertIn(guard, self.shader)
         self.assertLess(
             self.shader.index(guard),
-            self.shader.index("        if (!firstSet) { firstMr = mr;"))
+            self.shader.index("        if (b == 0) firstMr = mr;"))
         for needle in ("vec2 waterHorizontalOffset(vec2 baseXz)",
                        "float waterDisplacedHeight(vec2 baseXz)",
                        "bool waterSurfaceOwns(vec3 point)",

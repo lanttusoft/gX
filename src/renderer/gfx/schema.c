@@ -1799,6 +1799,7 @@ static const gX_I8 *gfx_preset_root_text(struct json_object *header,
 //ai: preset replacement invalidates both SSAO temporal histories before the new scene renders.
 //ai: legacy presets restore enabled periodic ripple sources even after loading a disabled preset.
 //ai: older water presets default procedural normal strength and scale without retaining stale values.
+//[ai: idea=GX-I364] normalize preset bounce fields before runtime use.
 gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
 {
     gX_TraceLog_GFX(gX_LOG_INFO, "Loading preset (new schema) from %s", path);
@@ -1902,6 +1903,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
     gX_I32 ret = gX_Schema_JSON_LoadFromObjPath(gfx_root_fields, fc,
         (gX_I0*)gfx, body, resolved);
     if (ret == 0) {
+        gX_RendererGFX_SSR_NormalizeBounceSettings(&gfx->ssr);
 #ifndef GX_LEAN_RELEASE
         //[ai: reason="old model params bitmasks upgrade to the model-owned source list"]
         gfx_models_migrate_legacy_suppression(gfx, body);

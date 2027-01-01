@@ -6036,6 +6036,7 @@ gX_I1 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     return ok;
 }
 
+//[ai: idea=GX-I364] preset/runtime and hook bounce fields share one clamp.
 gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 {
     const DrawEnv *env = Draw_Env();
@@ -6409,18 +6410,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 #endif
             if (gfx->ssr.maxBouncesLoc >= 0)
             {
-                gX_I32 bounces = gfx->ssr.maxBounces;
+                gX_I32 bounces = gX_RendererGFX_SSR_ClampMaxBounces(
+                    gfx->ssr.maxBounces);
                 const gX_I8 *bounceHook = getenv("GX_SSR_BOUNCES");
                 if (bounceHook && bounceHook[0])
-                {
-                    bounces = atoi((const char *)bounceHook);
-                    if (bounces < 0) bounces = 0;
-                    if (bounces > 3) bounces = 3;
-                }
+                    bounces = gX_RendererGFX_SSR_ParseMaxBounces(bounceHook);
                 gX_Shader_SetValue_Int(sha, gfx->ssr.maxBouncesLoc, bounces);
             }
             if (gfx->ssr.bounceAttenLoc >= 0)
-                gX_Shader_SetValue_Float(sha, gfx->ssr.bounceAttenLoc, gfx->ssr.bounceAtten);
+                gX_Shader_SetValue_Float(sha, gfx->ssr.bounceAttenLoc,
+                    gX_RendererGFX_SSR_ClampBounceAtten(gfx->ssr.bounceAtten));
             if (gfx->ssr.sunDirLoc >= 0)
                 gX_Shader_SetValue_V3(sha, gfx->ssr.sunDirLoc, gX_F32v3_Scale(gfx->sun.dir, -1.0f));
             if (gfx->ssr.sunSizeLoc >= 0)
@@ -6503,7 +6502,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             if (gfx->ssr.stepSizeLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.stepSizeLoc, gfx->ssr.stepSize);
             if (gfx->ssr.maxDistanceLoc >= 0)
-                gX_Shader_SetValue_Float(sha, gfx->ssr.maxDistanceLoc, gfx->ssr.maxDistance);
+                gX_Shader_SetValue_Float(sha, gfx->ssr.maxDistanceLoc,
+                    gX_RendererGFX_SSR_ClampMaxDistance(gfx->ssr.maxDistance));
             if (gfx->ssr.depthBiasLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.depthBiasLoc, gfx->ssr.depthBias);
             if (gfx->ssr.opacityLoc >= 0)

@@ -118,6 +118,11 @@ a primary current hit plus one optional secondary march (the shipped
 history. An SSR hit on a planar receiver returns that receiver's forward color,
 which may already contain its planar reflection, so a pixel can show a second
 reflective surface even though the planar capture itself is single-bounce.
+Bounce controls are bounded: presets, runtime/editor state and diagnostic hooks
+clamp `maxBounces` to 0..3 extra bounces, `bounceAtten` to 0..1, and
+`maxDistance` to 1..200. `maxDistance` is a cumulative travel budget across the
+whole bounce chain, not reset per bounce. Defaults remain `maxBounces=1`,
+`bounceAtten=0.4`, and `maxDistance=100`.
 
 #### Reflection depth model (as-built intent)
 
@@ -290,6 +295,9 @@ tonemap, gamma or dither; the receiver applies the response once.
   SSR traces are evidence, not substitutes for a numeric readback.
 - SSR debug modes 37/38 expose the secondary hit UV and sampled color for the
   pre-SSR provenance witness.
+- SSR debug mode 40 reports the cumulative travel-budget ratio, final bounce
+  index / 3 and clamped bounce limit / 3 (A = 1 on active pixels) for the
+  bounce-bound and cumulative-distance witness.
 - Diagnostics read only current tuples: the planar inspector rejects a failed
   or stale plane, and the SSR inspector/visualizer require a current accepted
   march.
@@ -361,7 +369,7 @@ as contract unless a change explicitly updates this table.
 | Limit | As-built behavior | Status / evidence |
 |---|---|---|
 | Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that regular color capture, so the regular planar path cannot show a planar-in-planar reflection. Tagged `mirrorPair` counterparts use their own A/B history instead. | Settled planar-capture beta limit; `reflection-limit-check` proves per active plane that the non-planar object is captured, the planar walls are not (red/green `0/0/0`), and the planar-off control includes the red wall (36,554 red); a plane-1-only exclusion mutation fails with 44,633 green pixels. `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
-| SSR / combined depth | One primary SSR hit plus one optional secondary march (`maxBounces=1` default) supplement the base source. Both sample pre-SSR scene color; there is no SSR→SSR feedback or temporal chain. The sampled color may already contain a forward planar reflection. | `reflection-ssr-supplement-check` proves the primary supplement (206 green vs 0/0 controls); `reflection-secondary-march-check` proves the secondary march, pre-SSR provenance and the off-screen-marker control. |
+| SSR / combined depth | One primary SSR hit plus up to three extra bounces (`maxBounces` clamped 0..3, default 1) supplement the base source within the cumulative `maxDistance` budget (clamped 1..200). All sample pre-SSR scene color; there is no SSR→SSR feedback or temporal chain. The sampled color may already contain a forward planar reflection. | `reflection-ssr-supplement-check` proves the primary supplement (206 green vs 0/0 controls); `reflection-secondary-march-check` proves the secondary march, pre-SSR provenance and the off-screen-marker control; `ssr-hiz-route` covers bounce bounds and cumulative distance. |
 | Off-screen second bounce | Not available. Probes, cube and sky are one-bounce, and SSR is screen-space. | By design; a second bounce behind the camera or outside the view is not reconstructed. |
 | Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
 | Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
@@ -370,7 +378,7 @@ as contract unless a change explicitly updates this table.
 | Probe count and resolution | Up to 4 probes, 128², baked after settle, one per frame, static after bake; moving lights/models do not invalidate. | `probe-check`; opt-in. |
 | Probe crossfade | Nearest two, capped 0.5 weight; probe B cannot win a forward `>0.5` label. | Source-map limit. |
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
-| SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls. |
+| SSR depth | One primary screen-space hit plus up to three extra bounces (`maxBounces` clamped 0..3, default 1, pre-SSR; cumulative `maxDistance` budget); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls; `ssr-hiz-route` covers bounce bounds and cumulative distance. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
 | Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; exact owner-texel ids keep seams from inventing same-plane hits; same-plane/self hits and back-face terminal hits rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
@@ -814,6 +822,56 @@ pose/camera control masks must be distinct, and an isolated convex sphere
 remains a zero-geometry-hit negative control. Both arms of the secondary
 self-depth beauty A/B are repeated byte-exactly and the delta remains nonzero
 at the strict-primary-admission scale.
+
+<!-- //ai: GX-I364 — bounded bounce settings and cumulative travel budget. -->
+### Bounce bounds and cumulative distance (GX-I364)
+
+The host clamps all three bounce controls through shared helpers in `ssr.h`:
+`maxBounces` to 0..3, `bounceAtten` to 0..1 (NaN/negative direct values become
+0, positive infinity becomes 1) and `maxDistance` to 1..200 (NaN/non-positive
+direct values become the 1-unit floor, positive infinity becomes 200).
+`schema_json_read_f32` rejects non-finite or overflowing JSON numbers before
+normalization, so preset loading only reaches the helper with finite parsed
+values; the helper's direct-value rules cover runtime, editor, hook and direct
+callers. `gX_RendererGFX_SSR_ParseMaxBounces` parses `GX_SSR_BOUNCES` and
+`GX_T_BOUNCES` with `strtol` and saturates extreme/overflowing values before
+narrowing. Defaults in `load.c` pass the same normalizer, `schema.c` normalizes
+loaded presets before runtime use, the editor apply path and reflect panel use
+the same clamps, and `draw.c` clamps both runtime fields and hook values before
+upload. `showcase.c` applies the same helpers/parser to `GX_T_BOUNCES` and
+`GX_T_MAXDIST`. No serialized default or shipped preset value changes.
+
+The shader enforces its own literal loop bound `GX_SSR_MAX_BOUNCE_LIMIT = 3`,
+clamps `maxBounces`, clamps `bounceAtten`, and initializes `firstMr` with
+`emptyMarchResult` before the primary bounce writes it, so a negative runtime
+value cannot skip the loop and leave the result undefined. Each bounce result's
+`mr.trav` is clamped to the segment budget before fade/diagnostic use, and
+`totalTrav` accumulates that bounded travel. Starting another bounce charges
+the `1.5 * curStep` origin lift; the next bounce receives
+`max(travelBudget - totalTrav, 0)` and the chain stops before the lift or next
+march would exhaust the cumulative `maxDistance` budget. Debug 40 exposes the
+cumulative ratio and both bounce indices; debug 41 exposes geometry-hit count,
+final bounce index and cumulative ratio for the multi-bounce witness.
+
+`ssr-hiz-route` adds the live bounds witness on the reflection lab fixture and
+`--showcase-minimal`: negative preset and `GX_SSR_BOUNCES=-5` controls clamp to
+bounce limit 0 and produce a valid initialized debug36 first-hit record
+(`17,071` geometry pixels); extreme `maxBounces=999`, `GX_SSR_BOUNCES=4294967295`
+and `GX_T_BOUNCES=4294967295` controls saturate at limit 3; a 4-unit cumulative
+budget with two extra bounces has `827` multi-bounce geometry-hit pixels versus
+`2,749` at a 100-unit budget, with `near_sat=10,471` (after a hit) and
+`far_ratio=0.256`; a 2-unit budget leaves `near_three=0` third geometry hits
+versus `49` at 100 units; negative `maxDistance` equals an explicit 1-unit control and
+`9999` equals the 200-unit ceiling; `bounceAtten=-5` equals `0` and `99` equals
+`1` with a nonzero control difference; the showcase hooks clamp
+`GX_T_BOUNCES=-5` to limit 0, `4294967295` to limit 3 and `GX_T_MAXDIST=-5` equals an
+explicit 1-unit control. A headless preset load/save round-trip serializes
+negative controls as `0/0/1`, high controls as `3/1/200`, and leaves the
+in-range defaults at `1/0.4/100`. The native contract probe covers negative,
+zero, high, overflow, NaN and infinite values for the clamp/parser helpers.
+Emitted witness ratios are `negative_ratio=0.230`, `high_ratio=0.256`,
+`far_ratio=0.256`, and `showcase_ratio=0.086`, with `near_three=0` and
+`far_three=49`.
 
 ## Optional normal/height/parallax material gate
 

@@ -151,6 +151,8 @@ uniform float waterTime = 0.0;
 //opencode: v0.1.11 - cubemap env fallback + edge dissolve + multi-bounce
 uniform int hasEnvMap = 0;                    //opencode: dynamic cubemap available (behind-camera content)
 uniform float edgeFade = 0.08;                //opencode: screen-edge dissolve band (fraction of screen)
+//[ai: idea=GX-I364] hard cap matches the host bounce clamp (0..3).
+const int GX_SSR_MAX_BOUNCE_LIMIT = 3;
 uniform int maxBounces = 1;                   //opencode: extra ray bounces after the first hit
 uniform int secondaryLegacy = 0;               //ai: GX-I209 P1-5 legacy eye-ray A/B
 uniform int selfDepthFollow = 1;              //ai: 1 = self-plane depth follows each bounce
@@ -527,16 +529,9 @@ struct MarchResult {
 //opencode: forward declaration for hit validation inside marchRay.
 vec3 hitNormalAt(vec2 hv);
 
-//opencode: single ray march - reused per bounce. Deterministic (t = 0, no
-//   jitter): same phase for neighbouring pixels -> coherent reflection blobs.
-//   Crossing-only hit detection with LOD-0 confirmation + linear-root seeded
-//   bisection (v0.1.11): coarse-mip sign changes must persist at exact depth,
-//   else the crossing was mip aliasing (blocky edge bands - neighbours cross
-//   at different march steps).
-//[ai: idea=GX-I364] primary opaque hit admission validates level-zero brackets, local world gap and reliable facing.
-MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
-                     float maxT, float maxLodVal, vec2 selfUv, float dSelfSurface,
-                     int strictPrimaryHit) {
+//[ai: idea=GX-I364] deterministic empty result so firstMr is initialized even
+//    before the primary bounce writes it.
+MarchResult emptyMarchResult(vec3 rayStart, float stepSz) {
     MarchResult r;
     r.hitPos = vec3(0.0);
     r.hitUV = vec2(0.0);
@@ -558,6 +553,20 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
     r.grazeCount = 0;
     r.nearPos = rayStart;
     r.stepUsed = stepSz;
+    return r;
+}
+
+//opencode: single ray march - reused per bounce. Deterministic (t = 0, no
+//   jitter): same phase for neighbouring pixels -> coherent reflection blobs.
+//   Crossing-only hit detection with LOD-0 confirmation + linear-root seeded
+//   bisection (v0.1.11): coarse-mip sign changes must persist at exact depth,
+//   else the crossing was mip aliasing (blocky edge bands - neighbours cross
+//   at different march steps).
+//[ai: idea=GX-I364] primary opaque hit admission validates level-zero brackets, local world gap and reliable facing.
+MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
+                     float maxT, float maxLodVal, vec2 selfUv, float dSelfSurface,
+                     int strictPrimaryHit) {
+    MarchResult r = emptyMarchResult(rayStart, stepSz);
 
     float t = 0.0;
     float prevDiff = 0.0;
@@ -1152,6 +1161,7 @@ float gX_SpecularOcclusion(float ao, float NdotV, float roughness) {
 }
 
 //[ai: idea=GX-I364] water SSR owns geometry hits only; misses stay transparent.
+//[ai: idea=GX-I364] bounce chain bounded/cumulative; debug 40 reports budget ratio and bounce indices.
 void main() {
     //ai: GX-I202 — define the source-map route depth on every path. Early
     //    returns (glass, sky, debug) must not inherit the quad's raster
@@ -1435,8 +1445,13 @@ void main() {
     vec3 chainEnd = vec3(0.0);   //opencode: v0.3.4 auxview - last fallback point
     float finalMargin = 1.0;
     int finalBounce = 0;
-    MarchResult firstMr;
-    bool firstSet = false;
+    int bounceLimit = clamp(maxBounces, 0, GX_SSR_MAX_BOUNCE_LIMIT);
+    float travelBudget = (maxDistance > 0.0) ? maxDistance : 0.0;
+    float bounceAttenClamped = (bounceAtten > 0.0)
+        ? min(bounceAtten, 1.0) : 0.0;
+    float totalTrav = 0.0;
+    int geometryHits = 0;
+    MarchResult firstMr = emptyMarchResult(rayStart, traceStep);
     //ai: GX-I201 — secondary-march provenance record for debug modes 37/38.
     MarchResult secondMr;
     bool secondSet = false;
@@ -1500,7 +1515,6 @@ void main() {
         return;
     }
     int curMax = min(traceMaxSteps, 128);
-    float curMaxT = maxDistance;
     vec2 selfUv = uv;
     //ai: the self-plane guard must follow the bounce surface, not stay pinned
     //    to the original receiver. A secondary ray that re-crosses its own
@@ -1510,13 +1524,18 @@ void main() {
     int primarySelfRejects = 0;
     int secondarySelfRejects = 0;
 
-    for (int b = 0; b <= maxBounces; b++) {
+    for (int b = 0; b <= GX_SSR_MAX_BOUNCE_LIMIT; b++) {
+        if (b > bounceLimit) break;
+        if (b > 0 && totalTrav >= travelBudget) break;
         //ai: audit A/B — pinning the original receiver depth reproduces the
         //    pre-GX-I132 secondary ownership behavior.
         float selfDepth = (selfDepthFollow == 0) ? dOrigSurface : dSelfSurface;
         int strictPrimaryHit = (b == 0 && !isWater && hybridGapTraversal == 0) ? 1 : 0;
-        MarchResult mr = marchRay(curStart, curDir, curStep, curMax, curMaxT, maxLod, selfUv,
+        float bounceMaxT = max(travelBudget - totalTrav, 0.0);
+        MarchResult mr = marchRay(curStart, curDir, curStep, curMax, bounceMaxT, maxLod, selfUv,
                                   selfDepth, strictPrimaryHit);
+        mr.trav = clamp(mr.trav, 0.0, bounceMaxT);
+        totalTrav += mr.trav;
         if (b == 0 && isWater && mr.hitType == 1)
         {
             float hitRaw = textureLod(depthMap, mr.hitUV, 0.0).r;
@@ -1526,13 +1545,14 @@ void main() {
             if (waterSurfaceOwns(hitPoint))
                 mr.hitType = 0;
         }
-        if (!firstSet) { firstMr = mr; firstSet = true; }
+        if (b == 0) firstMr = mr;
         if (b == 0) primarySelfRejects += mr.selfRejects;
         else secondarySelfRejects += mr.selfRejects;
         finalMargin = min(finalMargin, mr.minMargin);
         finalBounce = b;
         float reachB = max(float(mr.steps) * curStep, 0.001);
         if (mr.hitType == 1) {
+            geometryHits += 1;
             //opencode: mip-blurred sampling for rough surfaces (color mips
             //   generated per frame when SSR is enabled)
             //opencode: v0.3.5-polish - blur exponent 4.0 -> 3.0: mid-roughness hits
@@ -1546,7 +1566,7 @@ void main() {
             }
             float fadeB = clamp(1.0 - mr.trav / reachB, 0.0, 1.0);
             accColor += col * accMul * fadeB;
-            if (b >= maxBounces) break;
+            if (b >= bounceLimit) break;
             //opencode: reflect at the hit normal for the next bounce
             vec3 hn = hitNormalAt(mr.hitUV);
             //ai: GX-I209 P1-5 — continue the incoming segment. The legacy
@@ -1559,15 +1579,17 @@ void main() {
             } else {
                 outDir = normalize(reflect(curDir, hn));
             }
-            curStart = mr.hitPos + outDir * (curStep * 2.0 * 0.75);
+            float lift = curStep * 2.0 * 0.75;
+            if (totalTrav + lift >= travelBudget) break;
+            totalTrav += lift;
+            curStart = mr.hitPos + outDir * lift;
             lookupOrigin = mr.hitPos;
             curDir = outDir;
             curStep = stepSize * 2.0;   //opencode: coarser steps for indirect bounces
             curMax = 48;
-            curMaxT = maxDistance - mr.trav;
             selfUv = mr.hitUV;
             dSelfSurface = viewZ(mr.hitPos);
-            accMul *= bounceAtten;
+            accMul *= bounceAttenClamped;
         } else {
             //opencode: v0.1.17 - water pixels are GEOMETRY-ONLY: the env
             //   fallback re-added pale horizon sky on top of water.frag's own
@@ -2120,6 +2142,19 @@ void main() {
         } else {
             finalColor = vec4(2.0, 2.0, 0.0, 0.0);
         }
+        return;
+    }
+    if (debugMode == 40) {
+        float budgetDenom = max(travelBudget, 0.001);
+        finalColor = vec4(totalTrav / budgetDenom,
+            float(finalBounce) / float(GX_SSR_MAX_BOUNCE_LIMIT),
+            float(bounceLimit) / float(GX_SSR_MAX_BOUNCE_LIMIT), 1.0);
+        return;
+    }
+    if (debugMode == 41) {
+        float budgetDenom = max(travelBudget, 0.001);
+        finalColor = vec4(float(geometryHits), float(finalBounce),
+            totalTrav / budgetDenom, 1.0);
         return;
     }
     if (debugMode == 19) {

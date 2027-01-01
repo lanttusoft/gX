@@ -79,6 +79,10 @@ SELF_HIT_MIN_SIGNED = -0.02
 SELF_HIT_MAX_SIGNED = 0.06
 SELF_HIT_MAX_VIEWZ = 0.5
 SELF_HIT_MIN_SKY = 1000.0
+#ai: GX-I364 — debug40 bounce/cumulative budget witness records.
+BOUNCE_LIMIT = 3
+BOUNCE_DEBUG = 40
+BOUNCE_MIN_ACTIVE = 1000
 #ai: GX-I364 — primary strict admission leaves 5 secondary self-depth A/B
 #   beauty pixels (mean 5.66e-5, fraction 4.77e-6); keep a nonzero witness.
 MIN_SELF_BEAUTY_MEAN = 2e-5
@@ -240,6 +244,13 @@ def route_document():
     return document
 
 
+#ai: GX-I364 — bounce bounds/cumulative budget fixture and showcase-hook arm.
+def bounce_document(overrides):
+    document = route_document()
+    document.setdefault("ssr", {}).update(overrides)
+    return document
+
+
 def route_capture(run, tag, document, debug=None, ssr=True, bounces=None,
                   self_follow=None, legacy_secondary=False):
     directory = run / tag
@@ -293,6 +304,124 @@ def route_capture(run, tag, document, debug=None, ssr=True, bounces=None,
     if shot is None:
         raise RuntimeError(f"{tag}: no screenshot")
     return audit.load_rgb(shot)
+
+
+def showcase_capture(run, tag, bounces=None, max_distance=None):
+    directory = run / tag
+    directory.mkdir()
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_SSRDEBUG": str(BOUNCE_DEBUG),
+        "GX_RT_VIEW": "ssr",
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_RT_DUMP_FRAME": "30",
+        "GX_RT_DUMP_COUNT": "1",
+    }
+    if bounces is not None:
+        environment["GX_T_BOUNCES"] = str(bounces)
+    if max_distance is not None:
+        environment["GX_T_MAXDIST"] = str(max_distance)
+    result = audit.run_scene(
+        "--showcase-minimal", audit.scene_env(environment, clean=True),
+        width=1024, height=768, frames=31, shot_frame=30,
+        screenshot_dir=directory, timeout=180, check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    dump = directory / "ssr_000030.gxrt"
+    if not dump.is_file():
+        raise RuntimeError(f"{tag}: SSR dump missing")
+    return read_rt(dump)
+
+
+def bounce_metrics(image, label):
+    require_finite_map(label, image)
+    active = image[..., 3] > 0.5
+    count = int(active.sum())
+    if count < BOUNCE_MIN_ACTIVE:
+        raise RuntimeError(
+            f"{label}: too few active debug40 pixels ({count})")
+    values = image[active]
+    ratio = values[:, 0]
+    final = np.rint(values[:, 1] * float(BOUNCE_LIMIT)).astype(int)
+    limit = np.rint(values[:, 2] * float(BOUNCE_LIMIT)).astype(int)
+    if np.any(ratio < -1.0e-4) or np.any(ratio > 1.0001):
+        raise RuntimeError(
+            f"{label}: cumulative travel ratio out of bounds "
+            f"({float(ratio.min()):.6f}..{float(ratio.max()):.6f})")
+    if np.any(limit < 0) or np.any(limit > BOUNCE_LIMIT):
+        raise RuntimeError(f"{label}: decoded bounce limit out of range")
+    if np.any(final < 0) or np.any(final > limit):
+        raise RuntimeError(f"{label}: final bounce exceeds limit")
+    return {"active": count, "ratio": ratio, "final": final, "limit": limit}
+
+
+def require_bounce_limit(metrics, expected, label):
+    unique = sorted(set(int(value) for value in np.unique(metrics["limit"])))
+    if unique != [expected]:
+        raise RuntimeError(
+            f"{label}: bounce limit {unique}, expected [{expected}]")
+
+
+def bounce_hit_metrics(image, label):
+    require_finite_map(label, image)
+    active = image[..., 3] > 0.5
+    count = int(active.sum())
+    if count < BOUNCE_MIN_ACTIVE:
+        raise RuntimeError(
+            f"{label}: too few active debug41 pixels ({count})")
+    values = image[active]
+    hits = np.rint(values[:, 0]).astype(int)
+    final = np.rint(values[:, 1]).astype(int)
+    ratio = values[:, 2]
+    if np.any(ratio < -1.0e-4) or np.any(ratio > 1.0001):
+        raise RuntimeError(
+            f"{label}: cumulative travel ratio out of bounds "
+            f"({float(ratio.min()):.6f}..{float(ratio.max()):.6f})")
+    if np.any(hits < 0) or np.any(hits > BOUNCE_LIMIT + 1):
+        raise RuntimeError(f"{label}: decoded geometry hit count out of range")
+    if np.any(final < 0) or np.any(final > BOUNCE_LIMIT):
+        raise RuntimeError(f"{label}: decoded final bounce out of range")
+    if np.any(hits > final + 1):
+        raise RuntimeError(f"{label}: geometry hits exceed bounces")
+    return {"active": count, "hits": hits, "final": final, "ratio": ratio}
+
+
+def preset_roundtrip(run, tag, overrides):
+    source = run / f"{tag}_in.json"
+    target = run / f"{tag}_out.json"
+    document = bounce_document(overrides if overrides is not None else {})
+    if overrides is None:
+        for key in ("maxBounces", "bounceAtten", "maxDistance"):
+            document.get("ssr", {}).pop(key, None)
+    source.write_text(json.dumps(document))
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_GFX_PRESET_SAVE": str(target),
+        "GX_GFX_PRESET_SAVE_FRAME": "5",
+    }
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(environment, clean=True),
+        width=640, height=480, fps=None, frames=8, timeout=180,
+        check=True, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (run / f"{tag}.log").write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    if "Loading preset (new schema)" not in log:
+        raise RuntimeError(f"{tag}: preset did not load")
+    if "GFX_PRESET: Preset saved" not in log:
+        raise RuntimeError(f"{tag}: preset did not save")
+    if not target.is_file():
+        raise RuntimeError(f"{tag}: saved preset missing")
+    return json.loads(target.read_text())
 
 
 #ai: GX-I364 — primary hit-admission witness fixtures and map checks.
@@ -703,6 +832,225 @@ def check_build_admission(run):
     return len(arms)
 
 
+def check_bounce_budget(run):
+    neg_preset = route_capture(
+        run, "bounds_preset_neg",
+        bounce_document({"maxBounces": -5}), debug=BOUNCE_DEBUG)
+    neg_hook = route_capture(
+        run, "bounds_hook_neg", bounce_document({}),
+        debug=BOUNCE_DEBUG, bounces=-5)
+    neg = bounce_metrics(neg_preset, "preset negative maxBounces")
+    require_bounce_limit(neg, 0, "preset negative maxBounces")
+    if np.any(neg["final"] != 0):
+        raise RuntimeError("negative maxBounces left a non-primary bounce")
+    if float(neg["ratio"].max()) <= 0.05:
+        raise RuntimeError("negative maxBounces skipped the primary march")
+    if not np.array_equal(neg_preset, neg_hook):
+        raise RuntimeError(
+            "GX_SSR_BOUNCES negative control diverged from clamped preset")
+
+    neg_first = route_capture(
+        run, "bounds_preset_neg_first",
+        bounce_document({"maxBounces": -5}), debug=36)
+    require_finite_map("negative maxBounces first-hit map", neg_first)
+    hit_mask = neg_first[..., 3] == 1.0
+    hit_count = int(hit_mask.sum())
+    if hit_count < BOUNCE_MIN_ACTIVE:
+        raise RuntimeError(
+            f"negative maxBounces left firstMr uninitialized ({hit_count})")
+    if np.any(neg_first[hit_mask, 0] < 0.0) \
+            or np.any(neg_first[hit_mask, 0] > 1.0) \
+            or np.any(neg_first[hit_mask, 1] < 0.0) \
+            or np.any(neg_first[hit_mask, 1] > 1.0):
+        raise RuntimeError("negative maxBounces first-hit UVs out of range")
+    if np.any(neg_first[hit_mask, 2] <= 0.0) \
+            or np.any(neg_first[hit_mask, 2] > 0.5):
+        raise RuntimeError("negative maxBounces first-hit depth invalid")
+
+    high_preset = route_capture(
+        run, "bounds_preset_high",
+        bounce_document({"maxBounces": 999}), debug=BOUNCE_DEBUG)
+    high_hook = route_capture(
+        run, "bounds_hook_high", bounce_document({}),
+        debug=BOUNCE_DEBUG, bounces=4294967295)
+    high = bounce_metrics(high_preset, "preset high maxBounces")
+    require_bounce_limit(high, BOUNCE_LIMIT, "preset high maxBounces")
+    if int(high["final"].max()) != BOUNCE_LIMIT:
+        raise RuntimeError("high maxBounces did not reach the capped chain")
+    if not np.array_equal(high_preset, high_hook):
+        raise RuntimeError(
+            "GX_SSR_BOUNCES high control diverged from clamped preset")
+
+    cum_near_map = route_capture(
+        run, "bounds_cumulative_near",
+        bounce_document({"maxDistance": 4.0}),
+        debug=BOUNCE_DEBUG, bounces=2)
+    cum_far_map = route_capture(
+        run, "bounds_cumulative_far",
+        bounce_document({"maxDistance": 100.0}),
+        debug=BOUNCE_DEBUG, bounces=2)
+    cum_near = bounce_metrics(cum_near_map, "cumulative near budget")
+    cum_far = bounce_metrics(cum_far_map, "cumulative far budget")
+    for label, metrics in (("cumulative near budget", cum_near),
+                           ("cumulative far budget", cum_far)):
+        require_bounce_limit(metrics, 2, label)
+        if int(metrics["final"].max()) != 2:
+            raise RuntimeError(f"{label}: second bounce did not run")
+    near_sat = int(((cum_near["ratio"] >= 0.99)
+                    & (cum_near["final"] >= 1)).sum())
+    if near_sat < BOUNCE_MIN_ACTIVE:
+        raise RuntimeError(
+            f"cumulative near budget never exhausted after a hit ({near_sat})")
+    if float(cum_far["ratio"].max()) >= 0.5:
+        raise RuntimeError(
+            "cumulative far budget unexpectedly exhausted "
+            f"({float(cum_far['ratio'].max()):.6f})")
+    if int((cum_far["ratio"] >= 0.99).sum()) != 0:
+        raise RuntimeError("cumulative far budget exhausted at 0.99")
+    near_hits = bounce_hit_metrics(route_capture(
+        run, "bounds_cumulative_hits_near",
+        bounce_document({"maxDistance": 4.0}),
+        debug=41, bounces=2), "cumulative near hits")
+    far_hits = bounce_hit_metrics(route_capture(
+        run, "bounds_cumulative_hits_far",
+        bounce_document({"maxDistance": 100.0}),
+        debug=41, bounces=2), "cumulative far hits")
+    near_multi = int((near_hits["hits"] >= 2).sum())
+    far_multi = int((far_hits["hits"] >= 2).sum())
+    if far_multi < 2000 or near_multi < 500:
+        raise RuntimeError(
+            f"multi-bounce geometry hits missing (near {near_multi}, "
+            f"far {far_multi})")
+    if near_multi > 1200 or near_multi * 2 >= far_multi:
+        raise RuntimeError(
+            "cumulative budget did not restrict later geometry hits "
+            f"(near {near_multi}, far {far_multi})")
+    near_three_hits = bounce_hit_metrics(route_capture(
+        run, "bounds_cumulative_hits_near3",
+        bounce_document({"maxDistance": 2.0}),
+        debug=41, bounces=2), "cumulative third-hit near")
+    near_three = int((near_three_hits["hits"] >= 3).sum())
+    far_three = int((far_hits["hits"] >= 3).sum())
+    if near_three != 0:
+        raise RuntimeError(
+            f"cumulative budget retained {near_three} third geometry hits")
+    if far_three < 20:
+        raise RuntimeError(
+            f"far fixture missing third geometry hits ({far_three})")
+
+    md_neg = route_capture(
+        run, "bounds_maxdist_neg",
+        bounce_document({"maxDistance": -10.0}), debug=BOUNCE_DEBUG)
+    md_floor = route_capture(
+        run, "bounds_maxdist_floor",
+        bounce_document({"maxDistance": 1.0}), debug=BOUNCE_DEBUG)
+    md_neg_metrics = bounce_metrics(md_neg, "negative maxDistance")
+    require_bounce_limit(md_neg_metrics, 1, "negative maxDistance")
+    if float(md_neg_metrics["ratio"].max()) < 0.99:
+        raise RuntimeError("negative maxDistance did not saturate at the floor")
+    if not np.array_equal(md_neg, md_floor):
+        raise RuntimeError("negative maxDistance did not clamp to the floor")
+    md_high = route_capture(
+        run, "bounds_maxdist_high",
+        bounce_document({"maxDistance": 9999.0}), debug=BOUNCE_DEBUG)
+    md_max = route_capture(
+        run, "bounds_maxdist_max",
+        bounce_document({"maxDistance": 200.0}), debug=BOUNCE_DEBUG)
+    bounce_metrics(md_high, "high maxDistance")
+    if not np.array_equal(md_high, md_max):
+        raise RuntimeError("high maxDistance did not clamp to the ceiling")
+
+    atten_neg = route_capture(
+        run, "bounds_atten_neg",
+        bounce_document({"bounceAtten": -5.0}), debug=0, bounces=1)
+    atten_zero = route_capture(
+        run, "bounds_atten_zero",
+        bounce_document({"bounceAtten": 0.0}), debug=0, bounces=1)
+    atten_high = route_capture(
+        run, "bounds_atten_high",
+        bounce_document({"bounceAtten": 99.0}), debug=0, bounces=1)
+    atten_one = route_capture(
+        run, "bounds_atten_one",
+        bounce_document({"bounceAtten": 1.0}), debug=0, bounces=1)
+    for label, image in (
+            ("negative bounceAtten", atten_neg),
+            ("zero bounceAtten", atten_zero),
+            ("high bounceAtten", atten_high),
+            ("one bounceAtten", atten_one)):
+        require_finite_map(label, image)
+    neg_delta = np.abs(atten_neg - atten_zero)
+    if float(neg_delta.max()) > 5.0e-3 \
+            or float(neg_delta.mean()) > 1.0e-5:
+        raise RuntimeError("negative bounceAtten was not clamped to zero")
+    high_delta = np.abs(atten_high - atten_one)
+    if float(high_delta.max()) > 5.0e-3 \
+            or float(high_delta.mean()) > 1.0e-5:
+        raise RuntimeError("high bounceAtten was not clamped to one")
+    control_delta = np.abs(atten_zero - atten_one)
+    if float(control_delta.max()) < 1.0e-2:
+        raise RuntimeError("bounceAtten control did not change the bounce")
+
+    show_neg = bounce_metrics(showcase_capture(
+        run, "bounds_showcase_neg", bounces=-5),
+        "showcase negative bounces")
+    require_bounce_limit(show_neg, 0, "showcase negative bounces")
+    if np.any(show_neg["final"] != 0):
+        raise RuntimeError("GX_T_BOUNCES negative left a non-primary bounce")
+    if float(show_neg["ratio"].max()) <= 0.01:
+        raise RuntimeError("GX_T_BOUNCES negative skipped the primary march")
+    show_high = bounce_metrics(showcase_capture(
+        run, "bounds_showcase_high", bounces=4294967295),
+        "showcase high bounces")
+    require_bounce_limit(show_high, BOUNCE_LIMIT, "showcase high bounces")
+    if int(show_high["final"].max()) < 2:
+        raise RuntimeError("GX_T_BOUNCES high did not run secondary bounce")
+    show_md_map = showcase_capture(
+        run, "bounds_showcase_maxdist", max_distance=-5)
+    show_md = bounce_metrics(show_md_map, "showcase negative max distance")
+    require_bounce_limit(show_md, 1, "showcase negative max distance")
+    show_md_floor = showcase_capture(
+        run, "bounds_showcase_maxdist_floor", max_distance=1.0)
+    if float(show_md["ratio"].max()) < 0.99:
+        raise RuntimeError("GX_T_MAXDIST negative did not saturate at the floor")
+    if not np.array_equal(show_md_map, show_md_floor):
+        raise RuntimeError("GX_T_MAXDIST negative did not clamp to the floor")
+
+    neg_saved = preset_roundtrip(
+        run, "bounds_roundtrip_neg",
+        {"maxBounces": -5, "bounceAtten": -2.0, "maxDistance": -10.0})
+    high_saved = preset_roundtrip(
+        run, "bounds_roundtrip_high",
+        {"maxBounces": 999, "bounceAtten": 99.0, "maxDistance": 9999.0})
+    default_saved = preset_roundtrip(run, "bounds_roundtrip_default", None)
+    neg_ssr = neg_saved.get("ssr", {})
+    high_ssr = high_saved.get("ssr", {})
+    default_ssr = default_saved.get("ssr", {})
+    if neg_ssr.get("maxBounces") != 0 \
+            or neg_ssr.get("bounceAtten") != 0.0 \
+            or neg_ssr.get("maxDistance") != 1.0:
+        raise RuntimeError(f"negative preset did not normalize: {neg_ssr}")
+    if high_ssr.get("maxBounces") != 3 \
+            or high_ssr.get("bounceAtten") != 1.0 \
+            or high_ssr.get("maxDistance") != 200.0:
+        raise RuntimeError(f"high preset did not normalize: {high_ssr}")
+    if default_ssr.get("maxBounces") != 1 \
+            or abs(float(default_ssr.get("bounceAtten", -1.0)) - 0.4) > 1e-4 \
+            or default_ssr.get("maxDistance") != 100.0:
+        raise RuntimeError(f"default preset values changed: {default_ssr}")
+
+    return {
+        "negative_ratio": float(neg["ratio"].max()),
+        "high_ratio": float(high["ratio"].max()),
+        "near_sat": near_sat,
+        "near_multi": near_multi,
+        "far_multi": far_multi,
+        "near_three": near_three,
+        "far_three": far_three,
+        "far_ratio": float(cum_far["ratio"].max()),
+        "showcase_high_ratio": float(show_high["ratio"].max()),
+    }
+
+
 def checks(out):
     out.mkdir(parents=True, exist_ok=True)
     with audit.scratch_run("ssr_hiz_route", root=out) as run, \
@@ -728,6 +1076,7 @@ def checks(out):
         route = check_routes(run)
         admission = check_build_admission(run)
         self_hit = check_self_hit_admission(run)
+        bounds = check_bounce_budget(run)
     print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
           f"isolated_levels={len(isolated)} feedback=exact")
     print(f"SSR build admission arms={admission} skipped/rejected never "
@@ -750,6 +1099,16 @@ def checks(out):
         if label != "convex_sphere" else
         f"{label}={value['hits']}"
         for label, value in self_hit.items()))
+    print("SSR bounce bounds "
+          f"negative_ratio={bounds['negative_ratio']:.3f} "
+          f"high_ratio={bounds['high_ratio']:.3f} "
+          f"near_sat={bounds['near_sat']} "
+          f"near_multi={bounds['near_multi']} "
+          f"far_multi={bounds['far_multi']} "
+          f"near_three={bounds['near_three']} "
+          f"far_three={bounds['far_three']} "
+          f"far_ratio={bounds['far_ratio']:.3f} "
+          f"showcase_ratio={bounds['showcase_high_ratio']:.3f}")
 
 
 def main():
