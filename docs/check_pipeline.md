@@ -1553,6 +1553,105 @@ byte-identical across all ten runs; renderer logs differ by timestamps, run
 paths, the local `GX_SCRIPT_STATE=0` environment entry and load durations.
 Strict C locale (`LC_ALL=C PYTHONUTF8=0`) 25 unit tests and the live gate pass.
 
+<!-- [ai: idea=GX-I349] bounded parallel Basic-mode editor launches. -->
+## Parallel Basic-mode editor launches
+
+`scripts/gfx_basic_mode_check.py` submits all four independent editor
+launches (`basic-100`, `basic-175`, `basic-reflection`, `basic-default`)
+upfront to a bounded `ThreadPoolExecutor` (`PARALLEL_JOBS = 4`, matching
+`CapturePool`'s default nested bound) after creating the retained output
+directory, then resolves/validates them in original order. Local `run()`
+preserves the exact `--gfx --gfx-editor --screenWidth 1024 --screenHeight 768`
+command, cwd ROOT, timeout 120, merged stderr/stdout, ANSI stripping,
+global OUT per-tag log UTF-8 writes, non-zero-exit diagnostics and
+`GL_INVALID_OPERATION`/`0x502` rejection while routing the child environment
+through `scenario_env`. `scenario_env` wraps `audit.scene_env({}, clean=True)`,
+strips extra ambient hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`,
+`GX_CURSOR_*`, `GX_DEBUG_*`, `GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`,
+`GX_LED_*`, `GX_LOG_*`, `GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`,
+`GX_SKY_*`, `GX_SSR_*`, `GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`,
+`GX_THEME_*`, `GX_WATER_*`, `GX_WAVETABLE_*`, listed output/run keys including
+`GX_NO_TEXTURE_DDS`, `GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`,
+`GX_GLASS_TEST_MOVE`, `GX_GTAO`, and any `GX_*_DUMP` suffix), forces
+`GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1` without mutating `os.environ`,
+removes the injected `GX_EDITOR_DEFAULT_SCENE=0` opt-out so the original
+showcase workload loads, and applies explicit gate overrides
+(`GX_AUDIT_WINDOW=hidden`, `GX_NO_SETTINGS_SAVE=1`, `GX_DOCK_DISABLE=1`,
+frames 80, scale, panel labs
+0x3f, UI/layout traces), forced Basic/default level handling (popping
+`GX_UI_LEVEL` for `basic-default`) and per-case reflection hooks. The
+four-launch capture runs inside `audit.engine_default_settings()` so every
+screen sees the private missing-settings path; `subprocess.run` pins
+`encoding="utf-8"` so strict-C locale runs decode Unicode renderer output.
+`capture_cases` resolves each submitted result in original order and invokes
+the `checks` consume/validation callback immediately before resolving the next
+case, preserving the serial base's mixed validation-versus-launch failure
+precedence as well as earlier launch failure precedence over later submit
+failures; it propagates submit/result interrupts immediately, closes the pool
+in `finally`, cancels pending work on failure, preserves primary failures
+against ordinary cleanup exceptions (reported to stderr with empty-message
+type fallback), while cleanup interrupts propagate after draining; the outer
+`ScenarioPool.close` cancels queued futures when requested and explicitly
+waits outstanding futures (including after an interrupted wait) before
+executor shutdown. Surface/section/reflection/layout/default-level/static
+hierarchy validation order, report JSON, failure messages and PASS output
+remain unchanged.
+
+`scripts/test_gfx_basic_mode_check.py` grows 9 -> 27 tests covering
+lab/section/reflection/layout contracts and trace parsing, static inventory,
+pool concurrency/construction limits/close/cancel/pending-task cancellation/
+keys and interrupt-resistant future-wait plus shutdown drain, ambient
+stripping/env immutability, local run exact env/args/UTF-8 log/errors/timeout,
+exact submit/result/close order and failure/cleanup/interrupt precedence,
+checks success/report/settings-context ordering, surface/layout/reflection/
+default/static failure paths, per-case consume/validation order and mixed
+failure precedence, capture/settings/source errors, main
+missing-binary/settings/relative-path/KeyboardInterrupt/error controls,
+precise Makefile recipe assertions and a normalized top-level AST digest
+with negative controls. 111 distinct valid mutations fail the unit suite with
+an isolated bytecode cache (108 detected by non-digest assertions in
+addition to the AST digest, 3 digest-only: two explicit UTF-8 encoding
+writes and `main_guard`; 0 duplicate definitions). Strict-C locale tests and
+the live gate pass with explicit encodings, but the standard-locale mutation
+run does not independently detect every encoding omission. Two GPT-6.3
+Astra read-only review agents cover the implementation, tests and docs;
+follow-up confirmation is recorded in the slice evidence notes.
+
+Fresh check-fast profile on published main `1c0364c9`
+(2026-12-31T18:54:49Z-19:02:21Z, 452 s; 363 commands; retained in
+`2026-12-31/gx349-slice28-profile/`) ranks `gfx_basic_mode_check.py` 10.48 s
+next remaining unparallelized gate after slices 28-33.
+
+Measured with the same clean Debug binary built from published base
+`ef51b8cd` (`426681cf0e4de90faf41cb19df79f01598b525bf963ed6baeca5d08b4806efcc`,
+24,180,096 B)/display: three-run median gate wall time 9.9963 -> 3.8351 s
+(-6.1612 s, -61.63%).
+The profile hook records no instrumented child events or process seconds for
+this gate because `run()` invokes `subprocess.run` directly rather than
+`audit.run_scene`; wall time comes from the outer profile. Across all ten runs
+(three baseline timed, three parallel timed, baseline/parallel parity,
+polluted ambient-hook and strict-C live), gate stdout sha256
+`f6cd937db2fa367bb5a9db3ec5da82e5fdb7cd02d53b8278516343300921b097` was
+byte-identical (polluted run included `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`,
+`GX_RAW_OUTPUT=1`, `GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`,
+`GX_SSR_HIZ_LEGACY_FEEDBACK=1`, `GX_SSR_NORMAL_FALLBACK_DEG=60`,
+`GX_REFLECTION_DEBUG=1`, `GX_MATERIAL_DEBUG_MODE=baseColorMap`,
+`GX_MATERIAL_DEBUG_RESOURCE`, `GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`,
+`GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`, `GX_TEXTURE_PROBE`/`GX_NO_TEXTURE_DDS`,
+`GX_UI_LEVEL=expert`, `GX_UI_SCALE=2.5`, `GX_GFX_PANEL_LABS=0xff`,
+`GX_UI_TRACE=0`, `GX_GFX_LAYOUT_TRACE=0`, ambient script-state/log/LED/
+glass/GTAO hooks, and created no ambient files, `save/script_state.json` or
+`resources/settings.json`). All ten `report.json` files
+(`8f69de028ab5cc5f78177aec18eba2e47205feb350462a18426cebc773e5146b`) were
+byte-identical; parity base/final logs load the same showcase workload
+(`gfx_showcase`, 966/966/964/966 lines per tag) and differ by timestamps,
+private settings paths, environment entries (`GX_SHADER_CACHE_DIR`,
+`GX_SCRIPT_STATE=0`) and their ordering, and load durations. Shared suite
+guards
+`gen_shader_inventory.py --check` and generated shader inventory remained
+current. Strict C locale
+(`LC_ALL=C PYTHONUTF8=0`) 27 unit tests and the live gate pass.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 
