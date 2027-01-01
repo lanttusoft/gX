@@ -30,6 +30,16 @@ FRAME = 60
 CUBE_SKIP = 30
 MIN_DIFF_MEAN = 1.0
 MIN_IMAGE_MEAN = 5.0
+#ai: GX-I364 — water sky sources are visible in the reflected sky band; the
+#   flat background and near face-on water dilute the full-frame mean.
+MIN_DIFF_HEIGHT = 128
+
+
+def reflection_band(height):
+    if height < MIN_DIFF_HEIGHT:
+        raise RuntimeError(
+            f"capture too short for reflection band: {height}")
+    return height // 4, (3 * height) // 4
 TRACE_RE = re.compile(
     r"WATER_SKY: frame=(\d+) route=(\w+) cubeReady=(\d) cubeFresh=(\d) "
     r"lutFresh=(\d) lutAge=(\d+) fallback=(\d)")
@@ -83,9 +93,20 @@ def capture(run, tag, ssr, environment=None):
 
 
 def delta(first, second):
-    difference = np.abs(first - second)
-    return (float(difference.mean()),
-            float((difference.max(axis=2) > 2.0).mean()))
+    if (first.shape != second.shape or first.ndim != 3
+            or first.shape[2] != 3):
+        raise RuntimeError("capture shape mismatch")
+    if not np.isfinite(first).all() or not np.isfinite(second).all():
+        raise RuntimeError("non-finite capture payload")
+    start, end = reflection_band(first.shape[0])
+    band = np.abs(first - second)[start:end]
+    if band.size == 0:
+        raise RuntimeError("empty reflection band")
+    mean = float(band.mean())
+    changed = float((band.max(axis=2) > 2.0).mean())
+    if not np.isfinite(mean) or not np.isfinite(changed):
+        raise RuntimeError("non-finite difference metric")
+    return mean, changed
 
 
 def require_difference(label, first, second):

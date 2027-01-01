@@ -6451,13 +6451,15 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //opencode: v0.1.15 — water SSR wave/ripple uniforms (analytic normal).
             //   Wave dirs/params match water_upload_uniforms (dirs in radians).
             if (ssrHasWater) {
+                //ai: GX-I364 — upload all authored waves; SSR ray math keeps
+                //    its three-broad-wave cap while ownership matches water.vert.
                 if (gfx->ssr.waterWaveCountLoc >= 0) {
                     gX_I32 waveCount = gfx->water.waveCount;
-                    //opencode: SSR uses only broad waves; excluding high-frequency
-                    //   trains removes their unstable specular lattice while the
-                    //   forward water pass retains all six waves.
-                    if (waveCount > 3) waveCount = 3;
-                    gX_Shader_SetValue_Int(sha, gfx->ssr.waterWaveCountLoc, waveCount);
+                    if (waveCount < 0) waveCount = 0;
+                    if (waveCount > GX_WATER_MAX_WAVES)
+                        waveCount = GX_WATER_MAX_WAVES;
+                    gX_Shader_SetValue_Int(sha, gfx->ssr.waterWaveCountLoc,
+                        waveCount);
                 }
                 if (gfx->ssr.waterTimeLoc >= 0)
                     gX_Shader_SetValue_Float(sha, gfx->ssr.waterTimeLoc, (gX_F32)maindata.simulationTime);

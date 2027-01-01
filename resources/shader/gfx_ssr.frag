@@ -317,7 +317,8 @@ vec3 envColorAt(vec3 origin, vec3 dir, float rough) {
 //   segment spacing. The analytic height gives the exact surface.
 float waterHeightAt(vec2 pos) {
     float h = 0.0;
-    for (int i = 0; i < waterWaveCount && i < 6; i++) {
+    int waveLimit = min(waterWaveCount, 3);
+    for (int i = 0; i < waveLimit; i++) {
         float theta = waterWaveFreqs[i] * dot(waterWaveDirs[i], pos) + waterTime * waterWaveSpeeds[i];
         h += waterWaveAmps[i] * sin(theta);
     }
@@ -341,7 +342,8 @@ vec3 waterNormalAt(vec3 wpos) {
     vec2 pos = wpos.xz;
     vec3 tangent = vec3(1.0, 0.0, 0.0);
     vec3 bitangent = vec3(0.0, 0.0, 1.0);
-    for (int i = 0; i < waterWaveCount && i < 6; i++) {
+    int waveLimit = min(waterWaveCount, 3);
+    for (int i = 0; i < waveLimit; i++) {
         vec2 dir = waterWaveDirs[i];
         float amp = waterWaveAmps[i];
         float freq = waterWaveFreqs[i];
@@ -350,7 +352,7 @@ vec3 waterNormalAt(vec3 wpos) {
         float theta = freq * dot(dir, pos) + waterTime * speed;
         float c = cos(theta);
         float s = sin(theta);
-        float Qi = max(steep / max(freq * amp * float(max(waterWaveCount, 1)), 0.001), 0.0);
+        float Qi = max(steep / max(freq * amp * float(max(waveLimit, 1)), 0.001), 0.0);
         Qi = min(Qi, 0.85);
         float WA = freq * amp;
         tangent.x -= Qi * dir.x * dir.x * WA * s;
@@ -377,6 +379,59 @@ vec3 waterNormalAt(vec3 wpos) {
         }
     }
     return normalize(cross(tangent, bitangent));
+}
+
+vec2 waterHorizontalOffset(vec2 baseXz) {
+    vec2 offset = vec2(0.0);
+    int waveLimit = min(waterWaveCount, 6);
+    for (int i = 0; i < waveLimit; i++) {
+        float theta = waterWaveFreqs[i] * dot(waterWaveDirs[i], baseXz)
+            + waterTime * waterWaveSpeeds[i];
+        float qi = max(waterWaveSteeps[i] / max(
+            waterWaveFreqs[i] * waterWaveAmps[i] * float(max(waveLimit, 1)),
+            0.001), 0.0);
+        qi = min(qi, 0.85);
+        offset += waterWaveDirs[i] * qi * waterWaveAmps[i] * cos(theta);
+    }
+    return offset;
+}
+
+float waterDisplacedHeight(vec2 baseXz) {
+    float height = 0.0;
+    int waveLimit = min(waterWaveCount, 6);
+    for (int i = 0; i < waveLimit; i++) {
+        float theta = waterWaveFreqs[i] * dot(waterWaveDirs[i], baseXz)
+            + waterTime * waterWaveSpeeds[i];
+        height += waterWaveAmps[i] * sin(theta);
+    }
+    vec2 worldXz = baseXz + waterHorizontalOffset(baseXz);
+    for (int i = 0; i < waterRippleCount && i < 16; i++) {
+        vec2 delta = worldXz - waterRipplePos[i];
+        float dist = length(delta);
+        if (dist < waterRippleRadius[i]) {
+            float r = dist / max(waterRippleRadius[i], 0.001);
+            float envelope = 1.0 - r * r;
+            float wave = sin(dist * 3.0 - waterRipplePhase[i]);
+            height += waterRippleAmp[i] * waterRippleHeightScale
+                * wave * envelope;
+        }
+    }
+    return height;
+}
+
+bool waterSurfaceOwns(vec3 point) {
+    if (hasWater == 0) return false;
+    if (abs(point.x - waterCenter.x) > waterHalfSize
+        || abs(point.z - waterCenter.y) > waterHalfSize) return false;
+    vec2 base = point.xz;
+    for (int k = 0; k < 12; k++)
+        base = point.xz - waterHorizontalOffset(base);
+    vec2 residual = base + waterHorizontalOffset(base) - point.xz;
+    if (dot(residual, residual) > 0.0025) return false;
+    float surfaceY = waterY + waterDisplacedHeight(base);
+    float tolerance = 0.05 + 0.004 * length(point - cameraPos);
+    if (abs(point.y - surfaceY) > tolerance) return false;
+    return true;
 }
 
 //opencode: per-step screen-edge margin (v0.1.11) - fades INSIDE the screen
@@ -956,6 +1011,7 @@ float gX_SpecularOcclusion(float ao, float NdotV, float roughness) {
     return clamp(pow(max(NdotV + ao, 0.0), exponent) - 1.0 + ao, 0.0, 1.0);
 }
 
+//[ai: idea=GX-I364] water SSR owns geometry hits only; misses stay transparent.
 void main() {
     //ai: GX-I202 — define the source-map route depth on every path. Early
     //    returns (glass, sky, debug) must not inherit the quad's raster
@@ -1320,6 +1376,15 @@ void main() {
         float selfDepth = (selfDepthFollow == 0) ? dOrigSurface : dSelfSurface;
         MarchResult mr = marchRay(curStart, curDir, curStep, curMax, curMaxT, maxLod, selfUv,
                                   selfDepth);
+        if (b == 0 && isWater && mr.hitType == 1)
+        {
+            float hitRaw = textureLod(depthMap, mr.hitUV, 0.0).r;
+            vec3 hitPoint = mr.hitPos;
+            if (hitRaw < 0.999)
+                hitPoint = worldFromDepth(mr.hitUV, hitRaw);
+            if (waterSurfaceOwns(hitPoint))
+                mr.hitType = 0;
+        }
         if (!firstSet) { firstMr = mr; firstSet = true; }
         if (b == 0) primarySelfRejects += mr.selfRejects;
         else secondarySelfRejects += mr.selfRejects;
@@ -1900,6 +1965,10 @@ void main() {
             : (firstMr.hitType == 1 ? vec4(0.10, 0.90, 0.25, 1.0)
             : (firstMr.hitType == 3 ? vec4(0.10, 0.80, 1.00, 1.0)
                                     : vec4(0.90, 0.10, 0.90, 1.0)));
+        return;
+    }
+    if (isWater && firstMr.hitType != 1) {
+        finalColor = vec4(0.0);
         return;
     }
     //ai: GX-I201 — carry the committed terminal-route bit in the SSR map

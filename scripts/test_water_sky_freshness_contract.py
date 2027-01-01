@@ -6,6 +6,8 @@
 #ai: display-free controls for G08 water sky-source freshness and fallback.
 import unittest
 
+import numpy as np
+
 import water_sky_freshness_check as check
 
 
@@ -47,6 +49,28 @@ class WaterSkyFreshnessTests(unittest.TestCase):
         self.assertFalse(data["state"]["ENABLE_REFLECTIONS"])
         self.assertTrue(data["state"]["ENABLE_PROCEDURAL_SKY"])
         self.assertEqual(data["camera"]["position"], [0, 2, -10])
+
+    def test_delta_scopes_reflected_sky_band(self):
+        first = np.zeros((check.HEIGHT, check.WIDTH, 3), dtype=np.float32)
+        start, end = check.reflection_band(check.HEIGHT)
+        outside = first.copy()
+        outside[:start] = 20.0
+        self.assertEqual(check.delta(first, outside), (0.0, 0.0))
+        inside = first.copy()
+        middle = (start + end) // 2
+        inside[middle:middle + 20] = 20.0
+        mean, changed = check.delta(first, inside)
+        self.assertGreater(mean, 0.0)
+        self.assertGreater(changed, 0.0)
+        short = first[:check.MIN_DIFF_HEIGHT - 1]
+        with self.assertRaisesRegex(RuntimeError, "too short"):
+            check.delta(short, short)
+        with self.assertRaisesRegex(RuntimeError, "shape mismatch"):
+            check.delta(first, outside[:, :-1])
+        broken = first.copy()
+        broken[0, 0, 0] = np.nan
+        with self.assertRaisesRegex(RuntimeError, "non-finite"):
+            check.delta(broken, first)
 
 
 if __name__ == "__main__":

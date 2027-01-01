@@ -100,7 +100,7 @@ resolved enum is a hardening item, not an implemented contract.
 | Explicit curved planar | `planarReflection=1` **and** `nonPlanarReflection=1` | per-fragment local-plane intersection into the global capture | exact ray/AABB environment fallback |
 | SSR receiver | `receiveSSR=1` (default), SSR enabled and the map/Hi-Z are current | SSR primary hit plus the optional secondary march (`maxBounces`) | dynamic cube/sky (default), probe A/B (opt-in), terminal planar fallback (opt-in) |
 | Direct environment | `enableReflections=1` | probe/dynamic cube/sky, sampled directly | IBL, then sky |
-| Water | water consumer | SSR object hit plus sky cube | sky LUT/cube, previous LUT when accepted |
+| Water | water consumer | SSR geometry hit only; misses and water-surface self-hits are transparent, plus forward sky cube | sky LUT/cube, previous LUT when accepted |
 | Forward refraction | `enableRefraction=1` | refracted `refractionBg` copy | surface shading, no SSR/planar ownership |
 | None | no reflection flag | none | none |
 
@@ -319,7 +319,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
-| water reflection gates | water SSR/sky composition and freshness |
+| `water-check` / water reflection gates | object-cube reflection parity, SSR miss/self-hit transparency (alpha <= 1e-6, miss RGB <= 1e-5 and pre/post RGB HDR within 1e-5; exact zero observed in the fixture), empty calm/displaced-water zero-hit controls, low-profile/shoreline prop ROI hits and clean controls, and water SSR/sky freshness |
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
@@ -810,8 +810,16 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   fallback, so a planar-only scene can render faces.
 - **Water**: object reflections come from SSR with analytic Gerstner wave
   normals (`isWater` branch in gfx_ssr.frag); the water pass itself paints
-  the sky via the dynamic cubemap. Water and planar reflections coexist: SSR
-  still runs, while plane-origin results defer to the forward planar sample.
+  the sky via the dynamic cubemap. Water SSR owns geometry hits only: primary
+  misses and primary water-surface self-hits emit transparent black, so the
+  additive composite leaves the forward water sky/body untouched instead of
+  attenuating it through a nonzero miss alpha. The self-hit admission samples
+  the final hit UV and matches the full authored Gerstner displacement,
+  ripples and water plane/footprint within a distance-scaled vertical
+  tolerance (`0.05 + 0.004 * camera distance`); it applies only to primary
+  water rays, with low-profile prop and sloped shoreline witnesses. Water and
+  planar reflections coexist: SSR still runs, while plane-origin results defer
+  to the forward planar sample.
   Water uses a 12% Fresnel floor at normal incidence so high/face-on views
   keep visible object reflections instead of reading as "no reflection"; the
   water march step is capped at 0.5 u so thin props survive the coarser water
