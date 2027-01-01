@@ -40,6 +40,12 @@ gX_I0 gX_Batch_Shutdown(gX_I0);
 gX_I0 gX_Batch_Begin(gX_BatchMode mode);
 gX_I0 gX_Batch_End(gX_I0);
 gX_I0 gX_Batch_Flush(gX_I0);
+//[ai: idea=GX-I364] acceptance of the most recent batch flush.
+gX_I1 gX_Batch_LastFlushAccepted(gX_I0);
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I364] one-shot diagnostic reject for batch completion witnesses.
+gX_I0 gX_Batch_RejectNextFlush(gX_I0);
+#endif
 gX_U32 gX_Batch_GetShader(gX_I0);       //opencode: v0.3.8 — internal program for raw draws
 gX_U32 gX_Batch_GetDefaultTex(gX_I0);  //opencode: v0.3.8 — 1x1 white texture
 gX_I0 gX_Batch_Vertex3f(gX_F32 x, gX_F32 y, gX_F32 z);

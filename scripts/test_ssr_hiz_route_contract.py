@@ -129,6 +129,119 @@ class SsrHizRouteContract(unittest.TestCase):
                       "GX_T_SSR_COMP_TRACE"):
             self.assertIn(token, self.gate)
 
+    #ai: GX-I364 — SSR composite acceptance and blend restore contract.
+    def test_composite_acceptance_and_blend_restore(self):
+        start = self.pipeline.index("static gX_I0 Pass_Run_SsrComposite")
+        end = self.pipeline.index("\nstatic gX_I0 Pass_Run_SsrComp(", start)
+        body = self.pipeline[start:end]
+        for token in ("env->ssrCompDrawRejectSet", "env->ssrCompBatchRejectSet",
+                      "env->ssrCompSetupErrorSet", "env->ssrCompErrorSet",
+                      "env->ssrCompBlendSeed", "gX_Batch_RejectNextFlush()",
+                      "gX_RHI_Blend_Equation_Separate(gX_RHI_FUNC_ADD, gX_RHI_FUNC_ADD)",
+                      "SSR_COMP_BLEND:", "accepted=%d draw=%d",
+                      "applied_eq=%u", "restored_eq=%u",
+                      "restoredMatch", "gX_RHI_Validate_DrawRejects()",
+                      "gX_RHI_GetError()", "gX_Batch_LastFlushAccepted()",
+                      "setupError", "gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION)",
+                      "pendingBefore", "pendingErrors", "gX_RHI_ActiveTexture(0xFFFF)",
+                      "gX_RHI_Validate_PendingErrors()", "pending=%u",
+                      "accepted = drawSubmitted && rejects == 0 && pendingErrors == 0",
+                      "env->ssrCompPendingErrorSet",
+                      "if (env->ssrCompTrace)\n        gX_RHI_Blend_Save(&applied);",
+                      "if (env->ssrCompTrace)\n        gX_RHI_Blend_Save(&restored);",
+                      "while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}"):
+            self.assertIn(token, body, token)
+        for token in ("GX_T_SSR_COMP_DRAW_REJECT_FRAME",
+                      "GX_T_SSR_COMP_BATCH_REJECT_FRAME",
+                      "GX_T_SSR_COMP_SETUP_ERROR_FRAME",
+                      "GX_T_SSR_COMP_PENDING_ERROR_FRAME",
+                      "GX_T_SSR_COMP_ERROR_FRAME",
+                      "GX_T_SSR_COMP_BLEND_SEED"):
+            self.assertIn(token, self.pipeline)
+        for token in ("check_composite_acceptance", "composite_capture",
+                      "read_composite_hdr", "parse_composite_trace",
+                      "parse_ssr_composite_trace", "parse_trace_values",
+                      "require_composite_tuple", "COMP_SUCCESS",
+                      "hdr_byte_identical", "require_composite_applied",
+                      "composite_delta", "GX_T_SSR_COMP_DRAW_REJECT_FRAME",
+                      "GX_T_SSR_COMP_BATCH_REJECT_FRAME",
+                      "GX_T_SSR_COMP_SETUP_ERROR_FRAME",
+                      "GX_T_SSR_COMP_PENDING_ERROR_FRAME",
+                      "GX_T_SSR_COMP_ERROR_FRAME",
+                      "GX_T_SSR_COMP_BLEND_SEED", "GX_T_BLEND_INHERIT",
+                      "GX_T_SSR_COMP_TRACE", "HDRDUMP_SOURCE", "drop_mean",
+                      "seed_eq", "inherit_alpha", "error_gl", "setup_gl", "pending_err",
+                      "1282", "32779", "32778", "COMP_DIFF_PIXEL"):
+            self.assertIn(token, self.gate)
+        comp = ("SSR_COMP: frame={frame} target=70 accepted={accepted} "
+                "draw={draw} valid=1 map=1 rejects=0 glerr={glerr} pending=0")
+        blend = ("SSR_COMP_BLEND: frame={frame} applied_enabled=1 "
+                 "applied_src={src} applied_dst=771 applied_srcA={src} "
+                 "applied_dstA=771 applied_eq=32774 applied_eqA=32774 "
+                 "restored_enabled=1 restored_src={src} restored_dst=771 "
+                 "restored_srcA={src} restored_dstA=771 restored_eq=32774 "
+                 "restored_eqA=32774 match=1")
+        lines = [comp.format(frame=29, accepted=1, draw=1, glerr=0),
+                 blend.format(frame=29, src=770),
+                 comp.format(frame=30, accepted=1, draw=1, glerr=0),
+                 blend.format(frame=30, src=770)]
+        records = check.parse_composite_trace("\n".join(lines), "valid")
+        self.assertEqual(records[2]["accepted"], 1)
+        check.require_composite_applied("valid", records[3])
+        bad = dict(records[3], applied_src=771)
+        with self.assertRaisesRegex(RuntimeError, "factors"):
+            check.require_composite_applied("bad factor", bad)
+        with self.assertRaisesRegex(RuntimeError, "composite tuple"):
+            check.require_composite_tuple(
+                "bad tuple", dict(records[2], rejects=1), check.COMP_SUCCESS)
+        with self.assertRaisesRegex(RuntimeError, "composite tuple"):
+            check.require_composite_tuple(
+                "pending tuple", dict(records[2], pending=1), check.COMP_SUCCESS)
+        duplicate = "\n".join(lines + [lines[2]])
+        with self.assertRaisesRegex(RuntimeError, "duplicate SSR_COMP frame"):
+            check.parse_composite_trace(duplicate, "duplicate")
+        duplicate_key = "\n".join(
+            lines[:2] + [lines[2] + " target=71"] + lines[3:])
+        with self.assertRaisesRegex(RuntimeError, "duplicate trace key"):
+            check.parse_composite_trace(duplicate_key, "duplicate key")
+        malformed = "\n".join(lines[:2] + [lines[2] + " junk"] + lines[3:])
+        with self.assertRaisesRegex(RuntimeError, "malformed trace token"):
+            check.parse_composite_trace(malformed, "malformed")
+        missing = "\n".join(
+            lines[:2] + [lines[2].replace(" map=1", "")] + lines[3:])
+        with self.assertRaisesRegex(RuntimeError, "missing trace keys"):
+            check.parse_composite_trace(missing, "missing")
+        missing_pending = "\n".join(
+            lines[:2] + [lines[2].replace(" pending=0", "")] + lines[3:])
+        with self.assertRaisesRegex(RuntimeError, "missing trace keys"):
+            check.parse_composite_trace(missing_pending, "missing pending")
+        disagree = "\n".join(lines[:-1])
+        with self.assertRaisesRegex(RuntimeError, "disagree"):
+            check.parse_composite_trace(disagree, "disagree")
+        left = np.zeros((4, 4, 4), dtype=np.float32)
+        alpha_only = np.zeros((4, 4, 4), dtype=np.float32)
+        alpha_only[..., 3] = 1.0
+        mean, changed, maximum = check.composite_delta(
+            "alpha", left, alpha_only)
+        self.assertEqual((mean, changed, maximum), (0.0, 0.0, 0.0))
+        rgb = left.copy()
+        rgb[0, 0, 0] = 0.25
+        mean, changed, maximum = check.composite_delta("rgb", left, rgb)
+        self.assertGreater(mean, 0.0)
+        self.assertGreater(changed, 0.0)
+        self.assertAlmostEqual(maximum, 0.25)
+        negative_zero = left.copy()
+        negative_zero[0, 0, 0] = -0.0
+        self.assertFalse(check.hdr_byte_identical(left, negative_zero))
+        for token in ("gX_Batch_LastFlushAccepted",
+                      "gX_Batch_RejectNextFlush",
+                      "gX_I1 gX_RHI_DrawElements"):
+            source = (ROOT / "src/rhi/batch.c").read_text() + \
+                (ROOT / "src/rhi/batch.h").read_text() + \
+                (ROOT / "src/rhi/gl_draw.c").read_text() + \
+                (ROOT / "src/rhi/rhi.h").read_text()
+            self.assertIn(token, source)
+
     #ai: GX-I364 — primary opaque hit admission witnesses and preset cleanup.
     def test_primary_admission_shader_contract(self):
         shader = SSR.read_text()

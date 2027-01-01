@@ -75,6 +75,11 @@ typedef struct { gX_F32 x, y, z; gX_F32 u, v; gX_U8 r, g, b, a; gX_F32 nx, ny, n
 
 static Vertex s_verts[MAX_VERTS];
 static gX_I32 s_count = 0;
+//[ai: idea=GX-I364] real batch flush/submission acceptance witness.
+static gX_I1 s_lastFlushAccepted = 0;
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_rejectNextFlush = 0;
+#endif
 static gX_BatchMode s_mode = GX_BATCH_QUADS;
 static gX_U32 s_vao = 0, s_vbo = 0, s_ibo = 0;
 static gX_U32 s_defaultTex = 0;
@@ -143,6 +148,7 @@ gX_I0 gX_Batch_Begin(gX_BatchMode mode) {
     s_mode = mode;
     s_count = 0;
     s_active = 1;
+    s_lastFlushAccepted = 0;
     s_cu = 0; s_cv = 0;
 }
 
@@ -152,10 +158,30 @@ gX_I0 gX_Batch_End(gX_I0) {
     s_currentTex = 0;
 }
 
+gX_I1 gX_Batch_LastFlushAccepted(gX_I0)
+{
+    return s_lastFlushAccepted;
+}
+#ifndef GX_LEAN_RELEASE
+//[ai: idea=GX-I364] reject the next flush without a GL error for completion tests.
+gX_I0 gX_Batch_RejectNextFlush(gX_I0)
+{
+    s_rejectNextFlush = 1;
+}
+#endif
 gX_U32 gX_Batch_GetShader(gX_I0) { return s_shader; }
 gX_U32 gX_Batch_GetDefaultTex(gX_I0) { return s_defaultTex; }
 
 gX_I0 gX_Batch_Flush(gX_I0) {
+#ifndef GX_LEAN_RELEASE
+    if (s_rejectNextFlush)
+    {
+        s_rejectNextFlush = 0;
+        s_count = 0;
+        s_lastFlushAccepted = 0;
+        return;
+    }
+#endif
     if (s_count == 0 || !s_active) return;
     //opencode: no rlgl dependency — batch has its own shader compiled at init.
     //   Always use the batch's shader for drawing, then restore the caller's.
@@ -164,7 +190,7 @@ gX_I0 gX_Batch_Flush(gX_I0) {
     gX_I32 prevProg = 0;
     gX_RHI_GetIntegerv(gX_RHI_CURRENT_PROGRAM, &prevProg);
     gX_U32 prog = s_shader;
-    if (!prog) { static gX_I1 warned = 0; if (!warned) { warned = 1; fprintf(stderr, "BATCH: no internal shader — discarding %d vertices\n", s_count); } s_count = 0; return; }
+    if (!prog) { static gX_I1 warned = 0; if (!warned) { warned = 1; fprintf(stderr, "BATCH: no internal shader — discarding %d vertices\n", s_count); } s_count = 0; s_lastFlushAccepted = 0; return; }
     gX_RHI_Shader_Use(prog);
     if (s_mvpLoc >= 0) {
         gX_Matrix proj = gX_RHI_Matrix_GetProjection();
@@ -191,13 +217,15 @@ gX_I0 gX_Batch_Flush(gX_I0) {
     gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, s_vbo);
     gX_RHI_Buffer_SubData(gX_RHI_ARRAY_BUFFER, 0, (gX_U32)(s_count * (gX_I32)sizeof(Vertex)), s_verts);
     gX_RHI_VAO_Bind(s_vao);
+    gX_I1 drawAccepted = 0;
     if (s_mode == GX_BATCH_QUADS) {
-        gX_RHI_DrawElements(gX_RHI_TRIANGLES, (gX_U32)(s_count / 4) * 6, gX_RHI_UNSIGNED_SHORT, 0);
+        drawAccepted = gX_RHI_DrawElements(gX_RHI_TRIANGLES, (gX_U32)(s_count / 4) * 6, gX_RHI_UNSIGNED_SHORT, 0);
     } else if (s_mode == GX_BATCH_TRIANGLES) {
-        gX_RHI_DrawArrays(gX_RHI_TRIANGLES, 0, (gX_U32)s_count);
+        drawAccepted = gX_RHI_DrawArrays(gX_RHI_TRIANGLES, 0, (gX_U32)s_count);
     } else {
-        gX_RHI_DrawArrays(gX_RHI_LINES, 0, (gX_U32)s_count);
+        drawAccepted = gX_RHI_DrawArrays(gX_RHI_LINES, 0, (gX_U32)s_count);
     }
+    s_lastFlushAccepted = drawAccepted;
     gX_RHI_VAO_Bind(0);
     if (prevProg) gX_RHI_Shader_Use((gX_U32)prevProg);
     //opencode: the flush consumed s_verts[0..s_count) — reset the counter.

@@ -780,8 +780,9 @@ def build_admission_case(run, tag, extra, inspector_dir=None):
     for match in re.finditer(
             r"SSR_MARCH: frame=(\d+) accepted=(\d) fresh=(\d)", log):
         march[int(match.group(1))] = int(match.group(2))
-    comp = {int(match.group(1)) for match in re.finditer(
-        r"SSR_COMP: frame=(\d+)", log)}
+    comp, blend = parse_ssr_composite_trace(log, tag)
+    if set(comp) != set(blend):
+        raise RuntimeError(f"{tag}: composite trace sets differ")
     return build, march, comp, log
 
 
@@ -801,9 +802,12 @@ def check_build_admission(run):
             if march.get(frame) != 1:
                 raise RuntimeError(
                     f"{tag}: frame {frame} march not accepted")
-            if frame not in comp:
+            record = comp.get(frame)
+            if record is None:
                 raise RuntimeError(
                     f"{tag}: frame {frame} composite not admitted")
+            require_composite_tuple(f"{tag} frame {frame}", record,
+                                    COMP_SUCCESS)
         if march.get(20) != 0:
             raise RuntimeError(f"{tag}: frame 20 march was accepted")
         if 20 in comp:
@@ -831,6 +835,290 @@ def check_build_admission(run):
             "rejected SSR march was still inspectable")
     return len(arms)
 
+
+#ai: GX-I364 — SSR composite acceptance, forced ADD and blend restore witness.
+COMPOSITE_FRAME = 30
+COMP_DIFF_PIXEL = 1e-5
+COMP_MIN_DIFF_MEAN = 0.001
+COMP_MIN_DIFF_CHANGED = 0.001
+
+
+def read_composite_hdr(path):
+    data = path.read_bytes()
+    if len(data) < 20 or data[:8] != b"GXHDR1\0\0":
+        raise RuntimeError(f"{path}: invalid HDR dump header")
+    width, height, channels = struct.unpack_from("<III", data, 8)
+    values = np.frombuffer(data, dtype="<f4", offset=20)
+    if (width, height, channels) != (1024, 768, 4) \
+            or values.size != width * height * channels:
+        raise RuntimeError(f"{path}: invalid HDR dump dimensions")
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite HDR payload")
+    return pixels
+
+
+#ai: GX-I364 — strict composite trace parser (duplicates/malformed rejected).
+COMP_FIELDS = ("frame", "target", "accepted", "draw", "valid", "map",
+               "rejects", "glerr", "pending")
+BLEND_FIELDS = ("frame", "applied_enabled", "applied_src",
+                "applied_dst", "applied_srcA", "applied_dstA",
+                "applied_eq", "applied_eqA", "restored_enabled",
+                "restored_src", "restored_dst", "restored_srcA",
+                "restored_dstA", "restored_eq", "restored_eqA", "match")
+
+
+def parse_trace_values(text, fields, tag):
+    values = {}
+    for token in text.split():
+        if "=" not in token:
+            raise RuntimeError(f"{tag}: malformed trace token {token!r}")
+        key, value = token.split("=", 1)
+        if key in values:
+            raise RuntimeError(f"{tag}: duplicate trace key {key}")
+        if key not in fields:
+            raise RuntimeError(f"{tag}: unexpected trace key {key}")
+        try:
+            values[key] = int(value)
+        except ValueError as error:
+            raise RuntimeError(
+                f"{tag}: non-integer trace value {key}={value}") from error
+    missing = [key for key in fields if key not in values]
+    if missing:
+        raise RuntimeError(f"{tag}: missing trace keys {missing}")
+    return values
+
+
+def parse_ssr_composite_trace(log, tag):
+    comp = {}
+    blend = {}
+    for line in log.splitlines():
+        if "SSR_COMP_BLEND:" in line:
+            text = line.split("SSR_COMP_BLEND:", 1)[1].strip()
+            record = parse_trace_values(text, BLEND_FIELDS, tag)
+            frame = record["frame"]
+            if frame in blend:
+                raise RuntimeError(
+                    f"{tag}: duplicate SSR_COMP_BLEND frame {frame}")
+            blend[frame] = record
+        elif "SSR_COMP:" in line:
+            text = line.split("SSR_COMP:", 1)[1].strip()
+            record = parse_trace_values(text, COMP_FIELDS, tag)
+            frame = record["frame"]
+            if frame in comp:
+                raise RuntimeError(f"{tag}: duplicate SSR_COMP frame {frame}")
+            comp[frame] = record
+    if set(comp) != set(blend):
+        raise RuntimeError(
+            f"{tag}: SSR_COMP frames {sorted(comp)} and blend frames "
+            f"{sorted(blend)} disagree")
+    return comp, blend
+
+
+def parse_composite_trace(log, tag):
+    comp, blend = parse_ssr_composite_trace(log, tag)
+    frame_comp = comp.get(COMPOSITE_FRAME)
+    frame_blend = blend.get(COMPOSITE_FRAME)
+    if frame_comp is None or frame_blend is None:
+        raise RuntimeError(
+            f"{tag}: frame-{COMPOSITE_FRAME} composite trace missing")
+    previous = comp.get(COMPOSITE_FRAME - 1)
+    if previous is None:
+        raise RuntimeError(f"{tag}: previous composite frame missing")
+    require_composite_tuple(f"{tag} previous", previous, COMP_SUCCESS)
+    return comp, blend, frame_comp, frame_blend
+
+def composite_capture(run, tag, extra):
+    directory = run / tag
+    directory.mkdir()
+    document = route_document()
+    preset = run / f"{tag}.json"
+    preset.write_text(json.dumps(document))
+    hdr_path = directory / "hdr.bin"
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_EDITOR_DEFAULT_SCENE": "0",
+        "GX_GFX_PANEL_SCENE": "0",
+        "GX_GFX_PANEL_INSPECTOR": "0",
+        "GX_GFX_PANEL_LABS": "0",
+        "GX_GFX_PANEL_ASSET": "0",
+        "GX_GFX_PANEL_FOOTER": "0",
+        "GX_SSR_HDR": "1",
+        "GX_T_SSR_COMP_TRACE": "1",
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_RT": "ssr",
+        "GX_HDRDUMP_FRAME": str(COMPOSITE_FRAME),
+        "GX_HDRDUMP_PATH": str(hdr_path),
+        **extra,
+    }, clean=True)
+    result = audit.run_scene("--gfx", environment, width=1024, height=768,
+                             frames=COMPOSITE_FRAME + 1,
+                             shot_frame=COMPOSITE_FRAME,
+                             screenshot_dir=directory, timeout=180,
+                             check=True, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    audit.require_hdr_dump(log, hdr_path, COMPOSITE_FRAME, 1024, 768)
+    pixels = read_composite_hdr(hdr_path)
+    comp, blend, frame_comp, frame_blend = parse_composite_trace(log, tag)
+    source_records = []
+    for line in log.splitlines():
+        if "HDRDUMP_SOURCE:" not in line:
+            continue
+        text = line.split("HDRDUMP_SOURCE:", 1)[1].strip()
+        match = re.fullmatch(
+            r"frame=(\d+) source=(\S+) tex=(\d+) rt=(\d+)", text)
+        if not match:
+            raise RuntimeError(f"{tag}: malformed HDRDUMP_SOURCE {text!r}")
+        source_records.append({
+            "frame": int(match.group(1)),
+            "source": match.group(2),
+            "tex": int(match.group(3)),
+            "rt": int(match.group(4)),
+        })
+    frame_sources = [row for row in source_records
+                     if row["frame"] == COMPOSITE_FRAME]
+    if len(frame_sources) != 1:
+        raise RuntimeError(
+            f"{tag}: HDRDUMP_SOURCE frame {COMPOSITE_FRAME} count "
+            f"{len(frame_sources)}")
+    source_record = frame_sources[0]
+    if (source_record["source"] != "ssr"
+            or source_record["tex"] != frame_comp["target"]
+            or source_record["rt"] == 0):
+        raise RuntimeError(
+            f"{tag}: HDR dump source {source_record} does not match "
+            f"composite target {frame_comp['target']}")
+    return pixels, comp, blend, frame_comp, frame_blend
+
+
+COMP_SUCCESS = (1, 1, 1, 1, 0, 0, 0)
+
+
+def require_composite_tuple(tag, record, expected):
+    actual = (record["accepted"], record["draw"], record["valid"],
+              record["map"], record["rejects"], record["glerr"],
+              record["pending"])
+    if actual != expected:
+        raise RuntimeError(
+            f"{tag}: composite tuple {actual} != {expected}: {record}")
+
+
+def require_composite_applied(tag, trace):
+    if (trace["applied_enabled"] != 1
+            or trace["applied_src"] != 770
+            or trace["applied_dst"] != 771
+            or trace["applied_srcA"] != 770
+            or trace["applied_dstA"] != 771
+            or trace["applied_eq"] != 32774
+            or trace["applied_eqA"] != 32774 or trace["match"] != 1):
+        raise RuntimeError(f"{tag}: composite blend ADD/factors/restore invalid {trace}")
+
+
+def hdr_byte_identical(left, right):
+    return (left.dtype == right.dtype and left.shape == right.shape
+            and left.tobytes() == right.tobytes())
+
+
+def composite_delta(tag, left, right):
+    delta = np.abs(left[..., :3] - right[..., :3])
+    mean = float(delta.mean())
+    changed = float((delta.max(axis=2) > COMP_DIFF_PIXEL).mean())
+    return mean, changed, float(delta.max())
+
+
+#ai: GX-I364 — composite acceptance, ADD forcing, and exact blend restore witness.
+def check_composite_acceptance(run):
+    base, _, _, base_comp, base_blend = composite_capture(run, "comp_base", {})
+    require_composite_tuple("comp_base", base_comp, COMP_SUCCESS)
+    require_composite_applied("comp_base", base_blend)
+    seed, _, _, seed_comp, seed_blend = composite_capture(
+        run, "comp_seed", {"GX_T_SSR_COMP_BLEND_SEED": "1"})
+    require_composite_tuple("comp_seed", seed_comp, COMP_SUCCESS)
+    require_composite_applied("comp_seed", seed_blend)
+    if (seed_blend["restored_enabled"], seed_blend["restored_src"],
+            seed_blend["restored_dst"], seed_blend["restored_srcA"],
+            seed_blend["restored_dstA"], seed_blend["restored_eq"],
+            seed_blend["restored_eqA"]) != (1, 770, 771, 770, 771, 32779, 32778):
+        raise RuntimeError(f"comp_seed: seeded state not restored {seed_blend}")
+    inherit, _, _, inherit_comp, inherit_blend = composite_capture(
+        run, "comp_inherit", {"GX_T_BLEND_INHERIT": "1"})
+    require_composite_tuple("comp_inherit", inherit_comp, COMP_SUCCESS)
+    require_composite_applied("comp_inherit", inherit_blend)
+    if (inherit_blend["restored_enabled"], inherit_blend["restored_src"],
+            inherit_blend["restored_dst"], inherit_blend["restored_srcA"],
+            inherit_blend["restored_dstA"], inherit_blend["restored_eq"],
+            inherit_blend["restored_eqA"]) != (1, 770, 1, 771, 0, 32778, 32779):
+        raise RuntimeError(
+            f"comp_inherit: inherited state not restored {inherit_blend}")
+    drop, drop_comp_all, _, drop_comp, drop_blend = composite_capture(
+        run, "comp_drop",
+        {"GX_T_SSR_COMP_DRAW_REJECT_FRAME": str(COMPOSITE_FRAME)})
+    require_composite_tuple("comp_drop", drop_comp, (0, 0, 1, 1, 0, 0, 0))
+    if drop_comp_all.get(COMPOSITE_FRAME - 1, {}).get("draw") != 1:
+        raise RuntimeError("comp_drop: frame-30 drop affected earlier frame")
+    require_composite_applied("comp_drop", drop_blend)
+    error, _, _, error_comp, error_blend = composite_capture(
+        run, "comp_error",
+        {"GX_T_SSR_COMP_ERROR_FRAME": str(COMPOSITE_FRAME)})
+    require_composite_tuple("comp_error", error_comp, (0, 1, 1, 1, 0, 1282, 0))
+    require_composite_applied("comp_error", error_blend)
+    setup, _, _, setup_comp, setup_blend = composite_capture(
+        run, "comp_setup_error",
+        {"GX_T_SSR_COMP_SETUP_ERROR_FRAME": str(COMPOSITE_FRAME)})
+    require_composite_tuple("comp_setup_error", setup_comp, (0, 0, 1, 1, 0, 1282, 0))
+    require_composite_applied("comp_setup_error", setup_blend)
+    batch, batch_all, _, batch_comp, batch_blend = composite_capture(
+        run, "comp_batch_reject",
+        {"GX_T_SSR_COMP_BATCH_REJECT_FRAME": str(COMPOSITE_FRAME)})
+    require_composite_tuple("comp_batch_reject", batch_comp, (0, 0, 1, 1, 0, 0, 0))
+    if batch_all.get(COMPOSITE_FRAME - 1, {}).get("draw") != 1:
+        raise RuntimeError("comp_batch_reject: drop affected earlier frame")
+    require_composite_applied("comp_batch_reject", batch_blend)
+    pending, _, _, pending_comp, pending_blend = composite_capture(
+        run, "comp_pending_error",
+        {"GX_VALIDATE": "1",
+         "GX_T_SSR_COMP_PENDING_ERROR_FRAME": str(COMPOSITE_FRAME)})
+    require_composite_tuple("comp_pending_error", pending_comp,
+                            (0, 1, 1, 1, 0, 0, 1))
+    require_composite_applied("comp_pending_error", pending_blend)
+    for label, image in (("seed", seed), ("inherit", inherit),
+                         ("error", error), ("pending", pending)):
+        if not hdr_byte_identical(base, image):
+            mean, changed, _ = composite_delta(label, base, image)
+            raise RuntimeError(
+                f"comp_{label}: resolved HDR bytes changed "
+                f"(mean={mean:.6f} changed={changed:.4%})")
+    for label, image in (("setup", setup), ("batch", batch)):
+        if not hdr_byte_identical(drop, image):
+            mean, changed, _ = composite_delta(label, drop, image)
+            raise RuntimeError(
+                f"comp_{label}: skipped draw resolved HDR bytes differ from "
+                f"drop (mean={mean:.6f} changed={changed:.4%})")
+    mean, changed, maximum = composite_delta("drop", base, drop)
+    if mean < COMP_MIN_DIFF_MEAN or changed < COMP_MIN_DIFF_CHANGED:
+        raise RuntimeError(
+            "comp_drop: dropped composite still matched resolved HDR "
+            f"(mean={mean:.6f} changed={changed:.4%} max={maximum:.6f})")
+    return {
+        "drop_mean": mean,
+        "drop_changed": changed,
+        "drop_max": maximum,
+        "seed_eq": seed_blend["restored_eq"],
+        "inherit_alpha": (inherit_blend["restored_srcA"],
+                          inherit_blend["restored_dstA"]),
+        "error_gl": error_comp["glerr"],
+        "setup_gl": setup_comp["glerr"],
+        "pending_err": pending_comp["pending"],
+    }
 
 def check_bounce_budget(run):
     neg_preset = route_capture(
@@ -1077,10 +1365,21 @@ def checks(out):
         admission = check_build_admission(run)
         self_hit = check_self_hit_admission(run)
         bounds = check_bounce_budget(run)
+        composite = check_composite_acceptance(run)
     print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
           f"isolated_levels={len(isolated)} feedback=exact")
     print(f"SSR build admission arms={admission} skipped/rejected never "
           f"march or composite; inspector=1/0")
+    print("SSR composite acceptance "
+          f"drop_mean={composite['drop_mean']:.6f} "
+          f"drop_changed={composite['drop_changed']:.4f} "
+          f"drop_max={composite['drop_max']:.4f} "
+          f"seed_eq={composite['seed_eq']} "
+          f"inherit_alpha={composite['inherit_alpha'][0]}/"
+          f"{composite['inherit_alpha'][1]} "
+          f"error_gl={composite['error_gl']} "
+          f"setup_gl={composite['setup_gl']} "
+          f"pending_err={composite['pending_err']}")
     print("SSR routes "
           f"geometry={route['geometry']:.4f} sky={route['sky']:.4f} "
           f"env={route['environment']:.4f}")

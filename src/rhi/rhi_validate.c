@@ -1008,12 +1008,15 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
 //ai: GX-I171 — drain the whole pending error queue once, before probes, so
 //    an earlier call cannot be mistaken for a probe failure or survive into
 //    the next draw.
+static gX_U32 g_validatePendingErrors = 0;
+
 static gX_I1 gX_Validate_DrainPending(const gX_I8 *label)
 {
     GLenum first = glGetError();
     if (first == GL_NO_ERROR) return 1;
     gX_U32 count = 1;
     while (glGetError() != GL_NO_ERROR) count++;
+    g_validatePendingErrors++;
     const gX_I8 *hint = gX_RHI_Hint_For("pending GL error");
     if (hint) gX_TraceLog(gX_LOG_WARNING,
         "RHI_VALIDATE: %u pending GL error(s), first 0x%x before draw '%s' | %s",
@@ -1036,6 +1039,11 @@ static gX_U32 g_drawRejects = 0;
 gX_U32 gX_RHI_Validate_DrawRejects(void)
 {
     return g_drawRejects;
+}
+
+gX_U32 gX_RHI_Validate_PendingErrors(void)
+{
+    return g_validatePendingErrors;
 }
 
 gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)

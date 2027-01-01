@@ -77,6 +77,8 @@ gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label);
 //    producers snapshot it around one layer/face and publish only when the
 //    layer produced no rejected submissions.
 gX_U32 gX_RHI_Validate_DrawRejects(void);
+//[ai: idea=GX-I364] monotonic count of pending GL errors observed by validation.
+gX_U32 gX_RHI_Validate_PendingErrors(void);
 #ifndef GX_LEAN_RELEASE
 //ai: GX-I212 P1 — monotonic raw-mesh submission reject count and diagnostic
 //    one-shot reject for capture-acceptance recovery tests.

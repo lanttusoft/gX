@@ -609,7 +609,13 @@ class GfxDiagnosticEnvCacheContract(unittest.TestCase):
             "GX_T_PRESENT_SENTINEL_FRAME", "GX_T_PRESENT_SENTINEL_MODE",
             "GX_T_MSAA_PRESENT_DUMP", "GX_T_PRESENT_DUMP",
             "GX_T_PALETTE_BLIT_FAIL", "GX_T_INTERLACE_BLIT_FAIL",
-            "GX_T_POSTFX_DUMP", "GX_RT_DUMP_DIR")
+            "GX_T_POSTFX_DUMP", "GX_RT_DUMP_DIR",
+            "GX_T_SSR_COMP_DRAW_REJECT_FRAME",
+            "GX_T_SSR_COMP_BATCH_REJECT_FRAME",
+            "GX_T_SSR_COMP_SETUP_ERROR_FRAME",
+            "GX_T_SSR_COMP_PENDING_ERROR_FRAME",
+            "GX_T_SSR_COMP_ERROR_FRAME",
+            "GX_T_SSR_COMP_BLEND_SEED")
         for token in tokens:
             self.assertIn(f'getenv("{token}")', helper)
         self.assertIn("static PipelineEnv pipelineEnv;", self.pipeline)
@@ -1496,7 +1502,7 @@ int main(void)
     int lookups;
     int expected = 31;
 #ifndef GX_LEAN_RELEASE
-    expected = 56;
+    expected = 62;
 #endif
     probe_env_reset();
     memset(&pipelineEnv, 0, sizeof(pipelineEnv));
@@ -1569,6 +1575,12 @@ int main(void)
     probe_env_set("GX_T_HDR_MIP_FAIL_FRAME", "7");
     probe_env_set("GX_T_SKY_LUT_DRAW_REJECT", "8");
     probe_env_set("GX_T_SCENE_COPY_DRAW_FAIL", "1");
+    probe_env_set("GX_T_SSR_COMP_DRAW_REJECT_FRAME", "21");
+    probe_env_set("GX_T_SSR_COMP_BATCH_REJECT_FRAME", "22");
+    probe_env_set("GX_T_SSR_COMP_SETUP_ERROR_FRAME", "23");
+    probe_env_set("GX_T_SSR_COMP_PENDING_ERROR_FRAME", "24");
+    probe_env_set("GX_T_SSR_COMP_ERROR_FRAME", "25");
+    probe_env_set("GX_T_SSR_COMP_BLEND_SEED", "1");
     probe_env_set("GX_T_SCENE_MASK_TRACE", "");
     probe_env_set("GX_T_PRESENT_CLEAR_FAIL", "");
     probe_env_set("GX_T_PRESENT_CALLER_TARGET", "800x600");
@@ -1616,6 +1628,13 @@ int main(void)
     assert(env->hdrMipFail == 1 && env->hdrMipFailSet == 1);
     assert(env->hdrMipFailAt == 7u && env->skyLutDrawRejectSet == 1);
     assert(env->skyLutDrawRejectAt == 8u && env->sceneCopyDrawFail == 1);
+    assert(env->ssrCompDrawRejectSet == 1 && env->ssrCompDrawRejectAt == 21u);
+    assert(env->ssrCompBatchRejectSet == 1 && env->ssrCompBatchRejectAt == 22u);
+    assert(env->ssrCompSetupErrorSet == 1 && env->ssrCompSetupErrorAt == 23u);
+    assert(env->ssrCompPendingErrorSet == 1
+        && env->ssrCompPendingErrorAt == 24u);
+    assert(env->ssrCompErrorSet == 1 && env->ssrCompErrorAt == 25u);
+    assert(env->ssrCompBlendSeed == 1);
     assert(env->sceneMaskTrace == 1 && env->presentClearFail == 1);
     assert(env->presentCallerSet == 1 && env->presentCallerWidth == 800u);
     assert(env->presentCallerHeight == 600u && env->fxaaDrawReject == 1);

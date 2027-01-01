@@ -319,7 +319,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate and flipped-predicate control; plane-0 rejection preserves the plane-1->2 route (`71,678/71,678`) and HDR; rejected plane 1 keeps ordinary SSR (`288,755` pixels, mean `0.0829`) exactly equal to `GX_T_DEFER=0` with no ID 8; refractive glass splits a committed ROI (`34,601/37,077`), clears route/ID 8/SSR alpha and fallback HDR inside glass with velocity on or off, and restores ID 8 (`32,174`) on the uncovered plane-1->2 ROI when glass is removed |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
-| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`) |
+| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`); composite acceptance is traced after submission with batch/error validation, forced ADD/restoration is verified with same-factor and distinct-alpha inherited states, the dropped resolved HDR differs on RGB, and the HDR dump source/tex matches the frame-30 composite target |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat, current-pair odd-resize consumer validation, and A view→B slab→histA / B view→A slab→histB correspondence with a swapped-mapping control |
@@ -1122,6 +1122,29 @@ missing uniform locations, requires pair/bounce scene invariance to all
 poisons, correlates each bounce source plane/capture id with the indexed
 first-bounce depth texture and size, and requires visible pair-history and
 bounce/depth positive controls in the same crop.
+
+<!-- [ai: idea=GX-I364] SSR composite acceptance and blend restore contract. -->
+The SSR composite validates its target, source map and batch draw acceptance
+(`gX_Batch_LastFlushAccepted` plus strict draw rejects/GL error) before
+recording acceptance (`SSR_COMP: frame=... accepted=... draw=...`), forces
+`GL_FUNC_ADD/FUNC_ADD` equations even when the inherited blend factors match,
+and restores the exact enabled/factor/equation state (`SSR_COMP_BLEND`).
+`GX_T_SSR_COMP_DRAW_REJECT_FRAME` drops only that frame's composite draw,
+`GX_T_SSR_COMP_BATCH_REJECT_FRAME` rejects only the batch submission with no
+GL error, `GX_T_SSR_COMP_SETUP_ERROR_FRAME` injects a setup error before
+submission, `GX_T_SSR_COMP_PENDING_ERROR_FRAME` injects a pending GL error
+that non-strict validation drains before submission (`GX_VALIDATE=1`),
+`GX_T_SSR_COMP_ERROR_FRAME` injects a post-submission GL error,
+and `GX_T_SSR_COMP_BLEND_SEED` injects a same-factor
+reverse-subtract/subtract state before the save. `HDRDUMP_SOURCE` records the
+actual dump source and texture id; `ssr-hiz-route` requires the resolved SSR
+source/target match, byte-identical resolved HDR bytes for the seeded,
+inherited `GX_T_BLEND_INHERIT=1`, post-submission-error, and pending-error
+arms, positive RGB-only HDR differences for the dropped draw, complete
+success tuples for positive frames, traces for drop/batch/setup/post-error/
+pending arms (`draw=0/0/0/1/1 accepted=0 glerr=0/0/1282/1282/0
+pending=0/0/0/0/1`), and exact restoration of distinct alpha factors and
+equations.
 
 Owner ids are integer labels: the beauty ownership gate and the SSR owner
 reader use exact `texelFetch` samples, so a bilinear adjacent-id blend cannot

@@ -722,16 +722,18 @@ gX_I1 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
 }
 
 //opencode: RHI draw elements — thin wrapper around glDrawElements.
-gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices) {
+//[ai: idea=GX-I364] return whether the indexed submission was accepted.
+gX_I1 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices) {
 #ifndef GX_LEAN_RELEASE
-    if (!gX_Draw_ValidateEbo("DrawElements", count, type)) return;
+    if (!gX_Draw_ValidateEbo("DrawElements", count, type)) return 0;
 #endif
-    if (!gX_RHI_Validate_PreDraw("DrawElements")) return;
+    if (!gX_RHI_Validate_PreDraw("DrawElements")) return 0;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElements");
     //opencode: include indexed RHI submissions in target activity summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawElements", count);
     g_drawCallCount++;
     glDrawElements((GLenum)mode, (GLsizei)count, (GLenum)type, indices);
+    return 1;
 }
 
 //opencode: RHI shader delete — thin wrapper around glDeleteProgram.

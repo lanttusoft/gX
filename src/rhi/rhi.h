@@ -111,7 +111,8 @@ gX_I0 gX_RHI_Shader_Delete(gX_U32 programId);
 gX_I1 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count);
 
 //opencode: draw indexed elements — wraps glDrawElements.
-gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices);
+//[ai: idea=GX-I364] return 0 when validation rejects the indexed draw.
+gX_I1 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices);
 
 //opencode: upload a 4×4 matrix uniform with optional transpose.
 //   gxmath's logical m-index is row-major, while &matrix.m0 is physical

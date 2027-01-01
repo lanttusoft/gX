@@ -139,6 +139,13 @@ typedef struct PipelineEnv
     gX_I1 hdrMipFailSet;
     gX_I1 skyLutDrawRejectSet;
     gX_I1 sceneCopyDrawFail;
+    //[ai: idea=GX-I364] composite acceptance/blend diagnostic controls.
+    gX_I1 ssrCompDrawRejectSet;
+    gX_I1 ssrCompBatchRejectSet;
+    gX_I1 ssrCompSetupErrorSet;
+    gX_I1 ssrCompPendingErrorSet;
+    gX_I1 ssrCompErrorSet;
+    gX_I1 ssrCompBlendSeed;
     gX_I1 sceneMaskTrace;
     gX_I1 presentClearFail;
     gX_I1 presentCallerSet;
@@ -160,6 +167,11 @@ typedef struct PipelineEnv
     gX_U64 targetFailAt;
     gX_U64 hdrMipFailAt;
     gX_U64 skyLutDrawRejectAt;
+    gX_U64 ssrCompDrawRejectAt;
+    gX_U64 ssrCompBatchRejectAt;
+    gX_U64 ssrCompSetupErrorAt;
+    gX_U64 ssrCompPendingErrorAt;
+    gX_U64 ssrCompErrorAt;
     gX_U64 presentInheritAt;
     gX_U64 presentBlitFailAt;
     gX_U64 presentSentinelAt;
@@ -329,6 +341,44 @@ static const PipelineEnv *Pipeline_Env(void)
     }
     hook = getenv("GX_T_SCENE_COPY_DRAW_FAIL");
     env->sceneCopyDrawFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_SSR_COMP_DRAW_REJECT_FRAME");
+    if (hook && hook[0])
+    {
+        env->ssrCompDrawRejectSet = 1;
+        env->ssrCompDrawRejectAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    //[ai: idea=GX-I364] parse composite batch/setup/error/blend diagnostic hooks.
+    hook = getenv("GX_T_SSR_COMP_BATCH_REJECT_FRAME");
+    if (hook && hook[0])
+    {
+        env->ssrCompBatchRejectSet = 1;
+        env->ssrCompBatchRejectAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SSR_COMP_SETUP_ERROR_FRAME");
+    if (hook && hook[0])
+    {
+        env->ssrCompSetupErrorSet = 1;
+        env->ssrCompSetupErrorAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SSR_COMP_PENDING_ERROR_FRAME");
+    if (hook && hook[0])
+    {
+        env->ssrCompPendingErrorSet = 1;
+        env->ssrCompPendingErrorAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SSR_COMP_ERROR_FRAME");
+    if (hook && hook[0])
+    {
+        env->ssrCompErrorSet = 1;
+        env->ssrCompErrorAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
+    hook = getenv("GX_T_SSR_COMP_BLEND_SEED");
+    env->ssrCompBlendSeed = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
     hook = getenv("GX_T_SCENE_MASK_TRACE");
     env->sceneMaskTrace = hook != NULL;
     hook = getenv("GX_T_PRESENT_CLEAR_FAIL");
@@ -1400,54 +1450,137 @@ static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RHI_Debug_PopGroup();
     return;
 }
+//[ai: idea=GX-I364] validate the SSR composite draw and restore exact blend state.
 static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target)
 {
     if (!gfx || !target) return;
-    if (Pipeline_Env()->ssrCompTrace)
-        gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "SSR_COMP: frame=%llu target=%u accepted=1",
-            (unsigned long long)maindata.frameCount, target->texture.id);
+    const PipelineEnv *env = Pipeline_Env();
     gX_RHI_Debug_PushGroup("GFX_SSR_Composite");
     GX_PROFILE_ZONE_BEGIN("gfx:ssr_composite");
-    //opencode: v0.1.24 — gate on drewThisFrame, not just ENABLE_SSR: when
-    //   the march is skipped the map RT holds stale content and
-    //   compositing it painted opaque black over the whole frame.
-    //   (The old planar-scene skip is gone: the march runs everywhere
-    //   now; the confidence-weighted replace blend lets march content
-    //   win where confident and forward-planar show through elsewhere.)
-    gX_RHI_BlendState pb;
-    gX_RHI_Blend_Save(&pb);
-    gX_RHI_Enable(gX_RHI_BLEND);
-    //ai: GX-I156 — the corrected F0 path stores premultiplied radiance; the
-    //    legacy F0-off path keeps its historical SRC_ALPHA composite.
+    gX_I1 targetValid = target->id != 0 && target->texture.id != 0
+        && target->texture.width > 0 && target->texture.height > 0;
+    gX_I1 mapValid = gfx->ssr.map.wrapper.loadingState.loaded
+        && gfx->ssr.map.wrapper.rt.texture.id != 0;
     gX_I1 materialResponse = gfx->ssr.materialF0Enabled
         && gX_RendererGFX_SSR_MaterialCurrent(&gfx->ssr,
             maindata.frameCount);
+    gX_I1 forceFail = 0;
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#ifndef GX_LEAN_RELEASE
+    forceFail = env->ssrCompDrawRejectSet
+        && maindata.frameCount == env->ssrCompDrawRejectAt;
+    if (env->ssrCompBlendSeed && targetValid && mapValid)
+    {
+        gX_RHI_Enable(gX_RHI_BLEND);
+        if (materialResponse)
+            gX_RHI_Blend_Func_Separate(gX_RHI_ONE,
+                gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_ONE,
+                gX_RHI_ONE_MINUS_SRC_ALPHA);
+        else
+            gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
+                gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
+                gX_RHI_ONE_MINUS_SRC_ALPHA);
+        gX_RHI_Blend_Equation_Separate(gX_RHI_FUNC_REVERSE_SUBTRACT,
+            gX_RHI_FUNC_SUBTRACT);
+    }
+#endif
+    gX_RHI_BlendState pb;
+    gX_RHI_Blend_Save(&pb);
+    gX_RHI_Enable(gX_RHI_BLEND);
     if (materialResponse)
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA,
             gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA);
     else
-        gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA,
-            gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
-    gX_Drawing_BeginTexture(*target);
-        gX_Texture_Draw(gfx->ssr.map.wrapper.rt.texture, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-            //opencode: NO y-flip here. The SSR map holds true-orientation
-            //   content (its shader reads true rows after the depth-tap
-            //   orientation fix), and it is a standard y-up RT, so the
-            //   backend's RT auto-invert already displays it correctly. The
-            //   old scale.y=-1 rested on "Y-down ortho renders row 0 at
-            //   visual top", which confuses projection with storage: GL
-            //   always stores NDC+1 in the last row, so the -1 painted the
-            //   map upside-down — mirrored march garbage on the floor,
-            //   floor-black on the sky, cancelling the mirrored reads.
-            .tint = gX_WHITE, .scale = {1, 1}
-        });
-        gX_Batch_Flush();
-    gX_Drawing_EndTexture();
+        gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
+            gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
+            gX_RHI_ONE_MINUS_SRC_ALPHA);
+    gX_RHI_Blend_Equation_Separate(gX_RHI_FUNC_ADD, gX_RHI_FUNC_ADD);
+    gX_RHI_BlendState applied = {0};
+    if (env->ssrCompTrace)
+        gX_RHI_Blend_Save(&applied);
+#ifndef GX_LEAN_RELEASE
+    if (env->ssrCompSetupErrorSet
+        && maindata.frameCount == env->ssrCompSetupErrorAt)
+        gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
+    gX_U32 setupError = gX_RHI_GetError();
+#ifndef GX_LEAN_RELEASE
+    if (env->ssrCompPendingErrorSet
+        && maindata.frameCount == env->ssrCompPendingErrorAt)
+        gX_RHI_ActiveTexture(0xFFFF);
+#endif
+    gX_U32 pendingBefore = gX_RHI_Validate_PendingErrors();
+    gX_I1 drawSubmitted = 0;
+    gX_U32 rejects = 0;
+    gX_U32 pendingErrors = 0;
+    gX_U32 glError = setupError;
+    gX_I1 accepted = 0;
+    if (!forceFail && targetValid && mapValid
+        && setupError == gX_RHI_NO_ERROR)
+    {
+        gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
+        gX_Drawing_BeginTexture(*target);
+#ifndef GX_LEAN_RELEASE
+            if (env->ssrCompBatchRejectSet
+                && maindata.frameCount == env->ssrCompBatchRejectAt)
+                gX_Batch_RejectNextFlush();
+#endif
+            gX_Texture_Draw(gfx->ssr.map.wrapper.rt.texture,
+                (gX_Texture_Draw_Params){
+                    .dst = {0, 0,
+                        (gX_F32)maindata.renderWidth,
+                        (gX_F32)maindata.renderHeight},
+                    .tint = gX_WHITE, .scale = {1, 1}
+                });
+            drawSubmitted = gX_Batch_LastFlushAccepted();
+            gX_Batch_Flush();
+        gX_Drawing_EndTexture();
+        rejects = gX_RHI_Validate_DrawRejects() - rejectsBefore;
+        pendingErrors = gX_RHI_Validate_PendingErrors() - pendingBefore;
+#ifndef GX_LEAN_RELEASE
+        if (env->ssrCompErrorSet
+            && maindata.frameCount == env->ssrCompErrorAt)
+            gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
+        glError = gX_RHI_GetError();
+        accepted = drawSubmitted && rejects == 0 && pendingErrors == 0
+            && glError == gX_RHI_NO_ERROR;
+    }
     gX_RHI_Blend_Restore(&pb);
+    gX_RHI_BlendState restored = {0};
+    if (env->ssrCompTrace)
+        gX_RHI_Blend_Save(&restored);
+    if (env->ssrCompTrace)
+    {
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_COMP: frame=%llu target=%u accepted=%d draw=%d valid=%d "
+            "map=%d rejects=%u glerr=%u pending=%u",
+            (unsigned long long)maindata.frameCount, target->texture.id,
+            (gX_I32)accepted, (gX_I32)drawSubmitted, (gX_I32)targetValid,
+            (gX_I32)mapValid, rejects, glError, pendingErrors);
+        gX_I1 restoredMatch = restored.enabled == pb.enabled
+            && restored.srcRGB == pb.srcRGB
+            && restored.dstRGB == pb.dstRGB
+            && restored.srcAlpha == pb.srcAlpha
+            && restored.dstAlpha == pb.dstAlpha
+            && restored.equationRGB == pb.equationRGB
+            && restored.equationAlpha == pb.equationAlpha;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_COMP_BLEND: frame=%llu applied_enabled=%u applied_src=%u "
+            "applied_dst=%u applied_srcA=%u applied_dstA=%u "
+            "applied_eq=%u applied_eqA=%u restored_enabled=%u "
+            "restored_src=%u restored_dst=%u restored_srcA=%u "
+            "restored_dstA=%u restored_eq=%u restored_eqA=%u match=%d",
+            (unsigned long long)maindata.frameCount,
+            (gX_U32)applied.enabled, applied.srcRGB, applied.dstRGB,
+            applied.srcAlpha, applied.dstAlpha, applied.equationRGB,
+            applied.equationAlpha, (gX_U32)restored.enabled,
+            restored.srcRGB, restored.dstRGB, restored.srcAlpha,
+            restored.dstAlpha, restored.equationRGB,
+            restored.equationAlpha, (gX_I32)restoredMatch);
+    }
     GX_PROFILE_ZONE_END("gfx:ssr_composite");
-    gX_RHI_Debug_PopGroup(); // GFX_SSR_Composite
+    gX_RHI_Debug_PopGroup();
 }
 
 static gX_I0 Pass_Run_SsrComp(gX_RendererGFX *gfx, gX_RenderTexture *)
@@ -1634,13 +1767,21 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return 1;
     static gX_U32 DumpedMask = 0;
     gX_RenderTexture *Rt = &gfx->bloom.hdrScene.wrapper.rt;
+    //[ai: idea=GX-I364] record actual HDR dump source and texture provenance.
+    const gX_I8 *Source = "hdrScene";
     const gX_I8 *RtHook = getenv("GX_HDRDUMP_RT");
     if (RtHook && strcmp((const char *)RtHook, "ldr") == 0
         && gfx->sceneColorLDR.wrapper.loadingState.loaded)
+    {
         Rt = &gfx->sceneColorLDR.wrapper.rt;
+        Source = "ldr";
+    }
     else if (RtHook && strcmp((const char *)RtHook, "ssr") == 0
         && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+    {
         Rt = &gfx->bloom.ssrScene.wrapper.rt;
+        Source = "ssr";
+    }
     const gX_I8 *Frames = FrameHook;
     const gX_I8 *Paths = PathHook;
     gX_I32 Index = 0;
@@ -1707,6 +1848,11 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
                                 "HDRDUMP path=%s size=%ux%u frame=%d",
                                 Path, Width, Height,
                                 (gX_I32)maindata.frameCount);
+                            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                "HDRDUMP_SOURCE: frame=%d source=%s tex=%u "
+                                "rt=%u",
+                                (gX_I32)maindata.frameCount, Source,
+                                Rt->texture.id, Rt->id);
                         }
                     }
                     free(Pixels);
@@ -1739,15 +1885,23 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
     if ((gX_I32)maindata.frameCount < targetFrame) return;
 
     gX_RenderTexture *rt = &gfx->bloom.hdrScene.wrapper.rt;
+    //[ai: idea=GX-I364] record actual HDR dump source and texture provenance.
+    const gX_I8 *rtSource = "hdrScene";
     const gX_I8 *rtHook = getenv("GX_HDRDUMP_RT");
     if (rtHook && strcmp((const char *)rtHook, "ldr") == 0
         && gfx->sceneColorLDR.wrapper.loadingState.loaded)
+    {
         rt = &gfx->sceneColorLDR.wrapper.rt;
+        rtSource = "ldr";
+    }
     //ai: GX-I173 phase 3 — dump the resolved SSR scene, not only the pre-SSR
     //    scene, so the fallback composite can be witnessed without UI pixels.
     else if (rtHook && strcmp((const char *)rtHook, "ssr") == 0
         && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+    {
         rt = &gfx->bloom.ssrScene.wrapper.rt;
+        rtSource = "ssr";
+    }
     gX_U32 width = (gX_U32)rt->texture.width;
     gX_U32 height = (gX_U32)rt->texture.height;
     gX_U64 pixelsCount = (gX_U64)width * (gX_U64)height * 4u;
@@ -1787,6 +1941,9 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
     dumped = true;
     gX_TraceLog_GFX(gX_LOG_NOTICE, "HDRDUMP path=%s size=%ux%u frame=%d",
         path, width, height, (gX_I32)maindata.frameCount);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "HDRDUMP_SOURCE: frame=%d source=%s tex=%u rt=%u",
+        (gX_I32)maindata.frameCount, rtSource, rt->texture.id, rt->id);
 }
 
 //ai: transparent-background mask predicate — Battle or the opt-in GFX mode
