@@ -8,6 +8,7 @@
 #   deterministic footstep field moves geometry; normal rings must remain at 0.
 """Check normal-only and height-scaled footstep ripples on flat water."""
 
+from concurrent.futures import ThreadPoolExecutor, wait as wait_for_futures
 import argparse
 import copy
 import json
@@ -17,15 +18,111 @@ import sys
 import tempfile
 
 import numpy as np
+from PIL import Image
 
 import audit_common as audit
-from water_refraction_check import capture, scene
+from water_refraction_check import scene
 
 
 OUT = audit.SCRATCH / "water_footstep_check"
 TRACE_RE = re.compile(
     r"WATER_RIPPLE_TRACE: count=(\d+) heightScale=([0-9.]+) "
     r"heightAbsSum=([0-9.]+)")
+#ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
+#   default worker bound for independent hidden-window probes.
+PARALLEL_JOBS = 4
+SCENARIO_HOOK_PREFIXES = (
+    "GX_BG_", "GX_CUBEMAP_", "GX_CURSOR_", "GX_DEBUG_", "GX_DOCK_",
+    "GX_GLASS_", "GX_HDRDUMP_", "GX_LED_", "GX_LOG_",
+    "GX_MATERIAL_DEBUG_", "GX_PHYSICS_", "GX_SCRIPT_", "GX_SKY_",
+    "GX_SSR_", "GX_SYNTH_", "GX_TEXTURE_", "GX_TEXTWRITER_", "GX_THEME_",
+    "GX_WATER_", "GX_WAVETABLE_",
+)
+SCENARIO_HOOK_KEYS = (
+    "GX_GL_MESSAGE_EXPORT", "GX_DUMP_SHADER", "GX_MATH_DUMP",
+    "GX_PROFILE_TRACE", "GX_PROFILE_TRACE_EVENTS", "GX_THEME",
+    "GX_ASSERT_FATAL", "GX_FORCE_BACKEND_FAIL", "GX_FRAME_WATCHDOG_MS",
+    "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
+    "GX_PROFILE_DUMP", "GX_REFLECTION_DEBUG", "GX_RAW_OUTPUT",
+    "GX_RUN_TESTS", "GX_NO_TEXTURE_DDS", "GX_GLASS_TEST_MOVE", "GX_GTAO",
+)
+CAPTURE_CASES = (
+    ("off", 0.0, False),
+    ("normal", 0.0, True),
+    ("height", 1.0, True),
+    ("repeat", 0.0, True),
+)
+
+
+def strip_scenario_hooks(environment):
+    for key in list(environment):
+        if (key.startswith(SCENARIO_HOOK_PREFIXES)
+                or key in SCENARIO_HOOK_KEYS
+                or (key.startswith("GX_") and key.endswith("_DUMP"))):
+            environment.pop(key, None)
+
+
+def scenario_env(overrides=None):
+    environment = audit.scene_env({}, clean=True)
+    strip_scenario_hooks(environment)
+    environment["GX_SCRIPT_STATE"] = "0"
+    environment["GX_SKIP_TESTS"] = "1"
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            environment[key] = str(value)
+    return environment
+
+
+class ScenarioPool:
+    def __init__(self, jobs=PARALLEL_JOBS):
+        self.jobs = max(1, int(jobs))
+        self._executor = ThreadPoolExecutor(max_workers=self.jobs)
+        self._futures = {}
+
+    def submit(self, key, function, *args, **kwargs):
+        if key in self._futures:
+            raise ValueError(f"duplicate scenario key: {key}")
+        self._futures[key] = self._executor.submit(
+            function, *args, **kwargs)
+
+    def result(self, key):
+        if key not in self._futures:
+            raise KeyError(f"unknown scenario key: {key}")
+        return self._futures[key].result()
+
+    def close(self, cancel=False):
+        if self._executor is None:
+            return
+        executor = self._executor
+        interrupted = None
+        while True:
+            try:
+                if cancel:
+                    for future in self._futures.values():
+                        future.cancel()
+                pending = [
+                    future for future in self._futures.values()
+                    if not future.cancelled() and not future.done()
+                ]
+                if pending:
+                    wait_for_futures(pending)
+                    continue
+                executor.shutdown(wait=True, cancel_futures=cancel)
+                break
+            except (KeyboardInterrupt, SystemExit) as error:
+                if interrupted is None:
+                    interrupted = error
+                cancel = True
+        self._executor = None
+        if interrupted is not None:
+            raise interrupted
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close(cancel=exc_type is not None)
+        return False
 
 
 def fixture(height_scale):
@@ -55,10 +152,37 @@ def fixture(height_scale):
     return document
 
 
+def capture(out, tag, preset, binary, hooks, width=1024, height=768):
+    directory = out / tag
+    directory.mkdir()
+    source = directory / "input.json"
+    source.write_text(json.dumps(preset), encoding="utf-8")
+    environment = scenario_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_DOCK_TRACE": "1",
+        "GX_GFX_PRESET_LOAD": str(source),
+        **hooks,
+    })
+    run = audit.run_scene(
+        "--gfx", environment, binary=binary, width=width, height=height,
+        fps=None, frames=30, shot_frame=30, screenshot_dir=directory,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(run.stdout or "")
+    (directory / "renderer.log").write_text(log, encoding="utf-8")
+    if "GL_INVALID_OPERATION" in log:
+        raise RuntimeError("water draw reported GL_INVALID_OPERATION")
+    image = np.asarray(
+        Image.open(audit.newest_shot(directory)).convert("RGB"),
+        dtype=np.float32)
+    x, y, width, height = audit.dock_viewport(
+        log, image.shape[1], image.shape[0])
+    return image[y:y + height, x:x + width], log
+
+
 def capture_case(run, tag, height_scale, footsteps, binary):
     document = fixture(height_scale)
     source = run / f"{tag}.json"
-    source.write_text(json.dumps(document))
+    source.write_text(json.dumps(document), encoding="utf-8")
     hooks = {
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_AI_INPUT": "0.2 key 295 1",
@@ -70,7 +194,7 @@ def capture_case(run, tag, height_scale, footsteps, binary):
             "GX_WATER_RIPPLE_TEST_AMP": "0.06",
         })
     image, log = capture(run, tag, document, binary, hooks)
-    (run / f"{tag}.log").write_text(log)
+    (run / f"{tag}.log").write_text(log, encoding="utf-8")
     return image, log
 
 
@@ -87,7 +211,8 @@ def parse_trace(log):
 
 def compare(first, second):
     if first.shape != second.shape:
-        raise RuntimeError(f"capture size mismatch: {first.shape} vs {second.shape}")
+        raise RuntimeError(
+            f"capture size mismatch: {first.shape} vs {second.shape}")
     delta = np.abs(first - second)
     return {
         "max": float(delta.max()),
@@ -115,15 +240,21 @@ def require_flat_trace(trace):
 
 def require_height_trace(trace):
     if trace["height_scale"] != 1.0 or trace["height_abs_sum"] < 0.05:
-        raise RuntimeError(f"height trace: missing ripple displacement: {trace}")
+        raise RuntimeError(
+            f"height trace: missing ripple displacement: {trace}")
 
 
 def source_checks():
-    vertex = (audit.ROOT / "resources/shader/water.vert").read_text()
-    ssr = (audit.ROOT / "resources/shader/gfx_ssr.frag").read_text()
-    water = (audit.ROOT / "src/renderer/water.c").read_text()
-    header = (audit.ROOT / "src/renderer/water.h").read_text()
-    schema = (audit.ROOT / "src/renderer/gfx/schema.c").read_text()
+    vertex = (audit.ROOT / "resources/shader/water.vert").read_text(
+        encoding="utf-8")
+    ssr = (audit.ROOT / "resources/shader/gfx_ssr.frag").read_text(
+        encoding="utf-8")
+    water = (audit.ROOT / "src/renderer/water.c").read_text(
+        encoding="utf-8")
+    header = (audit.ROOT / "src/renderer/water.h").read_text(
+        encoding="utf-8")
+    schema = (audit.ROOT / "src/renderer/gfx/schema.c").read_text(
+        encoding="utf-8")
     required = (
         (vertex, "uniform float rippleHeightScale"),
         (vertex, "rippleAmp[i] * rippleHeightScale"),
@@ -138,14 +269,53 @@ def source_checks():
         raise RuntimeError(f"ripple source wiring missing: {missing}")
 
 
+def capture_cases(run, binary):
+    scenarios = None
+    failed = False
+    submitted = []
+    pending_error = None
+    cases = {}
+    try:
+        scenarios = ScenarioPool()
+        for tag, height_scale, footsteps in CAPTURE_CASES:
+            try:
+                scenarios.submit(
+                    tag, capture_case, run, tag, height_scale, footsteps,
+                    binary)
+                submitted.append(tag)
+            except Exception as error:
+                pending_error = error
+                break
+        for tag in submitted:
+            cases[tag] = scenarios.result(tag)
+        if pending_error is not None:
+            raise pending_error
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            if scenarios is not None:
+                scenarios.close(cancel=failed)
+        except Exception as error:
+            message = str(error) or type(error).__name__
+            if failed:
+                print(f"WATER_FOOTSTEP_CHECK: FAIL — {message}",
+                      file=sys.stderr)
+            else:
+                raise RuntimeError(message) from error
+    return cases
+
+
 def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     source_checks()
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
-    off, _ = capture_case(run, "off", 0.0, False, binary)
-    normal, normal_log = capture_case(run, "normal", 0.0, True, binary)
-    height, height_log = capture_case(run, "height", 1.0, True, binary)
-    repeat, _ = capture_case(run, "repeat", 0.0, True, binary)
+    cases = capture_cases(run, binary)
+    off = cases["off"][0]
+    normal, normal_log = cases["normal"]
+    height, height_log = cases["height"]
+    repeat = cases["repeat"][0]
     normal_trace = parse_trace(normal_log)
     height_trace = parse_trace(height_log)
     metrics = {
@@ -162,7 +332,8 @@ def checks(out, binary):
         require_height_trace(height_trace)
     except RuntimeError as error:
         failures.append(str(error))
-    (run / "report.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    (run / "report.json").write_text(
+        json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     if failures:
         raise RuntimeError("; ".join(failures) + f"; evidence retained at {run}")
     print("WATER_FOOTSTEP_CHECK: PASS "
@@ -178,7 +349,8 @@ def main():
     parser.add_argument("--out", type=Path, default=OUT)
     args = parser.parse_args()
     if not args.binary.is_file():
-        print(f"WATER_FOOTSTEP_CHECK: missing binary {args.binary}", file=sys.stderr)
+        print(f"WATER_FOOTSTEP_CHECK: missing binary {args.binary}",
+              file=sys.stderr)
         return 1
     try:
         with audit.settings_preserved():

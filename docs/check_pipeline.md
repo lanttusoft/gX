@@ -1460,6 +1460,99 @@ polluted and strict-C runs; renderer logs differ by timestamps, run paths,
 the local `GX_SCRIPT_STATE=0` environment entry and load durations. Strict C
 locale (`LC_ALL=C PYTHONUTF8=0`) 27 unit tests and the live gate pass.
 
+<!-- [ai: idea=GX-I349] bounded parallel water-footstep scenarios. -->
+## Parallel water-footstep scenarios
+
+`scripts/water_footstep_check.py` submits all four independent captures
+(`off`, `normal`, `height`, `repeat`) upfront to a bounded `ThreadPoolExecutor`
+(`PARALLEL_JOBS = 4`, matching `CapturePool`'s default nested bound) after
+`source_checks()` and creating the retained run directory, then resolves and
+validates them in original order. Local `capture()` replaces the imported
+`water_refraction_check.capture` while preserving the exact `--gfx
+--gfx-editor` invocation (1024x768, `fps=None`, frames 30, shot frame 30,
+`check=True` default), `input.json` write, renderer.log UTF-8 write,
+`GL_INVALID_OPERATION` rejection message, newest-shot RGB float32 load, dock
+crop and `(image, log)` return while routing through `scenario_env`.
+`scenario_env` wraps `audit.scene_env({}, clean=True)`, strips extra ambient
+hook prefixes/keys (`GX_BG_*`, `GX_CUBEMAP_*`, `GX_CURSOR_*`, `GX_DEBUG_*`,
+`GX_DOCK_*`, `GX_GLASS_*`, `GX_HDRDUMP_*`, `GX_LED_*`, `GX_LOG_*`,
+`GX_MATERIAL_DEBUG_*`, `GX_PHYSICS_*`, `GX_SCRIPT_*`, `GX_SKY_*`, `GX_SSR_*`,
+`GX_SYNTH_*`, `GX_TEXTURE_*`, `GX_TEXTWRITER_*`, `GX_THEME_*`, `GX_WATER_*`,
+`GX_WAVETABLE_*`, listed output/run keys including `GX_NO_TEXTURE_DDS`,
+`GX_REFLECTION_DEBUG`, `GX_RUN_TESTS`, `GX_GLASS_TEST_MOVE`, `GX_GTAO`, and
+any `GX_*_DUMP` suffix), forces `GX_SCRIPT_STATE=0` and `GX_SKIP_TESTS=1`
+without mutating `os.environ`, then applies fixed-dt, dock-trace, preset-path
+and explicit hook overrides (explicit hooks still override the default preset
+path). `fixture()` preserves flat normal detail, SSR/water state and
+height-scale wiring; `source_checks()` reads shader/water/schema sources as
+UTF-8 before creating a run directory; `capture_case()` preserves fixture
+documents, per-tag JSON/tag.log UTF-8 writes and the deterministic footstep
+hooks (`GX_WATER_RIPPLE_TEST/TRACE/TEST_AMP`) only on footstep cases.
+`capture_cases` preserves earlier capture failure precedence over later submit
+failures, propagates submit/result interrupts immediately, closes the pool in
+`finally` before metrics/validation/report/PASS, cancels pending work on
+failure, preserves primary failures against ordinary cleanup exceptions
+(reported to stderr with empty-message type fallback), while cleanup
+interrupts propagate after draining; `ScenarioPool.close` cancels queued
+futures when requested and explicitly waits outstanding futures (including
+after an interrupted wait) before executor shutdown, then drains before
+re-raising interrupts. Metrics (`normal_vs_off` changed_2 >= 1000,
+`height_vs_normal` >= 500, exact repeat), trace checks, failure suffix,
+report JSON, PASS output and retained run directory remain unchanged.
+
+`scripts/test_water_footstep_check.py` grows 6 -> 25 tests covering fixture
+flat state/deep-copy isolation, prefixed/multi-trace parsing/contracts/
+boundaries, compare/repeat/shape/threshold boundaries, source wiring/UTF-8
+reads, pool concurrency/construction limits/close/cancel/pending-task
+cancellation/keys and interrupt-resistant future-wait plus shutdown drain,
+ambient stripping with hostile hooks and env immutability, local capture
+exact env/args/preset JSON/renderer.log UTF-8/hook override/GL/missing-shot
+inherited failure/RGBA RGB conversion/crop/existing-dir controls,
+capture_case fixture/tag JSON/log/hooks/error behavior, exact
+submit-submit-submit-submit-result-result-result-result-close event order
+and cleanup/interrupt precedence, checks success with distinct non-additive
+arm changed counts/means, real-image repeat-drift rejection, each threshold
+failure/boundary, trace failure paths, capture/parse/source errors, main
+missing-binary/settings-order/relative-path/KeyboardInterrupt/error
+controls, precise Makefile recipe assertions and a normalized top-level AST
+digest with negative controls. 131 distinct valid mutations fail the unit
+suite with an isolated bytecode cache (125 detected by non-digest assertions
+in addition to the AST digest, 6 digest-only: five explicit UTF-8 encoding
+writes and `main_guard`; 0 duplicate definitions). Strict-C locale tests and
+the live gate pass with explicit encodings, but the standard-locale mutation
+run does not independently detect every encoding omission. Two GPT-6.3
+Astra read-only review agents cover the implementation, tests and docs;
+follow-up confirmation is recorded in the slice evidence notes.
+
+Fresh check-fast profile on published main `1c0364c9`
+(2026-12-31T18:54:49Z-19:02:21Z, 452 s; 363 commands; retained in
+`2026-12-31/gx349-slice28-profile/`) ranks `water_footstep_check.py` 10.75 s
+next remaining unparallelized gate after slices 28-32 (ahead of
+`gfx_basic_mode_check.py` 10.48 s).
+
+Measured with the same clean Debug binary built from published base
+`31480e9c` (`5157bc8c6ee4ea697777e55c4a171fca762087d6b1760cfbceade0b3618933d1`,
+24,181,688 B)/display: three-run median gate wall time 10.4242 -> 3.2329 s
+(-7.1913 s, -68.99%); 4/4 profile events both; profiled process seconds median
+10.1956 -> 12.2383 (+20.04% contention) show the wall saving comes from
+overlap. Across all ten runs (three baseline timed, three parallel timed,
+baseline/parallel parity, polluted ambient-hook and strict-C live), gate
+stdout sha256
+`7e431ed732ca8d2f3f1f6a73f39adef53e58d55c27e8e48d6b662c67ffd1601b` was
+byte-identical (polluted run included `GX_RUN_TESTS=1`, `GX_SKIP_TESTS=0`,
+`GX_RAW_OUTPUT=1`, `GX_DOCK_DISABLE=1`, `GX_SSR_BOUNCES=3`,
+`GX_SSR_HIZ_LEGACY_FEEDBACK=1`, `GX_SSR_NORMAL_FALLBACK_DEG=60`,
+`GX_REFLECTION_DEBUG=1`, `GX_MATERIAL_DEBUG_MODE=baseColorMap`,
+`GX_MATERIAL_DEBUG_RESOURCE`, `GX_MATERIAL_DEBUG_MATERIAL_INDEX=0`,
+`GX_WATER_DEPTH_TINT_DIAGNOSTIC=1`, `GX_TEXTURE_PROBE`/`GX_NO_TEXTURE_DDS`,
+ambient script-state/log/LED/glass/GTAO hooks, and created no ambient files,
+`save/script_state.json` or `resources/settings.json`). All four screenshots
+and `report.json`
+(`c0ade6484c3d3136fefed0585bc89addecc7f939ed6c397ca24d23693382d831`) were
+byte-identical across all ten runs; renderer logs differ by timestamps, run
+paths, the local `GX_SCRIPT_STATE=0` environment entry and load durations.
+Strict C locale (`LC_ALL=C PYTHONUTF8=0`) 25 unit tests and the live gate pass.
+
 <!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
 ## Control reuse pilot (opt-in)
 

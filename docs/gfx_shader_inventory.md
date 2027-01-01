@@ -177,7 +177,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `vhs_machine.frag` | analog | fragment (include) | — | VHS machine (VCR deck) effects - head wear, motor noise, dirty heads, playback speed | — | include:vhs.frag |
 | `vhs_tape.frag` | analog | fragment (include) | — | VHS tape effects - dropouts, tracking, generation loss, recording mode, tape type | — | include:vhs.frag |
 | `water.frag` | gfx | fragment | 330 | water surface with Fresnel, specular, foam, sky reflection, and underwater | — | gates.toml, scripts/physics_water_entry_check.py, scripts/program_sampler_check.py |
-| `water.vert` | gfx | vertex | 330 | Gerstner wave + ripple vertex displacement for water surface | — | gates.toml, scripts/physics_water_entry_check.py, scripts/water_footstep_check.py |
+| `water.vert` | gfx | vertex | 330 | Gerstner wave + ripple vertex displacement for water surface | — | gates.toml, scripts/physics_water_entry_check.py, scripts/test_water_footstep_check.py |
 
 ## Counts
 
