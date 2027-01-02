@@ -123,6 +123,8 @@ typedef struct gX_RendererGFX_FogVolume {
     gX_I32  genPointShadowTileLoc;
     gX_I32  genPointShadowTileWLoc;
     gX_I32  genPointShadowBiasLoc;
+    //[ai: idea=GX-I366] fog point-shadow per-light range uniform location.
+    gX_I32  genPointShadowRangeLoc;
     //[ai: idea=GX-I247, reason="lazy point atlas fit to maxTextureSize with transactional init"]
     //opencode: point-shadow atlas (6 tiles x up-to-4 casters, tile fit to
     //   maxTextureSize; lazy, only with shadow-casting points + fog)
@@ -133,6 +135,8 @@ typedef struct gX_RendererGFX_FogVolume {
     gX_I1   ptShadowInited;
     gX_U32  ptShadowFrame;    //opencode: per-frame copy stamp (cascade pattern)
     gX_F32  ptShadowTiles[GX_FOGVOL_MAX_POINT_LIGHTS * 4];
+    //[ai: idea=GX-I366] per-light shadowRange for fog point-shadow visibility.
+    gX_F32  ptShadowRanges[GX_FOGVOL_MAX_POINT_LIGHTS];
     gX_I32  ptShadowHeapIdx[GX_FOGVOL_MAX_POINT_LIGHTS];
     gX_I1   enablePointLights;  //opencode: item-13 - hook-gated (default on)
 } gX_RendererGFX_FogVolume;

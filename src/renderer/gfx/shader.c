@@ -1185,6 +1185,103 @@ static gX_F32v3 gfx_light_dir_normalize(gX_F32v3 value)
 }
 #endif
 
+//[ai: idea=GX-I366] one publication rule for uniform and SSBO shadow and cookie data.
+typedef struct gfx_shadow_publish_slot
+{
+    gX_F32 farPlane;
+    gX_F32 range;
+    gX_I1 cookie;
+    gX_Rectangle cookieRect;
+} gfx_shadow_publish_slot;
+
+static gX_I0 gfx_shadow_publish_eval(const gX_RendererGFX *gfx, gX_U32 slot,
+    gX_U64 shadowFrame, gfx_shadow_publish_slot *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!gfx || !gfx->lights.data || !gfx->lights.meta) return;
+    if (slot >= gfx->lights.amount || !gfx->lights.meta[slot].USED) return;
+    const gX_RendererGFX_Light *light =
+        &((const gX_RendererGFX_Light *)gfx->lights.data)[slot];
+    if (gfx->state.ENABLE_COOKIES && gfx->common.cookieAtlasReady
+        && gfx->common.cookieAtlasTex > 0 && light->cookieEnabled
+        && slot < sizeof(gfx->common.cookieRects)
+            / sizeof(gfx->common.cookieRects[0]))
+    {
+        out->cookie = 1;
+        out->cookieRect = gfx->common.cookieRects[slot];
+    }
+    if (gfx->state.ENABLE_POINT_SHADOWS
+        && gX_RendererGFX_PointShadow_SlotAdmit(slot)
+        && slot < gfx->common.pointShadowMaxLights
+        && gX_RendererGFX_Shadow_FrameCurrent(
+            gfx->shadowState.pointFrame[slot], shadowFrame)
+        && light->castShadows && light->shadowDepth.id > 0)
+    {
+        out->farPlane = light->shadowFar;
+        out->range = light->shadowRange;
+    }
+}
+
+//[ai: idea=GX-I366] publish cookie atlas state before the shadow trace and SSBO upload.
+static gX_I0 gfx_upload_cookie_lights(gX_RendererGFX_Shader *shader,
+    gX_RendererGFX *gfx, gX_U64 shadowFrame)
+{
+    if (!shader || !gfx) return;
+    if (!gfx->state.ENABLE_COOKIES || shader->locations.lightsCookieAtlasLoc < 0)
+    {
+        if (shader->locations.lightsCookieEnabledLoc >= 0)
+        {
+            gX_I32 disabledCookieFlags[gX_GFX_MAX_LIGHTS] = {0};
+            gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc,
+                gX_GFX_MAX_LIGHTS, disabledCookieFlags);
+        }
+        if (shader->locations.lightsCookieRectsLoc >= 0)
+        {
+            gX_F32 disabledCookieRects[gX_GFX_MAX_LIGHTS * 4] = {0};
+            gX_RHI_UniformVec4(shader->locations.lightsCookieRectsLoc,
+                gX_GFX_MAX_LIGHTS, disabledCookieRects);
+        }
+        return;
+    }
+    gX_I32 cookieEnabledFlags[gX_GFX_MAX_LIGHTS] = {0};
+    gX_F32 cookieEnabledRects[gX_GFX_MAX_LIGHTS * 4] = {0};
+    gX_U32 boundCookieUnit = gX_GFX_TEXUNIT_COOKIE;
+    if (gfx->common.cookieAtlasDirty)
+        gX_RendererGFX_CookieAtlas_Rebuild(gfx);
+    gX_I1 cookiesReady = gfx->common.cookieAtlasReady
+        && gfx->common.cookieAtlasTex > 0;
+    for (gX_U32 ci = 0; ci < gfx->lights.amount
+        && ci < gX_GFX_MAX_LIGHTS; ci++)
+    {
+        gfx_shadow_publish_slot publish;
+        gfx_shadow_publish_eval(gfx, ci, shadowFrame, &publish);
+        if (publish.cookie)
+        {
+            cookieEnabledFlags[ci] = 1;
+            cookieEnabledRects[ci * 4 + 0] = publish.cookieRect.x;
+            cookieEnabledRects[ci * 4 + 1] = publish.cookieRect.y;
+            cookieEnabledRects[ci * 4 + 2] = publish.cookieRect.width;
+            cookieEnabledRects[ci * 4 + 3] = publish.cookieRect.height;
+        }
+    }
+    gX_U32 cookieBind = cookiesReady ? gfx->common.cookieAtlasTex
+        : gfx->common.cookieFallback.id;
+    gX_RHI_Tex_BindOnUnit(cookieBind, boundCookieUnit);
+    gX_RHI_UniformInt(shader->locations.lightsCookieAtlasLoc,
+        (gX_I32)boundCookieUnit);
+    if (shader->locations.lightsCookieRectsLoc >= 0)
+    {
+        gX_RHI_UniformVec4(shader->locations.lightsCookieRectsLoc,
+            gX_GFX_MAX_LIGHTS, cookieEnabledRects);
+    }
+    if (shader->locations.lightsCookieEnabledLoc >= 0)
+    {
+        gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc,
+            gX_GFX_MAX_LIGHTS, cookieEnabledFlags);
+    }
+}
+
 #ifdef GX_COMPUTE
 //ai: GX-I241 — a nonzero SSBO name is not storage; require the queried size.
 static gX_I1 gfx_light_ssbo_storage_ok(gX_U32 id, gX_U32 capacity)
@@ -1198,8 +1295,9 @@ static gX_I1 gfx_light_ssbo_storage_ok(gX_U32 id, gX_U32 capacity)
     return ok;
 }
 
+//[ai: idea=GX-I366] shared publication tuple and readback trace for SSBO lights.
 static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
-    gX_U64 shadowFrame)
+    gX_U64 shadowFrame, const gX_I8 *stage)
 {
     if (!gfx || !gfx->clusters.lightSsbo) return;
 #ifndef GX_LEAN_RELEASE
@@ -1242,31 +1340,38 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
         d[12] = light->attenConst;  d[13] = light->attenLinear;
         d[14] = light->attenQuad;   d[15] = light->brightness;
         d[16] = light->diffuseFactor; d[17] = light->specularFactor;
+        gfx_shadow_publish_slot publish;
+        gfx_shadow_publish_eval(gfx, slot, shadowFrame, &publish);
         d[18] = (gX_F32)((light->sun ? 1 : 0) + (light->castShadows ? 2 : 0) +
-            (light->cookieEnabled ? 4 : 0));
-        d[19] = light->shadowRange;
-        //opencode: far plane for the shared point-shadow 2D array; 0 = no
-        //   cubemap -> shader skips sampling (mirrors the uniform path).
-        //   (gX_GFX_MAX_LIGHTS_SSBO * 24: 6 vec4s per light, std430)
-        d[20] = 0.0f;
-        if (gfx->state.ENABLE_POINT_SHADOWS &&
-            gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
-            slot < gfx->common.pointShadowMaxLights &&
-            gX_RendererGFX_Shadow_FrameCurrent(
-                gfx->shadowState.pointFrame[slot], shadowFrame) &&
-            light->castShadows && light->hasShadowDepth)
-            d[20] = light->shadowFar;
-
+            (publish.cookie ? 4 : 0));
+        d[19] = publish.range;
+        d[20] = publish.farPlane;
         d[21] = 0.0f; d[22] = 0.0f; d[23] = 0.0f;
-        //opencode: cookie atlas rect (vec4) — mirrors the uniform upload;
-        //   (gX_GFX_MAX_LIGHTS_SSBO * 28: 7 vec4s per light, std430)
-        if (light->cookieEnabled) {
-            gX_Rectangle cr = gfx->common.cookieRects[slot];
-            d[24] = cr.x; d[25] = cr.y; d[26] = cr.width; d[27] = cr.height;
+        if (publish.cookie)
+        {
+            d[24] = publish.cookieRect.x; d[25] = publish.cookieRect.y;
+            d[26] = publish.cookieRect.width; d[27] = publish.cookieRect.height;
         }
     }
     rlUpdateShaderBuffer(gfx->clusters.lightSsbo, lightData,
         ssboCount * 28 * 4, 0);
+#ifndef GX_LEAN_RELEASE
+    if (Shader_Env()->shadowUniformTrace && ssboCount > 0)
+    {
+        gX_F32 readback[28] = {0};
+        rlReadShaderBuffer(gfx->clusters.lightSsbo, readback,
+            28 * 4, 0);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SHADOW_SSBO: frame=%llu stage=%s flags=%.9g range=%.3f "
+            "far=%.3f rect=%.4f,%.4f,%.4f,%.4f",
+            (unsigned long long)shadowFrame,
+            stage ? stage : (const gX_I8 *)"?",
+            (gX_F64)readback[18], (gX_F64)readback[19],
+            (gX_F64)readback[20], (gX_F64)readback[24],
+            (gX_F64)readback[25], (gX_F64)readback[26],
+            (gX_F64)readback[27]);
+    }
+#endif
     rlBindShaderBuffer(gfx->clusters.lightSsbo, 0);
 }
 #endif
@@ -1274,6 +1379,7 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
 //ai: GX-I215 — publish every world-shadow uniform from current producer
 //    stamps. Called after shadow production so reflection/cubemap captures
 //    see the same admitted sun/CSM/point-shadow state as the main opaque pass.
+//[ai: idea=GX-I366] publish uniform range/far/cookie from the shared slot rule.
 static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
     gX_RendererGFX *gfx, const gX_I8 *stage)
 {
@@ -1397,31 +1503,15 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
             }
         }
         for (gX_U32 li = 0; li < gX_GFX_MAX_LIGHTS; li++) {
-            gX_F32 farPlane = 0.0f;
-            if (gfx->state.ENABLE_POINT_SHADOWS &&
-                li < gfx->lights.amount &&
-                gfx->lights.meta[li].USED &&
-                gX_RendererGFX_PointShadow_SlotAdmit(li) &&
-                li < gfx->common.pointShadowMaxLights &&
-                gX_RendererGFX_Shadow_FrameCurrent(
-                    gfx->shadowState.pointFrame[li], shadowFrame) &&
-                lightPtrs[li].castShadows &&
-                lightPtrs[li].shadowDepth.id > 0) {
-                farPlane = lightPtrs[li].shadowFar;
-            }
+            gfx_shadow_publish_slot publish;
+            gfx_shadow_publish_eval(gfx, li, shadowFrame, &publish);
             if (l->pointShadowFarPlanesLoc >= 0) {
                 gX_Shader_SetValue_Float(shader->shader,
-                    l->pointShadowFarPlanesLoc + (gX_I32)li, farPlane);
+                    l->pointShadowFarPlanesLoc + (gX_I32)li, publish.farPlane);
             }
-            //opencode: per-light shadow range — 0 = unlimited, >0 = max distance
             if (l->pointShadowRangesLoc >= 0) {
-                gX_F32 rangeVal = 0.0f;
-                if (li < gfx->lights.amount &&
-                    gfx->lights.meta[li].USED && lightPtrs[li].castShadows) {
-                    rangeVal = lightPtrs[li].shadowRange;
-                }
                 gX_Shader_SetValue_Float(shader->shader,
-                    l->pointShadowRangesLoc + (gX_I32)li, rangeVal);
+                    l->pointShadowRangesLoc + (gX_I32)li, publish.range);
             }
         }
     }
@@ -1436,6 +1526,8 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         gX_F32 splitsRead[3] = {0.0f, 0.0f, 0.0f};
         gX_F32 far0Read = 0.0f;
         gX_F32 range0Read = 0.0f;
+        gX_I32 cookie0Read = 0;
+        gX_F32 cookieRect0Read[4] = {0};
         gX_F32 vp0Read[16] = {0};
         gX_F32 vp1Read[16] = {0};
         if (l->enableShadowsLoc >= 0)
@@ -1459,6 +1551,12 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         if (l->pointShadowRangesLoc >= 0)
             gX_RHI_GetUniformfv(shader->shader.id, l->pointShadowRangesLoc,
                 1, &range0Read);
+        if (l->lightsCookieEnabledLoc >= 0)
+            gX_RHI_GetUniformiv(shader->shader.id, l->lightsCookieEnabledLoc,
+                1, &cookie0Read);
+        if (l->lightsCookieRectsLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->lightsCookieRectsLoc,
+                4, cookieRect0Read);
         if (l->csmVPLoc >= 0) {
             gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc, 16, vp0Read);
             gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc + 1, 16,
@@ -1473,19 +1571,22 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
             "SHADOW_UNIFORMS: frame=%llu stage=%s program=%u stamps_sun=%d "
             "stamps_cascades=%d stamps_point=%u enable=%d cascades=%d "
             "near=%.3f far=%.3f split0=%.3f split1=%.3f split2=%.3f "
-            "pointFar0=%.3f pointRange0=%.3f vp0m0=%.5f vp1m0=%.5f",
+            "pointFar0=%.3f pointRange0=%.3f cookie0=%d "
+            "cookieRect0=%.4f,%.4f,%.4f,%.4f vp0m0=%.5f vp1m0=%.5f",
             (unsigned long long)shadowFrame, stage ? stage : (const gX_I8 *)"?",
             shader->shader.id, sunShadowCurrent ? 1 : 0, sunShadowCascades,
             pointCurrent, enableRead, cascadesRead, nearRead, farRead,
             splitsRead[0], splitsRead[1], splitsRead[2], far0Read, range0Read,
-            vp0Read[0], vp1Read[0]);
+            cookie0Read, (gX_F64)cookieRect0Read[0],
+            (gX_F64)cookieRect0Read[1], (gX_F64)cookieRect0Read[2],
+            (gX_F64)cookieRect0Read[3], vp0Read[0], vp1Read[0]);
     }
 #endif
 #ifdef GX_COMPUTE
     if (stage && strcmp((const char *)stage, "setvalues") != 0
         && shader->shader.id == gfx->shader.shader.id
         && l->lightsAmountLoc >= 0)
-        gfx_upload_compute_light_ssbo(gfx, shadowFrame);
+        gfx_upload_compute_light_ssbo(gfx, shadowFrame, stage);
 #endif
 }
 
@@ -1513,6 +1614,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   RHI uniform calls in the lights block target the previously-active effect
     //   program and spam "uniform not found" per frame.
     gX_RHI_Shader_Use(shader->shader.id);
+    if (shader->locations.lightsAmountLoc >= 0)
+        gfx_upload_cookie_lights(shader, gfx, shadowFrame);
     gfx_upload_world_shadows(shader, gfx, (const gX_I8 *)"setvalues");
 
     //opencode: cubeMap — sky environment cubemap for legacy env/reflection
@@ -1951,7 +2054,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     if (shader->locations.lightsAmountLoc >= 0) {
 #ifdef GX_COMPUTE
         if (lightStorageReady && gfx->clusters.lightSsbo > 0)
-            gfx_upload_compute_light_ssbo(gfx, shadowFrame);
+            gfx_upload_compute_light_ssbo(gfx, shadowFrame,
+                (const gX_I8 *)"setvalues");
 #else
         gX_I32 types[gX_GFX_MAX_LIGHTS] = {0};
         gX_F32 fovs[gX_GFX_MAX_LIGHTS] = {0};
@@ -2024,54 +2128,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         gX_Shader_SetValue_V4Array(shader->shader, shader->locations.lightsColorLoc, cols, gX_GFX_MAX_LIGHTS);
 #endif //GX_COMPUTE
 
-        //opencode: light cookies — pack all enabled cookies into a shared atlas
-        //   (8x8 grid of 256px cells) and bind it once; every spot light gets
-        //   its own cookie via per-light UV rects. Single-sampler bind (atlas)
-        //   stays under GL_MAX_FRAGMENT_IMAGE_UNIFORMS.
-        if (gfx->state.ENABLE_COOKIES && shader->locations.lightsCookieAtlasLoc >= 0) {
-            gX_I32 cookieEnabledFlags[gX_GFX_MAX_LIGHTS];
-            gX_U32 boundCookieUnit = gX_GFX_TEXUNIT_COOKIE;
-            gX_RendererGFX_Light *lptr = gfx->lights.data;
-
-            //opencode: rebuild the atlas when any cookie changed (lazy, once)
-            if (gfx->common.cookieAtlasDirty) {
-                gX_RendererGFX_CookieAtlas_Rebuild(gfx);
-            }
-
-            gX_I1 cookiesReady = gfx->common.cookieAtlasReady
-                && gfx->common.cookieAtlasTex > 0;
-            for (gX_U32 ci = 0; ci < gfx->lights.amount && ci < gX_GFX_MAX_LIGHTS; ci++) {
-                cookieEnabledFlags[ci] = (cookiesReady
-                    && gfx->lights.meta[ci].USED && lptr[ci].cookieEnabled) ? 1 : 0;
-
-            }
-            //opencode: bind atlas texture on dedicated unit — gX_RHI_Tex_BindOnUnit handles
-            //   activeTexture save/restore internally
-            gX_U32 cookieBind = cookiesReady ? gfx->common.cookieAtlasTex
-                : gfx->common.cookieFallback.id;
-            gX_RHI_Tex_BindOnUnit(cookieBind, boundCookieUnit);
-            gX_RHI_UniformInt(shader->locations.lightsCookieAtlasLoc, (gX_I32)boundCookieUnit);
-            if (shader->locations.lightsCookieRectsLoc >= 0) {
-                //opencode: v0.5.2 FIX — vec4 array must go through glUniform4fv;
-                //   glUniform1fv (FloatArray) is a type mismatch the driver
-                //   rejects silently — rects stayed zero -> frag sampled the
-                //   atlas corner (white) -> no cookie effect in the uniform path.
-                gX_RHI_UniformVec4(shader->locations.lightsCookieRectsLoc,
-                    gX_GFX_MAX_LIGHTS, (const gX_F32*)gfx->common.cookieRects);
-            }
-            if (shader->locations.lightsCookieEnabledLoc >= 0) {
-                gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc, gX_GFX_MAX_LIGHTS, cookieEnabledFlags);
-            }
-        }
-        //ai: disabling the global feature must clear stale per-light flags;
-        //   otherwise the last enabled cookie keeps attenuating the spot light.
-        if ((!gfx->state.ENABLE_COOKIES
-                || shader->locations.lightsCookieAtlasLoc < 0)
-            && shader->locations.lightsCookieEnabledLoc >= 0) {
-            gX_I32 disabledCookieFlags[gX_GFX_MAX_LIGHTS] = {0};
-            gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc,
-                gX_GFX_MAX_LIGHTS, disabledCookieFlags);
-        }
     } // end if (lightsAmountLoc >= 0)
 }
 

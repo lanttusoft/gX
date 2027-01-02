@@ -215,12 +215,30 @@ gates for it now.
   exercises six-pass and the layered-requested fallback to six-pass (a skinned
   model is intentionally not pushed through the static instanced path). See the
   `GX-I366` ledger row in [`ideas.md`](ideas.md).
+- **Slice 2 (implemented on branch `fix/lighting-shadow-range` off `67c71bd6`):**
+  P1-2 shadow-only range/far semantics and uniform/SSBO upload parity.
+  `gX_PointShadow_PCF` returns lit outside `farPlane`; PBR, inline Phong and
+  Flat loops no longer skip direct light on `shadowRange`; Forward+ clustering
+  no longer caps the light influence sphere by `shadowRange`; fog point-shadow
+  tiles publish per-light range and gate lookup on both range and far; and one
+  shared publication rule computes far/range/cookie/rect from the authored slot
+  and current point-shadow frame/global-cookie/atlas state for uniform and SSBO
+  uploads; cookie upload runs before the setvalues trace and SSBO publication,
+  and its lazy atlas rebuild precedes publication evaluation and upload. Live
+  distance-strip arms cover PBR and Phong, unobstructed direct light controls,
+  unlimited/range/far/both/cast-off/skipped/dark-cookie cases, pinned route GL
+  level/context, strict matching build/dispatch route markers, and uniform plus
+  opt-in compute routes; live spot-cookie on/off, immediate frame-20 transition
+  and atlas-unready arms cover the P2-3 upload gating with asymmetric receiver
+  patches on both routes. Full `shadow-admission-check` passes on both routes,
+  the fog gate adds isolated positive and fog-specific fallback range controls,
+  and 23/23 targeted mutations are killed.
+  P2-4 cookie atlas rect geometry remains in the queue.
 - **Remaining correctness queue (proposed order):**
-  1. P1-2 shadow-only range/far semantics and uniform/SSBO upload parity.
-  2. P1-4 translated scene/camera-aware sun/CSM projection.
-  3. P2-1/P2-2 live Phong cascade coverage and partial-prefix split contract.
-  4. P2-3/P2-4 cookie global gating and atlas rect scaling.
-  5. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
+  1. P1-4 translated scene/camera-aware sun/CSM projection.
+  2. P2-1/P2-2 live Phong cascade coverage and partial-prefix split contract.
+  3. P2-4 cookie atlas rect scaling.
+  4. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
      directional policy, P2-8 PBR lobe controls, P2-9 parallax invariance,
      P3-1 shared resolution contract.
 - **Performance queue:** R1–R8 candidates above, starting with R2/R4/R1 and a
@@ -233,5 +251,6 @@ gates for it now.
 - No claim is made that the listed triggers were captured in screenshots; each
   is a source-level behavior or a clearly labelled control proposal.
 - Existing earlier audits and fixes remain authoritative for their scopes;
-  this report does not reopen passing reflection/lighting work. Slice 1 only
-  claims P1-1 and P1-3 after its own live gates and reviews pass.
+  this report does not reopen passing reflection/lighting work. Slice 1 claims
+  P1-1 and P1-3 and slice 2 claims P1-2 after their own live gates and reviews
+  pass.

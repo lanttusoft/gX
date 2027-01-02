@@ -8,6 +8,7 @@
 #   six-layer range must be skipped rather than clamped.
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +24,21 @@ TESTS = ROOT / "src/main_tests.c"
 CHECK = ROOT / "scripts/light_bounds_check.py"
 MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
+
+
+# [ai: idea=GX-I366] extract a C function through its closing brace.
+def function_block(source, signature):
+    start = source.index(signature)
+    brace = source.index("{", start)
+    depth = 0
+    for index in range(brace, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:index + 1]
+    raise AssertionError(f"unterminated function {signature}")
 
 
 class LightBoundsContract(unittest.TestCase):
@@ -1314,6 +1330,297 @@ int main(void)
         self.assertIn("test_weather_editor_persistence.py", self.makefile)
         manifest = (ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text()
         self.assertIn("test_weather_editor_persistence.py", manifest)
+
+    #ai: GX-I366 slice 2 — shadow/far range semantics and uniform/SSBO tuple contract.
+    def test_point_shadow_pcf_far_is_lit_and_range_is_shadow_only(self):
+        shadow = (ROOT / "resources/shader/common/shadow.glsl").read_text()
+        frag = (ROOT / "resources/shader/standard.frag").read_text()
+        clusters = re.sub(r"//[^\n]*", "", (ROOT / "src/renderer/gfx/clusters.c").read_text())
+        guard = "if (!(farPlane > 0.0) || currentDepth > farPlane) return 0.0;"
+        pcf = shadow[shadow.index("float gX_PointShadow_PCF("):]
+        self.assertIn(guard, pcf)
+        self.assertLess(pcf.index(guard), pcf.index("texture(sm,"))
+        self.assertNotIn("shadowRange", clusters)
+        uses = [line for line in frag.splitlines()
+                if "L_SHADOWRANGE" in line
+                and not line.strip().startswith("#define")]
+        self.assertEqual(len(uses), 3)
+        for line in uses:
+            self.assertNotIn("continue", line)
+        for token in (
+                "worldDist > L_SHADOWRANGE(i)) continue",
+                "worldDistP > L_SHADOWRANGE(i)) continue",
+                "dist > L_SHADOWRANGE(i))",
+                "if (L_SHADOWRANGE(i) > 0.0) {"):
+            self.assertNotIn(token, frag)
+
+    def test_shadow_publish_tuple_matches_uniform_and_ssbo_rules(self):
+        helper_start = self.shader_c.index(
+            "typedef struct gfx_shadow_publish_slot")
+        cookie = function_block(
+            self.shader_c, "static gX_I0 gfx_upload_cookie_lights(")
+        cookie_start = self.shader_c.index(
+            "static gX_I0 gfx_upload_cookie_lights(", helper_start)
+        helper = self.shader_c[helper_start:cookie_start]
+        ssbo_start = self.shader_c.index(
+            "static gX_I0 gfx_upload_compute_light_ssbo")
+        ssbo_end = self.shader_c.index(
+            "static gX_I0 gfx_upload_world_shadows", ssbo_start)
+        ssbo = self.shader_c[ssbo_start:ssbo_end]
+        uniform_start = self.shader_c.index(
+            "static gX_I0 gfx_upload_world_shadows")
+        uniform_end = self.shader_c.index(
+            "gX_I0 gX_RendererGFX_Shader_UploadWorldShadows", uniform_start)
+        uniform = self.shader_c[uniform_start:uniform_end]
+
+        def norm(text):
+            return re.sub(r"\s+", " ", text).strip()
+
+        for token in ("gfx_shadow_publish_eval", "out->cookie",
+                      "out->cookie = 1;", "out->cookieRect = "
+                      "gfx->common.cookieRects[slot];",
+                      "out->range = light->shadowRange;",
+                      "out->farPlane = light->shadowFar;",
+                      "gX_RendererGFX_Shadow_FrameCurrent(",
+                      "light->castShadows && light->shadowDepth.id > 0"):
+            self.assertIn(token, norm(helper))
+        for token in (
+                "gfx_shadow_publish_eval(gfx, ci, shadowFrame, &publish);",
+                "disabledCookieFlags", "disabledCookieRects",
+                "gX_RendererGFX_CookieAtlas_Rebuild(gfx);",
+                "gX_RHI_UniformVec4(shader->locations.lightsCookieRectsLoc,",
+                "gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc,"):
+            self.assertIn(token, norm(cookie))
+        self.assertIn("gfx_shadow_publish_eval(gfx, slot, shadowFrame, &publish);",
+                      norm(ssbo))
+        for token in (
+                "d[18] = (gX_F32)((light->sun ? 1 : 0) + "
+                "(light->castShadows ? 2 : 0) + (publish.cookie ? 4 : 0));",
+                "d[19] = publish.range;",
+                "d[20] = publish.farPlane;",
+                "if (publish.cookie) {",
+                "rlReadShaderBuffer(gfx->clusters.lightSsbo, readback,",
+                "SHADOW_SSBO: frame=%llu stage=%s flags=%.9g"):
+            self.assertIn(token, norm(ssbo))
+        self.assertIn("gfx_shadow_publish_eval(gfx, li, shadowFrame, &publish);",
+                      norm(uniform))
+        self.assertIn("publish.farPlane", uniform)
+        self.assertIn("publish.range", uniform)
+        self.assertIn("cookieRect0=", uniform)
+        slot_start = self.light_h.index(
+            "static inline gX_I1 gX_RendererGFX_PointShadow_SlotAdmit")
+        slot_end = self.light_h.index("\n}\n", slot_start) + 3
+        frame_start = self.light_h.index(
+            "static inline gX_I1 gX_RendererGFX_Shadow_FrameCurrent")
+        frame_end = self.light_h.index("\n}\n", frame_start) + 3
+        admission = (self.light_h[slot_start:slot_end] + "\n"
+                     + self.light_h[frame_start:frame_end])
+
+        probe = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+typedef void gX_I0;
+typedef int gX_I1;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+typedef unsigned long long gX_U64;
+typedef float gX_F32;
+typedef struct { gX_F32 x, y, width, height; } gX_Rectangle;
+typedef struct { gX_U32 id; } gX_Texture;
+typedef struct {
+    gX_I1 cookieEnabled;
+    gX_I1 castShadows;
+    gX_F32 shadowFar;
+    gX_F32 shadowRange;
+    gX_Texture shadowDepth;
+} gX_RendererGFX_Light;
+typedef struct { gX_I1 USED; } gX_HeapMeta;
+typedef struct {
+    gX_RendererGFX_Light *data;
+    gX_HeapMeta *meta;
+    gX_U32 amount;
+} gX_Heap;
+#define gX_GFX_MAX_POINT_SHADOW_LIGHTS 64
+typedef struct {
+    gX_I1 ENABLE_COOKIES;
+    gX_I1 ENABLE_POINT_SHADOWS;
+} gX_RendererGFX_State;
+typedef struct { gX_U64 pointFrame[128]; } gX_RendererGFX_ShadowState;
+#ifdef GX_COMPUTE
+#define GX_COOKIE_MAX 64u
+#else
+#define GX_COOKIE_MAX 32u
+#endif
+typedef struct {
+    gX_I1 cookieAtlasReady;
+    gX_U32 cookieAtlasTex;
+    gX_U32 pointShadowMaxLights;
+    gX_Rectangle cookieRects[GX_COOKIE_MAX];
+} gX_RendererGFX_Common;
+typedef struct {
+    gX_RendererGFX_State state;
+    gX_RendererGFX_ShadowState shadowState;
+    gX_RendererGFX_Common common;
+    gX_Heap lights;
+} gX_RendererGFX;
+''' + admission + r'''
+''' + helper + r'''
+static void seed(gX_RendererGFX_Light *light, gX_HeapMeta *meta,
+    gX_RendererGFX *gfx, gX_U32 slot, gX_F32 far, gX_F32 range)
+{
+    meta[slot].USED = 1;
+    light[slot].cookieEnabled = 1;
+    light[slot].castShadows = 1;
+    light[slot].shadowFar = far;
+    light[slot].shadowRange = range;
+    light[slot].shadowDepth.id = 9;
+    gfx->shadowState.pointFrame[slot] = 17;
+}
+int main(void)
+{
+    gX_RendererGFX_Light lights[65];
+    gX_HeapMeta meta[65];
+    gX_RendererGFX gfx;
+    gfx_shadow_publish_slot out;
+    gX_U32 i;
+    memset(lights, 0, sizeof(lights));
+    memset(meta, 0, sizeof(meta));
+    memset(&gfx, 0, sizeof(gfx));
+    gfx.lights.data = lights;
+    gfx.lights.meta = meta;
+    gfx.lights.amount = 65;
+    gfx.state.ENABLE_COOKIES = 1;
+    gfx.state.ENABLE_POINT_SHADOWS = 1;
+    gfx.common.cookieAtlasReady = 1;
+    gfx.common.cookieAtlasTex = 7;
+    gfx.common.pointShadowMaxLights = 64;
+    for (i = 0; i < GX_COOKIE_MAX; i++)
+    {
+        gfx.common.cookieRects[i].x = (gX_F32)i + 1.0f;
+        gfx.common.cookieRects[i].y = (gX_F32)i + 2.0f;
+        gfx.common.cookieRects[i].width = 0.5f;
+        gfx.common.cookieRects[i].height = 0.25f;
+    }
+    seed(lights, meta, &gfx, 0, 13.5f, 5.25f);
+
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 13.5f && out.range == 5.25f);
+    assert(out.cookie == 1 && out.cookieRect.x == 1.0f
+        && out.cookieRect.y == 2.0f && out.cookieRect.width == 0.5f
+        && out.cookieRect.height == 0.25f);
+
+    gfx_shadow_publish_eval(&gfx, 0, 18, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f);
+    assert(out.cookie == 1 && out.cookieRect.x == 1.0f);
+
+    gfx.state.ENABLE_COOKIES = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 13.5f && out.range == 5.25f);
+    assert(out.cookie == 0 && out.cookieRect.x == 0.0f
+        && out.cookieRect.y == 0.0f && out.cookieRect.width == 0.0f
+        && out.cookieRect.height == 0.0f);
+    gfx.state.ENABLE_COOKIES = 1;
+
+    gfx.common.cookieAtlasReady = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.cookie == 0 && out.cookieRect.width == 0.0f);
+    gfx.common.cookieAtlasReady = 1;
+    gfx.common.cookieAtlasTex = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.cookie == 0 && out.cookieRect.width == 0.0f);
+    gfx.common.cookieAtlasTex = 7;
+
+    lights[0].castShadows = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f);
+    assert(out.cookie == 1 && out.cookieRect.x == 1.0f);
+    lights[0].castShadows = 1;
+
+    lights[0].shadowDepth.id = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f);
+    lights[0].shadowDepth.id = 9;
+
+    gfx.state.ENABLE_POINT_SHADOWS = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f);
+    gfx.state.ENABLE_POINT_SHADOWS = 1;
+
+    gfx.common.pointShadowMaxLights = 0;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 1);
+    gfx.common.pointShadowMaxLights = 64;
+
+    seed(lights, meta, &gfx, 1, 11.0f, 3.0f);
+    meta[1].USED = 0;
+    gfx_shadow_publish_eval(&gfx, 1, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+
+    seed(lights, meta, &gfx, 32, 7.0f, 2.0f);
+    gfx_shadow_publish_eval(&gfx, 32, 17, &out);
+    assert(out.farPlane == 7.0f && out.range == 2.0f);
+#ifdef GX_COMPUTE
+    assert(out.cookie == 1 && out.cookieRect.x == 33.0f);
+#else
+    assert(out.cookie == 0 && out.cookieRect.x == 0.0f);
+#endif
+
+    seed(lights, meta, &gfx, 63, 10.0f, 4.0f);
+    gfx_shadow_publish_eval(&gfx, 63, 17, &out);
+    assert(out.farPlane == 10.0f && out.range == 4.0f);
+#ifdef GX_COMPUTE
+    assert(out.cookie == 1 && out.cookieRect.x == 64.0f);
+#else
+    assert(out.cookie == 0 && out.cookieRect.x == 0.0f);
+#endif
+
+    gfx.lights.amount = 63;
+    gfx_shadow_publish_eval(&gfx, 63, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+    gfx.lights.amount = 65;
+
+    gfx.common.pointShadowMaxLights = 63;
+    gfx_shadow_publish_eval(&gfx, 63, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f);
+#ifdef GX_COMPUTE
+    assert(out.cookie == 1 && out.cookieRect.x == 64.0f);
+#else
+    assert(out.cookie == 0 && out.cookieRect.x == 0.0f);
+#endif
+    gfx.common.pointShadowMaxLights = 64;
+
+    seed(lights, meta, &gfx, 64, 9.0f, 1.0f);
+    gfx_shadow_publish_eval(&gfx, 64, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+
+    gfx_shadow_publish_eval(NULL, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+    gfx_shadow_publish_eval(&gfx, 0, 17, NULL);
+    gfx.lights.meta = NULL;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+    gfx.lights.meta = meta;
+    gfx.lights.data = NULL;
+    gfx_shadow_publish_eval(&gfx, 0, 17, &out);
+    assert(out.farPlane == 0.0f && out.range == 0.0f && out.cookie == 0);
+    puts("SHADOW_PUBLISH_EVAL: PASS");
+    return 0;
+}
+'''
+        for defines in ((), ("-DGX_COMPUTE",)):
+            with tempfile.TemporaryDirectory(
+                    prefix="gx_shadow_publish_",
+                    dir="/tmp/opencode") as directory:
+                path = Path(directory)
+                (path / "probe.c").write_text(probe)
+                subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                                "-Wextra", "-Werror", *defines,
+                                str(path / "probe.c"), "-o",
+                                str(path / "probe")], check=True)
+                result = subprocess.run([str(path / "probe")], check=True,
+                                        capture_output=True, text=True)
+                self.assertIn("SHADOW_PUBLISH_EVAL: PASS", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

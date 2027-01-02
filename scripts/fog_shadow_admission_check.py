@@ -37,10 +37,17 @@ MIN_DIFF_MEAN = 1.0
 MIN_DIFF_FRACTION = 0.25
 MAX_MATCH_MEAN = 0.2
 MAX_MATCH_FRACTION = 0.002
+FOG_EFFECT_MIN_MEAN = 0.001
+FOG_EFFECT_MIN_CHANGED = 500
+FOG_EFFECT_MIN_MAX = 2
+FOG_FALLBACK_MAX_MEAN = 0.001
+FOG_FALLBACK_MAX_CHANGED = 0.001
+#[ai: idea=GX-I366] range/far shadow-only fields in the fog admission trace.
 TRACE_RE = re.compile(
     r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) source=(-?\d+) "
     r"requested=(-?\d+) valid_far=([-\d.]+) tiles=(\d+) "
-    r"tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
+    r"tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\) "
+    r"tileRange0=([-\d.]+)")
 ATLAS_RE = re.compile(
     r"PTSHADOW: atlas init src=(\d+) max=(\d+) tile=(\d+) "
     r"size=(\d+)x(\d+)")
@@ -147,12 +154,43 @@ def require_difference(label, first, second):
     return mean, fraction
 
 
+#[ai: idea=GX-I366] fog range fallback must stay below the positive fog-shadow signal.
+def require_fog_fallback(label, first, second):
+    mask = roi(first)
+    difference = np.abs(first.astype(np.int32) - second.astype(np.int32))
+    pixels = difference.max(axis=2)[mask]
+    mean = float(difference[mask].mean())
+    changed = float((pixels > 0).mean())
+    maximum = int(pixels.max()) if pixels.size else 0
+    if mean > FOG_FALLBACK_MAX_MEAN or changed > FOG_FALLBACK_MAX_CHANGED:
+        raise RuntimeError(
+            f"{label}: fog range fallback differs (mean {mean:.6f}, "
+            f"changed {changed:.6%}, max {maximum})")
+    return mean, changed, maximum
+
+
+#[ai: idea=GX-I366] fog-only point-shadow effect control with a small signal floor.
+def require_fog_effect(label, first, second):
+    mask = roi(first)
+    difference = np.abs(first.astype(np.int32) - second.astype(np.int32))
+    pixels = difference.max(axis=2)[mask]
+    mean = float(difference[mask].mean())
+    changed = int((pixels > 0).sum())
+    maximum = int(pixels.max()) if pixels.size else 0
+    if (mean < FOG_EFFECT_MIN_MEAN or changed < FOG_EFFECT_MIN_CHANGED
+            or maximum < FOG_EFFECT_MIN_MAX):
+        raise RuntimeError(
+            f"{label}: fog shadow response too small (mean {mean:.4f}, "
+            f"changed {changed} px, max {maximum})")
+    return mean, changed, maximum
+
+
 def admission(log):
     matches = TRACE_RE.findall(log or "")
     if not matches:
         raise RuntimeError("no FOG_SHADOW trace")
-    frame, csm, source, requested, valid_far, tiles, u0, far, layer, has = \
-        matches[-1]
+    frame, csm, source, requested, valid_far, tiles, u0, far, layer, has, \
+        tile_range = matches[-1]
     return {
         "frame": int(frame),
         "csm": int(csm),
@@ -164,6 +202,7 @@ def admission(log):
         "tile_far": float(far),
         "tile_layer": float(layer),
         "tile_has": float(has),
+        "tile_range": float(tile_range),
     }
 
 
@@ -223,6 +262,7 @@ def require_atlas_retry(label, log, reason):
     return atlas_init(log)
 
 
+#[ai: idea=GX-I366] live fog point-range fallback and positive range/difference controls.
 def checks(out, binary):
     global BIN
     BIN = binary
@@ -297,7 +337,8 @@ def checks(out, binary):
 
     point_on, point_on_log = capture(run, "point_on", fixture(point=True))
     require_admission("point on", point_on_log, tiles=1, requested=2,
-                      tile_far=30.0, tile_layer=0.0, tile_has=1.0)
+                      tile_far=30.0, tile_layer=0.0, tile_has=1.0,
+                      tile_range=0.0)
     default_atlas = atlas_init(point_on_log)
     point_off_image, point_off_log = capture(run, "point_off", point_off())
     require_admission("point off", point_off_log, tiles=0)
@@ -306,6 +347,27 @@ def checks(out, binary):
         run, "point_fog_off", fixture(point=True),
         {"GX_T_FOGPTSHADOW": "0"})
     require_admission("point fog off", point_fog_off_log, tiles=0)
+    fog_shadows = require_fog_effect(
+        "point fog shadows", point_on, point_fog_off)
+    point_range_on_doc = fixture(point=True)
+    point_range_on_doc["lights"][0]["shadowRange"] = 25.0
+    point_range_on_image, point_range_on_log = capture(
+        run, "point_range_on", point_range_on_doc)
+    require_admission("point range on", point_range_on_log, tiles=1,
+                      requested=2, tile_far=30.0, tile_layer=0.0,
+                      tile_has=1.0, tile_range=25.0)
+    range_positive = require_fog_effect(
+        "point range positive", point_range_on_image, point_fog_off)
+    require_match("point range positive", point_range_on_image, point_on)
+    point_range_doc = fixture(point=True)
+    point_range_doc["lights"][0]["shadowRange"] = 0.01
+    point_range_image, point_range_log = capture(
+        run, "point_range", point_range_doc)
+    require_admission("point range", point_range_log, tiles=1, requested=2,
+                      tile_far=30.0, tile_layer=0.0, tile_has=1.0,
+                      tile_range=0.01)
+    range_fallback = require_fog_fallback(
+        "point range fallback", point_range_image, point_off_image)
 
     point_cap, point_cap_log = capture(
         run, "point_cap8192", fixture(point=True),
@@ -379,7 +441,14 @@ def checks(out, binary):
           f"csm transition={delta(transition, csm_one)[0]:.3f} "
           f"missing={delta(missing, csm_one)[0]:.3f} "
           f"sun skip={delta(skip, off)[0]:.3f} "
-          f"point skip={delta(point_skip, point_off_image)[0]:.3f}")
+          f"point skip={delta(point_skip, point_off_image)[0]:.3f} "
+          f"fog shadows={fog_shadows[0]:.4f}/{fog_shadows[1]}px/"
+          f"{fog_shadows[2]}max "
+          f"range on={range_positive[0]:.4f}/{range_positive[1]}px/"
+          f"{range_positive[2]}max "
+          f"range fallback mean={range_fallback[0]:.4f} "
+          f"changed={range_fallback[1] * 100:.4f}% "
+          f"max={range_fallback[2]}")
 
 
 def main():

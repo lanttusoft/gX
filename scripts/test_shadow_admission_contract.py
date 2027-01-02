@@ -4,9 +4,13 @@
 # This file is part of gX. See LICENSE.
 
 #ai: display-free controls for L05 shadow production stamps and consumer wiring.
+import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
+
+import numpy as np
 
 import shadow_admission_check as check
 from water_ripple_check import compile_run
@@ -260,6 +264,537 @@ int main(void) {
         self.assertTrue(layered["state"]["ENABLE_LAYERED_SHADOWS"])
         self.assertEqual(len(layered["lights"]), 2)
 
+    #[ai: idea=GX-I366] live range/far strip, strict route/trace and cookie controls.
+    def test_range_far_strip_source_and_trace_controls(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "RANGE_MODELS = (\"pbr\", \"phong\")",
+                "RANGE_ARMS = {",
+                "\"cast_off\":",
+                "\"skipped\":",
+                "\"dark\":",
+                "GX_T_SHADOW_SKIP_POINT",
+                "RANGE_SHADOWED = {",
+                "RANGE_TRACE_CPU",
+                "RANGE_TRACE_COMPUTE",
+                "compute dispatch",
+                "cpu dispatch",
+                "RANGE_TRACE_GL",
+                "def route_env(route, extra=None):",
+                "def range_capture_arm(run, model, arm, route):",
+                "arm_env = route_env(route,",
+                "def cookie_env(route, extra=None):",
+                "return route_env(route,",
+                "GX_GL_LEVEL",
+                "GX_GL43_CONTEXT",
+                "GX_GL30_CONTEXT",
+                "GX_GL31_CONTEXT",
+                "GX_GL32_CONTEXT",
+                "dispatch tuple",
+                "nonintegral SHADOW_SSBO flags",
+                "malformed numeric",
+                "COOKIE_DARK_ROI",
+                "COOKIE_WHITE_ROI",
+                "cookie_response_metrics",
+                "cookie_transition_marker",
+                "delayed cookie clearing",
+                "missing frame-{COOKIE_OFF_FROM} cookie state",
+                "missing frame-{COOKIE_OFF_FROM} SSBO state",
+                "GX_NO_AE",
+                "GX_T_SHADOW_UNIFORM_TRACE",
+                "GX_T_CLUSTER_TRACE",
+                "GX_NO_CLUSTER",
+                "GX_NO_COMPUTE",
+                "GX_LAYERED_SHADOWS",
+                "--expect-route",
+                "SHADOW_RANGE_FAR: PASS",
+                "SHADOW_COOKIE: PASS",
+                "CLUSTERS: Init ran",
+                "GL: detected version",
+                "compute cull kernel loaded",
+                "SHADOW_SSBO",
+                "range_project",
+                "range_patches",
+                "range_traces",
+                "range_route",
+                "range_parse_traces",
+                "stamps_point",
+                "blocked",
+                "free",
+                "cookie_checks",
+                "GX_T_COOKIES_FROM",
+                "GX_T_COOKIE_STAGING_FAIL",
+                "COOKIE_ATLAS: staging allocation failed; publication aborted",
+                "GL_DEBUG"):
+            self.assertIn(token, gate)
+        shader_c = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        self.assertIn(
+            "SHADOW_SSBO: frame=%llu stage=%s flags=%.9g", shader_c)
+        for name, value in (
+                ("unlimited", (13.5, 0.0, 0)),
+                ("range", (13.5, 5.2, 0)),
+                ("far", (7.8, 0.0, 0)),
+                ("both", (7.8, 5.2, 0)),
+                ("cast_off", (0.0, 0.0, 0)),
+                ("skipped", (0.0, 0.0, 0)),
+                ("dark", (0.0, 0.0, 1))):
+            self.assertEqual(check.range_expected(name), value)
+
+        def uniform_line(frame=check.FRAME, stage="post-shadow",
+                         stamps_point=1, point_far=7.8, point_range=5.2,
+                         cookie=0, rect=(0.0, 0.0, 0.0, 0.0)):
+            rect_text = ",".join(f"{value:.4f}" for value in rect)
+            return (
+                f"SHADOW_UNIFORMS: frame={frame} stage={stage} program=1 "
+                f"stamps_sun=0 stamps_cascades=0 stamps_point={stamps_point} "
+                f"enable=0 cascades=0 near=0.100 far=1000.000 "
+                f"split0=10.000 split1=30.000 split2=60.000 "
+                f"pointFar0={point_far:.3f} pointRange0={point_range:.3f} "
+                f"cookie0={cookie} cookieRect0={rect_text} "
+                f"vp0m0=0.00000 vp1m0=0.00000\n")
+
+        def ssbo_line(stage="post-shadow", flags=2, rng=5.2, far=7.8,
+                      rect=(0.0, 0.0, 0.0, 0.0)):
+            rect_text = ",".join(f"{value:.4f}" for value in rect)
+            return (
+                f"SHADOW_SSBO: frame={check.FRAME} stage={stage} "
+                f"flags={flags:.9g} range={rng:.3f} far={far:.3f} "
+                f"rect={rect_text}\n")
+
+        uniform = (
+            uniform_line(stage="setvalues", stamps_point=0, point_far=0.0,
+                         point_range=0.0)
+            + uniform_line()
+            + uniform_line(stage="setvalues"))
+        check.range_traces(uniform, "uniform", "both", "uniform")
+        compute_uniform = (
+            uniform_line(stage="setvalues", stamps_point=0, point_far=0.0,
+                         point_range=0.0)
+            + uniform_line(point_far=0.0, point_range=0.0)
+            + uniform_line(stage="setvalues", point_far=0.0, point_range=0.0))
+        compute = (
+            compute_uniform
+            + ssbo_line(stage="setvalues", rng=0.0, far=0.0)
+            + ssbo_line()
+            + ssbo_line(stage="setvalues"))
+        check.range_traces(compute, "compute", "both", "compute")
+        dark_uniform = (
+            uniform_line(stage="setvalues", stamps_point=0, point_far=0.0,
+                         point_range=0.0, cookie=1,
+                         rect=(0.0, 0.0, 0.125, 0.125))
+            + uniform_line(stamps_point=0, point_far=0.0, point_range=0.0,
+                           cookie=1, rect=(0.0, 0.0, 0.125, 0.125)))
+        dark_compute = (
+            dark_uniform
+            + ssbo_line(stage="setvalues", flags=4, rng=0.0, far=0.0,
+                        rect=(0.0, 0.0, 0.125, 0.125))
+            + ssbo_line(flags=4, rng=0.0, far=0.0,
+                        rect=(0.0, 0.0, 0.125, 0.125)))
+        check.range_traces(dark_compute, "compute-dark", "dark", "compute")
+        cases = (
+                ("far mismatch", uniform.replace("7.800", "13.500"),
+                 "uniform", "both", "uniform",
+                 "uniform point shadow tuple"),
+                ("range mismatch", uniform.replace("5.200", "0.000"),
+                 "uniform", "both", "uniform",
+                 "uniform point shadow tuple"),
+                ("missing post-shadow uniform",
+                 uniform.replace("post-shadow", "setvalues"),
+                 "uniform", "both", "uniform", "post-shadow uniform"),
+                ("missing post-shadow ssbo",
+                 compute_uniform
+                 + ssbo_line(stage="setvalues", rng=0.0, far=0.0),
+                 "compute", "both", "compute", "post-shadow SSBO"),
+                ("missing ssbo", compute_uniform, "compute", "both",
+                 "compute", "missing SHADOW_SSBO"),
+                ("uniform ssbo leak",
+                 uniform + ssbo_line(), "uniform", "both", "uniform",
+                 "uniform route emitted SHADOW_SSBO"),
+                ("ssbo far mismatch", compute.replace("far=7.800",
+                                                      "far=0.000"),
+                 "compute", "both", "compute", "SSBO point shadow tuple"),
+                ("ssbo exact flags", compute.replace("flags=2 ", "flags=6 ", 1),
+                 "compute", "both", "compute", "SSBO flags/rect mismatch"),
+                ("ssbo cookie bit", dark_compute.replace("flags=4 ", "flags=0 ", 1),
+                 "compute-dark", "dark", "compute",
+                 "SSBO flags/rect mismatch"),
+                ("ssbo cookie rect", dark_compute.replace(
+                    "0.1250,0.1250", "0.0000,0.0000"),
+                 "compute-dark", "dark", "compute",
+                 "SSBO flags/rect mismatch"),
+                ("pre-shadow not cleared",
+                 uniform.replace(
+                     uniform_line(stage="setvalues", stamps_point=0,
+                                  point_far=0.0, point_range=0.0, cookie=0),
+                     uniform_line(stage="setvalues", stamps_point=0,
+                                  point_far=7.8, point_range=5.2, cookie=0)),
+                 "uniform", "both", "uniform",
+                 "pre-shadow range/far not cleared"),
+                ("malformed trailing record",
+                 uniform + "SHADOW_UNIFORMS: frame=40 truncated\n",
+                 "uniform", "both", "uniform", "malformed SHADOW_UNIFORMS"),
+                ("nonfinite trace",
+                 uniform.replace("pointRange0=5.200", "pointRange0=nan"),
+                 "uniform", "both", "uniform", "nonfinite pointRange0"),
+                ("stale frame only",
+                 uniform.replace("frame=40", "frame=39"),
+                 "uniform", "both", "uniform", "frame-40 uniform"),
+                ("duplicate post-shadow",
+                 uniform + uniform_line(),
+                 "uniform", "both", "uniform", "one post-shadow uniform"),
+                ("malformed numeric uniform",
+                 uniform.replace("pointRange0=5.200", "pointRange0=bad"),
+                 "uniform", "both", "uniform",
+                 "malformed numeric pointRange0"),
+                ("extra cookie rect component",
+                 uniform.replace(
+                     "cookieRect0=0.0000,0.0000,0.0000,0.0000",
+                     "cookieRect0=0.0000,0.0000,0.0000,0.0000,0.0000"),
+                 "uniform", "both", "uniform",
+                 "malformed numeric cookieRect0"),
+                ("malformed numeric SSBO",
+                 compute.replace("range=5.200", "range=bad", 1),
+                 "compute", "both", "compute",
+                 "malformed numeric SSBO range"),
+                ("extra SSBO rect component",
+                 compute.replace(
+                     "rect=0.0000,0.0000,0.0000,0.0000",
+                     "rect=0.0000,0.0000,0.0000,0.0000,0.0000", 1),
+                 "compute", "both", "compute",
+                 "malformed numeric SSBO rect"),
+                ("fractional SSBO flags",
+                 compute.replace("flags=2 ", "flags=1.75 ", 1),
+                 "compute", "both", "compute",
+                 "nonintegral SHADOW_SSBO flags"),
+                ("float32-adjacent SSBO flags",
+                 compute.replace("flags=2 ", "flags=1.99999988 ", 1),
+                 "compute", "both", "compute",
+                 "nonintegral SHADOW_SSBO flags"),
+        )
+        for label, log, tag, arm, route, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.range_traces(log, tag, arm, route)
+
+        gl_uniform = (
+            "<t> [ INFO ] GL: detected version 3.3 (GLSL 3.30) — "
+            "level 330, user=330, tess=0 compute=0 ssbo=0 bindless=0 "
+            "geom=1 msaaTex=1 instancing=1\n")
+        gl_compute = (
+            "<t> [ INFO ] GL: detected version 4.3 (GLSL 4.30) — "
+            "level 430, user=430, tess=0 compute=1 ssbo=1 bindless=0 "
+            "geom=1 msaaTex=1 instancing=1\n")
+        uniform_route_log = (
+            gl_uniform
+            + "CLUSTERS: Init ran (GX_COMPUTE=0)\n"
+            + "CLUSTERS: build frame=40 tiles=64x48 span=1\n"
+            + "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1\n")
+        self.assertEqual(
+            check.range_route(uniform_route_log, "u", "uniform"), "uniform")
+        compute_route_log = (
+            gl_compute
+            + "CLUSTERS: Init ran (GX_COMPUTE=1)\n"
+            + "CLUSTERS: compute cull kernel loaded (id=37)\n"
+            + "CLUSTERS: build frame=40 tiles=64x48 span=1\n"
+            + "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1\n")
+        self.assertEqual(
+            check.range_route(compute_route_log, "c", "compute"), "compute")
+        route_cases = (
+                (uniform_route_log, "compute", "init route"),
+                (uniform_route_log + compute_route_log, "uniform",
+                 "duplicate CLUSTERS init"),
+                (uniform_route_log.replace("compute=0 ssbo=0",
+                                           "compute=1 ssbo=1"),
+                 "uniform", "conflicting GL capability records"),
+                (uniform_route_log + gl_compute,
+                 "uniform", "conflicting GL capability records"),
+                (compute_route_log.replace(
+                    "CLUSTERS: compute cull kernel loaded (id=37)\n", ""),
+                 "compute", "compute route kernel load mismatch"),
+                (uniform_route_log.replace("tiles=64x48 span=1",
+                                           "tiles=64x48 span=0"),
+                 "uniform", "invalid CLUSTERS build values"),
+                (uniform_route_log.replace(
+                    "CLUSTERS: build frame=40 tiles=64x48 span=1",
+                    "CLUSTERS: build frame=40 tiles=64x48 span=2"),
+                 "uniform", "missing frame-40 cluster build"),
+                (uniform_route_log.replace(
+                    "CLUSTERS: build frame=40 tiles=64x48 span=1",
+                    "CLUSTERS: build frame=40 bad"),
+                 "uniform", "malformed CLUSTERS build"),
+                (uniform_route_log + "CLUSTERS: build frame=40 "
+                 "tiles=32x24 span=1\n", "uniform",
+                 "duplicate/conflicting CLUSTERS build record"),
+                (uniform_route_log.replace(
+                    "CLUSTERS: Init ran (GX_COMPUTE=0)",
+                    "CLUSTERS: Init ran (GX_COMPUTE=0) extra"),
+                 "uniform", "malformed CLUSTERS init marker"),
+                (uniform_route_log.replace(
+                    "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1\n",
+                    ""), "uniform", "missing frame-40 CPU dispatch"),
+                (uniform_route_log
+                 + "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1\n",
+                 "uniform", "uniform route loaded/dispatched compute kernel"),
+                (compute_route_log.replace(
+                    "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1",
+                    "CLUSTERS: compute dispatch frame=40 bad"),
+                 "compute", "malformed dispatch trace"),
+                (compute_route_log
+                 + "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1\n",
+                 "compute", "compute route emitted CPU dispatch fallback"),
+                (compute_route_log + compute_route_log,
+                 "compute", "duplicate CLUSTERS init"),
+                (uniform_route_log.replace(
+                    "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1",
+                    "CLUSTERS: cpu dispatch frame=40 tiles=32x24 span=2"),
+                 "uniform", "dispatch tuple"),
+                (compute_route_log.replace(
+                    "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1",
+                    "CLUSTERS: compute dispatch frame=40 tiles=32x24 span=2"),
+                 "compute", "dispatch tuple"),
+        )
+        for log, expected, pattern in route_cases:
+            with self.subTest(route_case=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.range_route(log, "r", expected)
+
+    #[ai: idea=GX-I366] positive free-receiver and cookie source contracts.
+    def test_range_positive_control_and_cookie_source_contract(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                '"blocked"', '"free"',
+                'for key, sign in (("blocked", 1.0), ("free", -1.0))',
+                "if key == \"blocked\" and index in RANGE_SHADOWED[arm]:",
+                "COOKIE_RECT", "COOKIE_ZERO", "COOKIE_DARK_MIN",
+                "COOKIE_WHITE_TOL", "COOKIE_DARK_ROI", "COOKIE_WHITE_ROI",
+                "cookie_response_metrics", "cookie_transition_marker",
+                "cookie_halves.png", "type\": 2",
+                "cookie_transition", "cookie_unready",
+                "GX_T_COOKIES_FROM", "COOKIE_OFF_FROM = 20",
+                "cookie_trace_rows", "pre-transition uniform cookie state",
+                "pre-transition SSBO cookie state",
+                "delayed cookie clearing", "GX_NO_AE"):
+            self.assertIn(token, gate)
+        update = (ROOT / "src/renderer/gfx/update.c").read_text()
+        for token in ("GX_T_COOKIES_FROM", "cookiesFromSet",
+                      "COOKIE_TEST_OFF: frame=%llu",
+                      "Gfx->state.ENABLE_COOKIES = 0;"):
+            self.assertIn(token, update)
+        self.assertIn("range_checks(run, expect_route)", gate)
+        self.assertIn("cookie_checks(run, expect_route)", gate)
+
+    #[ai: idea=GX-I366] cookie transition timing and asymmetric response controls.
+    def test_cookie_transition_and_asymmetric_response_controls(self):
+        def uniform_line(frame, cookie=0, rect=(0.0, 0.0, 0.0, 0.0),
+                         stage="post-shadow"):
+            rect_text = ",".join(f"{value:.4f}" for value in rect)
+            return (
+                f"SHADOW_UNIFORMS: frame={frame} stage={stage} program=1 "
+                f"stamps_sun=0 stamps_cascades=0 stamps_point=0 enable=0 "
+                f"cascades=0 near=0.100 far=1000.000 split0=10.000 "
+                f"split1=30.000 split2=60.000 pointFar0=0.000 "
+                f"pointRange0=0.000 cookie0={cookie} "
+                f"cookieRect0={rect_text} vp0m0=0.00000 vp1m0=0.00000\n")
+
+        def ssbo_line(frame, flags=0, rect=(0.0, 0.0, 0.0, 0.0),
+                      stage="post-shadow"):
+            rect_text = ",".join(f"{value:.4f}" for value in rect)
+            return (
+                f"SHADOW_SSBO: frame={frame} stage={stage} "
+                f"flags={flags:.9g} range=0.000 far=0.000 "
+                f"rect={rect_text}\n")
+
+        active_rect = check.COOKIE_RECT
+        zero_rect = check.COOKIE_ZERO
+        on_log = uniform_line(check.FRAME, cookie=1, rect=active_rect)
+        off_log = uniform_line(check.FRAME, cookie=0, rect=zero_rect)
+        check.cookie_trace_rows(on_log, "on", "uniform", True, False)
+        check.cookie_trace_rows(off_log, "off", "uniform", False, False)
+
+        uniform_transition = (
+            uniform_line(check.COOKIE_OFF_FROM - 1, cookie=1,
+                         rect=active_rect, stage="setvalues")
+            + "COOKIE_TEST_OFF: frame=20\n"
+            + uniform_line(check.COOKIE_OFF_FROM, cookie=0,
+                           rect=zero_rect, stage="setvalues")
+            + uniform_line(check.FRAME, cookie=0, rect=zero_rect))
+        check.cookie_trace_rows(uniform_transition, "ut", "uniform",
+                                False, True)
+
+        compute_transition = (
+            uniform_line(check.COOKIE_OFF_FROM - 1, cookie=1,
+                         rect=active_rect, stage="setvalues")
+            + uniform_line(check.COOKIE_OFF_FROM, cookie=0,
+                           rect=zero_rect, stage="setvalues")
+            + uniform_line(check.FRAME, cookie=0, rect=zero_rect)
+            + ssbo_line(check.COOKIE_OFF_FROM - 1, flags=4,
+                        rect=active_rect, stage="setvalues")
+            + "COOKIE_TEST_OFF: frame=20\n"
+            + ssbo_line(check.COOKIE_OFF_FROM, flags=0, rect=zero_rect,
+                        stage="setvalues")
+            + ssbo_line(check.FRAME, flags=0, rect=zero_rect))
+        check.cookie_trace_rows(compute_transition, "ct", "compute",
+                                False, True)
+
+        delayed_uniform = uniform_transition.replace(
+            uniform_line(check.COOKIE_OFF_FROM, cookie=0,
+                         rect=zero_rect, stage="setvalues"),
+            uniform_line(check.COOKIE_OFF_FROM, cookie=1,
+                         rect=active_rect, stage="setvalues"))
+        delayed_compute = compute_transition.replace(
+            ssbo_line(check.COOKIE_OFF_FROM, flags=0, rect=zero_rect,
+                      stage="setvalues"),
+            ssbo_line(check.COOKIE_OFF_FROM, flags=4, rect=active_rect,
+                      stage="setvalues"))
+        cookie_cases = (
+            (delayed_uniform, "uniform", "uniform transition delayed"),
+            (delayed_compute, "compute", "SSBO transition delayed"),
+            (uniform_transition.replace("COOKIE_TEST_OFF: frame=20", ""),
+             "uniform", "expected one COOKIE_TEST_OFF marker"),
+            (uniform_transition + "COOKIE_TEST_OFF: frame=20\n",
+             "uniform", "expected one COOKIE_TEST_OFF marker"),
+            (uniform_transition.replace("COOKIE_TEST_OFF: frame=20",
+                                        "COOKIE_TEST_OFF: frame=21"),
+             "uniform", "COOKIE_TEST_OFF frame=21 expected 20"),
+            (uniform_transition.replace(
+                uniform_line(check.COOKIE_OFF_FROM, cookie=0,
+                             rect=zero_rect, stage="setvalues"), ""),
+             "uniform", "missing frame-20 cookie state"),
+            (compute_transition.replace(
+                ssbo_line(check.COOKIE_OFF_FROM, flags=0, rect=zero_rect,
+                          stage="setvalues"), ""),
+             "compute", "missing frame-20 SSBO state"),
+            (uniform_transition.replace(
+                uniform_line(check.COOKIE_OFF_FROM - 1, cookie=1,
+                             rect=active_rect, stage="setvalues"), ""),
+             "uniform", "missing frame-19 cookie state"),
+            (uniform_transition.replace("cookie0=1", "cookie0=0", 1),
+             "uniform", "pre-transition uniform cookie state"),
+            (compute_transition.replace("flags=4 ", "flags=0 ", 1),
+             "compute", "pre-transition SSBO cookie state"),
+        )
+        for log, route, pattern in cookie_cases:
+            with self.subTest(cookie_case=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.cookie_trace_rows(log, "neg", route, False, True)
+
+        height, width = 100, 100
+        off = np.full((height, width, 3), 200, dtype=np.uint8)
+        on = off.copy()
+        dark_y0, dark_y1 = (int(height * 0.30), int(height * 0.68))
+        white_y0, white_y1 = (int(height * 0.30), int(height * 0.68))
+        dark_x0, dark_x1 = (int(width * 0.55), int(width * 0.63))
+        white_x0, white_x1 = (int(width * 0.36), int(width * 0.44))
+        on[dark_y0:dark_y1, dark_x0:dark_x1] = 0
+        metrics = check.cookie_response_metrics(on, off)
+        self.assertAlmostEqual(metrics["dark_attenuation"], 200.0, places=4)
+        self.assertAlmostEqual(metrics["white_delta"], 0.0, places=4)
+        black = np.zeros_like(off)
+        inverted = off.copy()
+        inverted[dark_y0:dark_y1, dark_x0:dark_x1] = 200
+        inverted[white_y0:white_y1, white_x0:white_x1] = 0
+        dimmed = off.copy()
+        dimmed[dark_y0:dark_y1, dark_x0:dark_x1] = 0
+        dimmed[white_y0:white_y1, white_x0:white_x1] = 120
+        image_cases = (
+            (black, "white half direct lighting not preserved"),
+            (inverted, "dark half not attenuated"),
+            (dimmed, "white half direct lighting not preserved"),
+        )
+        for image, pattern in image_cases:
+            with self.subTest(cookie_image=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.cookie_response_metrics(image, off)
+
+    #[ai: idea=GX-I366] strict route capability and dispatch controls.
+    def test_strict_route_capability_and_dispatch_controls(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in ("instancing=", "malformed GL capability record",
+                      "missing frame-{FRAME} dispatch",
+                      "duplicate dispatch record", "dispatch tuple"):
+            self.assertIn(token, gate)
+        gl_uniform = (
+            "<t> [ INFO ] GL: detected version 3.3 (GLSL 3.30) — "
+            "level 330, user=330, tess=0 compute=0 ssbo=0 bindless=0 "
+            "geom=1 msaaTex=1 instancing=1\n")
+        gl_compute = (
+            "<t> [ INFO ] GL: detected version 4.3 (GLSL 4.30) — "
+            "level 430, user=430, tess=0 compute=1 ssbo=1 bindless=0 "
+            "geom=1 msaaTex=1 instancing=1\n")
+        uniform = (
+            gl_uniform
+            + "CLUSTERS: Init ran (GX_COMPUTE=0)\n"
+            + "CLUSTERS: build frame=40 tiles=64x48 span=1\n"
+            + "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1\n")
+        compute = (
+            gl_compute
+            + "CLUSTERS: Init ran (GX_COMPUTE=1)\n"
+            + "CLUSTERS: compute cull kernel loaded (id=37)\n"
+            + "CLUSTERS: build frame=40 tiles=64x48 span=1\n"
+            + "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1\n")
+        self.assertEqual(check.range_route(uniform, "u", "uniform"),
+                         "uniform")
+        self.assertEqual(check.range_route(compute, "c", "compute"),
+                         "compute")
+        cases = (
+            (uniform.replace("instancing=1", "instancing=1 extra"),
+             "uniform", "malformed GL capability record"),
+            (uniform + gl_compute, "uniform",
+             "conflicting GL capability records"),
+            (compute.replace(
+                "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1\n",
+                ""), "compute", "missing frame-40 dispatch"),
+            (compute + "CLUSTERS: compute dispatch frame=40 tiles=64x48 "
+             "span=1\n", "compute", "duplicate dispatch record"),
+            (compute.replace(
+                "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1",
+                "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1 x"),
+             "compute", "malformed dispatch trace"),
+            (compute.replace(
+                "CLUSTERS: compute dispatch frame=40 tiles=64x48 span=1",
+                "CLUSTERS: compute dispatch frame=40 tiles=1x1 span=1"),
+             "compute", "dispatch tuple"),
+            (uniform.replace(
+                "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=1",
+                "CLUSTERS: cpu dispatch frame=40 tiles=64x48 span=2"),
+             "uniform", "dispatch tuple"),
+            (compute + "CLUSTERS: build frame=40 tiles=64x48 span=1\n",
+             "compute", "duplicate/conflicting CLUSTERS build record"),
+            (uniform.replace(
+                "CLUSTERS: build frame=40 tiles=64x48 span=1",
+                "CLUSTERS: build frame=40 tiles=64x48 span=1 x"),
+             "uniform", "malformed CLUSTERS build"),
+        )
+        for log, route, pattern in cases:
+            with self.subTest(route_case=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.range_route(log, "r", route)
+
+    #[ai: idea=GX-I366] route env pins GL level/context against hostile ambient inputs.
+    def test_route_env_pins_gl_level_and_context(self):
+        hostile = {
+            "GX_GL_LEVEL": "430",
+            "GX_GL43_CONTEXT": "1",
+            "GX_GL30_CONTEXT": "1",
+            "GX_GL31_CONTEXT": "1",
+            "GX_GL32_CONTEXT": "1",
+        }
+        with mock.patch.dict(os.environ, hostile, clear=False):
+            uniform = check.audit.scene_env(
+                check.route_env("uniform"), clean=True)
+            compute = check.audit.scene_env(
+                check.route_env("compute"), clean=True)
+            cookie = check.cookie_env("uniform")
+        self.assertEqual(uniform["GX_GL_LEVEL"], "330")
+        self.assertEqual(uniform["GX_GL43_CONTEXT"], "0")
+        self.assertEqual(compute["GX_GL_LEVEL"], "430")
+        self.assertEqual(compute["GX_GL43_CONTEXT"], "1")
+        self.assertEqual(cookie["GX_GL_LEVEL"], "330")
+        self.assertEqual(cookie["GX_GL43_CONTEXT"], "0")
+        for environment in (uniform, compute):
+            for key in ("GX_GL30_CONTEXT", "GX_GL31_CONTEXT",
+                        "GX_GL32_CONTEXT"):
+                self.assertEqual(environment[key], "0")
 
 if __name__ == "__main__":
     unittest.main()

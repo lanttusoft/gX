@@ -901,13 +901,6 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
     }
 
     for (int i = 0; i < lightsAmount; i++) {
-        //opencode: world-space range test. shadowRanges are uploaded per-light as
-        //   world units; check against world-space frag->light distance (pos.fragpos
-        //   is in world space when normal maps are inactive, and matTNB would convert
-        //   it, so we re-derive world-space distance from the raw lightsPos).
-        float worldDist = length(fs_in.fragPosition - L_POS(i));
-        if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
-
         vec3 lp = L_POS(i);
         if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
         vec3 delta = lp - pos.fragpos;
@@ -1786,6 +1779,7 @@ void main() {
 //opencode: full PBR/Phong path - used on raylib backend where unbound samplers
 //   return (0,0,0,0) instead of NaN.
 //ai: live Phong ambient shading preserves albedo and honors the global ambient toggle.
+//[ai: idea=GX-I366] shadowRange/far are shadow-only inputs; active light loops never drop direct light.
 void main() {
     finalColor = vec4(1.0, 0.0, 1.0, 1.0); // magenta = fallthrough error
     outRoughness = 0.5;
@@ -2157,10 +2151,6 @@ void main() {
                 if (cosOuter > 0.0 && (fragDot <= 0.0
                     || fragDot * fragDot <= cosOuter * cosOuter * distSq)) continue;
             }
-            if (L_SHADOWRANGE(i) > 0.0) {
-                float worldDist = length(fs_in.fragPosition - L_POS(i));
-                if (worldDist > L_SHADOWRANGE(i)) continue;
-            }
             vec3 lp = L_POS(i);
             if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
             vec3 delta = lp - pos.fragpos;
@@ -2318,10 +2308,6 @@ void main() {
                 if (cosOuterP > 0.0 && (fragDotP <= 0.0
                     || fragDotP * fragDotP <= cosOuterP * cosOuterP * distSqP)) continue;
             }
-            if (L_SHADOWRANGE(i) > 0.0) {
-                float worldDistP = length(fs_in.fragPosition - L_POS(i));
-                if (worldDistP > L_SHADOWRANGE(i)) continue;
-            }
             vec3 lpP = L_POS(i);
             if (GX_TANGENT_NORMAL) lpP = fs_in.matTNB * lpP;
             vec3 deltaP = lpP - pos.fragpos;
@@ -2395,8 +2381,6 @@ void main() {
                 vec3 delta = L_POS(i) - fs_in.fragPosition;
                 float dist = length(delta);
                 if (dist <= 0.0001) continue;
-                if (L_SHADOWRANGE(i) > 0.0 && dist > L_SHADOWRANGE(i))
-                    continue;
                 if (L_TYPE(i) == 2) {
                     vec3 worldLightDir = L_DIR_NORM(i);
                     vec3 worldToFrag = normalize(

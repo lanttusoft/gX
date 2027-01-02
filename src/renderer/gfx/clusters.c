@@ -120,6 +120,7 @@ static float Cluster_EffectiveRadius(const gX_RendererGFX_ShadeLight *l)
 //    a specular highlight, so reject only spheres that cannot reach the
 //    camera/near plane; those that can are conservatively added to all tiles.
 //    Returns 2 = all tiles, 1 = one screen disc, 0 = no visible influence.
+//[ai: idea=GX-I366] shadowRange gates shadow lookup only, never light influence radius.
 static gX_I32 Cluster_LightScreen(const gX_RendererGFX_ShadeLight *light,
     gX_F32v3 cameraPos, gX_F32 nearPlane,
     const gX_Matrix *view, const gX_Matrix *proj,
@@ -128,8 +129,6 @@ static gX_I32 Cluster_LightScreen(const gX_RendererGFX_ShadeLight *light,
 {
     if (!light || light->sun) return 0;
     gX_F32 radius = Cluster_EffectiveRadius(light);
-    if (light->castShadows && light->shadowRange > 0.0f)
-        radius = fminf(radius, light->shadowRange);
     if (!(radius >= 0.05f)) return 0;
     if (nearPlane <= 0.0f) nearPlane = 0.01f;
     gX_F32 dx = light->pos.x - cameraPos.x;
@@ -380,6 +379,7 @@ static gX_I0 Cluster_CheckParity(gX_RendererGFX *gfx, gX_I32 tilesX,
 }
 #endif
 
+//[ai: idea=GX-I366] route-specific cluster dispatch markers for admission witnesses.
 gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
 {
     if (!gfx->state.ENABLE_CLUSTERED) return;
@@ -488,6 +488,13 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
         gX_RHI_MemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT |
             GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT |
             GL_TEXTURE_UPDATE_BARRIER_BIT);
+        if (env->trace)
+        {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CLUSTERS: compute dispatch frame=%llu tiles=%dx%d span=%u",
+                (unsigned long long)maindata.frameCount, tilesX, tilesY,
+                lightSpan);
+        }
 
         gfx->clusters.tilesX = tilesX;
         gfx->clusters.tilesY = tilesY;
@@ -520,6 +527,13 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
                     GL_RG_INTEGER, GL_UNSIGNED_INT, gfx->clusters.grid);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     gX_RHI_Tex_Bind(0, gX_RHI_TEXTURE_2D);
+    if (env->trace)
+    {
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "CLUSTERS: cpu dispatch frame=%llu tiles=%dx%d span=%u",
+            (unsigned long long)maindata.frameCount, tilesX, tilesY,
+            usedCount);
+    }
 
     gfx->clusters.tilesX = tilesX;
     gfx->clusters.tilesY = tilesY;

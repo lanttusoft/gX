@@ -5,7 +5,7 @@
 #ai: strict compare, range/far mismatch and conditional accuracy negative controls.
 from fractions import Fraction as Q
 import unittest
-from point_shadow_depth_check import blocked,error_bound,source_check,check_dump
+from point_shadow_depth_check import blocked,error_bound,surface_blocked,surface_guard_cases,source_check,check_dump
 
 
 class PointShadowDepthTests(unittest.TestCase):
@@ -28,6 +28,15 @@ class PointShadowDepthTests(unittest.TestCase):
         for count in range(6):
             taps=[Q(1)]*count+[Q(0)]*(5-count)
             self.assertTrue(0<=sum(taps)/5<=1)
+
+    #[ai: idea=GX-I366] raw far compare vs guarded surface lit policy.
+    def test_surface_far_guard(self):
+        self.assertFalse(surface_blocked(11,0,1,10))
+        self.assertFalse(surface_blocked(10,0,1,10))
+        self.assertTrue(surface_blocked(10,0,0.5,10))
+        self.assertTrue(surface_blocked(6,0,0.5,10))
+        self.assertFalse(surface_blocked(6,0,1,10))
+        self.assertFalse(surface_blocked(1,0,1,0))
 
     def test_invalid_and_source(self):
         with self.assertRaises(ValueError):

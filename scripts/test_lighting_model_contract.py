@@ -9,6 +9,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -719,6 +720,27 @@ int main(void)
                                         capture_output=True, text=True)
                 self.assertIn("MODEL_ENV_CACHE: PASS", result.stdout)
 
+
+    #ai: GX-I366 slice 2 — live PBR/Phong range/far gate and direct-light source.
+    def test_shadow_range_far_gate_covers_both_models_and_routes(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "RANGE_MODELS = (\"pbr\", \"phong\")",
+                "RANGE_SHADOWED = {",
+                "CLUSTERS: Init ran",
+                "GL: detected version",
+                "compute cull kernel loaded",
+                "SHADOW_RANGE_FAR: PASS",
+                "range_traces",
+                "range_patches"):
+            self.assertIn(token, gate)
+        self.assertNotIn("worldDist > L_SHADOWRANGE(i)) continue", self.frag)
+        self.assertNotIn("worldDistP > L_SHADOWRANGE(i)) continue", self.frag)
+        self.assertIn("if (!(farPlane > 0.0) || currentDepth > farPlane) "
+                      "return 0.0;", (ROOT / "resources/shader/common/shadow.glsl").read_text())
+        clusters = re.sub(r"//[^\n]*", "",
+            (ROOT / "src/renderer/gfx/clusters.c").read_text())
+        self.assertNotIn("shadowRange", clusters)
 
 if __name__ == "__main__":
     unittest.main()

@@ -66,6 +66,8 @@ uniform vec4 fogSpotDir[8];
 //   half a texel to avoid sampling the neighboring face.
 uniform sampler2D fogPointShadowAtlas;
 uniform vec4 fogPointShadowTile[8];
+//[ai: idea=GX-I366] shadowRange gates fog visibility lookup only; farPlane still decodes depth.
+uniform float fogPointShadowRange[8];
 uniform float fogPointShadowTileW = 0.0416667;
 uniform float fogPointShadowBias = 0.05;
 
@@ -267,7 +269,9 @@ void main() {
             float cosT = dot(rayDir, ldir);
             float ph = mix(hgPhase(cosT, hgAsymmetry), 1.0 / 12.566370614, 0.15);
             vec4 ptTile = fogPointShadowTile[li];
-            float pvis = (ptTile.w > 0.5 && ld < ptTile.y)
+            float ptRange = fogPointShadowRange[li];
+            float pvis = (ptTile.w > 0.5 && ld <= ptTile.y
+                && (ptRange <= 0.0 || ld <= ptRange))
                 ? fogPointVis(-ldir * ld, ptTile.y, ptTile.x) : 1.0;
             inscattered += fogPointColor[li].rgb * fogPointColor[li].a * fogVolumeColor
                          * stepDensity * scattering * ph * atten * pvis * transmittance;

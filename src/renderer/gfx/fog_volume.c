@@ -208,6 +208,7 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
 //   mirrors FogVolume_UploadPoints order exactly; beyond
 //   GX_FOGVOL_MAX_PT_SHADOW casters the rest stay unshadowed (tile.w=0).
 //   GX_T_FOGPTSHADOW=0 zeroes the tiles (clean unshadowed A/B).
+//[ai: idea=GX-I366] publish per-light shadowRange for fog visibility.
 static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
 {
     gX_I32 n;
@@ -237,6 +238,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             gfx->fogVolume.ptShadowTiles[n * 4 + 1] = 0.0f;
             gfx->fogVolume.ptShadowTiles[n * 4 + 2] = 0.0f;
             gfx->fogVolume.ptShadowTiles[n * 4 + 3] = 0.0f;
+            gfx->fogVolume.ptShadowRanges[n] = 0.0f;
             gfx->fogVolume.ptShadowHeapIdx[n] = -1;
         }
         return;
@@ -249,6 +251,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
         gfx->fogVolume.ptShadowTiles[n * 4 + 1] = 0.0f;
         gfx->fogVolume.ptShadowTiles[n * 4 + 2] = 0.0f;
         gfx->fogVolume.ptShadowTiles[n * 4 + 3] = 0.0f;
+        gfx->fogVolume.ptShadowRanges[n] = 0.0f;
         gfx->fogVolume.ptShadowHeapIdx[n] = -1;
     }
     if (!gfx->state.ENABLE_POINT_SHADOWS) return;
@@ -427,6 +430,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
                 gfx->fogVolume.ptShadowTiles[n * 4 + 1] = l->shadowFar;
                 gfx->fogVolume.ptShadowTiles[n * 4 + 2] = (gX_F32)((gX_I32)li * 6);
                 gfx->fogVolume.ptShadowTiles[n * 4 + 3] = 1.0f;
+                gfx->fogVolume.ptShadowRanges[n] = l->shadowRange;
                 gfx->fogVolume.ptShadowHeapIdx[n] = (gX_I32)li;
                 slots++;
             }
@@ -482,6 +486,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             gfx->fogVolume.ptShadowTiles[n * 4 + 1] = 0.0f;
             gfx->fogVolume.ptShadowTiles[n * 4 + 2] = 0.0f;
             gfx->fogVolume.ptShadowTiles[n * 4 + 3] = 0.0f;
+            gfx->fogVolume.ptShadowRanges[n] = 0.0f;
             gfx->fogVolume.ptShadowHeapIdx[n] = -1;
             if (getenv("GX_T_FOG_PT_COPY_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -518,14 +523,15 @@ gX_I0 gX_RendererGFX_FogVolume_TraceShadowAdmission(gX_RendererGFX *gfx)
         if (gfx->fogVolume.ptShadowTiles[n * 4 + 3] >= 0.5f) tiles++;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "FOG_SHADOW: frame=%llu csm=%d source=%d requested=%d valid_far=%.1f "
-        "tiles=%d tile0=(%.3f,%.1f,%.0f,%.0f)",
+        "tiles=%d tile0=(%.3f,%.1f,%.0f,%.0f) tileRange0=%.3f",
         (unsigned long long)frame, gfx->fogVolume.csmCopyCount,
         gfx->shadowState.sunCascades, gfx->csm.cascadeCount,
         (gX_F64)gfx->fogVolume.csmCopyValidFar, tiles,
         (gX_F64)gfx->fogVolume.ptShadowTiles[0],
         (gX_F64)gfx->fogVolume.ptShadowTiles[1],
         (gX_F64)gfx->fogVolume.ptShadowTiles[2],
-        (gX_F64)gfx->fogVolume.ptShadowTiles[3]);
+        (gX_F64)gfx->fogVolume.ptShadowTiles[3],
+        (gX_F64)gfx->fogVolume.ptShadowRanges[0]);
 }
 
 //opencode: fog inscatter shares directional sun radiance in every gen pass.
@@ -652,6 +658,9 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
     if (gfx->fogVolume.genPointShadowTileLoc >= 0)
         gX_RHI_UniformVec4(gfx->fogVolume.genPointShadowTileLoc,
             GX_FOGVOL_MAX_POINT_LIGHTS, gfx->fogVolume.ptShadowTiles);
+    if (gfx->fogVolume.genPointShadowRangeLoc >= 0)
+        gX_RHI_Uniform_FloatArray(gfx->fogVolume.genPointShadowRangeLoc,
+            GX_FOGVOL_MAX_POINT_LIGHTS, gfx->fogVolume.ptShadowRanges);
     if (gfx->fogVolume.genPointShadowTileWLoc >= 0)
         gX_RHI_Uniform_Float(gfx->fogVolume.genPointShadowTileWLoc,
             1.0f / (gX_F32)(6 * GX_FOGVOL_MAX_PT_SHADOW));
@@ -1278,6 +1287,7 @@ gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx)
     gfx->fogVolume.genPointShadowTileLoc  = gX_Shader_GetLocation(genS, "fogPointShadowTile");
     gfx->fogVolume.genPointShadowTileWLoc = gX_Shader_GetLocation(genS, "fogPointShadowTileW");
     gfx->fogVolume.genPointShadowBiasLoc  = gX_Shader_GetLocation(genS, "fogPointShadowBias");
+    gfx->fogVolume.genPointShadowRangeLoc = gX_Shader_GetLocation(genS, "fogPointShadowRange");
 
     gX_Shader blendS = gfx->fogVolume.blendShader.shader;
     gfx->fogVolume.blendSceneColorLoc = gX_Shader_GetLocation(blendS, "sceneColor");

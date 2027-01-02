@@ -714,6 +714,7 @@ class GfxDiagnosticEnvCacheContract(unittest.TestCase):
                 "GX_WATER_REFRACTION_TEST_TRANSITION",
                 "GX_T_BLOOM_LOCS_TRACE", "GX_T_CONTACT_TRACE",
                 "GX_T_SHADOWS_FROM", "GX_T_POINT_SHADOWS_FROM",
+                "GX_T_COOKIES_FROM",
                 "GX_T_AUTOEXPOSURE_RESET_FROM", "GX_T_SSAO_LOCS_TRACE",
                 "GX_T_MODEL_UNLOAD_FRAME", "GX_T_TEXTURE_FILTER_TRACE"):
             self.assertIn(f'getenv("{token}")', helper)
@@ -1288,7 +1289,7 @@ int main(void)
     char biasSchedule[16] = "0.5@3";
     int expected = 36;
 #ifndef GX_LEAN_RELEASE
-    expected = 43;
+    expected = 44;
 #endif
     probe_env_reset();
     memset(&updateEnv, 0, sizeof(updateEnv));
@@ -1354,6 +1355,7 @@ int main(void)
     probe_env_set("GX_T_CONTACT_TRACE", "");
     probe_env_set("GX_T_SHADOWS_FROM", "5");
     probe_env_set("GX_T_POINT_SHADOWS_FROM", "6");
+    probe_env_set("GX_T_COOKIES_FROM", "9");
     probe_env_set("GX_T_AUTOEXPOSURE_RESET_FROM", "7");
     probe_env_set("GX_T_SSAO_LOCS_TRACE", "");
     probe_env_set("GX_T_MODEL_UNLOAD_FRAME", "8");
@@ -1399,6 +1401,7 @@ int main(void)
     assert(env->shadowsFromSet == 1 && env->shadowsFromFrame == 5u);
     assert(env->pointShadowsFromSet == 1
         && env->pointShadowsFromFrame == 6u);
+    assert(env->cookiesFromSet == 1 && env->cookiesFromFrame == 9u);
     assert(env->autoExposureResetSet == 1
         && env->autoExposureResetFrame == 7u);
     assert(env->ssaoLocsTrace == 1 && env->modelUnloadSet == 1

@@ -113,6 +113,7 @@ typedef struct UpdateEnv
     gX_I1 autoExposureResetSet;
     gX_I1 shadowsFromSet;
     gX_I1 pointShadowsFromSet;
+    gX_I1 cookiesFromSet;
 #endif
     gX_I32 rawValue;
     gX_I32 neutralValue;
@@ -135,6 +136,7 @@ typedef struct UpdateEnv
     gX_U64 modelUnloadFrame;
     gX_U64 shadowsFromFrame;
     gX_U64 pointShadowsFromFrame;
+    gX_U64 cookiesFromFrame;
 #endif
 } UpdateEnv;
 
@@ -342,6 +344,13 @@ static const UpdateEnv *Update_Env(void)
         env->pointShadowsFromFrame = (gX_U64)strtoull(
             (const char *)hook, NULL, 10);
     }
+    hook = getenv("GX_T_COOKIES_FROM");
+    if (hook && hook[0])
+    {
+        env->cookiesFromSet = 1;
+        env->cookiesFromFrame = (gX_U64)strtoull(
+            (const char *)hook, NULL, 10);
+    }
     hook = getenv("GX_T_AUTOEXPOSURE_RESET_FROM");
     if (hook && hook[0])
     {
@@ -478,6 +487,20 @@ static gX_I0 cutout_shadow_test_on_from(gX_RendererGFX *Gfx)
             (unsigned long long)maindata.frameCount,
             (gX_I32)Gfx->state.ENABLE_SHADOWS,
             (gX_I32)Gfx->state.ENABLE_POINT_SHADOWS);
+}
+
+//[ai: idea=GX-I366] one-way runtime cookie disable hook for paired on/off captures.
+static gX_I0 cookies_test_off_from(gX_RendererGFX *Gfx)
+{
+    const UpdateEnv *env = Update_Env();
+    if (!env->cookiesFromSet) return;
+    if (maindata.frameCount >= env->cookiesFromFrame
+        && Gfx->state.ENABLE_COOKIES)
+    {
+        Gfx->state.ENABLE_COOKIES = 0;
+        gX_TraceLog(gX_LOG_NOTICE, "COOKIE_TEST_OFF: frame=%llu",
+            (unsigned long long)maindata.frameCount);
+    }
 }
 
 //[ai: GX-I261 — replay auto-exposure adaptation after a runtime shadow toggle.]
@@ -681,6 +704,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     taa_test_off_from(gfx);
 #ifndef GX_LEAN_RELEASE
     cutout_shadow_test_on_from(gfx);
+    cookies_test_off_from(gfx);
     autoexposure_test_reset_from(gfx);
 #endif
     //ai: deterministic Raw-display probe for display/comparison gates.

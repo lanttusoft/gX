@@ -16,6 +16,21 @@ import audit_common as audit
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# [ai: idea=GX-I366] extract a C function through its closing brace.
+def function_block(source, signature):
+    start = source.index(signature)
+    brace = source.index("{", start)
+    depth = 0
+    for index in range(brace, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:index + 1]
+    raise AssertionError(f"unterminated function {signature}")
+
+
 class CookieUpload(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -248,9 +263,62 @@ int main(int argc,char **argv)
 
     def test_global_disable_clears_per_light_cookie_flags(self):
         source = (ROOT / "src/renderer/gfx/shader.c").read_text()
-        self.assertIn("disabledCookieFlags", source)
-        self.assertIn("if ((!gfx->state.ENABLE_COOKIES", source)
-        self.assertIn("lightsCookieEnabledLoc", source)
+        block = function_block(
+            source, "static gX_I0 gfx_upload_cookie_lights(")
+        self.assertIn("disabledCookieFlags", block)
+        self.assertIn("disabledCookieRects", block)
+        self.assertIn("if (!gfx->state.ENABLE_COOKIES", block)
+        self.assertIn("lightsCookieEnabledLoc", block)
+        self.assertIn("lightsCookieRectsLoc", block)
+
+    #[ai: idea=GX-I366] SSBO cookie bits and rects share the uniform tuple.
+    def test_shared_cookie_tuple_gates_ssbo_and_uniform_upload(self):
+        source = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        cookie = function_block(
+            source, "static gX_I0 gfx_upload_cookie_lights(")
+        cookie_start = source.index(
+            "static gX_I0 gfx_upload_cookie_lights(")
+        helper_start = source.index(
+            "typedef struct gfx_shadow_publish_slot")
+        helper = source[helper_start:cookie_start]
+        for token in (
+                "gfx->state.ENABLE_COOKIES && gfx->common.cookieAtlasReady",
+                "gfx->common.cookieAtlasTex > 0 && light->cookieEnabled",
+                "out->cookie = 1;",
+                "out->cookieRect = gfx->common.cookieRects[slot];"):
+            self.assertIn(token, helper)
+        for token in (
+                "gfx_shadow_publish_eval",
+                "cookieEnabledRects",
+                "disabledCookieRects",
+                "gX_RendererGFX_CookieAtlas_Rebuild(gfx);"):
+            self.assertIn(token, cookie)
+        ssbo_start = source.index(
+            "static gX_I0 gfx_upload_compute_light_ssbo")
+        ssbo_end = source.index(
+            "static gX_I0 gfx_upload_world_shadows", ssbo_start)
+        ssbo = " ".join(source[ssbo_start:ssbo_end].split())
+        for token in (
+                "(publish.cookie ? 4 : 0)",
+                "if (publish.cookie) {",
+                "rlReadShaderBuffer(gfx->clusters.lightSsbo, readback,",
+                "SHADOW_SSBO: frame=%llu stage=%s flags=%.9g"):
+            self.assertIn(token, ssbo)
+        for token in (
+                "cookieRect0=%.4f,%.4f,%.4f,%.4f",
+                "gX_RHI_GetUniformfv(shader->shader.id, "
+                "l->lightsCookieRectsLoc,"):
+            self.assertIn(token, source)
+        self.assertIn("gfx_upload_cookie_lights(shader, gfx, shadowFrame);",
+                      source)
+        self.assertLess(
+            source.index("gfx_upload_cookie_lights(shader, gfx, shadowFrame);"),
+            source.index('gfx_upload_world_shadows(shader, gfx, '
+                         '(const gX_I8 *)"setvalues");'))
+        update = (ROOT / "src/renderer/gfx/update.c").read_text()
+        for token in ("GX_T_COOKIES_FROM", "COOKIE_TEST_OFF: frame=%llu",
+                      "Gfx->state.ENABLE_COOKIES = 0;"):
+            self.assertIn(token, update)
 
     def test_staging_failure_uses_bounded_tile_fallback(self):
         self.run_case(18)

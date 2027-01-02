@@ -6,6 +6,8 @@
 #ai: display-free controls for G25 fog shadow-copy admission and reset arms.
 import unittest
 
+import numpy as np
+
 import fog_shadow_admission_check as check
 
 
@@ -56,6 +58,33 @@ class FogShadowAdmissionTests(unittest.TestCase):
         self.assertIn("if (shadowEnabled == 0) return 1.0;", shader)
         self.assertIn("uniform float csmValidFar", shader)
         self.assertIn("if (t > csmValidFar) return 1.0;", shader)
+
+    #[ai: idea=GX-I366] fog point-shadow range gating and live controls.
+    def test_point_shadow_range_gate_contract(self):
+        source = (ROOT / "src/renderer/gfx/fog_volume.c").read_text()
+        header = (ROOT / "src/renderer/gfx/fog_volume.h").read_text()
+        shader = (ROOT / "resources/shader/gfx_fog_vol_gen.frag").read_text()
+        gate = (ROOT / "scripts/fog_shadow_admission_check.py").read_text()
+        self.assertIn("ptShadowRanges[GX_FOGVOL_MAX_POINT_LIGHTS]",
+                      header)
+        self.assertIn("genPointShadowRangeLoc", header)
+        self.assertIn("uniform float fogPointShadowRange[8];", shader)
+        self.assertIn("ld <= ptTile.y", shader)
+        self.assertIn("(ptRange <= 0.0 || ld <= ptRange)", shader)
+        self.assertIn("gfx->fogVolume.ptShadowRanges[n] = l->shadowRange;",
+                      source)
+        self.assertIn("gfx->fogVolume.ptShadowRanges[n] = 0.0f;", source)
+        self.assertIn(
+            "gX_RHI_Uniform_FloatArray(gfx->fogVolume.genPointShadowRangeLoc,",
+            source)
+        self.assertIn("tileRange0=%.3f", source)
+        for token in ("require_fog_effect", "FOG_EFFECT_MIN_CHANGED",
+                      "FOG_EFFECT_MIN_MAX", "require_fog_fallback",
+                      "FOG_FALLBACK_MAX_MEAN", "FOG_FALLBACK_MAX_CHANGED",
+                      "point fog shadows", "point_range_on",
+                      "point range positive", "point range fallback",
+                      "tile_range=25.0", "tile_range=0.01"):
+            self.assertIn(token, gate)
 
     #[ai: idea=GX-I247, reason="pin fitted atlas capacity, transactional init and half-texel inset"]
     def test_point_atlas_size_transaction_and_texel_contract(self):
@@ -130,6 +159,32 @@ class FogShadowAdmissionTests(unittest.TestCase):
         self.assertFalse(point_off["state"]["ENABLE_POINT_SHADOWS"])
         self.assertFalse(point_off["lights"][0]["castShadows"])
 
+
+    #[ai: idea=GX-I366] fog-only effect control rejects identical frames and accepts subtle darkening.
+    def test_fog_effect_control_rejects_identical_frames(self):
+        image = np.full((100, 100, 3), 128, dtype=np.uint8)
+        with self.assertRaisesRegex(
+                RuntimeError, "fog shadow response too small"):
+            check.require_fog_effect("synthetic", image, image.copy())
+        effect = image.copy()
+        effect[30:50, 20:80] = 126
+        mean, changed, maximum = check.require_fog_effect(
+            "synthetic", effect, image)
+        self.assertGreater(mean, 0.0)
+        self.assertGreaterEqual(changed, 500)
+        self.assertGreaterEqual(maximum, 2)
+
+    #[ai: idea=GX-I366] fog range fallback rejects residual one-level fog shadows.
+    def test_fog_range_fallback_rejects_residual_shadows(self):
+        image = np.full((100, 100, 3), 128, dtype=np.uint8)
+        self.assertEqual(
+            check.require_fog_fallback("synthetic", image, image.copy()),
+            (0.0, 0.0, 0))
+        residual = image.copy()
+        residual[30:35, 20:40] = 127
+        with self.assertRaisesRegex(
+                RuntimeError, "fog range fallback differs"):
+            check.require_fog_fallback("synthetic", residual, image)
 
 if __name__ == "__main__":
     unittest.main()

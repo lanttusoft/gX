@@ -233,10 +233,12 @@ vec3 gX_PointShadow_FaceDirection(int face, vec2 uv)
 //opencode: point light shadow sampling via a 2D array (layer = light*6 + face).
 //   PCF taps are reprojected across cube-face boundaries instead of clamping
 //   to the selected face, avoiding a clipped shadow edge at cube seams.
+//[ai: idea=GX-I366] farPlane is a shadow-only bound; beyond it receivers stay lit.
 float gX_PointShadow_PCF(sampler2DArray sm, vec3 lightToFrag, float farPlane,
     float bias, int layerBase)
 {
     float currentDepth = length(lightToFrag);
+    if (!(farPlane > 0.0) || currentDepth > farPlane) return 0.0;
     vec3 dir = lightToFrag / currentDepth;
     int face;
     vec2 uv;

@@ -66,8 +66,15 @@ class GfxLightShadowSlotsContract(unittest.TestCase):
     def test_producer_and_consumer_use_admission(self):
         self.assertIn(
             "if (!gX_RendererGFX_PointShadow_SlotAdmit(lightIdx))", self.draw)
+        # [ai: idea=GX-I366] consumer admission now lives in the shared publication helper.
         self.assertIn(
-            "gX_RendererGFX_Shadow_FrameCurrent(\n                    gfx->shadowState.pointFrame[li], shadowFrame)",
+            "gX_RendererGFX_Shadow_FrameCurrent(\n            gfx->shadowState.pointFrame[slot], shadowFrame)",
+            self.shader)
+        self.assertIn(
+            "gfx_shadow_publish_eval(gfx, li, shadowFrame, &publish);",
+            self.shader)
+        self.assertIn(
+            "gfx_shadow_publish_eval(gfx, slot, shadowFrame, &publish);",
             self.shader)
         self.assertIn(
             "gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;",
