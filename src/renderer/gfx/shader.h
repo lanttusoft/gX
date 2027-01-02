@@ -394,6 +394,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  csmShadowMapArrayLoc;
     gX_I32  csmVPLoc;        //opencode: mat4 array (csmVP[4])
     gX_I32  csmSplitsLoc;    //opencode: vec3 split distances
+    //[ai: idea=GX-I366] partial-prefix coverage cutoff uniform.
+    gX_I32  csmValidFarLoc;
     gX_I32  csmBlendScaleLoc;
     gX_I32  cascadeCountLoc;
 

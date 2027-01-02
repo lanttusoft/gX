@@ -49,6 +49,8 @@ uniform sampler2D shadowMap;
 uniform sampler2DArray csmShadowMapArray;
 uniform mat4 csmVP[4];
 uniform vec3 csmSplits = vec3(0.0);
+//[ai: idea=GX-I366] partial-prefix valid-far cutoff and layer guards.
+uniform float csmValidFar = 1.0e30;
 uniform float csmBlendScale = 1.0;
 uniform int cascadeCount = 1;
 //opencode: gap-2 single-cascade path uses the sun VP (mirrors the
@@ -194,41 +196,44 @@ void main() {
     //opencode: gap-2 shadows — CSM block mirror (standard.frag PBR sun):
     //   same selection, same PCF entry points, hitP for fragPosition.
     if (enableShadows == 1) {
-        float shad;
-        if (cascadeCount > 1 && csmSplits.x > 0.0) {
-            float vDist = linearViewDist(hitDepth, nearPlane, farPlane);
-            int csmLayer = 0;
-            vec4 lsPos = csmVP[0] * vec4(hitP, 1.0);
-            if (vDist > csmSplits.z && cascadeCount >= 4) {
-                csmLayer = 3;
-                lsPos = csmVP[3] * vec4(hitP, 1.0);
-            } else if (vDist > csmSplits.y && cascadeCount >= 3) {
-                csmLayer = 2;
-                lsPos = csmVP[2] * vec4(hitP, 1.0);
-            } else if (vDist > csmSplits.x) {
-                csmLayer = 1;
-                lsPos = csmVP[1] * vec4(hitP, 1.0);
-            }
-            if (csmLayer > 0) {
-                float sCur = gX_Shadow_PCF_Array(lsPos, nrm, L, csmShadowMapArray, csmLayer);
-                float boundary = (csmLayer == 1) ? csmSplits.x :
-                                 (csmLayer == 2) ? csmSplits.y : csmSplits.z;
-                float sPrev;
-                if (csmLayer == 1)
-                    sPrev = gX_Shadow_PCF(csmVP[0] * vec4(hitP, 1.0), nrm, L, shadowMap);
-                else {
-                    vec4 prevLs = csmVP[csmLayer - 1] * vec4(hitP, 1.0);
-                    sPrev = gX_Shadow_PCF_Array(prevLs, nrm, L, csmShadowMapArray, csmLayer - 1);
-                }
-                //opencode: match Phong's 10% split fade so seams do not pop.
-                float blend = (csmBlendScale > 0.0)
-                    ? smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist) : 1.0;
-                shad = mix(sPrev, sCur, blend);
-            } else {
-                shad = gX_Shadow_PCF(csmVP[0] * vec4(hitP, 1.0), nrm, L, shadowMap);
-            }
+        float shad = 0.0;
+        float vDist = linearViewDist(hitDepth, nearPlane, farPlane);
+        if (vDist > csmValidFar) {
+            shad = 0.0;
         } else {
-            shad = gX_Shadow_PCF(sunVP * vec4(hitP, 1.0), nrm, L, shadowMap);
+            if (cascadeCount > 1 && csmSplits.x > 0.0) {
+                int csmLayer = 0;
+                vec4 lsPos = csmVP[0] * vec4(hitP, 1.0);
+                if (vDist > csmSplits.z && cascadeCount >= 4) {
+                    csmLayer = 3;
+                    lsPos = csmVP[3] * vec4(hitP, 1.0);
+                } else if (vDist > csmSplits.y && cascadeCount >= 3) {
+                    csmLayer = 2;
+                    lsPos = csmVP[2] * vec4(hitP, 1.0);
+                } else if (vDist > csmSplits.x && cascadeCount >= 2) {
+                    csmLayer = 1;
+                    lsPos = csmVP[1] * vec4(hitP, 1.0);
+                }
+                if (csmLayer > 0) {
+                    float sCur = gX_Shadow_PCF_Array(lsPos, nrm, L, csmShadowMapArray, csmLayer);
+                    float boundary = (csmLayer == 1) ? csmSplits.x :
+                                     (csmLayer == 2) ? csmSplits.y : csmSplits.z;
+                    float sPrev;
+                    if (csmLayer == 1)
+                        sPrev = gX_Shadow_PCF(csmVP[0] * vec4(hitP, 1.0), nrm, L, shadowMap);
+                    else {
+                        vec4 prevLs = csmVP[csmLayer - 1] * vec4(hitP, 1.0);
+                        sPrev = gX_Shadow_PCF_Array(prevLs, nrm, L, csmShadowMapArray, csmLayer - 1);
+                    }
+                    float blend = (csmBlendScale > 0.0)
+                        ? smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist) : 1.0;
+                    shad = mix(sPrev, sCur, blend);
+                } else {
+                    shad = gX_Shadow_PCF(csmVP[0] * vec4(hitP, 1.0), nrm, L, shadowMap);
+                }
+            } else {
+                shad = gX_Shadow_PCF(sunVP * vec4(hitP, 1.0), nrm, L, shadowMap);
+            }
         }
         sunC *= (1.0 - shadowDiffuseBias * shad);
         specC *= (1.0 - shadowSpecularBias * shad);

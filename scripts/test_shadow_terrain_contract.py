@@ -45,6 +45,15 @@ class ShadowTerrainContract(unittest.TestCase):
         end = self.terrain.index("if (gfx->terrain.shNearLoc", start)
         body = self.terrain[start:end]
         self.assertNotIn("gfx->state.ENABLE_SHADOWS ? 1 : 0", body)
+        #[ai: idea=GX-I366] terrain partial-prefix upload and zero-fill pins.
+        for token in (
+                "gfx_csm_upload_splits(",
+                "gfx_csm_valid_far(",
+                "gX_Matrix zero = {0};",
+                "ci < 4; ci++",
+                "TERRAIN_CSM",
+                "gfx->terrain.shValidFarLoc"):
+            self.assertIn(token, self.terrain)
 
     def test_hit_depth_selection(self):
         self.assertIn("float hitDepth", self.shader)
@@ -71,6 +80,15 @@ class ShadowTerrainContract(unittest.TestCase):
         self.assertIn("terrain_shadow_check.py", self.makefile)
         self.assertIn("GX_T_SHADOW_SKIP_SUN", self.gate)
         self.assertIn("GX_T_CSM_STORAGE", self.gate)
+        self.assertIn("GX_T_SHADOW_FAIL_SUN_LAYER", self.gate)
+        self.assertIn("TERRAIN_CSM", self.gate)
+        self.assertIn("partial prefix uniform upload mismatch", self.gate)
+        self.assertIn("GX_T_CSM_TRANSITION", self.gate)
+        self.assertIn("transition stale VP not cleared", self.gate)
+        self.assertIn("transition pre-state missing four-cascade VP3", self.gate)
+        self.assertIn("nonfinite TERRAIN_CSM", self.gate)
+        self.assertIn("vp2m0", self.terrain)
+        self.assertIn("vp2m0", self.gate)
 
 
 if __name__ == "__main__":

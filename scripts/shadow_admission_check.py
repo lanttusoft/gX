@@ -1262,6 +1262,26 @@ CSM_PROJECTION_SHADOW_POINT = (
     CSM_PROJECTION_CASTER_LOCAL[0] + 2.0 * CSM_PROJECTION_CASTER_SCALE,
     0.0,
     CSM_PROJECTION_CASTER_LOCAL[1] + 2.0 * CSM_PROJECTION_CASTER_SCALE)
+CSM_PREFIX_SPLITS = (2.0, 4.0, 6.0, 20.0)
+CSM_PREFIX_NEAR_CASTER_LOCAL = (-4.0, 2.5)
+CSM_PREFIX_NEAR_SHADOW_POINT = (
+    CSM_PREFIX_NEAR_CASTER_LOCAL[0] + 2.0 * CSM_PROJECTION_CASTER_SCALE,
+    0.0,
+    CSM_PREFIX_NEAR_CASTER_LOCAL[1] + 2.0 * CSM_PROJECTION_CASTER_SCALE)
+CSM_BAND_SPLITS = (
+    (20.0, 30.0, 60.0, 100.0),
+    (2.0, 30.0, 60.0, 100.0),
+    (2.0, 3.0, 30.0, 100.0),
+    (2.0, 3.0, 4.0, 100.0),
+)
+CSM_UPLOAD_RE = re.compile(
+    r"CSM_UPLOAD: frame=(\d+) stage=(setvalues|post-shadow) "
+    r"requested=(\d+) admitted=(\d+) partial=(-?\d+) "
+    r"valid_far=(\S+) split0=(\S+) split1=(\S+) split2=(\S+) "
+    r"vp0m0=(\S+) vp0h=([0-9a-fA-F]{8}) "
+    r"vp1m0=(\S+) vp1h=([0-9a-fA-F]{8}) "
+    r"vp2m0=(\S+) vp2h=([0-9a-fA-F]{8}) "
+    r"vp3m0=(\S+) vp3h=([0-9a-fA-F]{8})")
 CSM_VOLUME_RE = re.compile(
     r"CSM_VOLUME: frame=(\d+) cascade=(\d+) "
     r"target=(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+) "
@@ -1739,6 +1759,402 @@ def csm_projection_checks(run, expect_route):
     return summary
 
 
+#[ai: idea=GX-I366] partial-prefix coverage and live Phong cascade/weight witnesses.
+def csm_zero_vp_hash():
+    hash_value = 2166136261
+    for _ in range(16):
+        hash_value = (hash_value * 16777619) & 0xffffffff
+    return hash_value
+
+
+def csm_upload_rows(log, label):
+    rows = []
+    for line in (log or "").splitlines():
+        if "CSM_UPLOAD:" not in line:
+            continue
+        if line.count("CSM_UPLOAD:") != 1:
+            raise RuntimeError(f"{label}: duplicate CSM_UPLOAD marker")
+        text = line[line.index("CSM_UPLOAD:"):]
+        match = CSM_UPLOAD_RE.fullmatch(text)
+        if not match:
+            raise RuntimeError(f"{label}: malformed CSM_UPLOAD trace")
+        values = match.groups()
+        try:
+            frame = range_trace_int(values[0], "csm frame")
+            stage = values[1]
+            requested = range_trace_int(values[2], "csm requested")
+            admitted = range_trace_int(values[3], "csm admitted")
+            partial = range_trace_int(values[4], "csm partial")
+            valid_far = range_trace_float(values[5], "csm valid_far")
+            splits = [range_trace_float(values[6 + i], "csm split")
+                      for i in range(3)]
+            vp_m0 = []
+            vp_hash = []
+            for index in range(4):
+                vp_m0.append(range_trace_float(
+                    values[9 + index * 2], "csm vp m0"))
+                hash_text = values[10 + index * 2]
+                try:
+                    vp_hash.append(int(hash_text, 16))
+                except ValueError:
+                    raise RuntimeError(
+                        f"{label}: malformed CSM_UPLOAD vp hash")
+        except (IndexError, ValueError):
+            raise RuntimeError(f"{label}: malformed CSM_UPLOAD field")
+        if not range_finite(valid_far, *splits, *vp_m0):
+            raise RuntimeError(f"{label}: nonfinite CSM_UPLOAD value")
+        if (requested < 0 or requested > 4 or admitted < 0
+                or admitted > 4):
+            raise RuntimeError(f"{label}: bad CSM_UPLOAD cascade count")
+        if partial not in (0, 1) or partial != int(requested > admitted):
+            raise RuntimeError(f"{label}: bad CSM_UPLOAD partial flag")
+        if stage not in ("setvalues", "post-shadow"):
+            raise RuntimeError(f"{label}: bad CSM_UPLOAD stage")
+        rows.append({
+            "frame": frame,
+            "stage": stage,
+            "requested": requested,
+            "admitted": admitted,
+            "partial": partial,
+            "valid_far": valid_far,
+            "splits": splits,
+            "vp_m0": vp_m0,
+            "vp_hash": vp_hash,
+        })
+    return rows
+
+
+def csm_expected_upload_splits(admitted, requested, splits):
+    valid_far = splits[admitted - 1] if (
+        requested > admitted and admitted > 0) else 1.0e30
+    return tuple(
+        valid_far if (requested > admitted and admitted > 0
+                      and i >= admitted - 1) else splits[i]
+        for i in range(3))
+
+
+def csm_prefix_trace(log, label, requested, admitted, splits,
+                     expected_valid_far=None, base=None):
+    rows = csm_upload_rows(log, label)
+    frame_rows = [row for row in rows
+                  if row["frame"] == FRAME
+                  and row["stage"] == "post-shadow"]
+    if not frame_rows:
+        raise RuntimeError(f"{label}: missing post-shadow CSM_UPLOAD")
+    expected_partial = int(requested > admitted)
+    expected_splits = csm_expected_upload_splits(admitted, requested,
+                                                  splits)
+    zero_hash = csm_zero_vp_hash()
+    for row in frame_rows:
+        if (row["requested"] != requested
+                or row["admitted"] != admitted
+                or row["partial"] != expected_partial):
+            raise RuntimeError(
+                f"{label}: CSM_UPLOAD counts requested={row['requested']} "
+                f"admitted={row['admitted']} partial={row['partial']}")
+        if expected_valid_far is None:
+            if row["valid_far"] < 1.0e9:
+                raise RuntimeError(
+                    f"{label}: complete CSM_UPLOAD valid_far="
+                    f"{row['valid_far']}")
+        elif abs(row["valid_far"] - expected_valid_far) > 1.0e-3:
+            raise RuntimeError(
+                f"{label}: CSM_UPLOAD valid_far={row['valid_far']} "
+                f"expected {expected_valid_far}")
+        for index, expected in enumerate(expected_splits):
+            if abs(row["splits"][index] - expected) > 1.0e-4:
+                raise RuntimeError(
+                    f"{label}: CSM_UPLOAD split{index}="
+                    f"{row['splits'][index]} expected {expected}")
+        for index in range(4):
+            if index < admitted:
+                if base is None:
+                    if (abs(row["vp_m0"][index]) <= 1.0e-6
+                            or row["vp_hash"][index] == zero_hash):
+                        raise RuntimeError(
+                            f"{label}: CSM_UPLOAD admitted vp{index} "
+                            "is zero")
+                elif (abs(row["vp_m0"][index]
+                          - base["vp_m0"][index]) > 1.0e-5
+                      or row["vp_hash"][index]
+                      != base["vp_hash"][index]):
+                    raise RuntimeError(
+                        f"{label}: CSM_UPLOAD vp{index} does not match "
+                        "full cascade VP")
+            elif (abs(row["vp_m0"][index]) > 1.0e-6
+                  or row["vp_hash"][index] != zero_hash):
+                raise RuntimeError(
+                    f"{label}: CSM_UPLOAD unadmitted vp{index} not zero")
+    return frame_rows[0]
+
+
+def csm_prefix_splits(fail_layer):
+    depth = csm_view_depth(CSM_PROJECTION_CAMERA_FAR,
+                           CSM_PROJECTION_SHADOW_POINT)
+    edge = round(depth / 1.05, 3)
+    if not (0.0 < edge < depth < edge * 1.1):
+        raise RuntimeError(
+            f"csm prefix boundary {edge} does not bracket depth {depth}")
+    if fail_layer == 1:
+        return (edge, edge + 0.5, edge + 1.0, 20.0)
+    if fail_layer == 2:
+        return (2.0, edge, edge + 0.5, 20.0)
+    if fail_layer == 3:
+        return (2.0, 4.0, edge, 20.0)
+    raise RuntimeError(f"bad csm prefix fail layer {fail_layer}")
+
+
+def csm_prefix_fixture(shadows, splits=CSM_PREFIX_SPLITS):
+    document = csm_projection_fixture(
+        shadows=shadows, cascades=4,
+        camera_offset=CSM_PROJECTION_CAMERA_FAR)
+    near = json.loads(json.dumps(document["models"][1]))
+    near["params"]["pos"] = [
+        CSM_PROJECTION_CENTER[0] + CSM_PREFIX_NEAR_CASTER_LOCAL[0],
+        CSM_PROJECTION_CENTER[1] + CSM_PROJECTION_CASTER_SCALE,
+        CSM_PROJECTION_CENTER[2] + CSM_PREFIX_NEAR_CASTER_LOCAL[1],
+    ]
+    document["models"].append(near)
+    for index, value in enumerate(splits):
+        document["csm"][f"distance{index}"] = value
+    return document
+
+
+def csm_prefix_checks(run, expect_route):
+    env = route_env(expect_route, {
+        "GX_T_SHADOW_UNIFORM_TRACE": "1",
+        "GX_T_SHADOW_BUILD_TRACE": "1"})
+    off_image, off_log = capture(run, "csm_prefix_off",
+                                 csm_prefix_fixture(False), env)
+    if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", off_log):
+        raise RuntimeError("csm_prefix_off: GL/engine error")
+    px, py = csm_project_relative(
+        CSM_PROJECTION_CAMERA_FAR, CSM_PROJECTION_SHADOW_POINT,
+        off_image.shape[1], off_image.shape[0])
+    npx, npy = csm_project_relative(
+        CSM_PROJECTION_CAMERA_FAR, CSM_PREFIX_NEAR_SHADOW_POINT,
+        off_image.shape[1], off_image.shape[0])
+    patch_off = csm_patch_mean(off_image, px, py)
+    near_off = csm_patch_mean(off_image, npx, npy)
+    fail_counts = {}
+    fail_patches = {}
+    full_counts = {}
+    full_patches = {}
+    fail_near = {}
+    full_near = {}
+    for fail_layer in (1, 2, 3):
+        splits = csm_prefix_splits(fail_layer)
+        full_label = f"csm_prefix_full{fail_layer}"
+        full_image, full_log = capture(
+            run, full_label, csm_prefix_fixture(True, splits), env)
+        if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", full_log):
+            raise RuntimeError(f"{full_label}: GL/engine error")
+        require_current(full_label, full_log, sun=1, cascades=4,
+                        requested=4, surface=4)
+        full_row = csm_prefix_trace(
+            full_log, full_label, 4, 4, list(splits[:3]),
+            expected_valid_far=None, base=None)
+        patch_full = csm_patch_mean(full_image, px, py)
+        if patch_off - patch_full < 15.0:
+            raise RuntimeError(
+                f"{full_label}: projected shadow patch too weak "
+                f"(off={patch_off:.2f} full={patch_full:.2f})")
+        patch_near_full = csm_patch_mean(full_image, npx, npy)
+        if near_off - patch_near_full < 15.0:
+            raise RuntimeError(
+                f"{full_label}: in-coverage shadow control too weak "
+                f"(off={near_off:.2f} full={patch_near_full:.2f})")
+        full_counts[fail_layer] = require_shadow(
+            full_label, off_image, full_image)
+        full_patches[fail_layer] = patch_off - patch_full
+        full_near[fail_layer] = near_off - patch_near_full
+        label = f"csm_prefix_fail{fail_layer}"
+        fail_image, fail_log = capture(
+            run, label, csm_prefix_fixture(True, splits),
+            {**env, "GX_T_SHADOW_FAIL_SUN_LAYER": str(fail_layer)})
+        if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", fail_log):
+            raise RuntimeError(f"{label}: GL/engine error")
+        require_current(label, fail_log, sun=1, cascades=fail_layer,
+                        requested=4, surface=fail_layer)
+        if (f"SUN_SHADOW_BUILD: frame={FRAME} accepted=0 "
+                f"admitted={fail_layer} requested=4 "
+                f"fail_layer={fail_layer}") not in fail_log:
+            raise RuntimeError(f"{label}: failure trace missing")
+        csm_prefix_trace(
+            fail_log, label, 4, fail_layer, list(splits[:3]),
+            expected_valid_far=splits[fail_layer - 1],
+            base=full_row)
+        patch_fail = csm_patch_mean(fail_image, px, py)
+        if abs(patch_off - patch_fail) > 3.0:
+            raise RuntimeError(
+                f"{label}: projected shadow patch did not clear "
+                f"(off={patch_off:.2f} fail={patch_fail:.2f})")
+        patch_near_fail = csm_patch_mean(fail_image, npx, npy)
+        if near_off - patch_near_fail < 15.0:
+            raise RuntimeError(
+                f"{label}: in-coverage shadow control was lost "
+                f"(off={near_off:.2f} fail={patch_near_fail:.2f})")
+        fail_counts[fail_layer] = shadow_pixels(off_image, fail_image)
+        fail_patches[fail_layer] = patch_fail
+        fail_near[fail_layer] = near_off - patch_near_fail
+    print(f"SHADOW_CSM_PREFIX: PASS route={expect_route} "
+          f"full={full_counts[1]}/{full_counts[2]}/{full_counts[3]} "
+          f"patch={full_patches[1]:.2f}/{full_patches[2]:.2f}/"
+          f"{full_patches[3]:.2f} "
+          f"near={full_near[1]:.2f}/{full_near[2]:.2f}/"
+          f"{full_near[3]:.2f} "
+          f"fails={fail_counts[1]}/{fail_counts[2]}/{fail_counts[3]} "
+          f"fail-patch={fail_patches[1]:.2f}/"
+          f"{fail_patches[2]:.2f}/{fail_patches[3]:.2f} "
+          f"fail-near={fail_near[1]:.2f}/{fail_near[2]:.2f}/"
+          f"{fail_near[3]:.2f}")
+    return {
+        "full_counts": full_counts,
+        "full_patches": full_patches,
+        "full_near": full_near,
+        "fail_counts": fail_counts,
+        "fail_near": fail_near,
+    }
+
+
+def phong_csm_fixture(shadows, cascades, splits, *, diffuse_bias=0.85,
+                      spec_bias=1.0, diffuse_on=True, specular_on=True,
+                      metalness=1.0, shininess=2.0, brightness=2.0):
+    document = fixture(False, shadows, cascades)
+    for index, value in enumerate(splits):
+        document["csm"][f"distance{index}"] = value
+    document["state"].update({
+        "shaderQuality": 0,
+        "qualityPreset": 0,
+        "shadowDiffuseBias": diffuse_bias,
+        "shadowSpecularBias": spec_bias,
+        "ENABLE_LIGHTING_AMBIENT": False,
+        "ENABLE_LIGHTING_DIFFUSE": diffuse_on,
+        "ENABLE_LIGHTING_SPECULAR": specular_on,
+    })
+    for entry in document["models"]:
+        entry["params"].update({
+            "usePBR": False,
+            "lightingModel": 3,
+            "metalness": metalness,
+            "shininess": shininess,
+        })
+    document["sun"].update({
+        "color": [255, 255, 255, 255],
+        "brightness": brightness,
+        "diffuseFactor": 1.0,
+        "specularFactor": 1.0,
+        "diffuseTint": [255, 255, 255, 255],
+        "specularTint": [255, 255, 255, 255],
+        "castShadows": True,
+    })
+    return document
+
+
+def phong_csm_checks(run, expect_route):
+    env = route_env(expect_route, {})
+    bands = {}
+    for layer, splits in enumerate(CSM_BAND_SPLITS):
+        off_image, off_log = capture(
+            run, f"phong_band{layer}_off",
+            phong_csm_fixture(False, 4, splits), env)
+        on_image, on_log = capture(
+            run, f"phong_band{layer}_on",
+            phong_csm_fixture(True, 4, splits), env)
+        for label, log in ((f"phong_band{layer}_off", off_log),
+                           (f"phong_band{layer}_on", on_log)):
+            if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", log):
+                raise RuntimeError(f"{label}: GL/engine error")
+        require_current(f"phong band {layer}", on_log, sun=1, cascades=4,
+                        requested=4, surface=4)
+        bands[layer] = require_shadow(
+            f"phong band {layer}", off_image, on_image)
+    splits = CSM_BAND_SPLITS[0]
+    diffuse_off, _ = capture(
+        run, "phong_diffuse_off",
+        phong_csm_fixture(False, 2, splits, diffuse_on=True,
+                          specular_on=False), env)
+    diffuse_low, diffuse_low_log = capture(
+        run, "phong_diffuse_low",
+        phong_csm_fixture(True, 2, splits, diffuse_bias=0.25,
+                          diffuse_on=True, specular_on=False), env)
+    diffuse_high, diffuse_high_log = capture(
+        run, "phong_diffuse_high",
+        phong_csm_fixture(True, 2, splits, diffuse_bias=0.75,
+                          diffuse_on=True, specular_on=False), env)
+    for label, log in (("phong_diffuse_low", diffuse_low_log),
+                       ("phong_diffuse_high", diffuse_high_log)):
+        if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", log):
+            raise RuntimeError(f"{label}: GL/engine error")
+    require_current("phong diffuse weights", diffuse_high_log, sun=1,
+                    cascades=2, requested=2, surface=2)
+    off_lum = diffuse_off.astype(np.float64).mean(axis=2)
+    low_lum = diffuse_low.astype(np.float64).mean(axis=2)
+    high_lum = diffuse_high.astype(np.float64).mean(axis=2)
+    shadow_mask = ((off_lum - high_lum) > SHADOW_DELTA) & roi(diffuse_off)
+    if int(shadow_mask.sum()) < 1000:
+        raise RuntimeError(
+            f"phong diffuse weights: shadow mask too small "
+            f"({int(shadow_mask.sum())})")
+    diffuse_delta = low_lum - high_lum
+    diffuse_mean = float(diffuse_delta[shadow_mask].mean())
+    diffuse_max = float(diffuse_delta[shadow_mask].max())
+    if diffuse_mean < 20.0 or diffuse_max < 30.0:
+        raise RuntimeError(
+            f"phong diffuse weights: authored bias had no shadow response "
+            f"(mean={diffuse_mean:.2f} max={diffuse_max:.2f})")
+    outside = roi(diffuse_off) & ~shadow_mask
+    if float(np.abs(diffuse_delta[outside]).mean()) > 5.0:
+        raise RuntimeError("phong diffuse weights: changed lit surface")
+    spec_low, spec_low_log = capture(
+        run, "phong_specular_low",
+        phong_csm_fixture(True, 2, splits, spec_bias=0.0,
+                          diffuse_on=False, specular_on=True,
+                          brightness=4.0), env)
+    spec_high, spec_high_log = capture(
+        run, "phong_specular_high",
+        phong_csm_fixture(True, 2, splits, spec_bias=1.0,
+                          diffuse_on=False, specular_on=True,
+                          brightness=4.0), env)
+    for label, log in (("phong_specular_low", spec_low_log),
+                       ("phong_specular_high", spec_high_log)):
+        if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", log):
+            raise RuntimeError(f"{label}: GL/engine error")
+    require_current("phong specular weights", spec_high_log, sun=1,
+                    cascades=2, requested=2, surface=2)
+    spec_delta = (spec_low.astype(np.float64).mean(axis=2)
+                  - spec_high.astype(np.float64).mean(axis=2))
+    if not np.isfinite(spec_delta).all():
+        raise RuntimeError("phong specular weights: nonfinite delta")
+    spec_mask = shadow_mask
+    spec_count = int(spec_mask.sum())
+    if spec_count < 1000:
+        raise RuntimeError(
+            f"phong specular weights: independent shadow mask too small "
+            f"({spec_count} px)")
+    spec_mean = float(spec_delta[spec_mask].mean())
+    spec_max = float(spec_delta[spec_mask].max())
+    if spec_mean < 15.0 or spec_max < 25.0:
+        raise RuntimeError(
+            f"phong specular weights: response too weak "
+            f"(mean={spec_mean:.2f} max={spec_max:.2f})")
+    spec_outside = roi(spec_low) & ~spec_mask
+    if int(spec_outside.sum()) < 1000:
+        raise RuntimeError("phong specular weights: no lit control region")
+    if float(np.abs(spec_delta[spec_outside]).mean()) > 2.0:
+        raise RuntimeError("phong specular weights: changed lit surface")
+    print(f"SHADOW_CSM_PHONG: PASS route={expect_route} "
+          f"bands={bands[0]}/{bands[1]}/{bands[2]}/{bands[3]} "
+          f"diffuse={diffuse_mean:.2f} specular={spec_mean:.2f} "
+          f"spec-px={spec_count}")
+    return {
+        "bands": bands,
+        "diffuse_mean": diffuse_mean,
+        "specular_mean": spec_mean,
+        "specular_px": spec_count,
+    }
+
+
 def checks(out, binary, expect_route="uniform"):
     global BIN
     BIN = binary
@@ -2062,6 +2478,8 @@ def checks(out, binary, expect_route="uniform"):
     range_route, range_summary = range_checks(run, expect_route)
     cookie_route, cookie_metrics = cookie_checks(run, expect_route)
     csm_projection_checks(run, expect_route)
+    csm_prefix_checks(run, expect_route)
+    phong_csm_checks(run, expect_route)
     print(f"SHADOW_RANGE_FAR: PASS route={range_route} "
           f"pbr-off={range_summary['pbr']['off']['blocked']} "
           f"pbr-free={range_summary['pbr']['off']['free']} "

@@ -557,6 +557,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     //   silent -1, leaving the array never bound)
     GFX_SHADER_GETLOC(csmShadowMapArray)
     GFX_SHADER_GETLOC(csmSplits)
+    GFX_SHADER_GETLOC(csmValidFar)
     GFX_SHADER_GETLOC(csmBlendScale)
     GFX_SHADER_GETLOC(cascadeCount)
     //opencode: csmVP is a mat4[4] array — needs special lookup
@@ -1380,6 +1381,7 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
 //    stamps. Called after shadow production so reflection/cubemap captures
 //    see the same admitted sun/CSM/point-shadow state as the main opaque pass.
 //[ai: idea=GX-I366] publish uniform range/far/cookie from the shared slot rule.
+//[ai: idea=GX-I366] partial-prefix split clamp, VP zero-fill and upload trace.
 static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
     gX_RendererGFX *gfx, const gX_I8 *stage)
 {
@@ -1389,6 +1391,10 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         gfx->shadowState.sunFrame, shadowFrame);
     const gX_I32 sunShadowCascades = sunShadowCurrent
         ? gfx->shadowState.sunCascades : 0;
+    const gX_I32 sunShadowRequested = sunShadowCurrent
+        ? gfx->shadowState.sunRequested : 0;
+    const gX_F32 sunShadowValidFar = gfx_csm_valid_far(
+        sunShadowCascades, sunShadowRequested, gfx->csm.splits);
     gX_RendererGFX_ShaderLocs *l = &shader->locations;
 
     gX_RHI_Shader_Use(shader->shader.id);
@@ -1416,19 +1422,26 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         gX_RHI_Shader_Use(shader->shader.id);
         gX_RHI_UniformInt(l->csmShadowMapArrayLoc, gX_GFX_TEXUNIT_CSM_ARRAY);
     }
-    if (l->csmVPLoc >= 0) {
-        gX_Shader_SetValue_Matrix(shader->shader, l->csmVPLoc,
-            gfx->shadowState.sunVP[0]);
-        for (gX_I32 ci = 1; ci < sunShadowCascades && ci < 4; ci++) {
-            gX_Shader_SetValue_Matrix(shader->shader, l->csmVPLoc + ci,
-                gfx->shadowState.sunVP[ci]);
+    if (l->csmVPLoc >= 0)
+    {
+        gX_Matrix zero = {0};
+        for (gX_I32 ci = 0; ci < 4; ci++)
+        {
+            gX_Matrix vp = ci < sunShadowCascades
+                ? gfx->shadowState.sunVP[ci] : zero;
+            gX_Shader_SetValue_Matrix(shader->shader, l->csmVPLoc + ci, vp);
         }
     }
     if (l->csmSplitsLoc >= 0) {
-        gX_F32v3 splits = {gfx->csm.splits[0], gfx->csm.splits[1],
-            gfx->csm.splits[2]};
+        gX_F32 splitData[3] = {0.0f, 0.0f, 0.0f};
+        gfx_csm_upload_splits(sunShadowCascades, sunShadowRequested,
+            gfx->csm.splits, splitData);
+        gX_F32v3 splits = {splitData[0], splitData[1], splitData[2]};
         gX_Shader_SetValue_V3(shader->shader, l->csmSplitsLoc, splits);
     }
+    if (l->csmValidFarLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->csmValidFarLoc,
+            sunShadowValidFar);
     if (l->csmBlendScaleLoc >= 0)
         gX_Shader_SetValue_Float(shader->shader, l->csmBlendScaleLoc,
             gfx->csm.blendScale);
@@ -1524,12 +1537,15 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         gX_F32 nearRead = 0.0f;
         gX_F32 farRead = 0.0f;
         gX_F32 splitsRead[3] = {0.0f, 0.0f, 0.0f};
+        gX_F32 validFarRead = -1.0f;
         gX_F32 far0Read = 0.0f;
         gX_F32 range0Read = 0.0f;
         gX_I32 cookie0Read = 0;
         gX_F32 cookieRect0Read[4] = {0};
         gX_F32 vp0Read[16] = {0};
         gX_F32 vp1Read[16] = {0};
+        gX_F32 vp2Read[16] = {0};
+        gX_F32 vp3Read[16] = {0};
         if (l->enableShadowsLoc >= 0)
             gX_RHI_GetUniformiv(shader->shader.id, l->enableShadowsLoc, 1,
                 &enableRead);
@@ -1545,6 +1561,9 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
         if (l->csmSplitsLoc >= 0)
             gX_RHI_GetUniformfv(shader->shader.id, l->csmSplitsLoc, 3,
                 splitsRead);
+        if (l->csmValidFarLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmValidFarLoc, 1,
+                &validFarRead);
         if (l->pointShadowFarPlanesLoc >= 0)
             gX_RHI_GetUniformfv(shader->shader.id, l->pointShadowFarPlanesLoc,
                 1, &far0Read);
@@ -1561,6 +1580,10 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
             gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc, 16, vp0Read);
             gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc + 1, 16,
                 vp1Read);
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc + 2, 16,
+                vp2Read);
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc + 3, 16,
+                vp3Read);
         }
         gX_U32 pointCurrent = 0;
         for (gX_U32 pi = 0; pi < gX_GFX_MAX_LIGHTS; pi++)
@@ -1580,6 +1603,34 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
             cookie0Read, (gX_F64)cookieRect0Read[0],
             (gX_F64)cookieRect0Read[1], (gX_F64)cookieRect0Read[2],
             (gX_F64)cookieRect0Read[3], vp0Read[0], vp1Read[0]);
+        gX_U32 vpHash[4] = {0};
+        const gX_F32 *vpRows[4] = {vp0Read, vp1Read, vp2Read, vp3Read};
+        for (gX_I32 vi = 0; vi < 4; vi++)
+        {
+            gX_U32 hash = 2166136261u;
+            for (gX_I32 ei = 0; ei < 16; ei++)
+            {
+                gX_U32 bits = 0;
+                memcpy(&bits, &vpRows[vi][ei], sizeof(bits));
+                hash ^= bits;
+                hash *= 16777619u;
+            }
+            vpHash[vi] = hash;
+        }
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "CSM_UPLOAD: frame=%llu stage=%s requested=%d admitted=%d "
+            "partial=%d valid_far=%.6g split0=%.6f split1=%.6f "
+            "split2=%.6f vp0m0=%.6f vp0h=%08x vp1m0=%.6f vp1h=%08x "
+            "vp2m0=%.6f vp2h=%08x vp3m0=%.6f vp3h=%08x",
+            (unsigned long long)shadowFrame,
+            stage ? stage : (const gX_I8 *)"?",
+            sunShadowRequested, sunShadowCascades,
+            sunShadowRequested > sunShadowCascades ? 1 : 0,
+            (gX_F64)validFarRead,
+            (gX_F64)splitsRead[0], (gX_F64)splitsRead[1],
+            (gX_F64)splitsRead[2], (gX_F64)vp0Read[0], vpHash[0],
+            (gX_F64)vp1Read[0], vpHash[1], (gX_F64)vp2Read[0], vpHash[2],
+            (gX_F64)vp3Read[0], vpHash[3]);
     }
 #endif
 #ifdef GX_COMPUTE

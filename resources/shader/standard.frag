@@ -262,7 +262,47 @@ uniform sampler2DArray csmShadowMapArray; //opencode: CSM cascade shadow maps (4
 uniform mat4 csmVP[4];          //opencode: cascade VP matrices
 uniform vec3 csmSplits = vec3(0.0); //opencode: split distances x=0->1, y=1->2, z=2->3
 uniform float csmBlendScale = 1.0;
+uniform float csmValidFar = 1.0e30;
 uniform int cascadeCount = 1;   //opencode: number of shadow cascades (1=standard, 2..4=CSM)
+//[ai: idea=GX-I366] live shared cascade sampling with partial-prefix cutoff.
+float gX_SunShadowSample(vec3 fragPos, vec4 lightSpacePos, float vDist,
+    vec3 normal, vec3 lightDir) {
+    if (vDist > csmValidFar) return 0.0;
+    if (cascadeCount > 1 && csmSplits.x > 0.0) {
+        int csmLayer = 0;
+        vec4 lsPos = lightSpacePos;
+        if (vDist > csmSplits.z && cascadeCount >= 4) {
+            csmLayer = 3;
+            lsPos = csmVP[3] * vec4(fragPos, 1.0);
+        } else if (vDist > csmSplits.y && cascadeCount >= 3) {
+            csmLayer = 2;
+            lsPos = csmVP[2] * vec4(fragPos, 1.0);
+        } else if (vDist > csmSplits.x && cascadeCount >= 2) {
+            csmLayer = 1;
+            lsPos = csmVP[1] * vec4(fragPos, 1.0);
+        }
+        if (csmLayer > 0) {
+            float sCur = gX_Shadow_PCF_Array(lsPos, normal, lightDir,
+                csmShadowMapArray, csmLayer);
+            float boundary = (csmLayer == 1) ? csmSplits.x :
+                             (csmLayer == 2) ? csmSplits.y : csmSplits.z;
+            float sPrev;
+            if (csmLayer == 1)
+                sPrev = gX_Shadow_PCF(lightSpacePos, normal, lightDir,
+                    shadowMap);
+            else {
+                vec4 prevLs = csmVP[csmLayer - 1] * vec4(fragPos, 1.0);
+                sPrev = gX_Shadow_PCF_Array(prevLs, normal, lightDir,
+                    csmShadowMapArray, csmLayer - 1);
+            }
+            float blend = (csmBlendScale > 0.0)
+                ? smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist) : 1.0;
+            return mix(sPrev, sCur, blend);
+        }
+        return gX_Shadow_PCF(lsPos, normal, lightDir, shadowMap);
+    }
+    return gX_Shadow_PCF(lightSpacePos, normal, lightDir, shadowMap);
+}
 uniform sampler2D albedoMap, normalMap, metalnessMap;
 //ai: explicit two-albedo terrain contract; macro is non-color and COLOR_0 remains tint.
 in float terrainMask;
@@ -859,45 +899,10 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
 
     if (enableLightingDiffuse == 1) diffuse = phong_diffuse(normal, lightDir, sunColor, sunBrightness, tex) * (sunDiffuseFactor * sunDiffuseTint.rgb);
     if (enableLightingSpecular == 1) specular = phong_specular(normal, lightDir, viewDir, sunColor, sunBrightness, tex) * (sunSpecularFactor * sunSpecularTint.rgb);
-    //opencode: CSM-aware shadow sampling (up to 4 cascades)
     if (enableShadows == 1) {
-        if (cascadeCount > 1 && csmSplits.x > 0.0) {
-            float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
-            int csmLayer = 0;
-            vec4 lsPos = fs_in.lightspaceFragPosition;
-            if (vDist > csmSplits.z && cascadeCount >= 4) {
-                csmLayer = 3;
-                lsPos = csmVP[3] * vec4(fs_in.fragPosition, 1.0);
-            } else if (vDist > csmSplits.y && cascadeCount >= 3) {
-                csmLayer = 2;
-                lsPos = csmVP[2] * vec4(fs_in.fragPosition, 1.0);
-            } else if (vDist > csmSplits.x) {
-                csmLayer = 1;
-                lsPos = csmVP[1] * vec4(fs_in.fragPosition, 1.0);
-            }
-            if (csmLayer > 0) {
-                float sCur = gX_Shadow_PCF_Array(lsPos, normal, lightDir, csmShadowMapArray, csmLayer);
-                //opencode: soft blend across the cascade boundary - sample the
-                //   previous cascade and mix in a band above the split distance
-                //   (prev layer 0 uses the original lightspace coords/shadowMap)
-                float boundary = (csmLayer == 1) ? csmSplits.x :
-                                 (csmLayer == 2) ? csmSplits.y : csmSplits.z;
-                float sPrev = 0.0;
-                if (csmLayer == 1) {
-                    sPrev = gX_Shadow_PCF(fs_in.lightspaceFragPosition, normal, lightDir, shadowMap);
-                } else {
-                    vec4 prevLs = csmVP[csmLayer - 1] * vec4(fs_in.fragPosition, 1.0);
-                    sPrev = gX_Shadow_PCF_Array(prevLs, normal, lightDir, csmShadowMapArray, csmLayer - 1);
-                }
-                float blend = (csmBlendScale > 0.0)
-                    ? smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist) : 1.0;
-                shadow += mix(sPrev, sCur, blend);
-            } else {
-                shadow += gX_Shadow_PCF(lsPos, normal, lightDir, shadowMap);
-            }
-        } else {
-            shadow = gX_Shadow_PCF(fs_in.lightspaceFragPosition, normal, lightDir, shadowMap);
-        }
+        float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
+        shadow = gX_SunShadowSample(fs_in.fragPosition,
+            fs_in.lightspaceFragPosition, vDist, normal, lightDir);
     }
 
     for (int i = 0; i < lightsAmount; i++) {
@@ -1962,44 +1967,10 @@ void main() {
             vec3 L = normalize(pos.lightpos);
             vec3 H = normalize(V + L);
             vec3 radiance = sunBrightness * sunColor.rgb * sunDiffuseFactor * sunDiffuseTint.rgb;
-            //opencode: CSM-aware shadow (PBR path, up to 4 cascades)
             if (enableShadows == 1) {
-                float shad;
-                if (cascadeCount > 1 && csmSplits.x > 0.0) {
-                    float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
-                    int csmLayer = 0;
-                    vec4 lsPos = fs_in.lightspaceFragPosition;
-                    if (vDist > csmSplits.z && cascadeCount >= 4) {
-                        csmLayer = 3;
-                        lsPos = csmVP[3] * vec4(fs_in.fragPosition, 1.0);
-                    } else if (vDist > csmSplits.y && cascadeCount >= 3) {
-                        csmLayer = 2;
-                        lsPos = csmVP[2] * vec4(fs_in.fragPosition, 1.0);
-                    } else if (vDist > csmSplits.x) {
-                        csmLayer = 1;
-                        lsPos = csmVP[1] * vec4(fs_in.fragPosition, 1.0);
-                    }
-                    if (csmLayer > 0) {
-                        float sCur = gX_Shadow_PCF_Array(lsPos, N, L, csmShadowMapArray, csmLayer);
-                        float boundary = (csmLayer == 1) ? csmSplits.x :
-                                         (csmLayer == 2) ? csmSplits.y : csmSplits.z;
-                        float sPrev;
-                        if (csmLayer == 1)
-                            sPrev = gX_Shadow_PCF(fs_in.lightspaceFragPosition, N, L, shadowMap);
-                        else {
-                            vec4 prevLs = csmVP[csmLayer - 1] * vec4(fs_in.fragPosition, 1.0);
-                            sPrev = gX_Shadow_PCF_Array(prevLs, N, L, csmShadowMapArray, csmLayer - 1);
-                        }
-                        //opencode: match Phong's 10% split fade so PBR seams do not pop.
-                        float blend = (csmBlendScale > 0.0)
-                            ? smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist) : 1.0;
-                        shad = mix(sPrev, sCur, blend);
-                    } else {
-                        shad = gX_Shadow_PCF(lsPos, N, L, shadowMap);
-                    }
-                } else {
-                    shad = gX_Shadow_PCF(fs_in.lightspaceFragPosition, N, L, shadowMap);
-                }
+                float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
+                float shad = gX_SunShadowSample(fs_in.fragPosition,
+                    fs_in.lightspaceFragPosition, vDist, N, L);
                 sunShadow = shad;
                 radiance *= (1.0 - shadowDiffuseBias * shad);
             }
@@ -2253,9 +2224,11 @@ void main() {
             sunDiffuse = phong_diffuse(normal, ldir, sunColor, sunBrightness, texcoord) * (sunDiffuseFactor * sunDiffuseTint.rgb);
         if (enableLightingSpecular == 1)
             sunSpecular = phong_specular(normal, ldir, viewDir, sunColor, sunBrightness, texcoord) * (sunSpecularFactor * sunSpecularTint.rgb);
-        if (enableShadows == 1)
-            shadow = gX_Shadow_PCF(fs_in.lightspaceFragPosition, shadowNormal,
-                worldLdir, shadowMap);
+        if (enableShadows == 1) {
+            float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
+            shadow = gX_SunShadowSample(fs_in.fragPosition,
+                fs_in.lightspaceFragPosition, vDist, shadowNormal, worldLdir);
+        }
 
         // Point/spot lights contribute regardless of sun shadow - a surface in sun
         // shadow should still be lit by nearby point lights for a natural look.
@@ -2363,8 +2336,10 @@ void main() {
                 pointSpecular += (1.0 - pointShadow) * atten * L_SPEC(i) * gX_PhongSpecularPrepared(normal, pldir, viewDir, L_COLOR(i), L_BRIGHT(i), gxPhongShininess, gxPhongSpecularBase, gxPhongMetalTerm, gxPhongMetalActive) * (oraclePickScaleP * float(max(oracleHitsP, 1)));
         }
 
-        float shadowAttn = 1.0 - shadow * 0.85;
-        color.rgb = color.rgb * (ambient + sunDiffuse * shadowAttn + pointDiffuse + sunSpecular * shadowAttn + pointSpecular);
+        float shadowDiffuseAttn = 1.0 - shadowDiffuseBias * shadow;
+        float shadowSpecularAttn = 1.0 - shadowSpecularBias * shadow;
+        color.rgb = color.rgb * (ambient + sunDiffuse * shadowDiffuseAttn
+            + pointDiffuse + sunSpecular * shadowSpecularAttn + pointSpecular);
     } else if (lightingModel == 1) {
         //ai: GX-I126 Flat — face-normal ambient + direct diffuse, no mapped
         //    normal, specular, cookies or shadows in this first slice.

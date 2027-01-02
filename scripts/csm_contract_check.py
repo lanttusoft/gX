@@ -47,6 +47,21 @@ def source_check():
         if token=='vDist':
             require('smoothstep(boundary, boundary * (1.0 + 0.1 * csmBlendScale), vDist)' in text,
                     'cascade blend source changed: '+path)
+            require('vDist > csmValidFar' in text,
+                    'cascade valid-far cutoff missing: '+path)
+            require('vDist > csmSplits.x && cascadeCount >= 2' in text,
+                    'cascade layer-1 guard missing: '+path)
+    #[ai: idea=GX-I366] partial-prefix cutoff/guard and live Phong weight source pins.
+    standard=(ROOT/'resources/shader/standard.frag').read_text()
+    require('float gX_SunShadowSample(' in standard,
+            'shared live cascade sampler missing')
+    require('gX_SunShadowSample(fs_in.fragPosition' in standard,
+            'live Phong/PBR cascade sampler not consumed')
+    require('shadowDiffuseBias * shadow' in standard
+            and 'shadowSpecularBias * shadow' in standard,
+            'live Phong authored shadow weights missing')
+    require('1.0 - shadow * 0.85' not in standard,
+            'hard-coded Phong shadow weight still present')
     shadow=(ROOT/'resources/shader/common/shadow.glsl').read_text()
     require('fragPosLightSpace.xyz / fragPosLightSpace.w' in shadow and 'projCoords.z > 1.0' in shadow,
             'shadow projection source changed')

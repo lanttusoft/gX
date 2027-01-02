@@ -453,6 +453,7 @@ static gX_I32 Terrain_ShadowTap(const gX_Matrix *vps, const gX_F32 *splits, gX_I
     return analyzed ? 0 : 2;
 }
 
+//[ai: idea=GX-I366] partial-prefix VP zero-fill, clamped splits and valid-far upload.
 //opencode: planar — shared uniform upload (main + mirror
 //   draws): matrices, heightfield, lights, shadows, SSAO.
 static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
@@ -537,16 +538,28 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
                 gX_RHI_UniformInt(gfx->terrain.shArrayLoc,
                     gX_GFX_TEXUNIT_CSM_ARRAY);
             }
-            if (gfx->terrain.shVPLoc >= 0) {
-                gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc,
-                    sunShadow.vp[0]);
-                for (gX_I32 ci = 1; ci < sunShadow.cascades && ci < 4; ci++)
-                    gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc + ci,
-                        sunShadow.vp[ci]);
+            if (gfx->terrain.shVPLoc >= 0)
+            {
+                gX_Matrix zero = {0};
+                for (gX_I32 ci = 0; ci < 4; ci++)
+                {
+                    gX_Matrix vp = ci < sunShadow.cascades
+                        ? sunShadow.vp[ci] : zero;
+                    gX_Shader_SetValue_Matrix(ts,
+                        gfx->terrain.shVPLoc + ci, vp);
+                }
             }
+            gX_F32 splitData[3] = {0.0f, 0.0f, 0.0f};
+            gfx_csm_upload_splits(sunShadow.cascades,
+                gfx->shadowState.sunRequested, gfx->csm.splits,
+                splitData);
             if (gfx->terrain.shSplitsLoc >= 0)
                 gX_Shader_SetValue_V3(ts, gfx->terrain.shSplitsLoc,
-                    ((gX_F32v3){ gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2] }));
+                    ((gX_F32v3){ splitData[0], splitData[1], splitData[2] }));
+            if (gfx->terrain.shValidFarLoc >= 0)
+                gX_Shader_SetValue_Float(ts, gfx->terrain.shValidFarLoc,
+                    gfx_csm_valid_far(sunShadow.cascades,
+                        gfx->shadowState.sunRequested, gfx->csm.splits));
             if (gfx->terrain.shBlendLoc >= 0)
                 gX_Shader_SetValue_Float(ts, gfx->terrain.shBlendLoc, gfx->csm.blendScale);
             if (gfx->terrain.shCascadeLoc >= 0)
@@ -558,11 +571,48 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
         } else {
             if (gfx->terrain.shCascadeLoc >= 0)
                 gX_Shader_SetValue_Int(ts, gfx->terrain.shCascadeLoc, 0);
+            if (gfx->terrain.shValidFarLoc >= 0)
+                gX_Shader_SetValue_Float(ts, gfx->terrain.shValidFarLoc,
+                    0.0f);
             if (gfx->terrain.shArrayLoc >= 0) {
                 gX_RHI_Shader_Use(ts.id);
                 gX_RHI_UniformInt(gfx->terrain.shArrayLoc,
                     gX_GFX_TEXUNIT_CSM_ARRAY);
             }
+        }
+        if (Terrain_Env()->shadowTrace
+            && gfx->terrain.shCascadeLoc >= 0
+            && gfx->terrain.shSplitsLoc >= 0
+            && gfx->terrain.shVPLoc >= 0)
+        {
+            gX_I32 cascadeRead = -1;
+            gX_F32 validFarRead = -1.0f;
+            gX_F32 splitRead[3] = {0.0f, 0.0f, 0.0f};
+            gX_F32 vp1Read[16] = {0};
+            gX_F32 vp2Read[16] = {0};
+            gX_F32 vp3Read[16] = {0};
+            gX_RHI_GetUniformiv(ts.id, gfx->terrain.shCascadeLoc, 1,
+                &cascadeRead);
+            if (gfx->terrain.shValidFarLoc >= 0)
+                gX_RHI_GetUniformfv(ts.id, gfx->terrain.shValidFarLoc, 1,
+                    &validFarRead);
+            gX_RHI_GetUniformfv(ts.id, gfx->terrain.shSplitsLoc, 3,
+                splitRead);
+            gX_RHI_GetUniformfv(ts.id, gfx->terrain.shVPLoc + 1, 16,
+                vp1Read);
+            gX_RHI_GetUniformfv(ts.id, gfx->terrain.shVPLoc + 2, 16,
+                vp2Read);
+            gX_RHI_GetUniformfv(ts.id, gfx->terrain.shVPLoc + 3, 16,
+                vp3Read);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "TERRAIN_CSM: frame=%llu cascades=%d valid_far=%.6g "
+                "split0=%.6f split1=%.6f split2=%.6f vp1m0=%.6f "
+                "vp2m0=%.6f vp3m0=%.6f",
+                (unsigned long long)maindata.frameCount, cascadeRead,
+                (gX_F64)validFarRead, (gX_F64)splitRead[0],
+                (gX_F64)splitRead[1], (gX_F64)splitRead[2],
+                (gX_F64)vp1Read[0], (gX_F64)vp2Read[0],
+                (gX_F64)vp3Read[0]);
         }
         if (gfx->terrain.shNearLoc >= 0)
             gX_Shader_SetValue_Float(ts, gfx->terrain.shNearLoc, camera.frustum.near);
@@ -1243,6 +1293,7 @@ gX_I0 gX_RendererGFX_Terrain_CacheLocs(gX_RendererGFX *gfx)
     gfx->terrain.shArrayLoc = gX_Shader_GetLocation(ts, "csmShadowMapArray");
     gfx->terrain.shVPLoc = gX_Shader_GetLocation(ts, "csmVP");
     gfx->terrain.shSplitsLoc = gX_Shader_GetLocation(ts, "csmSplits");
+    gfx->terrain.shValidFarLoc = gX_Shader_GetLocation(ts, "csmValidFar");
     gfx->terrain.shBlendLoc = gX_Shader_GetLocation(ts, "csmBlendScale");
     gfx->terrain.shCascadeLoc = gX_Shader_GetLocation(ts, "cascadeCount");
     gfx->terrain.shSunVPLoc = gX_Shader_GetLocation(ts, "sunVP");

@@ -721,6 +721,32 @@ int main(void)
                 self.assertIn("MODEL_ENV_CACHE: PASS", result.stdout)
 
 
+    #ai: GX-I366 slice 4 — live Phong CSM coverage and authored shadow weights.
+    def test_phong_csm_and_shadow_weights_contract(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "def phong_csm_fixture(",
+                "def phong_csm_checks(",
+                "SHADOW_CSM_PHONG: PASS",
+                "diffuse_bias=0.25", "diffuse_bias=0.75",
+                "spec_bias=0.0", "spec_bias=1.0",
+                "shadowDiffuseBias", "shadowSpecularBias"):
+            self.assertIn(token, gate)
+        for token in (
+                "float gX_SunShadowSample(",
+                "gX_SunShadowSample(fs_in.fragPosition",
+                "shadowDiffuseAttn = 1.0 - shadowDiffuseBias * shadow",
+                "shadowSpecularAttn = 1.0 - shadowSpecularBias * shadow",
+                "vDist > csmValidFar",
+                "vDist > csmSplits.x && cascadeCount >= 2"):
+            self.assertIn(token, self.frag)
+        self.assertNotIn("1.0 - shadow * 0.85", self.frag)
+        terrain = (ROOT / "resources/shader/gfx_terrain_depth.frag").read_text()
+        for token in ("vDist > csmValidFar",
+                      "vDist > csmSplits.x && cascadeCount >= 2",
+                      "uniform float csmValidFar = 1.0e30;"):
+            self.assertIn(token, terrain)
+
     #ai: GX-I366 slice 2 — live PBR/Phong range/far gate and direct-light source.
     def test_shadow_range_far_gate_covers_both_models_and_routes(self):
         gate = (ROOT / "scripts/shadow_admission_check.py").read_text()

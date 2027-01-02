@@ -79,6 +79,8 @@ typedef struct gX_RendererGFX_Terrain {
     gX_I32  shArrayLoc;
     gX_I32  shVPLoc;
     gX_I32  shSplitsLoc;
+    //[ai: idea=GX-I366] terrain partial-prefix coverage cutoff uniform.
+    gX_I32  shValidFarLoc;
     gX_I32  shBlendLoc;
     gX_I32  shCascadeLoc;
     gX_I32  shSunVPLoc;

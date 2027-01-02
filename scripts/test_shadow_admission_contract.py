@@ -933,5 +933,190 @@ int main(void) {
         self.assertFalse(check.csm_volume_covers(
             basis, displaced, far_corners))
 
+    #[ai: idea=GX-I366] partial-prefix policy, trace parser and Phong CSM controls.
+    def test_csm_prefix_policy_and_phong_controls(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "CSM_UPLOAD_RE = re.compile(",
+                "def csm_upload_rows(",
+                "def csm_expected_upload_splits(",
+                "def csm_prefix_trace(",
+                "def csm_prefix_splits(",
+                "def csm_prefix_fixture(",
+                "def csm_prefix_checks(",
+                "def csm_zero_vp_hash(",
+                "def phong_csm_fixture(",
+                "def phong_csm_checks(",
+                "SHADOW_CSM_PREFIX: PASS",
+                "SHADOW_CSM_PHONG: PASS",
+                "phong band ",
+                "phong diffuse weights",
+                "phong specular weights",
+                "if diffuse_mean < 20.0 or diffuse_max < 30.0:",
+                "if spec_count < 1000:",
+                "if spec_mean < 15.0 or spec_max < 25.0:",
+                "spec_mask = shadow_mask",
+                "if int(spec_outside.sum()) < 1000:",
+                "if abs(patch_off - patch_fail) > 3.0:",
+                "in-coverage shadow control was lost",
+                "in-coverage shadow control too weak",
+                "CSM_PREFIX_NEAR_CASTER_LOCAL",
+                "expected_valid_far=splits[fail_layer - 1]",
+                "if abs(row[\"valid_far\"] - expected_valid_far) > 1.0e-3:",
+                "CSM_BAND_SPLITS = (",
+                "CSM_PREFIX_SPLITS = (2.0, 4.0, 6.0, 20.0)",
+                "csm_prefix_checks(run, expect_route)",
+                "phong_csm_checks(run, expect_route)"):
+            self.assertIn(token, gate)
+
+        csm_h = (ROOT / "src/renderer/gfx/csm.h").read_text()
+        start = csm_h.index("static inline gX_F32 gfx_csm_valid_far")
+        end = csm_h.index("\n#ifdef __cplusplus", start)
+        helpers = csm_h[start:end]
+        harness = r'''
+#include <assert.h>
+#include <math.h>
+typedef int gX_I32;
+typedef void gX_I0;
+typedef float gX_F32;
+''' + helpers + r'''
+int main(void)
+{
+    const gX_F32 splits[4] = {10.0f, 30.0f, 60.0f, 100.0f};
+    gX_F32 out[3] = {0.0f, 0.0f, 0.0f};
+    assert(gfx_csm_valid_far(4, 4, splits) > 1.0e29f);
+    assert(fabsf(gfx_csm_valid_far(3, 4, splits) - 60.0f) < 1.0e-4f);
+    assert(fabsf(gfx_csm_valid_far(2, 4, splits) - 30.0f) < 1.0e-4f);
+    assert(fabsf(gfx_csm_valid_far(1, 4, splits) - 10.0f) < 1.0e-4f);
+    assert(gfx_csm_valid_far(0, 4, splits) == 0.0f);
+    gfx_csm_upload_splits(4, 4, splits, out);
+    assert(out[0] == 10.0f && out[1] == 30.0f && out[2] == 60.0f);
+    gfx_csm_upload_splits(3, 4, splits, out);
+    assert(out[0] == 10.0f && out[1] == 30.0f && out[2] == 60.0f);
+    gfx_csm_upload_splits(2, 4, splits, out);
+    assert(out[0] == 10.0f && out[1] == 30.0f && out[2] == 30.0f);
+    gfx_csm_upload_splits(1, 4, splits, out);
+    assert(out[0] == 10.0f && out[1] == 10.0f && out[2] == 10.0f);
+    gfx_csm_upload_splits(2, 2, splits, out);
+    assert(out[0] == 10.0f && out[1] == 30.0f && out[2] == 60.0f);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(
+                prefix="gx-csm-prefix-", dir="/tmp/opencode") as temporary:
+            compile_run(Path(temporary), "csm_prefix", harness)
+
+        zero_hash = f"{check.csm_zero_vp_hash():08x}"
+        def upload_line(frame=check.FRAME, stage="post-shadow",
+                        requested=4, admitted=4, partial=0,
+                        valid_far="1e30", splits=(10.0, 30.0, 60.0),
+                        vp_m0=(1.0, 2.0, 3.0, 4.0),
+                        hashes=("0000000a", "0000000b",
+                                "0000000c", "0000000d")):
+            return (
+                f"CSM_UPLOAD: frame={frame} stage={stage} "
+                f"requested={requested} admitted={admitted} "
+                f"partial={partial} valid_far={valid_far} "
+                f"split0={splits[0]:.6f} split1={splits[1]:.6f} "
+                f"split2={splits[2]:.6f} "
+                f"vp0m0={vp_m0[0]:.6f} vp0h={hashes[0]} "
+                f"vp1m0={vp_m0[1]:.6f} vp1h={hashes[1]} "
+                f"vp2m0={vp_m0[2]:.6f} vp2h={hashes[2]} "
+                f"vp3m0={vp_m0[3]:.6f} vp3h={hashes[3]}\n")
+
+        full_line = upload_line()
+        full_rows = check.csm_upload_rows(full_line, "full")
+        self.assertEqual(len(full_rows), 1)
+        self.assertEqual(full_rows[0]["admitted"], 4)
+        self.assertEqual(check.csm_expected_upload_splits(
+            1, 4, [10.0, 30.0, 60.0, 100.0]), (10.0, 10.0, 10.0))
+        self.assertEqual(check.csm_expected_upload_splits(
+            2, 4, [10.0, 30.0, 60.0, 100.0]), (10.0, 30.0, 30.0))
+        self.assertEqual(check.csm_expected_upload_splits(
+            4, 4, [10.0, 30.0, 60.0, 100.0]), (10.0, 30.0, 60.0))
+        base = check.csm_prefix_trace(
+            full_line, "full", 4, 4, [10.0, 30.0, 60.0],
+            expected_valid_far=None, base=None)
+        fail2 = upload_line(
+            requested=4, admitted=2, partial=1, valid_far="30",
+            splits=(10.0, 30.0, 30.0), vp_m0=(1.0, 2.0, 0.0, 0.0),
+            hashes=("0000000a", "0000000b", zero_hash, zero_hash))
+        check.csm_prefix_trace(
+            fail2, "fail2", 4, 2, [10.0, 30.0, 60.0],
+            expected_valid_far=30.0, base=base)
+
+        parse_cases = (
+            ("", "missing post-shadow CSM_UPLOAD"),
+            (full_line.replace("CSM_UPLOAD:", "CSM_UPLOAD: CSM_UPLOAD:", 1),
+             "duplicate CSM_UPLOAD marker"),
+            (full_line.replace("requested=4", "requested=bad", 1),
+             "malformed CSM_UPLOAD trace"),
+            (full_line.replace("partial=0", "partial=1", 1),
+             "bad CSM_UPLOAD partial flag"),
+            (full_line.replace("frame=40 stage=post-shadow",
+                               "frame=40 stage=setvalues", 1),
+             "missing post-shadow CSM_UPLOAD"),
+            (full_line.replace("admitted=4", "admitted=5", 1),
+             "bad CSM_UPLOAD cascade count"),
+        )
+        for log, pattern in parse_cases:
+            with self.subTest(csm_upload=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.csm_prefix_trace(
+                        log, "negative", 4, 4, [10.0, 30.0, 60.0],
+                        expected_valid_far=None, base=None)
+
+        trace_cases = (
+            (fail2.replace("valid_far=30", "valid_far=60", 1),
+             "valid_far"),
+            (fail2.replace("split2=30.000000", "split2=60.000000", 1),
+             "split2"),
+            (fail2.replace("vp1m0=2.000000", "vp1m0=2.500000", 1),
+             "does not match full cascade VP"),
+            (fail2.replace("vp1h=0000000b", "vp1h=0000000c", 1),
+             "does not match full cascade VP"),
+            (fail2.replace("vp2m0=0.000000", "vp2m0=1.000000", 1),
+             "unadmitted vp2 not zero"),
+            (fail2.replace("vp3h=" + zero_hash, "vp3h=0000000d", 1),
+             "unadmitted vp3 not zero"),
+        )
+        for log, pattern in trace_cases:
+            with self.subTest(csm_trace=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.csm_prefix_trace(
+                        log, "negative", 4, 2, [10.0, 30.0, 60.0],
+                        expected_valid_far=30.0, base=base)
+
+        shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        terrain = (ROOT / "src/renderer/gfx/terrain.c").read_text()
+        terrain_shader = (
+            ROOT / "resources/shader/gfx_terrain_depth.frag").read_text()
+        frag = (ROOT / "resources/shader/standard.frag").read_text()
+        for token in (
+                "gfx_csm_valid_far(", "gfx_csm_upload_splits(",
+                "sunShadowRequested > sunShadowCascades",
+                "CSM_UPLOAD: frame=%llu stage=%s requested=%d admitted=%d",
+                "vp0h=%08x", "l->csmValidFarLoc"):
+            self.assertIn(token, shader)
+        for token in (
+                "gfx_csm_valid_far(", "gfx_csm_upload_splits(",
+                "shValidFarLoc", "gfx->shadowState.sunRequested"):
+            self.assertIn(token, terrain)
+        for token in (
+                "float gX_SunShadowSample(",
+                "gX_SunShadowSample(fs_in.fragPosition",
+                "vDist > csmValidFar",
+                "vDist > csmSplits.x && cascadeCount >= 2",
+                "shadowDiffuseAttn = 1.0 - shadowDiffuseBias * shadow",
+                "shadowSpecularAttn = 1.0 - shadowSpecularBias * shadow"):
+            self.assertIn(token, frag)
+        self.assertNotIn("1.0 - shadow * 0.85", frag)
+        self.assertNotIn("float shadowAttn = 1.0 - shadow * 0.85", frag)
+        for token in (
+                "uniform float csmValidFar = 1.0e30;",
+                "vDist > csmValidFar",
+                "vDist > csmSplits.x && cascadeCount >= 2"):
+            self.assertIn(token, terrain_shader)
+
 if __name__ == "__main__":
     unittest.main()

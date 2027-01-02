@@ -52,6 +52,30 @@ typedef struct gX_RendererGFX_CSM {
     gX_F32     blendScale;
 } gX_RendererGFX_CSM;
 
+//[ai: idea=GX-I366] partial prefix coverage: admitted cascades stop at the
+//   split before the first missing cascade; upload splits are clamped there.
+static inline gX_F32 gfx_csm_valid_far(gX_I32 admitted, gX_I32 requested,
+    const gX_F32 splits[4])
+{
+    if (admitted <= 0) return 0.0f;
+    if (requested > admitted && admitted <= 4)
+        return splits[admitted - 1];
+    return 1.0e30f;
+}
+
+static inline gX_I0 gfx_csm_upload_splits(gX_I32 admitted, gX_I32 requested,
+    const gX_F32 source[4], gX_F32 out[3])
+{
+    gX_F32 validFar = gfx_csm_valid_far(admitted, requested, source);
+    for (gX_I32 i = 0; i < 3; i++)
+    {
+        if (requested > admitted && admitted > 0 && i >= admitted - 1)
+            out[i] = validFar;
+        else
+            out[i] = source[i];
+    }
+}
+
 #ifdef __cplusplus
 }
 #endif

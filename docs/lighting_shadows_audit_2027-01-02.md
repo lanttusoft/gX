@@ -265,10 +265,42 @@ gates for it now.
   premature ledger claims; 14 contract suites / 202 tests, 26/26 targeted
   mutation controls, Debug and compute builds, `--test-only` 0 errors and
   static 27/27 checks pass; clean-HEAD `make check-fast` recorded in evidence.
+- **Slice 4 (implemented on branch `fix/lighting-shadow-phong` off `4d0c225c`):**
+  P2-1/P2-2 live Phong cascade coverage and partial-prefix CSM policy.
+  `standard.frag` shares `gX_SunShadowSample` across PBR, live Phong and the
+  legacy helper; selection includes the layer-1 `cascadeCount >= 2` guard and a
+  `csmValidFar` cutoff. Live Phong consumes outer cascades and applies authored
+  `shadowDiffuseBias`/`shadowSpecularBias` separately instead of the hard-coded
+  0.85 mask. `csm.h` defines `gfx_csm_valid_far` and
+  `gfx_csm_upload_splits`: a partial accepted prefix stops at the split before
+  the first missing cascade, clamps uploaded splits to that coverage, zeroes
+  unadmitted VP slots in the surface and terrain uploads, and uploads
+  `csmValidFar` to both shaders. Fog stops at the same split boundary using its
+  own radial march distance, while surface/terrain cutoffs use linear view
+  depth. `shadow-admission-check` adds a strict `CSM_UPLOAD` parser/witness with
+  forced layer-1/2/3 boundary receivers, an in-coverage near-shadow positive
+  control for each failure, exact VP hashes/splits/valid-far checks, four Phong
+  cascade-band shadow arms, and authored diffuse/specular weight controls using
+  an independent diffuse shadow mask plus a nonempty lit-region control. Full
+  shadow admission passes on uniform and compute routes
+  (`SHADOW_CSM_PREFIX: PASS ... full=13169/13409/13545 patch=98.69/98.69/98.69
+  near=98.05/98.05/98.05 fails=8715/8901/9029 fail-patch=138.17/138.17/138.17
+  fail-near=98.08/98.08/98.08`; `SHADOW_CSM_PHONG: PASS ...
+  bands=21781/22821/22830/23772 diffuse=64.15 specular=45.52 spec-px=21732`);
+  focused gates, 209 contract tests, 18/18 targeted mutations, Debug/compute
+  builds, `--test-only` 0 errors and static 27/27 pass.
+  `test_shadow_admission_contract`, `test_lighting_model_contract`,
+  `test_shadow_terrain_contract` and `csm_contract_check` add native
+  helper/parser/source negatives and pins, including terrain transition VP
+  zero-fill readback. Two read-only GPT-6.3 Astra tracks completed three rounds
+  plus clean final confirmations with no remaining P0-P3 findings after fixing
+  independent specular masks, in-coverage partial-prefix positive controls,
+  finite/transition terrain readbacks, helper probe typing, attribution
+  placement and coverage-distance wording; clean-HEAD `make check-fast`
+  recorded in evidence.
 - **Remaining correctness queue (proposed order):**
-  1. P2-1/P2-2 live Phong cascade coverage and partial-prefix split contract.
-  2. P2-4 cookie atlas rect scaling.
-  3. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
+  1. P2-4 cookie atlas rect scaling.
+  2. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
      directional policy, P2-8 PBR lobe controls, P2-9 parallax invariance,
      P3-1 shared resolution contract.
 - **Performance queue:** R1–R8 candidates above, starting with R2/R4/R1 and a
