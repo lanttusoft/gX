@@ -941,6 +941,8 @@ static gX_I1 gfx_shadow_fbo_complete(gX_U32 fbo)
 }
 
 //opencode: point light shadow cubemap depth pass (6 faces, raw OpenGL)
+//[ai: idea=GX-I366] route cutout, skinned and mixed-BLEND models through the
+//   per-mesh raw loop; generic casters reset cutout and skinning state first.
 static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx,
     gX_RendererGFX_Light *light, gX_I1 layeredClearOk)
 {
@@ -992,8 +994,19 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx,
     //ai: E5 lab path — one instanced pass writes all six layers through
     //   gl_Layer. Static casters only; a skinned model falls back to the
     //   legacy six-pass path for that light.
-    gX_I1 layered = gX_RendererGFX_PointShadow_LayeredWanted(gfx)
+    gX_I1 layeredWanted = gX_RendererGFX_PointShadow_LayeredWanted(gfx);
+    gX_I1 layered = layeredWanted
         && gX_RendererGFX_PointShadow_AllStatic(gfx);
+    if (layeredWanted && !layered)
+    {
+        static gX_I1 fallbackLogged = 0;
+        if (!fallbackLogged)
+        {
+            fallbackLogged = 1;
+            gX_TraceLog(gX_LOG_NOTICE,
+                "LAYERED_SHADOWS: fallback=skinned");
+        }
+    }
 
     if (layered) {
         static gX_I1 layeredLogged = 0;
@@ -1173,15 +1186,16 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx,
                 gX_Shader_SetValue_Matrix(gfx->pointDepth.shader.shader, gfx->pointDepth.matModelLoc, trsPoint);
             gX_Matrix saveT = md2.transform;
             md2.transform = trsPoint;
-            if (gX_RendererGFX_Model_PointShadow_NeedsCutout(mp)) {
-                //ai: per-mesh cutout needs a raw loop; this path also uploads
-                //   bone matrices and the per-mesh skinning switch.
+            if (gX_RendererGFX_Model_PointShadow_NeedsPerMesh(mp))
+            {
                 if (!gX_RendererGFX_Model_PointShadow_DrawMeshes(mp, gfx))
                     faceAccepted = 0;
-            } else {
-                //ai: clear a previous caster's cutout flag before the legacy
-                //   draw so the shared point program cannot discard this model.
+            }
+            else
+            {
                 gX_RendererGFX_Model_PointShadow_DisableCutout(gfx);
+                if (gfx->pointDepth.useSkinningLoc >= 0)
+                    gX_RHI_UniformInt(gfx->pointDepth.useSkinningLoc, 0);
                 gX_Model_Parameters params = { 0 };
                 params.scale = 1.0f;
                 params.color = gX_WHITE;

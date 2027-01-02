@@ -486,6 +486,8 @@ gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_Rendere
 //ai: point-depth alpha cutout — layered instanced and legacy per-face paths.
 gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
     const gX_RendererGFX_Model *model);
+gX_I1 gX_RendererGFX_Model_PointShadow_NeedsPerMesh(
+    const gX_RendererGFX_Model *model);
 gX_I0 gX_RendererGFX_Model_PointShadow_DisableCutout(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx);

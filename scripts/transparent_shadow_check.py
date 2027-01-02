@@ -15,6 +15,7 @@ import argparse
 import copy
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 
@@ -39,6 +40,19 @@ ROI_TOP = 0.30
 ROI_BOTTOM = 0.95
 ROI_X0 = 0.05
 ROI_X1 = 0.95
+MIXED_LEFT_X1 = 0.45
+MIXED_BLEND_X0 = 0.48
+MIXED_BLEND_X1 = 0.80
+MIXED_DISPLAY_X0 = 0.48
+MIXED_DISPLAY_X1 = 0.80
+MIXED_DISPLAY_Y0 = 0.30
+MIXED_DISPLAY_Y1 = 0.60
+MIXED_MIN_LEFT = 1000
+MIXED_MIN_VISIBLE = 200
+MIXED_MIN_CONTROL = 1000
+LAYERED_MARKER = "LAYERED_SHADOWS: active"
+LAYERED_FALLBACK = "LAYERED_SHADOWS: fallback=skinned"
+LAYERED_AVAILABLE = "GL: layered shadows available=1"
 #ai: GX-I349 — bounded nested launch concurrency, matching CapturePool's
 #   default worker bound for independent hidden-window probes.
 PARALLEL_JOBS = 4
@@ -227,6 +241,173 @@ def fixture(glass, shadows, point, layered=False):
     return document
 
 
+#ai: GX-I366 slice 1 — mixed caster box geometry with consistent outward winding.
+def _mixed_box(center, half):
+    hx, hy, hz = half
+    faces = (
+        ((-1.0, 0.0, 0.0), ((-hx, -hy, -hz), (-hx, -hy, hz),
+                            (-hx, hy, hz), (-hx, hy, -hz))),
+        ((1.0, 0.0, 0.0), ((hx, -hy, hz), (hx, -hy, -hz),
+                           (hx, hy, -hz), (hx, hy, hz))),
+        ((0.0, -1.0, 0.0), ((-hx, -hy, -hz), (hx, -hy, -hz),
+                            (hx, -hy, hz), (-hx, -hy, hz))),
+        ((0.0, 1.0, 0.0), ((-hx, hy, hz), (hx, hy, hz),
+                           (hx, hy, -hz), (-hx, hy, -hz))),
+        ((0.0, 0.0, -1.0), ((-hx, hy, -hz), (hx, hy, -hz),
+                            (hx, -hy, -hz), (-hx, -hy, -hz))),
+        ((0.0, 0.0, 1.0), ((hx, hy, hz), (-hx, hy, hz),
+                           (-hx, -hy, hz), (hx, -hy, hz))),
+    )
+    positions = []
+    normals = []
+    indices = []
+    for normal, corners in faces:
+        base = len(positions)
+        for corner in corners:
+            positions.append(tuple(center[axis] + corner[axis]
+                                   for axis in range(3)))
+            normals.append(normal)
+        indices.extend((base, base + 1, base + 2,
+                        base, base + 2, base + 3))
+    return positions, normals, indices
+
+#ai: GX-I366 slice 1 — deterministic mixed-material GLB with opaque and optional BLEND primitives.
+def build_mixed_glb(blend=True):
+    blob = bytearray()
+    views = []
+    accessors = []
+    primitives = []
+    materials = []
+
+    def add_view(payload, target=None):
+        offset = len(blob)
+        blob.extend(payload)
+        while len(blob) % 4:
+            blob.append(0)
+        view = {"buffer": 0, "byteOffset": offset,
+                "byteLength": len(payload)}
+        if target is not None:
+            view["target"] = target
+        views.append(view)
+        return len(views) - 1
+
+    def add_accessor(payload, component, count, kind, minimum=None,
+                     maximum=None, target=None):
+        view = add_view(payload, target)
+        accessor = {"bufferView": view, "componentType": component,
+                    "count": count, "type": kind}
+        if minimum is not None:
+            accessor["min"] = minimum
+            accessor["max"] = maximum
+        accessors.append(accessor)
+        return len(accessors) - 1
+
+    def add_box(center, half, material):
+        material_index = len(materials)
+        materials.append(material)
+        positions, normals, indices = _mixed_box(center, half)
+        position = add_accessor(
+            b"".join(struct.pack("<3f", *value) for value in positions),
+            5126, len(positions), "VEC3",
+            [min(value[axis] for value in positions) for axis in range(3)],
+            [max(value[axis] for value in positions) for axis in range(3)],
+            34962)
+        normal = add_accessor(
+            b"".join(struct.pack("<3f", *value) for value in normals),
+            5126, len(normals), "VEC3", target=34962)
+        index = add_accessor(
+            b"".join(struct.pack("<H", value) for value in indices),
+            5123, len(indices), "SCALAR", target=34963)
+        primitives.append({
+            "attributes": {"POSITION": position, "NORMAL": normal},
+            "indices": index,
+            "material": material_index,
+        })
+
+    add_box((-2.0, 0.7, 0.0), (0.6, 0.7, 0.6), {
+        "name": "Opaque",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 0.8,
+        },
+    })
+    blend_material = {
+        "name": "Blend",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 0.2, 0.6, 0.5 if blend else 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 0.8,
+        },
+    }
+    if blend:
+        blend_material["alphaMode"] = "BLEND"
+    add_box((2.0, 0.7, 0.0), (0.6, 0.7, 0.6), blend_material)
+    document = {
+        "asset": {"version": "2.0",
+                  "generator": "gX transparent-shadow mixed caster"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "MixedCaster", "mesh": 0}],
+        "meshes": [{"name": "MixedCaster", "primitives": primitives}],
+        "materials": materials,
+        "accessors": accessors,
+        "bufferViews": views,
+        "buffers": [{"byteLength": len(blob)}],
+    }
+    return document, bytes(blob)
+
+
+def write_mixed_glb(path, blend=True):
+    document, binary = build_mixed_glb(blend)
+    json_chunk = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
+    binary += b"\x00" * ((4 - len(binary) % 4) % 4)
+    body = struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk
+    body += struct.pack("<II", len(binary), 0x004E4942) + binary
+    Path(path).write_bytes(
+        struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+    return Path(path)
+
+
+def mixed_fixture(glb_path, point=True, layered=False):
+    document = fixture(False, False, point, layered)
+    caster = copy.deepcopy(document["models"][1])
+    caster["path"] = str(glb_path)
+    caster["name"] = "MixedCaster"
+    caster["params"].update({
+        "pos": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "usePBR": False,
+        "albedo": 1.0,
+        "albedoTint": [255, 255, 255, 255],
+        "metalness": 0.0,
+        "roughness": 0.9,
+        "emissiveFactor": 0.0,
+        "emissiveColor": [0, 0, 0, 255],
+        "enableReflections": False,
+        "planarReflection": False,
+        "nonPlanarReflection": False,
+        "receiveSSR": False,
+        "enableBlending": False,
+        "blendOpacity": 1.0,
+        "enableRefraction": False,
+        "enableAlphaTest": False,
+        "hasAlbedoMap": False,
+        "hasMetalnessMap": False,
+        "hasNormalMap": False,
+        "hasHeightMap": False,
+        "hasRoughnessMap": False,
+        "hasAoMap": False,
+        "hasEmissiveMap": False,
+        "hasGlossMap": False,
+        "materialOverrides": [],
+    })
+    document["models"] = [document["models"][0], caster]
+    return document
+
+
 def capture_pair(run, tag, document, binary, point, layered=False):
     directory = run / tag
     directory.mkdir()
@@ -338,6 +519,62 @@ def require_shadow_match(label, metrics):
             f"glass {metrics['glass_count']})")
 
 
+#ai: GX-I366 slice 1 — mixed BLEND exclusion, opaque-only control and footprint checks.
+def mixed_metrics(off, on, control_off, control_on):
+    if not (off.shape == on.shape == control_off.shape == control_on.shape):
+        raise RuntimeError("mixed shadow capture size mismatch")
+    height, width = off.shape[:2]
+    roi = np.zeros((height, width), dtype=bool)
+    roi[int(height * ROI_TOP):int(height * ROI_BOTTOM),
+        int(width * ROI_X0):int(width * ROI_X1)] = True
+    delta = off.mean(axis=2) - on.mean(axis=2)
+    mask = (delta > SHADOW_DELTA) & roi
+    left_count = int(mask[:, :int(width * MIXED_LEFT_X1)].sum())
+    blend_slice = slice(int(width * MIXED_BLEND_X0),
+                        int(width * MIXED_BLEND_X1))
+    blend_mask = mask[:, blend_slice]
+    blend_count = int(blend_mask.sum())
+    control_delta = control_off.mean(axis=2) - control_on.mean(axis=2)
+    control_blend = ((control_delta > SHADOW_DELTA) & roi)[:, blend_slice]
+    control_blend_count = int(control_blend.sum())
+    display_roi = np.zeros((height, width), dtype=bool)
+    display_roi[int(height * MIXED_DISPLAY_Y0):int(height * MIXED_DISPLAY_Y1),
+                int(width * MIXED_DISPLAY_X0):int(width * MIXED_DISPLAY_X1)] = True
+    red, green, blue = (off[:, :, 0], off[:, :, 1], off[:, :, 2])
+    pink = ((red - green > 15.0) & (blue - green > 8.0)
+            & (red > 150.0) & display_roi)
+    visible = int(pink.sum())
+    allowed_blend = max(16, int(0.005 * max(left_count, 1)))
+    return {
+        "left_count": left_count,
+        "blend_count": blend_count,
+        "blend_peak": float(delta[:, blend_slice][roi[:, blend_slice]].max()),
+        "visible": visible,
+        "allowed_blend": allowed_blend,
+        "control_blend_count": control_blend_count,
+    }
+
+
+def require_mixed_metrics(label, metrics):
+    if metrics["left_count"] < MIXED_MIN_LEFT:
+        raise RuntimeError(
+            f"{label}: mixed opaque primitive shadow missing "
+            f"({metrics['left_count']} px)")
+    if metrics["visible"] < MIXED_MIN_VISIBLE:
+        raise RuntimeError(
+            f"{label}: mixed BLEND primitive did not affect the scene "
+            f"({metrics['visible']} px)")
+    if metrics["control_blend_count"] < MIXED_MIN_CONTROL:
+        raise RuntimeError(
+            f"{label}: mixed opaque control did not cast blend-side shadow "
+            f"({metrics['control_blend_count']} px)")
+    if metrics["blend_count"] > metrics["allowed_blend"]:
+        raise RuntimeError(
+            f"{label}: mixed BLEND primitive cast shadow by "
+            f"{metrics['blend_count']} px (allowed "
+            f"{metrics['allowed_blend']})")
+
+
 def native(out):
     source = (ROOT / "src/renderer/gfx/glass_contract.h").read_text()
     function = source[source.index("static inline gX_I1"):source.rindex("#endif")]
@@ -375,8 +612,15 @@ def source_checks():
     if draw.count("if (!gfx_shadow_caster(mp->params.enableRefraction") < 2:
         raise RuntimeError("six-pass and layered point shadow passes do not "
                            "share the caster predicate")
+    model = (ROOT / "src/renderer/gfx/model.c").read_text()
+    if ("gfx_model_mesh_primitive_blend" not in model
+            or "gX_RendererGFX_Model_PointShadow_NeedsPerMesh" not in model
+            or "gX_RendererGFX_Model_PointShadow_NeedsPerMesh" not in draw):
+        raise RuntimeError("mixed-material point-shadow caster filtering "
+                           "is missing")
 
 
+#ai: GX-I366 slice 1 — route symmetric glass/mixed arms with opaque controls.
 def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
@@ -384,6 +628,8 @@ def checks(out, binary):
     source_checks()
     arms = (("point", True, False), ("point_layered", True, True),
             ("sun", False, False))
+    mixed_glb = write_mixed_glb(run / "mixed_caster.glb", True)
+    mixed_control = write_mixed_glb(run / "mixed_control.glb", False)
     tasks = []
     for label, point, layered in arms:
         tasks.append((
@@ -392,6 +638,15 @@ def checks(out, binary):
         tasks.append((
             f"{label}_glass_pair",
             fixture(True, False, point, layered), point, layered))
+    for label, point, layered in (
+            ("point_mixed", True, False),
+            ("point_layered_mixed", True, True)):
+        tasks.append((
+            f"{label}_control_pair",
+            mixed_fixture(mixed_control, point, layered), point, layered))
+        tasks.append((
+            f"{label}_pair",
+            mixed_fixture(mixed_glb, point, layered), point, layered))
     scenarios = ScenarioPool()
     failed = False
     try:
@@ -404,17 +659,57 @@ def checks(out, binary):
         for label, point, layered in arms:
             base_off, base_on = scenarios.result(f"{label}_base_pair")
             glass_off, glass_on = scenarios.result(f"{label}_glass_pair")
-            if layered:
-                for tag in (f"{label}_base_pair",
-                            f"{label}_glass_pair"):
-                    log = (run / tag / "renderer.log").read_text()
-                    if "LAYERED_SHADOWS: active" not in log:
+            for tag in (f"{label}_base_pair", f"{label}_glass_pair"):
+                log = (run / tag / "renderer.log").read_text()
+                if LAYERED_FALLBACK in log:
+                    raise RuntimeError(
+                        f"{label}: unexpected skinned fallback on static fixture")
+                if layered:
+                    if (LAYERED_AVAILABLE not in log
+                            or LAYERED_MARKER not in log):
                         raise RuntimeError(
                             f"{label}: layered path did not activate")
+                else:
+                    if "GL: layered shadows available=" not in log:
+                        raise RuntimeError(
+                            f"{label}: layered capability witness missing")
+                    if LAYERED_MARKER in log:
+                        raise RuntimeError(
+                            f"{label}: layered path activated unexpectedly")
             metrics[label] = shadow_metrics(
                 base_off, base_on, glass_off, glass_on)
             try:
                 require_shadow_match(label, metrics[label])
+            except RuntimeError as error:
+                failures.append(str(error))
+            (run / "report.json").write_text(
+                json.dumps(metrics, indent=2) + "\n")
+        for label, layered in (("point_mixed", False),
+                               ("point_layered_mixed", True)):
+            control_off, control_on = scenarios.result(
+                f"{label}_control_pair")
+            off, on = scenarios.result(f"{label}_pair")
+            for tag in (f"{label}_control_pair", f"{label}_pair"):
+                log = (run / tag / "renderer.log").read_text()
+                if LAYERED_FALLBACK in log:
+                    raise RuntimeError(
+                        f"{label}: unexpected skinned fallback on static fixture")
+                if layered:
+                    if (LAYERED_AVAILABLE not in log
+                            or LAYERED_MARKER not in log):
+                        raise RuntimeError(
+                            f"{label}: layered path did not activate")
+                else:
+                    if "GL: layered shadows available=" not in log:
+                        raise RuntimeError(
+                            f"{label}: layered capability witness missing")
+                    if LAYERED_MARKER in log:
+                        raise RuntimeError(
+                            f"{label}: layered path activated unexpectedly")
+            metrics[label] = mixed_metrics(
+                off, on, control_off, control_on)
+            try:
+                require_mixed_metrics(label, metrics[label])
             except RuntimeError as error:
                 failures.append(str(error))
             (run / "report.json").write_text(
@@ -439,6 +734,11 @@ def checks(out, binary):
           f"sun diff={metrics['sun']['mask_diff']} "
           f"point diff={metrics['point']['mask_diff']} "
           f"layered diff={metrics['point_layered']['mask_diff']} "
+          f"mixed left/blend={metrics['point_mixed']['left_count']}/"
+          f"{metrics['point_mixed']['blend_count']} "
+          f"layered mixed left/blend="
+          f"{metrics['point_layered_mixed']['left_count']}/"
+          f"{metrics['point_layered_mixed']['blend_count']} "
           f"(base {metrics['sun']['base_count']}/"
           f"{metrics['point']['base_count']}/"
           f"{metrics['point_layered']['base_count']} px)")

@@ -520,6 +520,13 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   admit `floor(maxLayers / 6)` lights (engine cap 64), allocate only admitted
   layers, and keep the live placeholder if candidate storage/FBO creation
   fails until a later retry succeeds.
+<!-- [ai: idea=GX-I366] per-mesh point-shadow caster selection for skinning and GLB blend filtering. -->
+- `gX_RendererGFX_Model_PointShadow_NeedsPerMesh` — selects the raw per-mesh
+  point-shadow draw for cutout, skinned and mixed-material GLB models. The
+  per-mesh loop uploads the admitted bone palette and per-mesh skinning switch
+  and skips GLB source `BLEND` primitives on both the six-pass and layered
+  instanced point-shadow routes while opaque and cutout `MASK` primitives
+  remain casters.
 - `gX_RendererGFX_LightingModel_String` / `gX_RendererGFX_LightingModel_SceneModel`
   / `gX_RendererGFX_Model_LightingModel` — canonical per-model lighting model
   (`params.lightingModel`: Unlit 0, Flat 1, Gouraud 2, Phong 3, PBR 4; -1

@@ -224,6 +224,27 @@ int main(void) {
                 "point retry"):
             self.assertIn(token, gate)
 
+    #ai: GX-I366 slice 1 — per-mesh point-shadow caster contract.
+    def test_point_shadow_per_mesh_casters(self):
+        model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        header = (ROOT / "src/renderer/gfx/model.h").read_text()
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        for token in (
+                "gfx_model_mesh_primitive_blend",
+                "gX_RendererGFX_Model_PointShadow_NeedsPerMesh",
+                "gfx->pointDepth.boneMatricesLoc",
+                "gX_RendererGFX_Model_MeshSkinning(model,",
+                "gX_Raw_Mesh_Draw(model->model.meshes[mi])"):
+            self.assertIn(token, model)
+        self.assertIn("gX_RendererGFX_Model_PointShadow_NeedsPerMesh", header)
+        self.assertIn("gX_RendererGFX_Model_PointShadow_NeedsPerMesh(mp)",
+                      draw)
+        self.assertEqual(model.count(
+            "if (gfx_model_mesh_primitive_blend(model, mi, NULL)) continue;"),
+            2)
+        self.assertNotIn(
+            "gX_RendererGFX_Model_PointShadow_NeedsCutout(mp)", draw)
+
     def test_fixtures_keep_shadow_state_isolated(self):
         sun = check.fixture(False, True, 1)
         self.assertTrue(sun["state"]["ENABLE_SHADOWS"])

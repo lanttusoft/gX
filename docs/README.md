@@ -207,6 +207,8 @@ Start here:
 - [GFX buffer and pipeline audit — 2026-11-22](gfx_buffer_pipeline_audit_2026-11.md) — effect enablement, stale-buffer ownership, pass order and formal-verification candidates; 0 P0 / 13 P1 / 14 P2.
 - [Lighting systems audit — 2026-11-24](lighting_systems_audit_2026-11.md) — sun/point/spot transport, shadows, Forward+ grid, material response and gate coverage; 0 P0 / 5 P1 / 8 P2.
 - [Shadow systems audit — 2026-11-26](shadow_systems_audit_2026-11.md) — CSM/point/spot/cookie/fog producers, admission, caster/bias and gate gaps; high debt, no P0.
+<!-- [ai: idea=GX-I366] follow-up lighting/shadows correctness and performance audit. -->
+- [Lighting and shadows audit — 2027-01-02](lighting_shadows_audit_2027-01-02.md) — read-only GPT-6.3 Astra review of sun/CSM, point/spot casters and transport, cookies, editor controls and performance; 0 P0 / 4 P1 / 9 P2 / 1 P3, stencil volumes narrow research candidate only.
 - [RHI boundary audit — 2026-11-25](rhi_boundary_audit_2026-11.md) — GL façade vs single owner, sampler/FBO/state/shader-cache debt and the first bridge fixtures; no P0.
 - [Reflection-pack debt audit — 2026-11-26](reflection_debt_audit_2026-11.md) — planar/SSR source-vs-receiver ownership, capture lifetime and gate gaps; high debt, no P0.
 - [Offscreen capture camera ownership audit — 2026-11-27](capture_camera_audit_2026-11.md) — mirrored-sky fix confirmed; P1 screen-space capture inputs, tagged SSR/plane and dynamic-cube origin debt; no P0.

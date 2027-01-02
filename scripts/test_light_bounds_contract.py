@@ -694,6 +694,7 @@ int main(void)
         self.assertIn("light-bounds-check", self.makefile)
         self.assertIn('script = "light_bounds_check.py"', self.gates)
 
+    #ai: GX-I366 slice 1 — palette presence is required before enabling skinning.
     def test_reduced_palette_disables_skinning_above_effective_cap(self):
         model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
         self.assertGreaterEqual(
@@ -717,6 +718,7 @@ typedef struct {
     gX_Mesh *meshes;
     gX_I32 meshCount;
     struct { gX_I32 boneCount; } skeleton;
+    void *boneMatrices;
 } gX_RendererGFX_ModelInner;
 typedef struct { gX_RendererGFX_ModelInner model; } gX_RendererGFX_Model;
 typedef struct { gX_I32 maxBonePalette; } gX_RHI_Caps;
@@ -737,6 +739,7 @@ int main(void)
     gX_RendererGFX_Model model = {0};
     model.model.meshes = &mesh;
     model.model.meshCount = 1;
+    model.model.boneMatrices = (void *)1;
     TestCaps.maxBonePalette = 64;
     model.model.skeleton.boneCount = 64;
     gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
@@ -763,10 +766,271 @@ int main(void)
     model.model.skeleton.boneCount = 64;
     gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
     assert(LastSkin == 0);
+    mesh.boneWeights = (void *)1;
+    model.model.boneMatrices = NULL;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
+    model.model.boneMatrices = (void *)1;
+    model.model.skeleton.boneCount = 0;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
     return 0;
 }
 '''
         with tempfile.TemporaryDirectory(prefix="gx_skin_palette_",
+                                         dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            subprocess.run([str(path / "probe")], check=True)
+
+    #ai: GX-I366 slice 1 — per-mesh point-shadow caster selection and GLB alpha fallback.
+    def test_point_shadow_skinned_and_mixed_blend_casters(self):
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        model_h = (ROOT / "src/renderer/gfx/model.h").read_text()
+        material_h = (ROOT / "src/renderer/gfx/material_contract.h").read_text()
+        draw_c = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("gX_RendererGFX_Model_PointShadow_NeedsPerMesh",
+                      model_h)
+        self.assertIn("gX_RendererGFX_Model_PointShadow_NeedsPerMesh(mp)",
+                      draw_c)
+        self.assertNotIn("gX_RendererGFX_Model_PointShadow_NeedsCutout(mp)",
+                         draw_c)
+        self.assertIn("static gX_I1 gfx_model_mesh_primitive_blend(",
+                      model_c)
+        self.assertIn("static gX_I1 gfx_model_mesh_glb_alpha(", model_c)
+        self.assertIn("gX_RHI_UniformInt(gfx->pointDepth.useSkinningLoc, 0);",
+                      draw_c)
+        self.assertIn("!model->model.boneMatrices || "
+                      "model->model.skeleton.boneCount <= 0", model_c)
+        self.assertIn("material->alphaMode", model_c)
+        self.assertEqual(model_c.count(
+            "if (gfx_model_mesh_primitive_blend(model, mi, NULL)) continue;"),
+            2)
+        self.assertIn('"GX_SKIN_TRACE: pass=point model=%s bones=%d '
+                      'uploaded=%d cap=%d"', model_c)
+        draw_start = model_c.index("gX_RendererGFX_Model_Draw(")
+        draw_end = model_c.index(
+            "\ngX_I1 gX_RendererGFX_Model_Draw_Occluded(", draw_start)
+        main_draw = model_c[draw_start:draw_end]
+        self.assertIn("gfx_model_mesh_primitive_blend(\n                model, mi, &bFac)",
+                      main_draw)
+        self.assertIn("gX_I1 needBlend = !depthMode && primitiveBlend;",
+                      main_draw)
+        helper_start = model_c.index(
+            "gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(")
+        helper_end = model_c.index("\n}\n", helper_start) + 3
+        draw_meshes = model_c[helper_start:helper_end]
+        for token in ("gfx->pointDepth.boneMatricesLoc",
+                      "gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc",
+                      "gX_RendererGFX_Model_MeshSkinning(model,",
+                      "gX_Raw_Mesh_Draw(model->model.meshes[mi])",
+                      "gfx_model_mesh_primitive_blend(model, mi, NULL)"):
+            self.assertIn(token, draw_meshes)
+        inst_start = model_c.index(
+            "gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(")
+        inst_end = model_c.index("\n}\n", inst_start) + 3
+        self.assertIn("gfx_model_mesh_primitive_blend(model, mi, NULL)",
+                      model_c[inst_start:inst_end])
+
+        def extract(source, marker_text):
+            start = source.index(marker_text)
+            end = source.index("\n}\n", start) + 3
+            return source[start:end]
+
+        probe = r'''
+#include <assert.h>
+#include <stddef.h>
+typedef void gX_I0;
+typedef int gX_I1;
+typedef int gX_I32;
+typedef float gX_F32;
+typedef struct { void *boneIndices; void *boneWeights; } gX_Mesh;
+typedef struct {
+    gX_I32 meshCount;
+    gX_I32 materialCount;
+    gX_Mesh *meshes;
+    gX_I32 *meshMaterial;
+} gX_ModelInner;
+typedef struct {
+    gX_I32 alphaMode;
+    gX_F32 alphaCutoff;
+    gX_F32 blendOpacity;
+} gX_RendererGFX_GLB_Material;
+typedef struct {
+    gX_I32 materialCount;
+    gX_I32 sourceMaterialCount;
+    gX_I32 *alphaModes;
+    gX_F32 *alphaCutoffs;
+    gX_F32 *blendOpacities;
+    gX_RendererGFX_GLB_Material *materials;
+    gX_I1 hasBlendedMaterials;
+} gX_RendererGFX_GLB_Data;
+typedef struct {
+    gX_I1 enableAlphaTest;
+    gX_F32 alphaCutoff;
+} gX_ModelParams;
+typedef struct {
+    gX_ModelInner model;
+    gX_ModelParams params;
+    gX_RendererGFX_GLB_Data *glbData;
+} gX_RendererGFX_Model;
+static gX_I1 TestCutout;
+static gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
+    const gX_RendererGFX_Model *model)
+{
+    (void)model;
+    return TestCutout;
+}
+''' + extract(material_h, "static inline gX_I32 gfx_glb_material_index(") + "\n" + extract(
+            model_c, "static gX_I1 gfx_model_mesh_glb_alpha(") + "\n" + extract(
+            model_c, "static gX_I1 gfx_model_mesh_alpha_cutout(") + "\n" + extract(
+            model_c, "static gX_I1 gfx_model_mesh_primitive_blend(") + "\n" + extract(
+            model_c, "gX_I1 gX_RendererGFX_Model_PointShadow_NeedsPerMesh(") + r'''
+int main(void)
+{
+    gX_Mesh meshes[3] = {{0}};
+    gX_I32 meshMaterial[3] = {0, 1, 0};
+    gX_RendererGFX_Model model = {0};
+    model.model.meshCount = 1;
+    model.model.materialCount = 2;
+    model.model.meshes = meshes;
+    model.model.meshMaterial = meshMaterial;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 0);
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 0);
+    meshes[0].boneIndices = (void *)1;
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 1);
+    meshes[0].boneIndices = NULL;
+    meshes[0].boneWeights = (void *)1;
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 1);
+    meshes[0].boneWeights = NULL;
+    TestCutout = 1;
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 1);
+    TestCutout = 0;
+
+    gX_I32 alphaModes[2] = {0, 2};
+    gX_F32 alphaCutoffs[2] = {0.5f, 0.25f};
+    gX_F32 opacities[2] = {1.0f, 0.65f};
+    gX_RendererGFX_GLB_Material materials[2] = {
+        {0, 0.5f, 1.0f}, {2, 0.25f, 0.65f}};
+    gX_RendererGFX_GLB_Data glb = {0};
+    glb.materialCount = 2;
+    glb.sourceMaterialCount = 2;
+    glb.alphaModes = alphaModes;
+    glb.alphaCutoffs = alphaCutoffs;
+    glb.blendOpacities = opacities;
+    glb.materials = materials;
+    glb.hasBlendedMaterials = 1;
+    model.glbData = &glb;
+    model.model.meshCount = 3;
+    model.model.meshMaterial = meshMaterial;
+    gX_F32 opacity = -1.0f;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, &opacity) == 0);
+    assert(opacity == 1.0f);
+    assert(gfx_model_mesh_primitive_blend(&model, 1, &opacity) == 1);
+    assert(opacity == 0.65f);
+    meshMaterial[0] = 1;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 1);
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 1);
+    meshMaterial[0] = 0;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 0);
+    meshMaterial[1] = 0;
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 0);
+    meshMaterial[1] = 1;
+    assert(gX_RendererGFX_Model_PointShadow_NeedsPerMesh(&model) == 1);
+
+    gX_I32 maskMode[2] = {1, 0};
+    gX_F32 maskOpacity[2] = {1.0f, 0.5f};
+    glb.alphaModes = maskMode;
+    glb.blendOpacities = maskOpacity;
+    meshMaterial[0] = 0;
+    meshMaterial[1] = 1;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 0);
+    assert(gfx_model_mesh_primitive_blend(&model, 1, NULL) == 1);
+    assert(gfx_model_mesh_primitive_blend(&model, 2, NULL) == 0);
+
+    gX_I32 blendOpacityOne[2] = {0, 2};
+    gX_F32 blendOneValues[2] = {1.0f, 1.0f};
+    glb.alphaModes = blendOpacityOne;
+    glb.blendOpacities = blendOneValues;
+    meshMaterial[0] = 0;
+    meshMaterial[1] = 1;
+    assert(gfx_model_mesh_primitive_blend(&model, 1, &opacity) == 1);
+    assert(opacity == 1.0f);
+
+    gX_I32 cutoffMode[2] = {0, 1};
+    gX_F32 cutoffValues[2] = {0.5f, 0.23f};
+    gX_F32 cutoffOpacity[2] = {1.0f, 1.0f};
+    glb.alphaModes = cutoffMode;
+    glb.alphaCutoffs = cutoffValues;
+    glb.blendOpacities = cutoffOpacity;
+    meshMaterial[0] = 0;
+    meshMaterial[1] = 1;
+    gX_F32 resolvedCutoff = -1.0f;
+    model.params.enableAlphaTest = 0;
+    model.params.alphaCutoff = 0.91f;
+    assert(gfx_model_mesh_alpha_cutout(&model, 1, &resolvedCutoff) == 1);
+    assert(resolvedCutoff == 0.23f);
+    model.params.enableAlphaTest = 1;
+    assert(gfx_model_mesh_alpha_cutout(&model, 1, &resolvedCutoff) == 1);
+    assert(resolvedCutoff == 0.91f);
+    model.params.enableAlphaTest = 0;
+
+    glb.alphaModes = NULL;
+    glb.alphaCutoffs = NULL;
+    glb.blendOpacities = NULL;
+    materials[0].alphaMode = 0;
+    materials[0].blendOpacity = 1.0f;
+    materials[1].alphaMode = 2;
+    materials[1].blendOpacity = 1.0f;
+    meshMaterial[0] = 0;
+    meshMaterial[1] = 1;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 0);
+    assert(gfx_model_mesh_primitive_blend(&model, 1, NULL) == 1);
+    materials[1].alphaMode = 0;
+    materials[1].blendOpacity = 0.4f;
+    assert(gfx_model_mesh_primitive_blend(&model, 1, NULL) == 1);
+    materials[1].blendOpacity = 1.0f;
+    assert(gfx_model_mesh_primitive_blend(&model, 1, NULL) == 0);
+
+    materials[1].alphaMode = 1;
+    materials[1].alphaCutoff = 0.37f;
+    gX_F32 cutoff = -1.0f;
+    model.params.enableAlphaTest = 0;
+    model.params.alphaCutoff = 0.9f;
+    assert(gfx_model_mesh_alpha_cutout(&model, 1, &cutoff) == 1);
+    assert(cutoff == 0.37f);
+    model.params.enableAlphaTest = 1;
+    assert(gfx_model_mesh_alpha_cutout(&model, 1, &cutoff) == 1);
+    assert(cutoff == 0.9f);
+    model.params.enableAlphaTest = 0;
+
+    gX_I32 alphaModesOffset[2] = {0, 2};
+    gX_F32 offsetOpacity[2] = {1.0f, 0.5f};
+    glb.alphaModes = alphaModesOffset;
+    glb.alphaCutoffs = alphaCutoffs;
+    glb.blendOpacities = offsetOpacity;
+    glb.sourceMaterialCount = 2;
+    glb.materialCount = 3;
+    model.model.materialCount = 3;
+    gX_I32 offsetMaterial[1] = {2};
+    model.model.meshMaterial = offsetMaterial;
+    model.model.meshCount = 1;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 1);
+    offsetMaterial[0] = 0;
+    assert(gfx_model_mesh_primitive_blend(&model, 0, NULL) == 0);
+
+    opacity = -1.0f;
+    assert(gfx_model_mesh_primitive_blend(NULL, 0, &opacity) == 0);
+    assert(opacity == 1.0f);
+    assert(gfx_model_mesh_primitive_blend(&model, 99, NULL) == 0);
+    assert(gfx_model_mesh_primitive_blend(&model, -1, NULL) == 0);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="gx_point_caster_",
                                          dir="/tmp/opencode") as directory:
             path = Path(directory)
             (path / "probe.c").write_text(probe)

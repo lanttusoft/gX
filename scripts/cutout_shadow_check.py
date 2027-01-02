@@ -19,6 +19,7 @@ import copy
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 
 import numpy as np
@@ -62,6 +63,12 @@ SCENARIO_HOOK_KEYS = (
     "GX_FRAME_WATCHDOG_ABORT", "GX_HIZ_DUMP", "GX_LABEL_DUMP",
     "GX_PROFILE_DUMP", "GX_RAW_OUTPUT",
 )
+#ai: GX-I366 slice 1 — source GLB MASK fixture and layered route witnesses.
+SOURCE_MASK_CUTOFF = 0.42
+MODEL_MASK_CUTOFF = 0.77
+LAYERED_MARKER = "LAYERED_SHADOWS: active"
+LAYERED_FALLBACK = "LAYERED_SHADOWS: fallback=skinned"
+LAYERED_AVAILABLE = "GL: layered shadows available=1"
 PAIR_SPECS = (
     ("opaque", 0.0, True, "opaque_off", "opaque_on"),
     ("cutout", 0.5, True, "cutout_off", "cutout_on"),
@@ -218,7 +225,9 @@ def require_metrics(result, label="shadow"):
             f"(max={result['repeat_max']:.3f}, mask={result['repeat_mask']})")
 
 
-def fixture(cutoff, shadows, mode="sun", albedo_map=True):
+#ai: GX-I366 slice 1 — optional source-GLB MASK caster with model alpha testing off.
+def fixture(cutoff, shadows, mode="sun", albedo_map=True, cards=None,
+            source_mask=False):
     document = json.loads(TEMPLATE.read_text())
     cube = next(entry for entry in document["models"]
                 if entry.get("path", "").endswith("primitive/cube.glb"))
@@ -242,10 +251,10 @@ def fixture(cutoff, shadows, mode="sun", albedo_map=True):
         "enableAlphaTest": False,
         "materialOverrides": [],
     })
-    cards = copy.deepcopy(cube)
-    cards["path"] = CARDS
-    cards["name"] = "FoliageCards"
-    cards["params"].update({
+    cards_entry = copy.deepcopy(cube)
+    cards_entry["path"] = str(cards) if cards else CARDS
+    cards_entry["name"] = "FoliageCards"
+    cards_entry["params"].update({
         "pos": [0.0, 0.0, 0.0],
         "scale": [2.0, 2.0, 2.0],
         "rotation": [0.0, 0.0, 0.0],
@@ -271,7 +280,7 @@ def fixture(cutoff, shadows, mode="sun", albedo_map=True):
         "hasAoMap": False,
         "hasEmissiveMap": False,
         "hasGlossMap": False,
-        "enableAlphaTest": True,
+        "enableAlphaTest": not source_mask,
         "alphaCutoff": cutoff,
         "materialOverrides": [{
             "material": "FoliageCard",
@@ -281,8 +290,8 @@ def fixture(cutoff, shadows, mode="sun", albedo_map=True):
             "metalness": 0.0,
         }],
     })
-    document["models"] = [floor, cards]
-    if mode == "point":
+    document["models"] = [floor, cards_entry]
+    if mode in ("point", "point_layered"):
         light = copy.deepcopy(document["lights"][0])
         light.update({
             "pos": [-2.0, 8.0, -2.0],
@@ -315,7 +324,9 @@ def fixture(cutoff, shadows, mode="sun", albedo_map=True):
         })
     document["state"].update({
         "ENABLE_SHADOWS": bool(shadows and mode == "sun"),
-        "ENABLE_POINT_SHADOWS": bool(shadows and mode == "point"),
+        "ENABLE_POINT_SHADOWS": bool(
+            shadows and mode in ("point", "point_layered")),
+        "ENABLE_LAYERED_SHADOWS": bool(mode == "point_layered"),
         "ENABLE_REFLECTIONS": False,
         "ENABLE_SSR": False,
         "ENABLE_SSAO": False,
@@ -382,6 +393,7 @@ def capture(run, tag, document, binary):
     return _capture_result(tag, log, audit.newest_shot(directory))
 
 
+#ai: GX-I366 slice 1 — paired route witness with capability evidence.
 def capture_pair(run, tag, document, binary, mode):
     directory = run / tag
     directory.mkdir()
@@ -402,7 +414,12 @@ def capture_pair(run, tag, document, binary, mode):
         "GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME),
         toggle_hook: str(PAIR_TOGGLE_FRAME),
         "GX_T_AUTOEXPOSURE_RESET_FROM": str(PAIR_TOGGLE_FRAME),
+        **({"GX_GL43_CONTEXT": "1", "GX_LAYERED_SHADOWS": "1"}
+           if mode == "point_layered" else {}),
     })
+    if mode != "point_layered":
+        environment.pop("GX_GL43_CONTEXT", None)
+        environment.pop("GX_LAYERED_SHADOWS", None)
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
         frames=PAIR_ON_FRAME + 1, shot_frame=PAIR_OFF_FRAME,
@@ -416,9 +433,21 @@ def capture_pair(run, tag, document, binary, mode):
         raise RuntimeError(
             f"{tag}: {len(errors)} GL error line(s): {errors[0]}")
     marker = (f"SHADOW_TEST_ON: frame={PAIR_TOGGLE_FRAME} "
-        f"sun={int(mode == 'sun')} point={int(mode == 'point')}")
+        f"sun={int(mode == 'sun')} "
+        f"point={int(mode in ('point', 'point_layered'))}")
     if marker not in log:
         raise RuntimeError(f"{tag}: shadow toggle witness missing")
+    if "GL: layered shadows available=" not in log:
+        raise RuntimeError(f"{tag}: layered capability witness missing")
+    if LAYERED_FALLBACK in log:
+        raise RuntimeError(
+            f"{tag}: unexpected skinned fallback on static fixture")
+    if mode == "point_layered":
+        if (LAYERED_AVAILABLE not in log
+                or LAYERED_MARKER not in log):
+            raise RuntimeError(f"{tag}: layered path did not activate")
+    elif LAYERED_MARKER in log:
+        raise RuntimeError(f"{tag}: layered path activated unexpectedly")
     reset_marker = f"AUTOEXPOSURE_RESET: frame={PAIR_TOGGLE_FRAME}"
     if reset_marker not in log:
         raise RuntimeError(f"{tag}: auto-exposure reset witness missing")
@@ -432,13 +461,93 @@ def capture_pair(run, tag, document, binary, mode):
         raise RuntimeError(
             f"{tag}: capture frames did not match "
             f"{[PAIR_OFF_FRAME, PAIR_ON_FRAME]}")
+    if [entry.get("index") for entry in entries] != [0, 1]:
+        raise RuntimeError(f"{tag}: capture indices did not match")
+    expected_paths = [f"frames/{index:06d}.png" for index in range(2)]
+    if [entry.get("path") for entry in entries] != expected_paths:
+        raise RuntimeError(f"{tag}: capture paths did not match")
     images = []
-    for entry in entries:
-        shot = directory / entry.get("path", "")
+    for expected in expected_paths:
+        shot = directory / expected
         if not shot.is_file():
             raise RuntimeError(f"{tag}: capture frame missing: {shot}")
         images.append(_capture_result(tag, log, shot))
     return images[0], images[1]
+
+
+#ai: GX-I366 slice 1 — build a source-MASK copy of the foliage fixture.
+def build_source_mask_cards(path):
+    source = (ROOT / CARDS).read_bytes()
+    magic, version, length = struct.unpack_from("<III", source, 0)
+    if magic != 0x46546C67 or version != 2 or length != len(source):
+        raise RuntimeError("invalid foliage cards GLB header")
+    offset = 12
+    document = None
+    binary = b""
+    while offset < length:
+        chunk_length, chunk_type = struct.unpack_from(
+            "<II", source, offset)
+        offset += 8
+        chunk = source[offset:offset + chunk_length]
+        offset += chunk_length
+        if chunk_type == 0x4E4F534A:
+            document = json.loads(chunk.decode("utf-8"))
+        elif chunk_type == 0x004E4942:
+            binary = chunk
+    if document is None:
+        raise RuntimeError("foliage cards GLB has no JSON chunk")
+    material = document["materials"][0]
+    material["alphaMode"] = "MASK"
+    material["alphaCutoff"] = SOURCE_MASK_CUTOFF
+    json_chunk = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
+    binary += b"\x00" * ((4 - len(binary) % 4) % 4)
+    body = struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk
+    body += struct.pack("<II", len(binary), 0x004E4942) + binary
+    path = Path(path)
+    path.write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+    return path
+
+
+def source_mask_metrics(opaque_off, opaque_on, mask_off, mask_on):
+    if not (opaque_off.shape == opaque_on.shape == mask_off.shape
+            == mask_on.shape):
+        raise RuntimeError("source mask capture size mismatch")
+    opaque = shadow_mask(opaque_off, opaque_on)
+    mask = shadow_mask(mask_off, mask_on)
+    opaque_count = int(opaque.sum())
+    mask_count = int(mask.sum())
+    return {
+        "opaque_count": opaque_count,
+        "mask_count": mask_count,
+        "ratio": mask_count / max(opaque_count, 1),
+        "holes": int((opaque & ~dilate(mask, 1)).sum()),
+        "outside": int((mask & ~dilate(opaque, 2)).sum()),
+    }
+
+
+def require_source_mask_metrics(result, label):
+    if result["opaque_count"] < 3000:
+        raise RuntimeError(
+            f"{label}: source mask opaque shadow too small "
+            f"({result['opaque_count']} px)")
+    if result["mask_count"] < 800:
+        raise RuntimeError(
+            f"{label}: source MASK shadow missing ({result['mask_count']} px)")
+    if not 0.15 <= result["ratio"] <= 0.90:
+        raise RuntimeError(
+            f"{label}: source MASK ratio {result['ratio']:.3f} "
+            "outside 0.15..0.90")
+    required_holes = max(300, int(0.10 * result["opaque_count"]))
+    if result["holes"] < required_holes:
+        raise RuntimeError(
+            f"{label}: source MASK removed only {result['holes']} shadow px "
+            f"(required {required_holes})")
+    allowed_outside = max(100, int(0.02 * result["opaque_count"]))
+    if result["outside"] > allowed_outside:
+        raise RuntimeError(
+            f"{label}: source MASK leaked outside the opaque silhouette by "
+            f"{result['outside']} px (allowed {allowed_outside})")
 
 
 def source_checks():
@@ -476,9 +585,13 @@ def source_checks():
         ("fragTexCoord = vertexTexCoord", point_vert),
         ("cutoutMapLoc", point_header),
         ("pointDepth.cutoutMapLoc", update),
-        ("gX_RendererGFX_Model_PointShadow_NeedsCutout", draw),
+        ("gX_RendererGFX_Model_PointShadow_NeedsCutout", model),
+        ("gX_RendererGFX_Model_PointShadow_NeedsPerMesh", draw),
         ("gX_RendererGFX_Model_PointShadow_DrawMeshes", draw),
         ("gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes", draw),
+        ("gfx_model_mesh_primitive_blend", model),
+        ("gfx_model_mesh_glb_alpha", model),
+        ("gfx_model_mesh_alpha_cutout", model),
         ("GX_T_SHADOWS_FROM", update),
         ("GX_T_POINT_SHADOWS_FROM", update),
         ("SHADOW_TEST_ON", update),
@@ -490,6 +603,7 @@ def source_checks():
             raise RuntimeError(f"cutout source wiring missing: {needle}")
 
 
+#ai: GX-I366 slice 1 — source-MASK and layered cutout witness driver.
 def checks_run(run, binary):
     source_checks()
     report = {}
@@ -497,14 +611,23 @@ def checks_run(run, binary):
     failed = False
     try:
         tasks = []
-        for mode in ("sun", "point"):
+        for mode in ("sun", "point", "point_layered"):
             for tag, cutoff, albedo, _, _ in PAIR_SPECS:
                 tasks.append((
                     f"{mode}_{tag}", run, f"{mode}_{tag}_pair",
                     fixture(cutoff, False, mode, albedo), binary, mode))
+        mask_cards = build_source_mask_cards(
+            run / "foliage_source_mask.glb")
+        for mode in ("point", "point_layered"):
+            tasks.append((
+                f"{mode}_source_mask", run, f"{mode}_source_mask_pair",
+                fixture(MODEL_MASK_CUTOFF, False, mode, True,
+                        mask_cards, True),
+                binary, mode))
         for key, *args in tasks:
             scenarios.submit(key, capture_pair, *args)
-        for mode in ("sun", "point"):
+        mode_opaque = {}
+        for mode in ("sun", "point", "point_layered"):
             captures = {}
             for tag, _, _, off_key, on_key in PAIR_SPECS:
                 off, on = scenarios.result(f"{mode}_{tag}")
@@ -517,6 +640,8 @@ def checks_run(run, binary):
                              captures["cutout_repeat"])
             opaque_mask = shadow_mask(captures["opaque_off"],
                                       captures["opaque_on"])
+            mode_opaque[mode] = (
+                captures["opaque_off"], captures["opaque_on"])
             disabled_mask = shadow_mask(captures["albedo_off_base"],
                                         captures["albedo_off"])
             result["albedo_off_mask"] = int(
@@ -533,6 +658,13 @@ def checks_run(run, binary):
                     f"{result['albedo_off_mask']} px / "
                     f"{result['albedo_off_changed']} count delta "
                     f"(allowed {allowed_disabled})")
+        for mode in ("point", "point_layered"):
+            mask_off, mask_on = scenarios.result(f"{mode}_source_mask")
+            opaque_off, opaque_on = mode_opaque[mode]
+            source = source_mask_metrics(
+                opaque_off, opaque_on, mask_off, mask_on)
+            require_source_mask_metrics(source, f"{mode}_source_mask")
+            report[f"{mode}_source_mask"] = source
     except BaseException:
         failed = True
         raise
@@ -548,6 +680,9 @@ def checks_run(run, binary):
     (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     sun = report["sun"]
     point = report["point"]
+    layered = report["point_layered"]
+    point_source = report["point_source_mask"]
+    layered_source = report["point_layered_source_mask"]
     print("CUTOUT_SHADOW_CHECK: PASS "
           f"sun opaque={sun['opaque_count']} cutout={sun['cutout_count']} "
           f"holes={sun['holes']} ratio={sun['ratio']:.3f} "
@@ -555,7 +690,16 @@ def checks_run(run, binary):
           f"point opaque={point['opaque_count']} cutout={point['cutout_count']} "
           f"holes={point['holes']} ratio={point['ratio']:.3f} "
           f"discard={point['discard_count']} "
-          f"albedo_off={point['albedo_off_mask']}")
+          f"albedo_off={point['albedo_off_mask']}; "
+          f"point_layered opaque={layered['opaque_count']} "
+          f"cutout={layered['cutout_count']} holes={layered['holes']} "
+          f"ratio={layered['ratio']:.3f} "
+          f"discard={layered['discard_count']} "
+          f"albedo_off={layered['albedo_off_mask']}; "
+          f"source_mask point={point_source['mask_count']} "
+          f"ratio={point_source['ratio']:.3f} "
+          f"layered={layered_source['mask_count']} "
+          f"ratio={layered_source['ratio']:.3f}")
 
 
 def checks(out, binary, keep=False):

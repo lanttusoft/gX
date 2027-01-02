@@ -7,11 +7,18 @@
 #   Unlit..PBR, -1 is the legacy resolver, and one shader dispatch owns the
 #   five branches.
 
+import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
+import numpy as np
+
+import gfx_skin_bones_check as skin
 from gfx_editor_sources import editor_source_text
 
 
@@ -95,6 +102,259 @@ class LightingModelContract(unittest.TestCase):
     def test_native_resolver_witness_exists(self):
         self.assertIn("gX_Tests_LightingModel", self.tests)
         self.assertIn("gX_Tests_LightingModel();", self.tests)
+
+    #ai: GX-I366 slice 1 — skinned point-shadow witness and route/reset wiring.
+    def test_skin_bones_gate_covers_point_shadow_pose_and_layered_fallback(self):
+        script = (ROOT / "scripts" / "gfx_skin_bones_check.py").read_text()
+        for token in (
+                "def point_fixture(",
+                "def capture_point_pair(",
+                "GX_T_POINT_SHADOWS_FROM",
+                "def point_trace(",
+                "def parse_skin_traces(",
+                "def animated_shadow_metrics(",
+                "def require_animated_shadows(",
+                "FLOOR_SATURATION_MAX",
+                "LAYERED_FALLBACK",
+                "for layered in (False, True):",
+                '"LAYERED_SHADOWS: active"',
+                "layered_fallback=exact",
+                "did not track pose",
+                "layered-requested skinned "):
+            self.assertIn(token, script)
+        self.assertIn(
+            "GX_SKIN_TRACE: pass=point model=%s bones=%d uploaded=%d cap=%d",
+            self.model_c)
+        draw_meshes = self.model_c[self.model_c.index(
+            "gX_RendererGFX_Model_PointShadow_DrawMeshes("):
+            self.model_c.index("\n}\n", self.model_c.index(
+                "gX_RendererGFX_Model_PointShadow_DrawMeshes(")) + 3]
+        self.assertIn("gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc",
+                      draw_meshes)
+        self.assertIn("gX_RendererGFX_Model_MeshSkinning(model,", draw_meshes)
+        draw_c = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("gX_RHI_UniformInt(gfx->pointDepth.useSkinningLoc, 0);",
+                      draw_c)
+        self.assertIn("LAYERED_SHADOWS: fallback=skinned", draw_c)
+        self.assertIn("!model->model.boneMatrices || "
+                      "model->model.skeleton.boneCount <= 0", self.model_c)
+        self.assertIn("material->alphaMode", self.model_c)
+
+    #ai: GX-I366 slice 1 — strict skinned shadow trace parser controls.
+    def test_skin_trace_parser_rejects_malformed_and_missing_uploads(self):
+        good = ("[ INFO ] GX_SKIN_TRACE: pass=point "
+                "model=skinprobe80.glb bones=80 uploaded=80 cap=128\n")
+        self.assertEqual(skin.parse_skin_traces(good), [
+            ("point", "skinprobe80.glb", 80, 80, 128)])
+        self.assertEqual(skin.point_trace(good), skin.parse_skin_traces(good))
+        cases = (
+            (good + "GX_SKIN_TRACE truncated\n",
+             "malformed GX_SKIN_TRACE"),
+            ("GX_SKIN_TRACE: pass=point model=skinprobe80.glb bones=80 "
+             "uploaded=79 cap=128\n", "trace tuples"),
+            ("GX_SKIN_TRACE: pass=point model=other.glb bones=80 "
+             "uploaded=80 cap=128\n", "unexpected skin trace model"),
+            ("GX_SKIN_TRACE: pass=main model=skinprobe80.glb bones=80 "
+             "uploaded=80 cap=128\n", "missing point pass trace"),
+            ("GX_SKIN_TRACE: pass=bad model=skinprobe80.glb bones=80 "
+             "uploaded=80 cap=128\n", "unexpected skin trace pass"),
+        )
+        for log, pattern in cases:
+            with self.subTest(pattern=pattern):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    skin.point_trace(log)
+
+    #ai: GX-I366 slice 1 — floor-isolated animated shadow validation controls.
+    def test_animated_shadow_metrics_reject_frozen_or_ribbon_only_motion(self):
+        def pair(shadow_x0, shadow_x1, caster_x):
+            off = np.full((200, 200, 3), 200.0, dtype=np.float32)
+            on = off.copy()
+            on[80:160, shadow_x0:shadow_x1] = 100.0
+            for image in (off, on):
+                image[80:120, caster_x:caster_x + 20] = (40.0, 180.0, 90.0)
+            return off, on
+
+        t0_off, t0_on = pair(20, 80, 90)
+        t1_off, t1_on = pair(100, 160, 10)
+        metrics = skin.animated_shadow_metrics(
+            t0_off, t0_on, t1_off, t1_on)
+        self.assertGreaterEqual(metrics["visible_floor"], 10000)
+        self.assertGreaterEqual(metrics["t0_count"], 4000)
+        self.assertGreaterEqual(metrics["t1_count"], 4000)
+        self.assertGreaterEqual(metrics["gained"], 1000)
+        self.assertGreaterEqual(metrics["lost"], 500)
+        skin.require_animated_shadows("synthetic", metrics)
+
+        frozen_off, frozen_on = pair(20, 80, 90)
+        frozen1_off, frozen1_on = pair(20, 80, 10)
+        frozen = skin.animated_shadow_metrics(
+            frozen_off, frozen_on, frozen1_off, frozen1_on)
+        self.assertEqual(frozen["xor"], 0)
+        with self.assertRaisesRegex(RuntimeError, "did not track pose"):
+            skin.require_animated_shadows("synthetic", frozen)
+
+        ribbon0_off = np.full((200, 200, 3), 200.0, dtype=np.float32)
+        ribbon0_on = ribbon0_off.copy()
+        ribbon0_off[80:120, 90:110] = (40.0, 180.0, 90.0)
+        ribbon0_on[80:120, 90:110] = (40.0, 180.0, 90.0)
+        ribbon1_off = np.full((200, 200, 3), 200.0, dtype=np.float32)
+        ribbon1_on = ribbon1_off.copy()
+        ribbon1_off[80:120, 10:30] = (40.0, 180.0, 90.0)
+        ribbon1_on[80:120, 10:30] = (40.0, 180.0, 90.0)
+        ribbon = skin.animated_shadow_metrics(
+            ribbon0_off, ribbon0_on, ribbon1_off, ribbon1_on)
+        self.assertEqual(ribbon["t0_count"], 0)
+        with self.assertRaisesRegex(RuntimeError, "t0_count shadow too small"):
+            skin.require_animated_shadows("synthetic", ribbon)
+
+        # Caster self-shadow differences are not floor receiver evidence.
+        caster_t0_off = np.full((200, 200, 3), 200.0, dtype=np.float32)
+        caster_t0_on = caster_t0_off.copy()
+        caster_t0_on[80:160, 20:80] = 100.0
+        caster_t0_off[60:90, 90:190] = (40.0, 180.0, 90.0)
+        caster_t0_on[60:90, 90:190] = (20.0, 100.0, 50.0)
+        caster_t1_off = np.full((200, 200, 3), 200.0, dtype=np.float32)
+        caster_t1_on = caster_t1_off.copy()
+        caster_t1_on[80:160, 20:80] = 100.0
+        caster_t1_off[60:90, 10:110] = (40.0, 180.0, 90.0)
+        caster_t1_on[60:90, 10:110] = (20.0, 100.0, 50.0)
+        caster_only = skin.animated_shadow_metrics(
+            caster_t0_off, caster_t0_on, caster_t1_off, caster_t1_on)
+        self.assertEqual(caster_only["xor"], 0)
+        with self.assertRaisesRegex(RuntimeError, "did not track pose"):
+            skin.require_animated_shadows("synthetic", caster_only)
+
+    #ai: GX-I366 slice 1 — mocked point-pair captures reject bad manifest/route/trace.
+    def test_capture_point_pair_rejects_bad_manifest_route_and_trace(self):
+        manifest = [
+            {"frame": skin.PAIR_OFF_FRAME, "index": 0,
+             "path": "frames/000000.png"},
+            {"frame": skin.PAIR_ON_FRAME, "index": 1,
+             "path": "frames/000001.png"},
+        ]
+        base_log = (
+            "SHADOW_TEST_ON: frame=40 sun=0 point=1\n"
+            "AUTOEXPOSURE_RESET: frame=40\n"
+            "GL: layered shadows available=0\n"
+            "GX_SKIN_TRACE: pass=point model=skinprobe80.glb "
+            "bones=80 uploaded=80 cap=128\n")
+
+        def invoke(entries, log, layered):
+            run = Path(directory) / "run"
+            run.mkdir(exist_ok=True)
+
+            def run_scene(scene, env, **kwargs):
+                capture = Path(env["GX_TEMPORAL_CAPTURE"])
+                (capture / "frames").mkdir(exist_ok=True)
+                for entry in entries:
+                    if entry.get("path"):
+                        (capture / entry["path"]).write_bytes(b"")
+                (capture / "capture.json").write_text(
+                    json.dumps({"frames": entries}))
+                return SimpleNamespace(stdout=log)
+
+            with mock.patch.object(skin.audit, "run_scene",
+                                   side_effect=run_scene), \
+                    mock.patch.object(
+                        skin.audit, "load_rgb",
+                        side_effect=lambda path: np.zeros(
+                            (4, 4, 3), dtype=np.float32)):
+                return skin.capture_point_pair(
+                    run, f"case-{len(list(run.glob('case-*')))}",
+                    0.0, layered)
+
+        with tempfile.TemporaryDirectory(
+                prefix="gx-skin-capture-", dir="/tmp/opencode") as directory:
+            off, on, log = invoke(manifest, base_log, False)
+            self.assertEqual(off.shape, (4, 4, 3))
+            self.assertEqual(on.shape, (4, 4, 3))
+            self.assertEqual(log, base_log)
+            layered_log = base_log.replace(
+                "available=0", "available=1") + (
+                    "LAYERED_SHADOWS: fallback=skinned\n")
+            invoke(manifest, layered_log, True)
+            cases = (
+                ([{**manifest[0], "index": 1}, manifest[1]], base_log,
+                 False, "capture indices did not match"),
+                ([manifest[0], {**manifest[1], "path": "frames/000002.png"}],
+                 base_log, False, "capture paths did not match"),
+                (manifest, base_log.replace(
+                    "GL: layered shadows available=0\n", ""),
+                 False, "layered shadow capability witness missing"),
+                (manifest, base_log + "LAYERED_SHADOWS: active\n",
+                 False, "layered route activated without request"),
+                (manifest, base_log.replace(
+                    "available=0", "available=1"), True,
+                 "layered fallback witness missing"),
+                (manifest, layered_log + "LAYERED_SHADOWS: active\n",
+                 True, "layered route activated for skinned caster"),
+                (manifest, base_log + "GL_INVALID_OPERATION\n",
+                 False, "GL error line"),
+                (manifest, base_log + "GL_INVALID_FRAMEBUFFER_OPERATION\n",
+                 False, "GL error line"),
+                (manifest, base_log + "GL_OUT_OF_MEMORY\n",
+                 False, "GL error line"),
+                (manifest, base_log + "0x0505\n",
+                 False, "GL error line"),
+                (manifest, base_log
+                 + "GL_DEBUG [HIGH] src=0x824C id=7 warnings | group=raw\n",
+                 False, "GL error line"),
+                (manifest, base_log + "GX_SKIN_TRACE: garbage\n",
+                 False, "malformed GX_SKIN_TRACE"),
+            )
+            for entries, log_text, layered, pattern in cases:
+                with self.subTest(pattern=pattern):
+                    with self.assertRaisesRegex(RuntimeError, pattern):
+                        invoke(entries, log_text, layered)
+
+    #ai: GX-I366 slice 1 — point/beauty captures strip hostile ambient hooks.
+    def test_skin_scenario_env_strips_ambient_hooks(self):
+        hostile = {
+            "GX_SCRIPT_DIR": "/ambient/scripts",
+            "GX_SCRIPT_STATE": "/ambient/state.json",
+            "GX_HDRDUMP_RT": "ssr",
+            "GX_HDRDUMP_PATH": "/ambient/out.bin",
+            "GX_LOG_FILE": "/ambient/log.txt",
+            "GX_LOG_CONSOLE": "0",
+            "GX_CAPTURE_START": "5",
+            "GX_CAPTURE_FRAMES": "9",
+            "GX_TEMPORAL_CAPTURE": "/ambient/capture",
+            "GX_GL43_CONTEXT": "1",
+            "GX_LAYERED_SHADOWS": "1",
+            "GX_GLASS_TEST_MOVE": "camera",
+            "GX_RAW_OUTPUT": "1",
+        }
+        with mock.patch.dict(os.environ, hostile, clear=False):
+            before = dict(os.environ)
+            plain = skin.point_scene_env(
+                Path("/run/capture"), Path("/run/fixture.json"), False)
+            layered = skin.point_scene_env(
+                Path("/run/capture"), Path("/run/fixture.json"), True)
+            direct = skin.scenario_env({"GX_FIXED_DT": "0.5"})
+            self.assertEqual(dict(os.environ), before)
+        for environment in (plain, layered, direct):
+            for key in hostile:
+                if key in ("GX_TEMPORAL_CAPTURE", "GX_GL43_CONTEXT",
+                           "GX_LAYERED_SHADOWS", "GX_SCRIPT_STATE",
+                           "GX_CAPTURE_START", "GX_CAPTURE_FRAMES"):
+                    continue
+                self.assertNotIn(key, environment, key)
+            self.assertEqual(environment["GX_SCRIPT_STATE"], "0")
+        for key in ("GX_LOG_FILE", "GX_LOG_CONSOLE", "GX_HDRDUMP_RT",
+                    "GX_HDRDUMP_PATH", "GX_GLASS_TEST_MOVE",
+                    "GX_RAW_OUTPUT"):
+            self.assertNotIn(key, plain, key)
+        self.assertEqual(plain["GX_TEMPORAL_CAPTURE"], "/run/capture")
+        self.assertEqual(plain["GX_CAPTURE_START"], "40")
+        self.assertEqual(plain["GX_CAPTURE_FRAMES"], "2")
+        self.assertNotIn("GX_GL43_CONTEXT", plain)
+        self.assertNotIn("GX_LAYERED_SHADOWS", plain)
+        self.assertEqual(layered["GX_GL43_CONTEXT"], "1")
+        self.assertEqual(layered["GX_LAYERED_SHADOWS"], "1")
+        self.assertEqual(layered["GX_SKIN_TRACE"], "1")
+        self.assertEqual(layered["GX_NO_AE"], "1")
+        self.assertEqual(direct["GX_FIXED_DT"], "0.5")
+        self.assertEqual(direct["GX_SCRIPT_STATE"], "0")
 
     #ai: GX-I349 — per-model hot hooks cache launch-time env values once.
     def test_model_draw_hot_paths_use_env_cache(self):

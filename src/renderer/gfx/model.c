@@ -2236,8 +2236,51 @@ static gX_I0 gX_RendererGFX_Model_MeshSkinning(gX_RendererGFX_Model *model,
     //    boneMatrices[GX_BONE_PALETTE_SIZE]). glTF vertices are authored in
     //    bind pose, so disabling the shader path renders the model intact
     //    instead of collapsing vertices outside the uploaded prefix.
+    if (!model->model.boneMatrices || model->model.skeleton.boneCount <= 0)
+        skin = 0;
     if (model->model.skeleton.boneCount > gfx_model_bone_upload_cap()) skin = 0;
     gX_RHI_UniformInt(useSkinningLoc, skin);
+}
+
+//[ai: idea=GX-I366] resolve source GLB primitive alpha metadata from the full
+//   source tables, falling back to cached material metadata when allocation
+//   of the routing arrays failed.
+static gX_I1 gfx_model_mesh_glb_alpha(
+    const gX_RendererGFX_Model *model, gX_I32 meshIndex,
+    gX_I32 *modeOut, gX_F32 *cutoffOut, gX_F32 *opacityOut)
+{
+    if (modeOut) *modeOut = 0;
+    if (cutoffOut) *cutoffOut = 0.5f;
+    if (opacityOut) *opacityOut = 1.0f;
+    if (!model || !model->glbData || meshIndex < 0
+        || meshIndex >= model->model.meshCount)
+        return 0;
+    gX_I32 matIdx = model->model.meshMaterial
+        ? model->model.meshMaterial[meshIndex] : 0;
+    if (matIdx < 0 || matIdx >= model->model.materialCount) matIdx = 0;
+    gX_I32 index = gfx_glb_material_index(matIdx,
+        model->model.materialCount, model->glbData->sourceMaterialCount);
+    if (index < 0) return 0;
+    if (model->glbData->alphaModes && model->glbData->blendOpacities)
+    {
+        if (modeOut) *modeOut = model->glbData->alphaModes[index];
+        if (cutoffOut && model->glbData->alphaCutoffs)
+            *cutoffOut = model->glbData->alphaCutoffs[index];
+        if (opacityOut)
+            *opacityOut = model->glbData->blendOpacities[index];
+        return 1;
+    }
+    if (model->glbData->materials
+        && index < model->glbData->materialCount)
+    {
+        const gX_RendererGFX_GLB_Material *material =
+            &model->glbData->materials[index];
+        if (modeOut) *modeOut = material->alphaMode;
+        if (cutoffOut) *cutoffOut = material->alphaCutoff;
+        if (opacityOut) *opacityOut = material->blendOpacity;
+        return 1;
+    }
+    return 0;
 }
 
 //ai: resolve the point-depth cutout state for one mesh. glTF MASK materials
@@ -2247,19 +2290,29 @@ static gX_I1 gfx_model_mesh_alpha_cutout(const gX_RendererGFX_Model *model,
 {
     gX_I1 alphaTest = model->params.enableAlphaTest;
     gX_F32 value = model->params.alphaCutoff;
-    if (model->glbData && model->model.meshMaterial && meshIndex >= 0
-        && meshIndex < model->model.meshCount) {
-        gX_I32 native = model->model.meshMaterial[meshIndex];
-        gX_I32 index = gfx_glb_material_index(native,
-            model->model.materialCount, model->glbData->sourceMaterialCount);
-        if (!alphaTest && index >= 0 && model->glbData->alphaModes
-            && model->glbData->alphaModes[index] == 1) {
-            alphaTest = 1;
-            value = model->glbData->alphaCutoffs[index];
-        }
+    gX_I32 glbMode = 0;
+    gX_F32 glbCutoff = 0.5f;
+    if (!alphaTest && gfx_model_mesh_glb_alpha(model, meshIndex,
+            &glbMode, &glbCutoff, NULL) && glbMode == 1)
+    {
+        alphaTest = 1;
+        value = glbCutoff;
     }
     if (cutoff) *cutoff = value;
     return alphaTest;
+}
+
+//[ai: idea=GX-I366] shared per-primitive GLB blend classification for draw/shadow paths.
+static gX_I1 gfx_model_mesh_primitive_blend(
+    const gX_RendererGFX_Model *model, gX_I32 meshIndex,
+    gX_F32 *opacityOut)
+{
+    gX_I32 glbMode = 0;
+    gX_F32 glbOpacity = 1.0f;
+    gX_I1 known = gfx_model_mesh_glb_alpha(model, meshIndex,
+        &glbMode, NULL, &glbOpacity);
+    if (opacityOut) *opacityOut = known ? glbOpacity : 1.0f;
+    return known && (glbMode == 2 || glbOpacity < 0.999f);
 }
 
 gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
@@ -2267,9 +2320,24 @@ gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
 {
     if (!model) return 0;
     if (model->params.enableAlphaTest) return 1;
-    if (!model->glbData || !model->glbData->alphaModes) return 0;
+    if (!model->glbData) return 0;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++)
         if (gfx_model_mesh_alpha_cutout(model, mi, NULL)) return 1;
+    return 0;
+}
+
+gX_I1 gX_RendererGFX_Model_PointShadow_NeedsPerMesh(
+    const gX_RendererGFX_Model *model)
+{
+    if (!model) return 0;
+    if (gX_RendererGFX_Model_PointShadow_NeedsCutout(model)) return 1;
+    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++)
+    {
+        const gX_Mesh *mesh = &model->model.meshes[mi];
+        if (mesh->boneIndices != NULL || mesh->boneWeights != NULL)
+            return 1;
+        if (gfx_model_mesh_primitive_blend(model, mi, NULL)) return 1;
+    }
     return 0;
 }
 
@@ -2385,6 +2453,7 @@ gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
     if (!model || !gfx) return 0;
     gX_I1 accepted = 1;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+        if (gfx_model_mesh_primitive_blend(model, mi, NULL)) continue;
         gfx_model_point_shadow_bind_cutout(model, gfx, mi);
         if (!gX_Raw_Mesh_DrawInstanced(model->model.meshes[mi], 6))
             accepted = 0;
@@ -2419,15 +2488,28 @@ gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(
     if (gfx->pointDepth.boneMatricesLoc >= 0
         && model->model.skeleton.boneCount > 0
         && model->model.boneMatrices) {
-        gX_I32 bones = model->model.skeleton.boneCount;
+        gX_I32 sourceBones = model->model.skeleton.boneCount;
+        gX_I32 bones = sourceBones;
         gX_I32 boneLimit = gfx_model_bone_upload_cap();
         if (bones > boneLimit) bones = boneLimit;
+#ifndef GX_LEAN_RELEASE
+        if (maindata.frameCount >= 60 && maindata.frameCount <= 62
+            && sourceBones > 0 && gfx_model_env_get()->skinTrace)
+        {
+            const char *name = strrchr((const char *)model->path, '/');
+            gX_TraceLog(gX_LOG_INFO,
+                "GX_SKIN_TRACE: pass=point model=%s bones=%d uploaded=%d cap=%d",
+                name ? name + 1 : (const char *)model->path,
+                sourceBones, bones, boneLimit);
+        }
+#endif
         if (bones > 0)
             gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc,
                 (gX_U32)bones, 1, &model->model.boneMatrices[0].m0);
     }
     gX_I1 accepted = 1;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+        if (gfx_model_mesh_primitive_blend(model, mi, NULL)) continue;
         gfx_model_point_shadow_bind_cutout(model, gfx, mi);
         gX_RendererGFX_Model_MeshSkinning(model,
             gfx->pointDepth.useSkinningLoc, mi);
@@ -2584,6 +2666,8 @@ static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
 #endif
 
 //[ai: idea=GX-I349] use the shared glass-debug admission cache.
+//[ai: idea=GX-I366] shared per-primitive alpha/blend classification keeps
+//   main receiver ownership, prepass exclusion and local-shadow casting in step.
 gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
     gX_I1 accepted = 1;
     const gfx_model_env_cache *env = gfx_model_env_get();
@@ -3720,44 +3804,24 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Material *meshMat = meshmaterial;
             if ((m.meshMaterial || BlendedMaterials) && matIdx < m.materialCount)
                 meshMat = &m.materials[matIdx];
-            gX_I1 needBlend = 0;
             gX_F32 bFac = 1.0f;
             //ai: alpha-test state resets per primitive, independent of blend scheduling.
             gX_I1 AlphaTest = model->params.enableAlphaTest;
             gX_F32 AlphaCutoff = model->params.alphaCutoff;
-            gX_I32 AlphaIndex = model->glbData
-                ? gfx_glb_material_index(matIdx, m.materialCount,
-                    model->glbData->sourceMaterialCount) : -1;
-            if (model->glbData && AlphaIndex >= 0 && model->glbData->alphaModes)
+            gX_I32 glbMode = 0;
+            gX_F32 glbCutoff = 0.5f;
+            if (!AlphaTest && gfx_model_mesh_glb_alpha(model, mi,
+                    &glbMode, &glbCutoff, NULL) && glbMode == 1)
             {
-                if (!AlphaTest && model->glbData->alphaModes[AlphaIndex] == 1)
-                {
-                    AlphaTest = 1;
-                    AlphaCutoff = model->glbData->alphaCutoffs[AlphaIndex];
-                }
-                bFac = model->glbData->blendOpacities[AlphaIndex];
-                needBlend = !depthMode && (model->glbData->alphaModes[AlphaIndex] == 2 || bFac < 0.999f);
+                AlphaTest = 1;
+                AlphaCutoff = glbCutoff;
             }
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableAlphaTestLoc, AlphaTest);
             gX_Shader_SetValue_Float(shaderProg, rshader->locations.alphaCutoffLoc, AlphaCutoff);
-            if (BlendedMaterials && !model->glbData->alphaModes) {
-                //ai: resolve opacity in the full source table, then bound the metadata read.
-                gX_I32 FileIndex = gfx_glb_material_index((gX_I32)matIdx,
-                    m.materialCount, model->glbData->sourceMaterialCount);
-                if (FileIndex >= 0 && FileIndex < model->glbData->materialCount) {
-                    bFac = model->glbData->materials[FileIndex].blendOpacity;
-                    if (bFac < 0.999f) needBlend = 1;
-                }
-            }
+            gX_I1 primitiveBlend = gfx_model_mesh_primitive_blend(
+                model, mi, &bFac);
+            gX_I1 needBlend = !depthMode && primitiveBlend;
             gX_F32 Opacity = needBlend ? bFac : 1.0f;
-            //ai: GX-I209 P1-2 — resolve receiver ownership per primitive. A
-            //    mixed GLB can carry BLEND materials while model-level
-            //    blending is off; those primitives must not receive SSR or
-            //    planar, and must stay out of the depth/owner prepasses.
-            gX_I1 primitiveBlend = bFac < 0.999f
-                || (AlphaIndex >= 0 && model->glbData
-                    && model->glbData->alphaModes
-                    && model->glbData->alphaModes[AlphaIndex] == 2);
             if (!depthMode && (primitiveBlend || receiverOverride)) {
                 if (rshader->locations.receiveSSRLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg,

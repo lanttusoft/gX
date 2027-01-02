@@ -44,11 +44,13 @@ AMBIENT_PREFIX_HOOKS = (
     "GX_LOG_TEST_EVENT", "GX_HDRDUMP_FRAME", "GX_HDRDUMP_PATH",
     "GX_HDRDUMP_RT", "GX_DEBUG_CRASH_TEST", "GX_DEBUG_WATCH_TEST",
 )
+#ai: GX-I366 slice 1 — source-MASK and layered cutout witness order.
 EXPECTED_PAIR_ORDER = tuple(
-    f"{mode}_{tag}" for mode in ("sun", "point")
-    for tag in ("opaque", "cutout", "discard", "albedo", "cutout_repeat"))
+    f"{mode}_{tag}" for mode in ("sun", "point", "point_layered")
+    for tag in ("opaque", "cutout", "discard", "albedo", "cutout_repeat")
+) + ("point_source_mask", "point_layered_source_mask")
 EXPECTED_GATE_SOURCE_DIGEST = (
-    "ade2f86d1bdcf3f883ec3f1618cb30921b865d178bbf5d2274d21f12397c139e")
+    "fa9607771342bb1ef64c3786d98b30f0d1d321151c6531ea8999bef2267aff45")
 
 
 def normalize_node(node):
@@ -249,6 +251,56 @@ class CutoutFixtureTests(unittest.TestCase):
         document = check.fixture(0.5, False, "point")
         self.assertIs(document["state"]["ENABLE_POINT_SHADOWS"], False)
         self.assertIs(document["state"]["ENABLE_SHADOWS"], False)
+        self.assertIs(document["state"]["ENABLE_LAYERED_SHADOWS"], False)
+
+    def test_point_layered_fixture_requests_the_layered_path(self):
+        document = check.fixture(0.5, True, "point_layered")
+        self.assertIs(document["state"]["ENABLE_POINT_SHADOWS"], True)
+        self.assertIs(document["state"]["ENABLE_SHADOWS"], False)
+        self.assertIs(document["state"]["ENABLE_LAYERED_SHADOWS"], True)
+        self.assertEqual(len(document["lights"]), 1)
+        self.assertEqual(document["lights"][0]["type"], 1)
+        off = check.fixture(0.5, False, "point_layered")
+        self.assertIs(off["state"]["ENABLE_POINT_SHADOWS"], False)
+
+    #ai: GX-I366 slice 1 — source GLB MASK fixture with model alpha testing off.
+    def test_source_mask_fixture_disables_model_alpha_testing(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-source-mask-", dir="/tmp/opencode") as temporary:
+            path = check.build_source_mask_cards(
+                Path(temporary) / "masked.glb")
+            source = (check.ROOT / check.CARDS).read_bytes()
+            built = path.read_bytes()
+            self.assertEqual(built[:4], source[:4])
+            generated, generated_binary = parse_glb(built)
+            original, original_binary = parse_glb(source)
+            material = generated["materials"][0]
+            self.assertEqual(material["alphaMode"], "MASK")
+            self.assertEqual(material["alphaCutoff"],
+                             check.SOURCE_MASK_CUTOFF)
+            self.assertEqual(generated["accessors"],
+                             original["accessors"])
+            self.assertEqual(generated["meshes"], original["meshes"])
+            self.assertEqual(generated_binary, original_binary)
+        document = check.fixture(
+            check.MODEL_MASK_CUTOFF, False, "point", True, path, True)
+        cards = next(entry for entry in document["models"]
+                     if entry.get("name") == "FoliageCards")
+        self.assertEqual(cards["path"], str(path))
+        self.assertIs(cards["params"]["enableAlphaTest"], False)
+        self.assertIs(cards["params"]["hasAlbedoMap"], True)
+        self.assertEqual(cards["params"]["alphaCutoff"],
+                         check.MODEL_MASK_CUTOFF)
+        self.assertNotEqual(check.MODEL_MASK_CUTOFF,
+                            check.SOURCE_MASK_CUTOFF)
+        self.assertEqual(
+            cards["params"]["materialOverrides"][0]["albedoMap"],
+            check.CUTOUT)
+        default = check.fixture(0.5, False, "point")
+        default_cards = next(entry for entry in default["models"]
+                             if entry.get("name") == "FoliageCards")
+        self.assertIs(default_cards["params"]["enableAlphaTest"], True)
+        self.assertEqual(default_cards["path"], check.CARDS)
 
     def test_floor_does_not_inherit_the_card_override(self):
         document = check.fixture(0.5, True)
@@ -281,7 +333,8 @@ class CutoutFixtureTests(unittest.TestCase):
                         (check.PAIR_OFF_FRAME, check.PAIR_ON_FRAME)):
                     relative = f"frames/{index:06d}.png"
                     (directory / relative).write_bytes(b"")
-                    entries.append({"frame": frame, "path": relative})
+                    entries.append({"frame": frame, "index": index,
+                                    "path": relative})
                 (directory / "capture.json").write_text(
                     json.dumps({"frames": entries}))
                 sun = int("GX_T_SHADOWS_FROM" in env)
@@ -289,6 +342,11 @@ class CutoutFixtureTests(unittest.TestCase):
                 marker = (f"SHADOW_TEST_ON: frame={check.PAIR_TOGGLE_FRAME} "
                     f"sun={sun} point={point}\n"
                     f"AUTOEXPOSURE_RESET: frame={check.PAIR_TOGGLE_FRAME}")
+                if env.get("GX_LAYERED_SHADOWS") == "1":
+                    marker += ("\nGL: layered shadows available=1"
+                               "\nLAYERED_SHADOWS: active")
+                else:
+                    marker += "\nGL: layered shadows available=0"
                 calls.append((scene, env, kwargs))
                 return SimpleNamespace(stdout=marker)
 
@@ -304,11 +362,17 @@ class CutoutFixtureTests(unittest.TestCase):
                 point_off, point_on = check.capture_pair(
                     run, "point_pair", check.fixture(0.5, False, "point"),
                     Path("/unused"), "point")
+                layered_off, layered_on = check.capture_pair(
+                    run, "layered_pair",
+                    check.fixture(0.5, False, "point_layered"),
+                    Path("/unused"), "point_layered")
 
             self.assertEqual(sun_off.shape, (4, 4, 3))
             self.assertEqual(sun_on.shape, (4, 4, 3))
             self.assertEqual(point_off.shape, (4, 4, 3))
             self.assertEqual(point_on.shape, (4, 4, 3))
+            self.assertEqual(layered_off.shape, (4, 4, 3))
+            self.assertEqual(layered_on.shape, (4, 4, 3))
             sun_env = calls[0][1]
             self.assertEqual(
                 sun_env["GX_T_SHADOWS_FROM"], str(check.PAIR_TOGGLE_FRAME))
@@ -335,9 +399,84 @@ class CutoutFixtureTests(unittest.TestCase):
             self.assertEqual(point_env["GX_T_POINT_SHADOWS_FROM"],
                              str(check.PAIR_TOGGLE_FRAME))
             self.assertNotIn("GX_T_SHADOWS_FROM", point_env)
+            self.assertNotIn("GX_LAYERED_SHADOWS", point_env)
+            self.assertNotIn("GX_GL43_CONTEXT", point_env)
+            layered_env = calls[2][1]
+            self.assertEqual(layered_env["GX_T_POINT_SHADOWS_FROM"],
+                             str(check.PAIR_TOGGLE_FRAME))
+            self.assertNotIn("GX_T_SHADOWS_FROM", layered_env)
+            self.assertEqual(layered_env["GX_LAYERED_SHADOWS"], "1")
+            self.assertEqual(layered_env["GX_GL43_CONTEXT"], "1")
             preset = json.loads(
                 (run / "sun_pair" / "input.json").read_text())
             self.assertIs(preset["state"]["ENABLE_SHADOWS"], False)
+            layered_preset = json.loads(
+                (run / "layered_pair" / "input.json").read_text())
+            self.assertIs(
+                layered_preset["state"]["ENABLE_LAYERED_SHADOWS"], True)
+            self.assertIs(
+                layered_preset["state"]["ENABLE_POINT_SHADOWS"], False)
+
+    #ai: GX-I366 slice 1 — route capability/activation asymmetries are rejected.
+    def test_capture_pair_rejects_route_mismatch(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-cutout-route-", dir="/tmp/opencode") as temporary:
+            run = Path(temporary) / "run"
+            run.mkdir()
+
+            def fake_run(marker):
+                def run_scene(scene, env, **kwargs):
+                    directory = Path(env["GX_TEMPORAL_CAPTURE"])
+                    frames = directory / "frames"
+                    frames.mkdir(exist_ok=True)
+                    entries = []
+                    for index, frame in enumerate(
+                            (check.PAIR_OFF_FRAME, check.PAIR_ON_FRAME)):
+                        relative = f"frames/{index:06d}.png"
+                        (directory / relative).write_bytes(b"")
+                        entries.append({"frame": frame, "index": index,
+                                        "path": relative})
+                    (directory / "capture.json").write_text(
+                        json.dumps({"frames": entries}))
+                    return SimpleNamespace(stdout=marker)
+                return run_scene
+
+            base = (f"SHADOW_TEST_ON: frame={check.PAIR_TOGGLE_FRAME} "
+                    "sun=0 point=1\n"
+                    f"AUTOEXPOSURE_RESET: frame={check.PAIR_TOGGLE_FRAME}\n")
+            cases = (
+                ("point", base + "GL: layered shadows available=1\n"
+                 "LAYERED_SHADOWS: active\n",
+                 "layered path activated unexpectedly"),
+                ("point", base + "LAYERED_SHADOWS: active\n",
+                 "layered capability witness missing"),
+                ("point_layered", base + "GL: layered shadows available=0\n"
+                 "LAYERED_SHADOWS: active\n",
+                 "layered path did not activate"),
+                ("point_layered", base + "GL: layered shadows available=1\n",
+                 "layered path did not activate"),
+                ("point_layered", base + "GL: layered shadows available=1\n"
+                 "LAYERED_SHADOWS: active\n"
+                 "LAYERED_SHADOWS: fallback=skinned\n",
+                 "unexpected skinned fallback"),
+                ("point", base + "GL: layered shadows available=0\n"
+                 "LAYERED_SHADOWS: fallback=skinned\n",
+                 "unexpected skinned fallback"),
+            )
+            for index, (mode, marker, expected) in enumerate(cases):
+                with self.subTest(mode=mode, expected=expected):
+                    with mock.patch.object(
+                            check.audit, "run_scene",
+                            side_effect=fake_run(marker)), \
+                            mock.patch.object(
+                                check.audit, "load_rgb",
+                                side_effect=lambda path: np.zeros(
+                                    (4, 4, 3), dtype=np.float32)):
+                        with self.assertRaisesRegex(RuntimeError, expected):
+                            check.capture_pair(
+                                run, f"route-{index}",
+                                check.fixture(0.5, False, mode),
+                                Path("/unused"), mode)
 
     def test_capture_pair_rejects_missing_toggle_or_bad_manifest(self):
         with tempfile.TemporaryDirectory(
@@ -345,7 +484,8 @@ class CutoutFixtureTests(unittest.TestCase):
             run = Path(temporary) / "run"
             run.mkdir()
 
-            def bad_run(log_marker=True, bad_frames=False):
+            def bad_run(log_marker=True, bad_frames=False,
+                        bad_index=False, bad_paths=False):
                 def fake_run(scene, env, **kwargs):
                     directory = Path(env["GX_TEMPORAL_CAPTURE"])
                     (directory / "frames").mkdir(exist_ok=True)
@@ -353,15 +493,20 @@ class CutoutFixtureTests(unittest.TestCase):
                     for index, frame in enumerate(
                             (check.PAIR_OFF_FRAME, check.PAIR_ON_FRAME)):
                         relative = f"frames/{index:06d}.png"
-                        (directory / relative).write_bytes(b"")
+                        if not (bad_paths and index == 1):
+                            (directory / relative).write_bytes(b"")
                         entries.append({
                             "frame": frame + (1 if bad_frames else 0),
-                            "path": relative})
+                            "index": index + (1 if bad_index and index == 0
+                                              else 0),
+                            "path": ("../escaped.png" if bad_paths
+                                     and index == 1 else relative)})
                     (directory / "capture.json").write_text(
                         json.dumps({"frames": entries}))
                     marker = (
                         f"SHADOW_TEST_ON: frame={check.PAIR_TOGGLE_FRAME} "
                         "sun=1 point=0\n"
+                        "GL: layered shadows available=0\n"
                         f"AUTOEXPOSURE_RESET: frame={check.PAIR_TOGGLE_FRAME}"
                     ) if log_marker else "clean renderer log"
                     return SimpleNamespace(stdout=marker)
@@ -379,18 +524,25 @@ class CutoutFixtureTests(unittest.TestCase):
                     check.capture_pair(
                         run, "no-marker", check.fixture(0.0, False),
                         Path("/unused"), "sun")
-            with mock.patch.object(
-                    check.audit, "run_scene",
-                    side_effect=bad_run(bad_frames=True)), \
-                    mock.patch.object(
-                        check.audit, "load_rgb",
-                        side_effect=lambda path: np.zeros(
-                            (4, 4, 3), dtype=np.float32)):
-                with self.assertRaisesRegex(
-                        RuntimeError, "capture frames did not match"):
-                    check.capture_pair(
-                        run, "bad-frames", check.fixture(0.0, False),
-                        Path("/unused"), "sun")
+            for label, options, pattern in (
+                ("bad-frames", {"bad_frames": True},
+                 "capture frames did not match"),
+                ("bad-index", {"bad_index": True},
+                 "capture indices did not match"),
+                ("bad-paths", {"bad_paths": True},
+                 "capture paths did not match"),
+            ):
+                with mock.patch.object(
+                        check.audit, "run_scene",
+                        side_effect=bad_run(**options)), \
+                        mock.patch.object(
+                            check.audit, "load_rgb",
+                            side_effect=lambda path: np.zeros(
+                                (4, 4, 3), dtype=np.float32)):
+                    with self.assertRaisesRegex(RuntimeError, pattern):
+                        check.capture_pair(
+                            run, label, check.fixture(0.0, False),
+                            Path("/unused"), "sun")
 
 
 def parse_glb(data):
@@ -656,6 +808,7 @@ class CutoutShadowParallelTests(unittest.TestCase):
         self.assertEqual(environment["GX_NO_SETTINGS_SAVE"], "1")
         self.assertEqual(environment["GX_AUDIT_WINDOW"], "hidden")
 
+    #ai: GX-I366 slice 1 — source MASK witness and layered route checks.
     def test_checks_run_submits_and_awaits_pairs_in_order(self):
         events = []
         pools = []
@@ -663,6 +816,8 @@ class CutoutShadowParallelTests(unittest.TestCase):
         metric_calls = []
         mask_calls = []
         validation_calls = []
+        source_metric_calls = []
+        source_validation_calls = []
         metric = {
             "opaque_count": 5000,
             "cutout_count": 2000,
@@ -673,15 +828,27 @@ class CutoutShadowParallelTests(unittest.TestCase):
             "repeat_max": 0.0,
             "repeat_mask": 0,
         }
+        source_metric = {
+            "opaque_count": 4000,
+            "mask_count": 2000,
+            "ratio": 0.5,
+            "holes": 500,
+            "outside": 0,
+        }
 
-        def fake_fixture(cutoff, shadows, mode="sun", albedo_map=True):
-            fixture_calls.append((cutoff, shadows, mode, albedo_map))
+        def fake_fixture(cutoff, shadows, mode="sun", albedo_map=True,
+                         cards=None, source_mask=False):
+            fixture_calls.append((cutoff, shadows, mode, albedo_map,
+                                  None if cards is None else str(cards),
+                                  source_mask))
             events.append(("fixture", cutoff, mode, albedo_map))
             return {
                 "cutoff": cutoff,
                 "shadows": shadows,
                 "mode": mode,
                 "albedo_map": albedo_map,
+                "cards": None if cards is None else str(cards),
+                "source_mask": source_mask,
             }
 
         def factory(*args, **kwargs):
@@ -692,7 +859,8 @@ class CutoutShadowParallelTests(unittest.TestCase):
         real_dumps = json.dumps
 
         def recording_dumps(*args, **kwargs):
-            events.append(("report", None))
+            if kwargs.get("indent") == 2:
+                events.append(("report", None))
             return real_dumps(*args, **kwargs)
 
         def fake_metrics(*args):
@@ -707,6 +875,15 @@ class CutoutShadowParallelTests(unittest.TestCase):
         def fake_require(result, mode):
             validation_calls.append((float(result["opaque_count"]), mode))
             events.append(("validate", mode))
+
+        def fake_source_metrics(*args):
+            source_metric_calls.append(
+                tuple(float(arg.flat[0]) for arg in args))
+            return dict(source_metric)
+
+        def fake_require_source(result, label):
+            source_validation_calls.append(
+                (float(result["opaque_count"]), label))
 
         stdout = io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
@@ -727,12 +904,21 @@ class CutoutShadowParallelTests(unittest.TestCase):
                                         check, "require_metrics",
                                         side_effect=fake_require):
                                     with mock.patch.object(
-                                            check.json, "dumps",
-                                            side_effect=recording_dumps):
-                                        with contextlib.redirect_stdout(
-                                                stdout):
-                                            check.checks_run(
-                                                run, Path("/unused"))
+                                            check, "source_mask_metrics",
+                                            side_effect=fake_source_metrics):
+                                        with mock.patch.object(
+                                                check,
+                                                "require_source_mask_metrics",
+                                                side_effect=
+                                                fake_require_source):
+                                            with mock.patch.object(
+                                                    check.json, "dumps",
+                                                    side_effect=
+                                                    recording_dumps):
+                                                with contextlib.redirect_stdout(
+                                                        stdout):
+                                                    check.checks_run(
+                                                        run, Path("/unused"))
             report = json.loads((run / "report.json").read_text())
         self.assertEqual(len(pools), 1)
         pool = pools[0]
@@ -741,10 +927,14 @@ class CutoutShadowParallelTests(unittest.TestCase):
                         if isinstance(event, tuple) and event[0] == "result"]
         self.assertEqual(result_order, list(EXPECTED_PAIR_ORDER))
         self.assertEqual(pool.closed, [False])
+        mask_cards = str(run / "foliage_source_mask.glb")
         self.assertEqual(fixture_calls, [
-            (cutoff, False, mode, albedo)
-            for mode in ("sun", "point")
+            (cutoff, False, mode, albedo, None, False)
+            for mode in ("sun", "point", "point_layered")
             for _, cutoff, albedo, _, _ in check.PAIR_SPECS
+        ] + [
+            (check.MODEL_MASK_CUTOFF, False, mode, True, mask_cards, True)
+            for mode in ("point", "point_layered")
         ])
         submit_indices = [index for index, event in enumerate(events)
                           if isinstance(event, tuple)
@@ -752,8 +942,8 @@ class CutoutShadowParallelTests(unittest.TestCase):
         result_indices = [index for index, event in enumerate(events)
                           if isinstance(event, tuple)
                           and event[0] == "result"]
-        self.assertEqual(len(submit_indices), 10)
-        self.assertEqual(len(result_indices), 10)
+        self.assertEqual(len(submit_indices), 17)
+        self.assertEqual(len(result_indices), 17)
         first_submit = min(submit_indices)
         self.assertLess(max(submit_indices), min(result_indices))
         for index, event in enumerate(events):
@@ -764,42 +954,65 @@ class CutoutShadowParallelTests(unittest.TestCase):
                        and event[1].startswith("sun_")]
         point_results = [index for index, event in enumerate(events)
                          if isinstance(event, tuple) and event[0] == "result"
-                         and event[1].startswith("point_")]
+                         and event[1].startswith("point_")
+                         and not event[1].startswith("point_layered_")
+                         and event[1] != "point_source_mask"]
+        layered_results = [index for index, event in enumerate(events)
+                           if isinstance(event, tuple) and event[0] == "result"
+                           and event[1].startswith("point_layered_")
+                           and event[1] != "point_layered_source_mask"]
+        source_results = [index for index, event in enumerate(events)
+                          if isinstance(event, tuple) and event[0] == "result"
+                          and event[1].endswith("_source_mask")]
         metrics_indices = [index for index, event in enumerate(events)
                            if isinstance(event, tuple)
                            and event[0] == "metrics"]
         validation_indices = [index for index, event in enumerate(events)
                               if isinstance(event, tuple)
                               and event[0] == "validate"]
-        self.assertEqual(len(metrics_indices), 2)
-        self.assertEqual(len(validation_indices), 2)
+        self.assertEqual(len(metrics_indices), 3)
+        self.assertEqual(len(validation_indices), 3)
         self.assertLess(max(sun_results), metrics_indices[0])
         self.assertLess(metrics_indices[0], validation_indices[0])
         self.assertLess(validation_indices[0], min(point_results))
         self.assertLess(max(point_results), metrics_indices[1])
         self.assertLess(metrics_indices[1], validation_indices[1])
+        self.assertLess(validation_indices[1], min(layered_results))
+        self.assertLess(max(layered_results), metrics_indices[2])
+        self.assertLess(metrics_indices[2], validation_indices[2])
+        self.assertLess(validation_indices[2], min(source_results))
         close_index = next(index for index, event in enumerate(events)
                            if isinstance(event, tuple)
                            and event[0] == "close")
         report_index = next(index for index, event in enumerate(events)
                             if isinstance(event, tuple)
                             and event[0] == "report")
-        self.assertLess(validation_indices[1], close_index)
+        self.assertLess(max(source_results), close_index)
         self.assertLess(close_index, report_index)
+        self.assertEqual(len(source_metric_calls), 2)
+        self.assertEqual(source_validation_calls, [
+            (4000.0, "point_source_mask"),
+            (4000.0, "point_layered_source_mask"),
+        ])
         self.assertEqual(metric_calls, [
             (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 4.5),
             (5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 9.5),
+            (10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 14.5),
         ])
         self.assertEqual(mask_calls, [
             (0.0, 0.5), (3.0, 3.5), (5.0, 5.5), (8.0, 8.5),
+            (10.0, 10.5), (13.0, 13.5),
         ])
         self.assertEqual(validation_calls, [
             (5000.0, "sun"), (5000.0, "point"),
+            (5000.0, "point_layered"),
         ])
-        for key in EXPECTED_PAIR_ORDER:
+        for key in EXPECTED_PAIR_ORDER[:-2]:
             function, args, kwargs = pool.submitted[key]
             self.assertIs(function, check.capture_pair)
-            mode, tag = key.split("_", 1)
+            tag = next(entry[0] for entry in check.PAIR_SPECS
+                       if key.endswith("_" + entry[0]))
+            mode = key[:-(len(tag) + 1)]
             spec = next(entry for entry in check.PAIR_SPECS
                         if entry[0] == tag)
             _, cutoff, albedo, _, _ = spec
@@ -810,15 +1023,39 @@ class CutoutShadowParallelTests(unittest.TestCase):
                 "shadows": False,
                 "mode": mode,
                 "albedo_map": albedo,
+                "cards": None,
+                "source_mask": False,
+            })
+            self.assertEqual(args[3], Path("/unused"))
+            self.assertEqual(args[4], mode)
+            self.assertEqual(kwargs, {})
+        for mode in ("point", "point_layered"):
+            key = f"{mode}_source_mask"
+            function, args, kwargs = pool.submitted[key]
+            self.assertIs(function, check.capture_pair)
+            self.assertEqual(args[0], run)
+            self.assertEqual(args[1], f"{key}_pair")
+            self.assertEqual(args[2], {
+                "cutoff": check.MODEL_MASK_CUTOFF,
+                "shadows": False,
+                "mode": mode,
+                "albedo_map": True,
+                "cards": mask_cards,
+                "source_mask": True,
             })
             self.assertEqual(args[3], Path("/unused"))
             self.assertEqual(args[4], mode)
             self.assertEqual(kwargs, {})
         self.assertEqual(report["sun"]["opaque_count"], 5000)
         self.assertEqual(report["point"]["albedo_off_mask"], 0)
+        self.assertEqual(report["point_layered"]["albedo_off_mask"], 0)
+        self.assertEqual(report["point_source_mask"]["mask_count"], 2000)
+        self.assertEqual(report["point_layered_source_mask"]["ratio"], 0.5)
         output = stdout.getvalue()
         self.assertIn("CUTOUT_SHADOW_CHECK: PASS sun opaque=5000", output)
         self.assertIn("point opaque=5000", output)
+        self.assertIn("point_layered opaque=5000", output)
+        self.assertIn("source_mask point=2000", output)
 
     def test_checks_run_failure_closes_pool_cancel_and_preserves_primary(self):
         events = []
@@ -871,7 +1108,7 @@ class CutoutShadowParallelTests(unittest.TestCase):
 
         def reject_bad(result, mode):
             validation_modes.append(mode)
-            if mode == "point":
+            if mode == "point_layered":
                 raise RuntimeError("metric validation rejected")
 
         stdout = io.StringIO()
@@ -910,7 +1147,7 @@ class CutoutShadowParallelTests(unittest.TestCase):
                                             check.checks_run(
                                                 run, Path("/unused"))
             self.assertFalse((run / "report.json").is_file())
-        self.assertEqual(validation_modes, ["sun", "point"])
+        self.assertEqual(validation_modes, ["sun", "point", "point_layered"])
         self.assertEqual(pools[0].closed, [True])
         self.assertEqual(pools[0].order, list(EXPECTED_PAIR_ORDER))
         self.assertNotIn("CUTOUT_SHADOW_CHECK: PASS", stdout.getvalue())
@@ -933,10 +1170,17 @@ class CutoutShadowParallelTests(unittest.TestCase):
             ("capture_every", "capture_pair",
              '"GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME)',
              '"GX_CAPTURE_EVERY": str(PAIR_ON_FRAME)'),
+            ("layered_marker", None,
+             'LAYERED_MARKER = "LAYERED_SHADOWS: active"',
+             'LAYERED_MARKER = "LAYERED_SHADOWS: inactive"'),
         )
         for name, function, old, new in mutations:
             with self.subTest(name=name):
-                mutated = replace_in_function(source, function, old, new)
+                if function is None:
+                    self.assertEqual(source.count(old), 1)
+                    mutated = source.replace(old, new, 1)
+                else:
+                    mutated = replace_in_function(source, function, old, new)
                 self.assertNotEqual(mutated, source)
                 self.assertNotEqual(gate_source_digest(mutated), base)
 

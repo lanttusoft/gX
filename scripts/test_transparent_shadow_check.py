@@ -45,10 +45,13 @@ AMBIENT_PREFIX_HOOKS = (
     "GX_WAVETABLE_TEST_SAVE", "GX_GLASS_TEST_MOVE", "GX_GTAO",
     "GX_SCRIPT_DIR", "GX_SCRIPT_SCAN",
 )
+#ai: GX-I366 slice 1 — mixed control/route witness task order.
 EXPECTED_TASK_ORDER = (
     "point_base_pair", "point_glass_pair",
     "point_layered_base_pair", "point_layered_glass_pair",
     "sun_base_pair", "sun_glass_pair",
+    "point_mixed_control_pair", "point_mixed_pair",
+    "point_layered_mixed_control_pair", "point_layered_mixed_pair",
 )
 EXPECTED_FIXTURE_CALLS = (
     mock.call(False, False, True, False),
@@ -65,9 +68,10 @@ ARM_SIZES = {
 }
 PASS_LINE = (
     "TRANSPARENT_SHADOW_CHECK: PASS sun diff=0 point diff=0 "
-    "layered diff=0 (base 1225/1600/2025 px)\n")
+    "layered diff=0 mixed left/blend=4900/0 layered mixed "
+    "left/blend=4900/0 (base 1225/1600/2025 px)\n")
 EXPECTED_GATE_SOURCE_DIGEST = (
-    "c14fd7e474b3507ee3567d66203e4c2efcbe89da530c94508e3c971d0dac1970")
+    "e487ea80b2af08ce229ac60edfa065c4af16dfb879464ce66a3bba01c1921853")
 
 
 def normalize_node(node):
@@ -117,12 +121,49 @@ def valid_arm_images(label="point"):
     return base_off, base_on, glass_off, glass_on
 
 
+#ai: GX-I366 slice 1 — synthetic mixed-material receiver/control images.
+def valid_mixed_pair():
+    off = np.zeros((200, 200, 3), dtype=np.float32)
+    on = np.zeros((200, 200, 3), dtype=np.float32)
+    off[60:130, 10:80] = 200.0
+    on[60:130, 10:80] = 80.0
+    off[70:100, 100:140] = (220.0, 170.0, 200.0)
+    on[70:100, 100:140] = (220.0, 170.0, 200.0)
+    return off, on
+
+
+def valid_mixed_control_pair():
+    off, on = valid_mixed_pair()
+    off = off.copy()
+    on = on.copy()
+    off[60:130, 110:170] = 200.0
+    on[60:130, 110:170] = 0.0
+    return off, on
+
+
+def expected_mixed_metrics():
+    return {
+        "left_count": 4900,
+        "blend_count": 0,
+        "blend_peak": 0.0,
+        "visible": 1200,
+        "allowed_blend": 24,
+        "control_blend_count": 3500,
+    }
+
+
 def valid_results():
     results = {}
     for label in ("point", "point_layered", "sun"):
         base_off, base_on, glass_off, glass_on = valid_arm_images(label)
         results[f"{label}_base_pair"] = (base_off.copy(), base_on.copy())
         results[f"{label}_glass_pair"] = (glass_off.copy(), glass_on.copy())
+    control_off, control_on = valid_mixed_control_pair()
+    for label in ("point_mixed", "point_layered_mixed"):
+        off, on = valid_mixed_pair()
+        results[f"{label}_control_pair"] = (
+            control_off.copy(), control_on.copy())
+        results[f"{label}_pair"] = (off.copy(), on.copy())
     return results
 
 
@@ -140,13 +181,17 @@ def expected_metrics(label="point"):
 class FakePool:
     def __init__(self, events, results=None, close_error=None,
                  layered_log="LAYERED_SHADOWS: active\n",
-                 layered_glass_log=None):
+                 layered_glass_log=None, layered_mixed_log=None,
+                 non_layered_log=None):
         self.events = events
         self.results = valid_results() if results is None else results
         self.close_error = close_error
         self.layered_log = layered_log
         self.layered_glass_log = (
             layered_log if layered_glass_log is None else layered_glass_log)
+        self.layered_mixed_log = (
+            layered_log if layered_mixed_log is None else layered_mixed_log)
+        self.non_layered_log = non_layered_log
         self.submissions = []
         self.submitted = {}
         self.closed = []
@@ -174,8 +219,16 @@ class FakePool:
             text = self.layered_log
         elif key == "point_layered_glass_pair":
             text = self.layered_glass_log
+        elif key in ("point_layered_mixed_control_pair",
+                     "point_layered_mixed_pair"):
+            text = self.layered_mixed_log
         else:
-            text = "log\n"
+            text = self.non_layered_log
+        if key.startswith("point_layered_"):
+            if "GL: layered shadows available=" not in text:
+                text = "GL: layered shadows available=1\n" + text
+        elif text is None:
+            text = "GL: layered shadows available=0\nlog\n"
         (directory / "renderer.log").write_text(text)
         return value
 
@@ -245,6 +298,107 @@ class TransparentShadowTests(unittest.TestCase):
         self.assertGreater(metrics["mask_diff"], metrics["allowed"])
         with self.assertRaisesRegex(RuntimeError, "glass changed the shadow mask"):
             check.require_shadow_match("synthetic", metrics)
+
+    #ai: GX-I366 slice 1 — mixed material metrics and negative controls.
+    def test_mixed_metrics_accept_and_reject_blend_shadow(self):
+        off, on = valid_mixed_pair()
+        control_off, control_on = valid_mixed_control_pair()
+        metrics = check.mixed_metrics(off, on, control_off, control_on)
+        self.assertEqual(metrics, expected_mixed_metrics())
+        check.require_mixed_metrics("synthetic", metrics)
+        shadowed_off = off.copy()
+        shadowed_off[60:130, 110:170] = 200.0
+        shadowed = check.mixed_metrics(
+            shadowed_off, on, control_off, control_on)
+        self.assertGreater(shadowed["blend_count"],
+                           shadowed["allowed_blend"])
+        with self.assertRaisesRegex(RuntimeError,
+                                    "mixed BLEND primitive cast shadow"):
+            check.require_mixed_metrics("synthetic", shadowed)
+        missing = check.mixed_metrics(off, off, control_off, control_on)
+        with self.assertRaisesRegex(RuntimeError,
+                                    "mixed opaque primitive shadow missing"):
+            check.require_mixed_metrics("synthetic", missing)
+        no_visible_off = off.copy()
+        no_visible_off[70:100, 100:140] = 0.0
+        no_visible = check.mixed_metrics(
+            no_visible_off, on, control_off, control_on)
+        with self.assertRaisesRegex(RuntimeError,
+                                    "BLEND primitive did not affect the scene"):
+            check.require_mixed_metrics("synthetic", no_visible)
+        misplaced_off = off.copy()
+        misplaced_off[70:100, 100:140] = 0.0
+        misplaced_off[70:100, 10:50] = (220.0, 170.0, 200.0)
+        misplaced = check.mixed_metrics(
+            misplaced_off, on, control_off, control_on)
+        self.assertEqual(misplaced["visible"], 0)
+        with self.assertRaisesRegex(RuntimeError,
+                                    "BLEND primitive did not affect the scene"):
+            check.require_mixed_metrics("synthetic", misplaced)
+        no_control = check.mixed_metrics(off, on, off, on)
+        self.assertEqual(no_control["control_blend_count"], 0)
+        with self.assertRaisesRegex(
+                RuntimeError,
+                "mixed opaque control did not cast blend-side shadow"):
+            check.require_mixed_metrics("synthetic", no_control)
+
+    #ai: GX-I366 slice 1 — mixed GLB fixture, opaque control and triangle winding.
+    def test_mixed_glb_fixture_is_opaque_plus_blend(self):
+        document, binary = check.build_mixed_glb()
+        self.assertEqual([material["name"] for material in document["materials"]],
+                         ["Opaque", "Blend"])
+        self.assertNotIn("alphaMode", document["materials"][0])
+        self.assertEqual(document["materials"][1]["alphaMode"], "BLEND")
+        self.assertEqual(len(document["meshes"][0]["primitives"]), 2)
+        self.assertEqual(len(document["meshes"][0]["primitives"]),
+                         len(document["materials"]))
+        self.assertEqual(binary, check.build_mixed_glb()[1])
+        control, control_binary = check.build_mixed_glb(False)
+        self.assertNotIn("alphaMode", control["materials"][1])
+        self.assertEqual(control["materials"][1]["pbrMetallicRoughness"]
+                         ["baseColorFactor"][3], 1.0)
+        self.assertEqual(control_binary, check.build_mixed_glb(False)[1])
+
+        def accessor(doc, blob, index, width):
+            entry = doc["accessors"][index]
+            view = doc["bufferViews"][entry["bufferView"]]
+            start = view.get("byteOffset", 0) + entry.get("byteOffset", 0)
+            if entry["componentType"] == 5126:
+                values = np.frombuffer(
+                    blob, dtype="<f4", count=entry["count"] * width,
+                    offset=start)
+            else:
+                values = np.frombuffer(
+                    blob, dtype="<u2", count=entry["count"] * width,
+                    offset=start)
+            return values.reshape(-1, width) if width > 1 else values
+
+        for primitive in document["meshes"][0]["primitives"]:
+            positions = accessor(document, binary,
+                                 primitive["attributes"]["POSITION"], 3)
+            normals = accessor(document, binary,
+                               primitive["attributes"]["NORMAL"], 3)
+            indices = accessor(document, binary, primitive["indices"], 1)
+            for a, b, c in indices.astype(int).reshape(-1, 3):
+                cross = np.cross(positions[b] - positions[a],
+                                 positions[c] - positions[a])
+                self.assertGreater(float(np.dot(cross, normals[a])), 0.0)
+
+        with tempfile.TemporaryDirectory(
+                prefix="gx-mixed-glb-", dir="/tmp/opencode") as temporary:
+            path = check.write_mixed_glb(Path(temporary) / "mixed.glb")
+            self.assertEqual(path.read_bytes(), check.write_mixed_glb(
+                Path(temporary) / "mixed2.glb").read_bytes())
+            control_path = check.write_mixed_glb(
+                Path(temporary) / "control.glb", False)
+            self.assertEqual(control_path.read_bytes(), check.write_mixed_glb(
+                Path(temporary) / "control2.glb", False).read_bytes())
+            fixture = check.mixed_fixture(path, True, True)
+        self.assertEqual(fixture["models"][1]["path"], str(path))
+        self.assertEqual(fixture["models"][1]["name"], "MixedCaster")
+        self.assertIs(fixture["state"]["ENABLE_POINT_SHADOWS"], False)
+        self.assertTrue(fixture["state"]["ENABLE_LAYERED_SHADOWS"])
+        self.assertEqual(fixture["lights"][0]["type"], 1)
 
     # [ai: idea=GX-I349] paired shadow temporal-capture control.
     def test_capture_pair_uses_temporal_frames_and_shadow_toggle(self):
@@ -442,6 +596,10 @@ class TransparentShadowParallelTests(unittest.TestCase):
                 }
 
             fixture_mock = mock.Mock(side_effect=fixture_doc)
+            mixed_mock = mock.Mock(side_effect=lambda path, point=True,
+                                   layered=False: {
+                                       "mixed": str(path), "point": point,
+                                       "layered": layered})
             error = None
             report = None
             report_count = 0
@@ -452,13 +610,15 @@ class TransparentShadowParallelTests(unittest.TestCase):
                             check, "source_checks", source_mock):
                         with mock.patch.object(
                                 check, "fixture", fixture_mock):
-                            with contextlib.redirect_stdout(stdout):
-                                with contextlib.redirect_stderr(stderr):
-                                    try:
-                                        check.checks(
-                                            out, Path("/fake/gX_build"))
-                                    except BaseException as caught:
-                                        error = caught
+                            with mock.patch.object(
+                                    check, "mixed_fixture", mixed_mock):
+                                with contextlib.redirect_stdout(stdout):
+                                    with contextlib.redirect_stderr(stderr):
+                                        try:
+                                            check.checks(
+                                                out, Path("/fake/gX_build"))
+                                        except BaseException as caught:
+                                            error = caught
             if out.exists():
                 reports = sorted(out.glob("run_*/report.json"))
                 report_count = len(reports)
@@ -474,6 +634,7 @@ class TransparentShadowParallelTests(unittest.TestCase):
                 "native_mock": native_mock,
                 "source_mock": source_mock,
                 "fixture_mock": fixture_mock,
+                "mixed_mock": mixed_mock,
             }
 
     def test_parallel_constants_manifest_and_cpu_entry(self):
@@ -644,6 +805,8 @@ class TransparentShadowParallelTests(unittest.TestCase):
             "point": expected_metrics("point"),
             "point_layered": expected_metrics("point_layered"),
             "sun": expected_metrics("sun"),
+            "point_mixed": expected_mixed_metrics(),
+            "point_layered_mixed": expected_mixed_metrics(),
         })
         self.assertEqual(
             outcome["fixture_mock"].call_args_list,
@@ -663,7 +826,7 @@ class TransparentShadowParallelTests(unittest.TestCase):
             ("sun_glass_pair", False, False),
         )
         for submission, fixture_call, (tag, point, layered) in zip(
-                fake.submissions, fixture_args, expected_specs):
+                fake.submissions[:6], fixture_args, expected_specs):
             key, function, args, kwargs = submission
             self.assertEqual(key, tag)
             self.assertIs(function, check.capture_pair)
@@ -677,6 +840,30 @@ class TransparentShadowParallelTests(unittest.TestCase):
             fixture_args,
             [(call.args[0], call.args[1], call.args[2], call.args[3])
              for call in EXPECTED_FIXTURE_CALLS])
+        mixed_glb = run / "mixed_caster.glb"
+        mixed_control = run / "mixed_control.glb"
+        mixed_specs = (
+            ("point_mixed_control_pair", mixed_control, False),
+            ("point_mixed_pair", mixed_glb, False),
+            ("point_layered_mixed_control_pair", mixed_control, True),
+            ("point_layered_mixed_pair", mixed_glb, True),
+        )
+        for submission, (tag, path, layered) in zip(
+                fake.submissions[6:], mixed_specs):
+            key, function, args, kwargs = submission
+            self.assertEqual(key, tag)
+            self.assertIs(function, check.capture_pair)
+            self.assertEqual(args, (
+                run, tag,
+                {"mixed": str(path), "point": True, "layered": layered},
+                binary, True, layered))
+            self.assertEqual(kwargs, {})
+        self.assertEqual(
+            outcome["mixed_mock"].call_args_list,
+            [mock.call(mixed_control, True, False),
+             mock.call(mixed_glb, True, False),
+             mock.call(mixed_control, True, True),
+             mock.call(mixed_glb, True, True)])
 
     def test_checks_task_failure_cancels_pool_and_skips_report(self):
         events = []
@@ -720,6 +907,58 @@ class TransparentShadowParallelTests(unittest.TestCase):
         self.assertEqual(fake.closed, [True])
         self.assertEqual(list(outcome["report"]), ["point"])
 
+        events = []
+        fake = FakePool(
+            events, layered_mixed_log="no mixed layer marker\n")
+        outcome = self.run_checks(fake)
+        self.assertIsInstance(outcome["error"], RuntimeError)
+        self.assertIn("point_layered_mixed: layered path did not activate",
+                      str(outcome["error"]))
+        self.assertEqual(fake.result_keys, list(EXPECTED_TASK_ORDER))
+        self.assertEqual(fake.closed, [True])
+        self.assertEqual(list(outcome["report"]), [
+            "point", "point_layered", "sun", "point_mixed"])
+
+        events = []
+        fake = FakePool(
+            events, non_layered_log=(
+                "GL: layered shadows available=1\n"
+                "LAYERED_SHADOWS: active\n"))
+        outcome = self.run_checks(fake)
+        self.assertIsInstance(outcome["error"], RuntimeError)
+        self.assertIn("point: layered path activated unexpectedly",
+                      str(outcome["error"]))
+        self.assertEqual(fake.result_keys, list(EXPECTED_TASK_ORDER[:2]))
+        self.assertEqual(fake.closed, [True])
+        self.assertEqual(outcome["report_count"], 0)
+
+        events = []
+        fake = FakePool(
+            events, layered_log=(
+                "GL: layered shadows available=1\n"
+                "LAYERED_SHADOWS: active\n"
+                "LAYERED_SHADOWS: fallback=skinned\n"))
+        outcome = self.run_checks(fake)
+        self.assertIsInstance(outcome["error"], RuntimeError)
+        self.assertIn("unexpected skinned fallback on static fixture",
+                      str(outcome["error"]))
+        self.assertEqual(fake.result_keys, list(EXPECTED_TASK_ORDER[:4]))
+        self.assertEqual(fake.closed, [True])
+        self.assertEqual(outcome["report_count"], 1)
+
+        events = []
+        fake = FakePool(
+            events, non_layered_log=(
+                "GL: layered shadows available=0\n"
+                "LAYERED_SHADOWS: fallback=skinned\n"))
+        outcome = self.run_checks(fake)
+        self.assertIsInstance(outcome["error"], RuntimeError)
+        self.assertIn("unexpected skinned fallback on static fixture",
+                      str(outcome["error"]))
+        self.assertEqual(fake.result_keys, list(EXPECTED_TASK_ORDER[:2]))
+        self.assertEqual(fake.closed, [True])
+        self.assertEqual(outcome["report_count"], 0)
+
         zero = np.zeros((200, 200, 3), dtype=np.float32)
         for label in ("point", "point_layered", "sun"):
             with self.subTest(validation_arm=label):
@@ -740,7 +979,8 @@ class TransparentShadowParallelTests(unittest.TestCase):
                 self.assertEqual(outcome["report_count"], 1)
                 self.assertEqual(
                     list(outcome["report"]),
-                    ["point", "point_layered", "sun"])
+                    ["point", "point_layered", "sun", "point_mixed",
+                     "point_layered_mixed"])
                 for arm in ("point", "point_layered", "sun"):
                     if arm == label:
                         self.assertEqual(outcome["report"][arm], {
@@ -751,6 +991,9 @@ class TransparentShadowParallelTests(unittest.TestCase):
                         self.assertEqual(
                             outcome["report"][arm],
                             expected_metrics(arm))
+                for arm in ("point_mixed", "point_layered_mixed"):
+                    self.assertEqual(outcome["report"][arm],
+                                     expected_mixed_metrics())
 
     def test_require_shadow_match_rejects_small_or_invisible_controls(self):
         with self.assertRaisesRegex(
@@ -824,7 +1067,8 @@ class TransparentShadowParallelTests(unittest.TestCase):
             for relative in (
                     "src/renderer/gfx/glass_contract.h",
                     "src/renderer/gfx/gfx_render.c",
-                    "src/renderer/gfx/draw.c"):
+                    "src/renderer/gfx/draw.c",
+                    "src/renderer/gfx/model.c"):
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("")
@@ -860,11 +1104,20 @@ class TransparentShadowParallelTests(unittest.TestCase):
             ("water_prefix", None,
              '"GX_TEXTWRITER_", "GX_THEME_", "GX_WATER_", "GX_WAVETABLE_",',
              '"GX_TEXTWRITER_", "GX_THEME_", "GX_WAVETABLE_",'),
-            ("layered_marker", "checks",
-             '"LAYERED_SHADOWS: active"', '"LAYERED_SHADOWS: inactive"'),
+            ("layered_marker", None,
+             'LAYERED_MARKER = "LAYERED_SHADOWS: active"',
+             'LAYERED_MARKER = "LAYERED_SHADOWS: inactive"'),
             ("shadow_delta", None, "SHADOW_DELTA = 15.0",
              "SHADOW_DELTA = 14.0"),
             ("roi_top", None, "ROI_TOP = 0.30", "ROI_TOP = 0.31"),
+            ("mixed_left_boundary", None, "MIXED_LEFT_X1 = 0.45",
+             "MIXED_LEFT_X1 = 0.50"),
+            ("mixed_blend_visible", "require_mixed_metrics",
+             'if metrics["visible"] < MIXED_MIN_VISIBLE:',
+             'if metrics["visible"] < 1:'),
+            ("mixed_control_required", "require_mixed_metrics",
+             'if metrics["control_blend_count"] < MIXED_MIN_CONTROL:',
+             'if metrics["control_blend_count"] < 0:'),
             ("close_cancel", "checks", "scenarios.close(cancel=failed)",
              "scenarios.close(cancel=False)"),
             ("pool_import", None,
