@@ -1961,6 +1961,8 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         }
         gfx->ssr.normalPass = 0;
         gfx->ssr.normalMapFrame = 0;
+        gfx->ssr.mapFrame = 0;
+        gfx->ssr.resolveFrame = 0;
         if (gfx->ssr.normalBufferEnabled) {
             gfx->ssr.normalMap.wrapper.loadingState.loadAsap = 1;
         } else {

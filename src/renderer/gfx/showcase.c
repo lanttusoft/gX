@@ -855,22 +855,32 @@ gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
     gX_Color white = {255, 255, 255, 255};
     gX_Color dim = {200, 200, 200, 255};
 
+    //[ai: idea=GX-I364] raw debug views consume only current tuples.
     //opencode: raw-RT debug view — draw the selected intermediate fullscreen.
     //   Drawn BEFORE Begin2D (whose screenW/2 translate would push a fullscreen
     //   quad off the canvas): projection is the canvas ortho, modelview identity.
     if (s_debugView > 0 && gfx->common.sceneColorFresh) {
-        gX_Texture tex;
+        gX_Texture tex = {0};
         switch (s_debugView) {
             case 1: tex = gfx->ssao.map.wrapper.rt.texture;    break;
             case 2: tex = gfx->ssao.blurMap.wrapper.rt.texture; break;
             case 3: tex = gfx->bloom.hdrScene.wrapper.rt.depth; break;
-            case 4: tex = gfx->ssr.map.wrapper.rt.texture;      break;
+            case 4: if (gX_RendererGFX_SSR_MapCurrent(&gfx->ssr,
+                        maindata.frameCount))
+                        tex = gfx->ssr.map.wrapper.rt.texture;
+                    break;
             case 5: tex = gfx->bloom.hdrScene.wrapper.rt.texture; break;
             case 6: tex = gfx->sceneColorLDR.wrapper.rt.texture; break;
             case 7: if (gfx->bloom.scene.wrapper.loadingState.loaded) tex = gfx->bloom.scene.wrapper.rt.texture;
                     else tex = gfx->sceneColorLDR.wrapper.rt.texture;
                     break;
-            case 8: tex = gfx->reflection.planar.wrapper.rt.texture; break;
+            case 8: {
+                        gX_RendererGFX_PlanarCapture capture = {0};
+                        if (gX_RendererGFX_Planar_GetCapture(gfx, 0,
+                                &capture))
+                            tex = capture.color;
+                    }
+                    break;
             case 9: if (gfx->ssr.skyLut.wrapper.loadingState.loaded) tex = gfx->ssr.skyLut.wrapper.rt.texture;
                     else tex = gfx->sceneColorLDR.wrapper.rt.texture;
                     break;
@@ -896,18 +906,21 @@ gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
                     break;
             default: tex = gfx->ssao.map.wrapper.rt.texture;    break;
         }
-        gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-        gX_Texture_Draw(tex, (gX_Texture_Draw_Params){
-            .dst = {0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-            //opencode: view 9 (sky LUT) is rendered with the Y-down ortho
-            //   so its row 0 is the visual TOP, inverse of the raylib RT
-            //   convention — cancel the RT auto-invert. (View 4, the SSR
-            //   map, is a standard y-up buffer since the depth-tap
-            //   orientation fix, so it takes the normal auto-invert path.)
-            .scale = {1.0f, (s_debugView == 9) ? -1.0f : 1.0f},
-            .tint = white,
-        });
-        gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+        if (tex.id > 0)
+        {
+            gX_RHI_Disable(gX_RHI_DEPTH_TEST);
+            gX_Texture_Draw(tex, (gX_Texture_Draw_Params){
+                .dst = {0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+                //opencode: view 9 (sky LUT) is rendered with the Y-down ortho
+                //   so its row 0 is the visual TOP, inverse of the raylib RT
+                //   convention — cancel the RT auto-invert. (View 4, the SSR
+                //   map, is a standard y-up buffer since the depth-tap
+                //   orientation fix, so it takes the normal auto-invert path.)
+                .scale = {1.0f, (s_debugView == 9) ? -1.0f : 1.0f},
+                .tint = white,
+            });
+            gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+        }
     }
 
     showcase_hud_begin_text();

@@ -602,6 +602,8 @@ class GfxDiagnosticEnvCacheContract(unittest.TestCase):
             "GX_T_MSAA_COLOR_DUMP", "GX_RAYMARCH_SURFACE_DUMP",
             "GX_T_HDR_MIP_FAIL", "GX_T_HDR_MIP_FAIL_FRAME",
             "GX_T_SKY_LUT_DRAW_REJECT", "GX_T_SCENE_COPY_DRAW_FAIL",
+            "GX_T_SCENE_COPY_BATCH_REJECT",
+            "GX_T_SCENE_COPY_BATCH_REJECT_FRAME",
             "GX_T_SCENE_MASK_TRACE", "GX_T_PRESENT_CLEAR_FAIL",
             "GX_T_PRESENT_CALLER_TARGET", "GX_T_FXAA_DRAW_REJECT",
             "GX_T_PRESENT_INHERIT_SCISSOR_FRAME",
@@ -640,7 +642,7 @@ class GfxDiagnosticEnvCacheContract(unittest.TestCase):
                         "static gX_I0 Pass_Run_Bloom"),
             self._slice(self.pipeline, "static gX_I0 Pass_Run_Display",
                         "static gX_I0 Pass_Run_Lensflare"),
-            self._slice(self.pipeline, "static gX_I0 Pass_Run_SsrComposite",
+            self._slice(self.pipeline, "static gX_I1 Pass_Run_SsrComposite",
                         "static gX_I0 Pass_Run_SsrComp(gX_RendererGFX"),
             self._slice(self.pipeline, "static gX_I0 Pass_Run_ReflectionSource",
                         "//[ai: GX-I260"),
@@ -1502,7 +1504,7 @@ int main(void)
     int lookups;
     int expected = 31;
 #ifndef GX_LEAN_RELEASE
-    expected = 62;
+    expected = 64;
 #endif
     probe_env_reset();
     memset(&pipelineEnv, 0, sizeof(pipelineEnv));
@@ -1575,6 +1577,8 @@ int main(void)
     probe_env_set("GX_T_HDR_MIP_FAIL_FRAME", "7");
     probe_env_set("GX_T_SKY_LUT_DRAW_REJECT", "8");
     probe_env_set("GX_T_SCENE_COPY_DRAW_FAIL", "1");
+    probe_env_set("GX_T_SCENE_COPY_BATCH_REJECT", "1");
+    probe_env_set("GX_T_SCENE_COPY_BATCH_REJECT_FRAME", "9");
     probe_env_set("GX_T_SSR_COMP_DRAW_REJECT_FRAME", "21");
     probe_env_set("GX_T_SSR_COMP_BATCH_REJECT_FRAME", "22");
     probe_env_set("GX_T_SSR_COMP_SETUP_ERROR_FRAME", "23");
@@ -1628,6 +1632,9 @@ int main(void)
     assert(env->hdrMipFail == 1 && env->hdrMipFailSet == 1);
     assert(env->hdrMipFailAt == 7u && env->skyLutDrawRejectSet == 1);
     assert(env->skyLutDrawRejectAt == 8u && env->sceneCopyDrawFail == 1);
+    assert(env->sceneCopyBatchReject == 1);
+    assert(env->sceneCopyBatchRejectSet == 1
+        && env->sceneCopyBatchRejectAt == 9u);
     assert(env->ssrCompDrawRejectSet == 1 && env->ssrCompDrawRejectAt == 21u);
     assert(env->ssrCompBatchRejectSet == 1 && env->ssrCompBatchRejectAt == 22u);
     assert(env->ssrCompSetupErrorSet == 1 && env->ssrCompSetupErrorAt == 23u);
@@ -1699,6 +1706,8 @@ int main(void)
     probe_env_set("GX_T_HDR_MIP_FAIL_FRAME", "");
     probe_env_set("GX_T_SKY_LUT_DRAW_REJECT", "");
     probe_env_set("GX_T_SCENE_COPY_DRAW_FAIL", "0");
+    probe_env_set("GX_T_SCENE_COPY_BATCH_REJECT", "0");
+    probe_env_set("GX_T_SCENE_COPY_BATCH_REJECT_FRAME", "");
     probe_env_set("GX_T_PRESENT_CALLER_TARGET", "0x5");
     probe_env_set("GX_T_PRESENT_INHERIT_SCISSOR_FRAME", "");
     probe_env_set("GX_T_PRESENT_BLIT_FAIL", "0");
@@ -1716,7 +1725,9 @@ int main(void)
     assert(env->presentCallerSet == 0 && env->ldrFailSet == 0);
     assert(env->targetFailSet == 0 && env->hdrMipFail == 0);
     assert(env->hdrMipFailSet == 0 && env->skyLutDrawRejectSet == 0);
-    assert(env->sceneCopyDrawFail == 0 && env->presentInheritSet == 0);
+    assert(env->sceneCopyDrawFail == 0 && env->sceneCopyBatchReject == 0
+        && env->sceneCopyBatchRejectSet == 0);
+    assert(env->presentInheritSet == 0);
     assert(env->presentBlitFail == 0 && env->presentBlitFailSet == 1);
     assert(env->presentBlitFailAt == 0u && env->presentSentinelSet == 1);
     assert(env->presentSentinelAt == 12u && env->presentSentinelMode == 1);
@@ -2264,7 +2275,10 @@ int main(void)
                 "GX_T_SSR_MAP_STATS", "GX_T_SSR_MARCH_TRACE", "GX_T_DEFER",
                 "GX_T_BLEND_INHERIT", "GX_T_BLEND_TRACE",
                 "GX_T_PLANAR_CAPTURE_TRACE", "GX_T_CUBEMAP_REUSE_TRACE",
-                "GX_DEPTH_PRECISION_PROBE", "GX_T_DRAW_PROGRAM_TRACE"):
+                "GX_DEPTH_PRECISION_PROBE", "GX_T_DRAW_PROGRAM_TRACE",
+                "GX_T_SSR_MAP_POISON_REJECT_FRAME",
+                "GX_T_SSR_MARCH_SETUP_ERROR_FRAME",
+                "GX_T_SSR_MARCH_PENDING_ERROR_FRAME"):
             self.assertIn(f'getenv("{token}")', helper)
         plan = self._slice(self.draw, "gX_I1 gX_RendererGFX_Planar_GetCapture",
                            "gX_I0 gX_RendererGFX_Draw_Reflections")
@@ -2308,7 +2322,7 @@ int main(void)
     int expected = 9;
     int lookups;
 #ifndef GX_LEAN_RELEASE
-    expected += 6;
+    expected += 9;
 #endif
 #ifdef GX_GLES
     expected -= 1;
@@ -2331,6 +2345,12 @@ int main(void)
     assert(env->blendInherit == 0 && env->blendTrace == 0);
     assert(env->planarCaptureTrace == 0 && env->cubemapReuseTrace == 0);
     assert(env->depthPrecisionProbe == 0 && env->drawProgramTrace == 0);
+    assert(env->ssrMapPoisonRejectSet == 0
+        && env->ssrMapPoisonRejectAt == 0);
+    assert(env->ssrMarchSetupErrorSet == 0
+        && env->ssrMarchSetupErrorAt == 0);
+    assert(env->ssrMarchPendingErrorSet == 0
+        && env->ssrMarchPendingErrorAt == 0);
 #endif
     lookups = probeEnvLookups;
     probe_env_set("GX_T_SHADOW_ADMIT_TRACE", "1");
@@ -2356,6 +2376,9 @@ int main(void)
     probe_env_set("GX_T_CUBEMAP_REUSE_TRACE", "1");
     probe_env_set("GX_DEPTH_PRECISION_PROBE", "1x");
     probe_env_set("GX_T_DRAW_PROGRAM_TRACE", "");
+    probe_env_set("GX_T_SSR_MAP_POISON_REJECT_FRAME", "42");
+    probe_env_set("GX_T_SSR_MARCH_SETUP_ERROR_FRAME", "43");
+    probe_env_set("GX_T_SSR_MARCH_PENDING_ERROR_FRAME", "44");
 #endif
     env = Draw_Env();
     assert(probeEnvLookups == expected);
@@ -2372,6 +2395,12 @@ int main(void)
     assert(env->blendInherit == 1 && env->blendTrace == 1);
     assert(env->planarCaptureTrace == 1 && env->cubemapReuseTrace == 1);
     assert(env->depthPrecisionProbe == 1 && env->drawProgramTrace == 1);
+    assert(env->ssrMapPoisonRejectSet == 1
+        && env->ssrMapPoisonRejectAt == 42u);
+    assert(env->ssrMarchSetupErrorSet == 1
+        && env->ssrMarchSetupErrorAt == 43u);
+    assert(env->ssrMarchPendingErrorSet == 1
+        && env->ssrMarchPendingErrorAt == 44u);
 #endif
     lookups = probeEnvLookups;
     probe_env_set("GX_T_SHADOW_ADMIT_TRACE", (const char *)0);

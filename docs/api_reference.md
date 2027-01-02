@@ -106,8 +106,9 @@ this source beta.
 - `gX_Platform_ReplaceFile` / `gX_Platform_WriteFileAtomic` — shared
   transactional persistence: a writer-private sibling temp (O_EXCL), checked
   write/flush/close and optional `fsync`/`_commit`, then POSIX `rename` or
-  Windows `MoveFileExA` replacement; a failed save removes its temp and leaves
-  the previous destination intact (GX-I274)
+  Windows `MoveFileExA` replacement; rejects existing non-regular
+  destinations (symlink, directory, special file), a failed save removes its
+  temp and leaves the previous destination intact (GX-I274)
 <!-- [ai: idea=GX-I275] external-content admission family. -->
 - `gX_Admission_*` — shared external-content path admission (GX-I275):
   `HasScheme` (URI/`data:` schemes; drive paths excluded), `IsAbsoluteLocal`,

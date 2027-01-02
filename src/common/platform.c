@@ -212,6 +212,27 @@ gX_I32 gX_Platform_ReplaceFile(const gX_I8 *source,
     return 0;
 }
 
+//[ai: idea=GX-I364] atomic replacement never overwrites symlink/special entries.
+static gX_I1 gX_Platform_TargetRegularOrAbsent(const gX_I8 *path)
+{
+#if defined(_WIN32)
+    DWORD attrs = GetFileAttributesA((const char *)path);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+    {
+        DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    if (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+        return 0;
+    return 1;
+#else
+    struct stat info;
+    if (lstat((const char *)path, &info) != 0)
+        return errno == ENOENT;
+    return S_ISREG(info.st_mode) ? 1 : 0;
+#endif
+}
+
 static gX_I32 gX_Platform_OpenPrivateTemp(const gX_I8 *path,
     gX_I8 **tempOut, gX_I32 *fdOut)
 {
@@ -244,6 +265,7 @@ gX_I32 gX_Platform_WriteFileAtomic(const gX_I8 *path, const void *data,
 {
     if (!path || !path[0] || (!data && size > 0)) return -1;
     if (size > (gX_U64)(size_t)-1) return -1;
+    if (!gX_Platform_TargetRegularOrAbsent(path)) return -1;
     gX_I8 *temp = NULL;
     gX_I32 fd = -1;
     if (gX_Platform_OpenPrivateTemp(path, &temp, &fd) != 0) return -1;

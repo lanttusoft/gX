@@ -305,6 +305,8 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.sourceMapRouteLoc = -1;
     gfx->ssr.sourceMapHasRouteLoc = -1;
     gfx->ssr.sourceMapFrame = 0;
+    gfx->ssr.mapFrame = 0;
+    gfx->ssr.resolveFrame = 0;
     for (gX_U32 pi = 0; pi < 4; pi++) {
         gfx->ssr.probeMapLoc[pi] = -1;
         gfx->ssr.probePosLoc[pi] = -1;
@@ -1433,6 +1435,8 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     gfx->reflection.planarCount = 0;
     gfx->reflection.planarBounceIndex = -1;
     GX_GFX_RT_UNLOAD(gfx, ssr.map);
+    gfx->ssr.mapFrame = 0;
+    gfx->ssr.resolveFrame = 0;
     GX_GFX_RT_UNLOAD(gfx, ssr.normalMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.materialMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.sourceMap);

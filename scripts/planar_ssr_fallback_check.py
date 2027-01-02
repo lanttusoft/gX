@@ -125,11 +125,12 @@ def glass_env(extra_env=None):
 def capture(run, tag, document, extra_env=None):
     environment = {
         "GX_T_REFLECTION_F0": "1",
-        "GX_HDRDUMP_RT": "ssr",
         # The fallback forces a full-res march; keep every control on the same
         # SSR resolution so the comparison isolates the fallback decision.
         "GX_T_SSR_RES": "1",
     }
+    if document.get("state", {}).get("ENABLE_SSR", True):
+        environment["GX_HDRDUMP_RT"] = "ssr"
     if extra_env:
         environment.update(extra_env)
     return owner.capture(run, tag, document, owner=True, coverage=False,

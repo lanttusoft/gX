@@ -1116,6 +1116,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.map.wrapper.width = maindata.renderWidth / (gX_U32)ssrDivisor;
             gfx->ssr.map.wrapper.height = maindata.renderHeight / (gX_U32)ssrDivisor;
         }
+        gfx->ssr.mapFrame = 0;
+        gfx->ssr.resolveFrame = 0;
         if (gfx->ssr.normalBufferEnabled) {
             GX_GFX_RT_RELOAD(gfx, ssr.normalMap);
             gfx->ssr.normalMap.wrapper.width = maindata.renderWidth;
@@ -2580,6 +2582,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gfx->ssr.map.wrapper.loadingState.loaded = false;
                 gfx->ssr.map.wrapper.loadingState.loadAsap = true;
                 gfx->ssr.map.wrapper.loadingState.reload = false;
+                gfx->ssr.mapFrame = 0;
+                gfx->ssr.resolveFrame = 0;
             }
         }
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.map);

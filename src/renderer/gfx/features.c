@@ -211,12 +211,12 @@ gX_I1 gX_RendererGFX_Feature_SceneCopyCurrent(gX_RendererGFX *gfx,
         && gfx->common.sceneCopyTarget == Target;
 }
 
+//[ai: idea=GX-I364] SSR HDR eligibility requires the accepted current map.
 gX_I1 gX_RendererGFX_Feature_SsrHdrEligible(gX_RendererGFX *gfx)
 {
     if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
     if (!gfx->state.SSR_HDR || !gfx->state.ENABLE_SSR) return 0;
-    if (!gfx->ssr.drewThisFrame
-        || !gfx->ssr.map.wrapper.loadingState.loaded
+    if (!gX_RendererGFX_SSR_MapCurrent(&gfx->ssr, maindata.frameCount)
         || !gfx->bloom.ssrScene.wrapper.loadingState.loaded) return 0;
     return 1;
 }

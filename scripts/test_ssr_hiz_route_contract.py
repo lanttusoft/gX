@@ -10,6 +10,7 @@
 from pathlib import Path
 import json
 import re
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -129,9 +130,259 @@ class SsrHizRouteContract(unittest.TestCase):
                       "GX_T_SSR_COMP_TRACE"):
             self.assertIn(token, self.gate)
 
+    #ai: GX-I364 — rejected SSR evidence paths fail closed and stay current.
+    def test_rejected_evidence_paths_require_current_frame(self):
+        for token in ("mapFrame", "resolveFrame",
+                      "gX_RendererGFX_SSR_MapCurrent",
+                      "gX_RendererGFX_SSR_ResolveCurrent"):
+            self.assertIn(token, self.ssr_h)
+        for token in ("gfx->ssr.mapFrame = 0",
+                      "gfx->ssr.mapFrame = marchAccepted",
+                      "gfx->ssr.drewThisFrame = marchAccepted",
+                      "SSR_MAP_STATS_REJECT:",
+                      "SSR_MAP_POISON:",
+                      "SSR_MAP_DUMP:",
+                      "GX_T_SSR_MAP_POISON_REJECT_FRAME",
+                      "GX_T_SSR_MARCH_SETUP_ERROR_FRAME",
+                      "GX_T_SSR_MARCH_PENDING_ERROR_FRAME",
+                      "gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION)",
+                      "gX_Drawing_RejectNextScreenQuad()",
+                      "gX_RHI_Validate_PendingErrors()",
+                      "gX_RHI_Validate_DrawRejects()",
+                      "gX_RHI_COLOR_CLEAR_VALUE",
+                      "{frame}", "ssr_map_dump_path"):
+            self.assertIn(token, self.draw)
+        for token in ("gX_RendererGFX_SSR_MapCurrent",
+                      "gX_RendererGFX_SSR_ResolveCurrent",
+                      "HDRDUMP_REJECT",
+                      "gfx->ssr.resolveFrame = maindata.frameCount",
+                      "gfx->reflection.cubeUpdatedThisFrame",
+                      "gX_RendererGFX_Planar_GetCapture(gfx, plane",
+                      "gX_Batch_LastFlushAccepted()",
+                      "gX_RHI_Validate_PendingErrors()",
+                      "GX_T_SCENE_COPY_BATCH_REJECT",
+                      "SCENE_COPY_SEED_CHECK: frame=%llu target=ssr"):
+            self.assertIn(token, self.pipeline)
+        showcase = (ROOT / "src/renderer/gfx/showcase.c").read_text()
+        for token in ("gX_RendererGFX_SSR_MapCurrent(&gfx->ssr",
+                      "gX_RendererGFX_Planar_GetCapture(gfx, 0",
+                      "if (tex.id > 0)"):
+            self.assertIn(token, showcase)
+        for token in ("check_rejected_evidence", "ssr_map_{frame}.f32",
+                      "GX_T_SSR_MAP_POISON_REJECT_FRAME",
+                      "GX_T_SCENE_COPY_SEED", "EVIDENCE_REJECTED",
+                      "HDRDUMP_REJECT", "SSR_MAP_STATS_REJECT",
+                      "read_ssr_map_dump", "magenta_fraction",
+                      "rejected-evidence-single",
+                      "validate_evidence_log", "validate_single_hdr_reject",
+                      "march-setup-error", "march-pending-error",
+                      "SCENE_COPY_SEED_CHECK", "EVIDENCE_MIN_SCENE_DIFF_MEAN",
+                      "scene_diff", "SSR rejected evidence",
+                      "showcase_view_capture", "check_showcase_ssr_view",
+                      "showcase-ssr-view",
+                      "showcase view 4 did not draw",
+                      "showcase view 4 drew a stale or rejected SSR map",
+                      "SSR showcase view4",
+                      "parse_build_march_records", "EVIDENCE_FIRST_FRAME",
+                      "(0, 1, False)", "control HDR frame",
+                      "check_hdr_early_reject", "hdr-early",
+                      "stale-frame", "SSR HDR selector early-frame reject",
+                      "early implicit", "early write-fail",
+                      "write-fail="):
+            self.assertIn(token, self.gate)
+        for token in ("0xFFFFFFFF", "extent too large", "SSR_MAP_DUMP_FAIL",
+                      "SSR_MAP_DUMP: frame", "gX_Platform_WriteFileAtomic",
+                      "SSR_MAP_DUMP_FAIL: frame=%llu path=%s"):
+            self.assertIn(token, self.draw)
+        for token in ("stale-frame", "HDRDUMP write failed:",
+                      "HDRDUMP_REJECT: frame=%d source=%s reason=%s",
+                      "gX_Platform_WriteFileAtomic", "explicitFrame"):
+            self.assertIn(token, self.pipeline)
+        platform = (ROOT / "src/common/platform.c").read_text()
+        for token in ("gX_Platform_TargetRegularOrAbsent",
+                      "S_ISREG(info.st_mode)", "GetFileAttributesA",
+                      "FILE_ATTRIBUTE_REPARSE_POINT"):
+            self.assertIn(token, platform)
+
+    #ai: GX-I364 — rejected evidence readers reject malformed map payloads.
+    def test_rejected_evidence_readers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            width, height = 4, 3
+            header = b"SSRMAP01" + struct.pack("<II", width, height)
+            payload = np.zeros((height, width, 4), dtype="<f4").tobytes()
+            path = root / "map.f32"
+            path.write_bytes(header + payload)
+            image = check.read_ssr_map_dump(path, width, height)
+            self.assertEqual(image.shape, (height, width, 4))
+            path.write_bytes(b"BADMAGIC" + payload)
+            with self.assertRaisesRegex(RuntimeError, "header"):
+                check.read_ssr_map_dump(path, width, height)
+            path.write_bytes(header + payload[:-1])
+            with self.assertRaisesRegex(RuntimeError, "payload length"):
+                check.read_ssr_map_dump(path, width, height)
+            dirty = np.zeros((height, width, 4), dtype="<f4")
+            dirty[1, 2, 3] = np.nan
+            path.write_bytes(header + dirty.tobytes())
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                check.read_ssr_map_dump(path, width, height)
+        magenta = np.zeros((2, 2, 4), dtype=np.float32)
+        magenta[..., 0] = 1.0
+        magenta[..., 2] = 1.0
+        self.assertEqual(check.magenta_fraction(magenta), 1.0)
+        magenta[1, :, :] = 0.0
+        self.assertEqual(check.magenta_fraction(magenta), 0.5)
+
+    #ai: GX-I364 — strict rejected-evidence trace validation fixtures.
+    def _valid_evidence_log(self, directory):
+        lines = []
+        comp = ("SSR_COMP: frame={frame} target=69 accepted=1 draw=1 "
+                "valid=1 map=1 rejects=0 glerr=0 pending=0")
+        blend = ("SSR_COMP_BLEND: frame={frame} applied_enabled=1 "
+                 "applied_src=770 applied_dst=771 applied_srcA=770 "
+                 "applied_dstA=771 applied_eq=32774 applied_eqA=32774 "
+                 "restored_enabled=1 restored_src=770 restored_dst=771 "
+                 "restored_srcA=770 restored_dstA=771 restored_eq=32774 "
+                 "restored_eqA=32774 match=1")
+        for frame in range(check.EVIDENCE_FIRST_FRAME,
+                           check.EVIDENCE_LAST_FRAME + 1):
+            if frame == 20:
+                lines.append(
+                    "HIZ_BUILD: frame=20 fresh=0 levels=11 skip=1")
+                lines.append(
+                    "SSR_MARCH: frame=20 accepted=0 fresh=0 skipped=1")
+                continue
+            lines.append(
+                f"HIZ_BUILD: frame={frame} fresh=1 levels=11 "
+                "fail_level=-1 fail_frame=0")
+            if frame == 21:
+                lines.append("SSR_MARCH: frame=21 accepted=0 fresh=1")
+                continue
+            lines.append(f"SSR_MARCH: frame={frame} accepted=1 fresh=1")
+            lines.append(
+                f"SSR_MAP_STATS: frame={frame} size=1024x768 "
+                "mean=0.100000,0.100000,0.100000,0.100000")
+            lines.append(
+                f"SSR_MAP_DUMP: frame={frame} "
+                f"path={directory}/ssr_map_{frame:06d}.f32 size=1024x768")
+            lines.append(comp.format(frame=frame))
+            lines.append(blend.format(frame=frame))
+        for frame in (19, 22):
+            lines.append(
+                f"HDRDUMP path={directory}/hdr_{frame}.bin "
+                f"size=1024x768 frame={frame}")
+            lines.append(
+                f"HDRDUMP_SOURCE: frame={frame} source=ssr tex=69 rt=28")
+            lines.append(
+                f"RT_DUMP: ssr frame={frame} 1024x768 channels=4")
+        for frame in (19, 20, 21, 22):
+            lines.append(
+                f"SCENE_COPY_SEED: frame={frame} ssr=1 scene=0")
+            lines.append(
+                f"SCENE_COPY_SEED_CHECK: frame={frame} target=ssr ok=1 "
+                "r=1.000 g=0.000 b=1.000 a=1.000 restored=1")
+        for frame in (20, 21):
+            lines.append(
+                f"SSR_MAP_STATS_REJECT: frame={frame} accepted=0 "
+                "map_frame=0 loaded=1")
+            lines.append(
+                f"HDRDUMP_REJECT: frame={frame} source=ssr reason=current "
+                "resolve_frame=0")
+        lines.append(
+            "SSR_MAP_POISON: frame=20 phase=rejected-map ok=1 "
+            "r=1.000 g=0.000 b=1.000 a=1.000 restored=1")
+        return "\n".join(lines)
+
+    def test_rejected_evidence_trace_validator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = self._valid_evidence_log(root)
+            parsed = check.validate_evidence_log(valid, root)
+            accepted = [frame for frame in range(
+                check.EVIDENCE_FIRST_FRAME, check.EVIDENCE_LAST_FRAME + 1)
+                if frame not in check.EVIDENCE_REJECTED]
+            self.assertEqual(parsed["accepted_frames"], accepted)
+            self.assertEqual(parsed["rejected_frames"], [20, 21])
+            missing_warm_build = "\n".join(
+                line for line in valid.splitlines()
+                if not (line.startswith("HIZ_BUILD: frame=10 ")
+                        or line.startswith("SSR_MARCH: frame=10 ")))
+            missing_warm_stats = "\n".join(
+                line for line in valid.splitlines()
+                if not line.startswith("SSR_MAP_STATS: frame=10 "))
+            bad_cases = {
+                "duplicate build": valid.replace(
+                    "HIZ_BUILD: frame=19 fresh=1 levels=11 fail_level=-1 "
+                    "fail_frame=0",
+                    "HIZ_BUILD: frame=19 fresh=1 levels=11 fail_level=-1 "
+                    "fail_frame=0\nHIZ_BUILD: frame=19 fresh=1 levels=11 "
+                    "fail_level=-1 fail_frame=0", 1),
+                "duplicate march": valid + "\nSSR_MARCH: frame=19 accepted=1 fresh=1",
+                "duplicate stats": valid + "\nSSR_MAP_STATS: frame=19 "
+                    "size=1024x768 mean=0.1,0.1,0.1,0.1",
+                "malformed march": valid.replace(
+                    "SSR_MARCH: frame=21 accepted=0 fresh=1",
+                    "SSR_MARCH: frame=21 accepted=0 fresh=1 junk", 1),
+                "skipped fresh one": valid.replace(
+                    "SSR_MARCH: frame=21 accepted=0 fresh=1",
+                    "SSR_MARCH: frame=21 accepted=0 fresh=1 skipped=1", 1),
+                "build disagree": valid.replace(
+                    "HIZ_BUILD: frame=21 fresh=1 levels=11 fail_level=-1 "
+                    "fail_frame=0",
+                    "HIZ_BUILD: frame=21 fresh=0 levels=11 fail_level=-1 "
+                    "fail_frame=0", 1),
+                "rejected stats": valid.replace(
+                    "SSR_MAP_STATS: frame=19", "SSR_MAP_STATS: frame=20", 1),
+                "missing stats reject": valid.replace(
+                    "SSR_MAP_STATS_REJECT: frame=21 accepted=0 "
+                    "map_frame=0 loaded=1\n", "", 1),
+                "wrong dump path": valid.replace(
+                    f"{root}/ssr_map_000019.f32", "/tmp/wrong.f32", 1),
+                "hdr source mismatch": valid.replace(
+                    "HDRDUMP_SOURCE: frame=19 source=ssr tex=69 rt=28",
+                    "HDRDUMP_SOURCE: frame=19 source=ssr tex=70 rt=28", 1),
+                "missing hdr reject": valid.replace(
+                    "HDRDUMP_REJECT: frame=20 source=ssr reason=current "
+                    "resolve_frame=0\n", "", 1),
+                "extra rt reject": valid + "\nRT_DUMP: ssr frame=20 1024x768 channels=4",
+                "bad poison": valid.replace(
+                    "SSR_MAP_POISON: frame=20 phase=rejected-map ok=1 "
+                    "r=1.000 g=0.000 b=1.000 a=1.000 restored=1",
+                    "SSR_MAP_POISON: frame=20 phase=rejected-map ok=1 "
+                    "r=0.000 g=0.000 b=0.000 a=1.000 restored=1", 1),
+                "warm-only seed check": valid.replace(
+                    "SCENE_COPY_SEED_CHECK: frame=20 target=ssr ok=1 "
+                    "r=1.000 g=0.000 b=1.000 a=1.000 restored=1\n", "", 1),
+                "duplicate source": valid + "\nHDRDUMP_SOURCE: frame=19 "
+                    "source=ssr tex=69 rt=28",
+                "missing warm build": missing_warm_build,
+                "missing warm stats": missing_warm_stats,
+            }
+            for name, bad in bad_cases.items():
+                with self.subTest(name=name):
+                    with self.assertRaises(RuntimeError):
+                        check.validate_evidence_log(bad, root)
+        self.assertEqual(
+            check.validate_single_hdr_reject(
+                "HDRDUMP_REJECT: frame=20 source=ssr reason=current "
+                "resolve_frame=0\n"),
+            ("20", "ssr", "current", "0"))
+        with self.assertRaisesRegex(RuntimeError, "HDR path"):
+            check.validate_single_hdr_reject(
+                "HDRDUMP path=/tmp/x.bin size=1x1 frame=20\n"
+                "HDRDUMP_REJECT: frame=20 source=ssr reason=current "
+                "resolve_frame=0\n")
+        with self.assertRaisesRegex(RuntimeError, "HDR source"):
+            check.validate_single_hdr_reject(
+                "HDRDUMP_SOURCE: frame=20 source=ssr tex=69 rt=28\n"
+                "HDRDUMP_REJECT: frame=20 source=ssr reason=current "
+                "resolve_frame=0\n")
+        with self.assertRaisesRegex(RuntimeError, "reject count"):
+            check.validate_single_hdr_reject("")
+
     #ai: GX-I364 — SSR composite acceptance and blend restore contract.
     def test_composite_acceptance_and_blend_restore(self):
-        start = self.pipeline.index("static gX_I0 Pass_Run_SsrComposite")
+        start = self.pipeline.index("static gX_I1 Pass_Run_SsrComposite")
         end = self.pipeline.index("\nstatic gX_I0 Pass_Run_SsrComp(", start)
         body = self.pipeline[start:end]
         for token in ("env->ssrCompDrawRejectSet", "env->ssrCompBatchRejectSet",

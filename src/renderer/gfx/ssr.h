@@ -90,6 +90,9 @@ typedef struct gX_RendererGFX_SSR {
     //   then holds stale content — the composite pass must check this flag
     //   instead of only ENABLE_SSR, or it paints the stale map over the frame.
     gX_I1       drewThisFrame;
+    //[ai: idea=GX-I364] current-frame map/resolve evidence stamps.
+    gX_U64      mapFrame;
+    gX_U64      resolveFrame;
     gX_I1       normalBufferEnabled;            //opencode: GX_SSR_NORMALS=1 opt-in
     gX_I1       normalPass;                     //opencode: main shader emits normal only
     //ai: GX-I226 P2-3 — current-frame normal pass write stamp; allocation
@@ -332,6 +335,27 @@ static inline gX_I1 gX_RendererGFX_SSR_MaterialCurrent(
         && Ssr->materialMap.wrapper.loadingState.loaded
         && Ssr->materialMap.wrapper.rt.id != 0
         && Ssr->materialMap.wrapper.rt.texture.id != 0;
+}
+
+//[ai: idea=GX-I364] evidence consumers admit only an accepted current march
+//    and a current HDR SSR resolve; retained or cleared targets fail closed.
+static inline gX_I1 gX_RendererGFX_SSR_MapCurrent(
+    const gX_RendererGFX_SSR *Ssr, gX_U64 Frame)
+{
+    return Ssr != 0 && Frame != 0 && Ssr->drewThisFrame
+        && Ssr->mapFrame != 0 && Ssr->mapFrame == Frame
+        && Ssr->map.wrapper.loadingState.loaded
+        && Ssr->map.wrapper.rt.id != 0
+        && Ssr->map.wrapper.rt.texture.id != 0
+        && Ssr->map.wrapper.rt.texture.width > 0
+        && Ssr->map.wrapper.rt.texture.height > 0;
+}
+
+static inline gX_I1 gX_RendererGFX_SSR_ResolveCurrent(
+    const gX_RendererGFX_SSR *Ssr, gX_U64 Frame)
+{
+    return Ssr != 0 && Frame != 0 && Ssr->resolveFrame != 0
+        && Ssr->resolveFrame == Frame;
 }
 
 //[ai: idea=GX-I269] Declaration only; known missing definition tracked by

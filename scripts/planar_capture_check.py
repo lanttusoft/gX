@@ -224,8 +224,9 @@ def capture_floor(run, tag, ssr, fail):
         "GX_T_SSR": "1" if ssr else "0",
         "GX_T_SSRENV": "0",
         "GX_T_SSR_RES": "1",
-        "GX_HDRDUMP_RT": "ssr",
     }
+    if ssr:
+        extra["GX_HDRDUMP_RT"] = "ssr"
     if fail:
         extra["GX_T_PLANAR_CAPTURE_FAIL"] = "0"
     image, log = owner.capture(
@@ -234,9 +235,9 @@ def capture_floor(run, tag, ssr, fail):
     return floor_red(image)
 
 
-def inspector_capture(run, tag, fail_plane):
+def inspector_capture(run, tag, fail_plane, view="planar0"):
     extra = {
-        "GX_RT_VIEW": "planar0",
+        "GX_RT_VIEW": view,
         "GX_RT_DUMP_DIR": str(run / tag),
         "GX_RT_DUMP_FRAME": str(FRAME),
         "GX_RT_DUMP_COUNT": "1",
@@ -245,12 +246,71 @@ def inspector_capture(run, tag, fail_plane):
         extra["GX_T_PLANAR_CAPTURE_FAIL"] = str(fail_plane)
     owner.capture(run, tag, owner.fixture(), owner=True, coverage=False,
         extra_env=extra)
-    return sorted((run / tag).glob(f"planar0_{FRAME:06d}.gxrt"))
+    return sorted((run / tag).glob(f"{view}_{FRAME:06d}.gxrt"))
 
 
 def changed(left, right):
     delta = np.abs(left[..., :3] - right[..., :3])
     return int((delta.max(axis=2) > 0.001).sum()), float(delta.max())
+
+
+#ai: GX-I364 — showcase debug view 8 must draw only a current validated plane 0.
+SHOWCASE_VIEW_SIZE = (640, 480)
+SHOWCASE_VIEW_CROP_Y = 120
+
+
+def showcase_view_capture(run, tag, view, fail_plane0=False):
+    directory = run / tag
+    directory.mkdir()
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_NO_AE": "1",
+        "GX_T_HUD": "1",
+    }
+    if fail_plane0:
+        environment["GX_T_PLANAR_CAPTURE_FAIL"] = "0"
+    result = audit.run_scene(
+        "--showcase-planar", audit.scene_env(environment, clean=True),
+        width=SHOWCASE_VIEW_SIZE[0], height=SHOWCASE_VIEW_SIZE[1],
+        frames=24, shot_frame=23, screenshot_dir=directory, timeout=120,
+        check=True, extra_args=("--debug-view", str(view)))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    return audit.load_rgb(shot)[SHOWCASE_VIEW_CROP_Y:]
+
+
+def check_showcase_planar_view(run):
+    root = run / "showcase-planar-view"
+    root.mkdir()
+    valid_view = showcase_view_capture(root, "valid_view8", 8)
+    valid_base = showcase_view_capture(root, "valid_view0", 0)
+    fail_view = showcase_view_capture(root, "fail_view8", 8,
+                                      fail_plane0=True)
+    fail_base = showcase_view_capture(root, "fail_view0", 0,
+                                      fail_plane0=True)
+    valid_delta = np.abs(valid_view - valid_base)
+    valid_mean = float(valid_delta.mean())
+    valid_changed = float((valid_delta.max(axis=2) > 0).mean())
+    if valid_mean < 1.0 or valid_changed < 0.05:
+        raise RuntimeError(
+            "showcase view 8 did not draw validated plane 0 "
+            f"(mean={valid_mean:.3f} changed={valid_changed:.3f})")
+    if not np.array_equal(fail_view, fail_base):
+        raise RuntimeError(
+            "showcase view 8 drew a failed or stale planar capture")
+    fail_delta = np.abs(fail_view - valid_view)
+    if float(fail_delta.mean()) < 1.0:
+        raise RuntimeError(
+            "showcase view 8 fail control did not change the image")
+    return {"valid_mean": valid_mean, "valid_changed": valid_changed}
 
 
 def main():
@@ -337,16 +397,24 @@ def main():
     if 0 in fail0_active:
         raise RuntimeError("plane 0 stayed active after its capture failed")
 
-    valid_inspector = inspector_capture(run, "inspector_valid", None)
-    if len(valid_inspector) != 1:
+    inspector_images = {}
+    for view in ("planar", "planar0"):
+        valid_inspector = inspector_capture(
+            run, f"inspector_valid_{view}", None, view)
+        if len(valid_inspector) != 1:
+            raise RuntimeError(
+                f"planar inspector {view} did not publish a valid plane 0 "
+                f"dump ({len(valid_inspector)} files)")
+        failed_inspector = inspector_capture(
+            run, f"inspector_fail0_{view}", 0, view)
+        if failed_inspector:
+            raise RuntimeError(
+                f"failed planar capture was still inspectable for {view} "
+                f"({len(failed_inspector)} files)")
+        inspector_images[view] = valid_inspector[0].read_bytes()
+    if inspector_images["planar"] != inspector_images["planar0"]:
         raise RuntimeError(
-            f"planar inspector did not publish a valid plane 0 dump "
-            f"({len(valid_inspector)} files)")
-    failed_inspector = inspector_capture(run, "inspector_fail0", 0)
-    if failed_inspector:
-        raise RuntimeError(
-            "failed planar capture was still inspectable "
-            f"({len(failed_inspector)} files)")
+            "generic planar inspector payload differs from numbered planar0")
     if fail0_active != base_active - {0}:
         raise RuntimeError(
             f"plane 0 failure changed other receivers: {sorted(fail0_active)}")
@@ -409,6 +477,7 @@ def main():
         raise RuntimeError("preset reload deactivated a receiver")
     if not np.array_equal(reloaded, base):
         raise RuntimeError("preset reload changed the beauty frame")
+    showcase_view = check_showcase_planar_view(run)
 
     print("PLANAR_CAPTURE_CHECK: PASS "
           f"base_planes={len(base_active)} "
@@ -418,11 +487,13 @@ def main():
           f"zero_fail1_planes={len(zero_fail1_active)} "
           f"zero_fail1_pixels={zero_fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
-          f"inspector=1/0 "
+          f"inspector=planar+planar0=1/0 "
           f"floor_red=valid {floor_valid_on}/{floor_valid_off} "
           f"failed {floor_fail_on}/{floor_fail_off} "
           f"resize={resize_w}x{resize_h} same_size=identity "
-          "same_reload=identity")
+          "same_reload=identity "
+          f"showcase_view8={showcase_view['valid_mean']:.3f}/"
+          f"{showcase_view['valid_changed']:.3f}/closed")
     return 0
 
 

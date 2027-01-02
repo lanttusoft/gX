@@ -101,8 +101,15 @@ class PlanarCaptureContract(unittest.TestCase):
                       "GX_T_PLANAR_CAPTURE_FAIL", "floor_fail_on",
                       "FLOOR_MIN_DELTA", "inspector_capture",
                       "inspector_valid", "inspector_fail0", "GX_RT_VIEW",
+                      'for view in ("planar", "planar0")',
+                      "generic planar inspector payload differs",
                       "GX_RT_DUMP_FRAME",
-                      "failed planar capture was still inspectable"):
+                      "failed planar capture was still inspectable",
+                      "showcase_view_capture", "check_showcase_planar_view",
+                      "showcase-planar-view",
+                      "showcase view 8 did not draw validated plane 0",
+                      "showcase view 8 drew a failed or stale planar capture",
+                      "showcase_view8="):
             self.assertIn(token, self.gate)
 
     def test_runtime_target(self):

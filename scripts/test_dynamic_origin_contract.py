@@ -54,6 +54,15 @@ class DynamicOriginContract(unittest.TestCase):
                       "ENABLE_PLANAR_REFLECTIONS", "ENABLE_ENV_AMBIENT"):
             self.assertIn(token, GATE)
 
+    def test_cube_view_requires_current_capture(self):
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        self.assertIn("gfx->reflection.cubeUpdatedThisFrame", pipeline)
+        self.assertIn("cube_view_baseline", GATE)
+        self.assertIn("cube_view_skip_baseline", GATE)
+        self.assertIn("warm-skipped cube inspector drew retained content",
+                      GATE)
+        self.assertIn("capture_cube_view", GATE)
+
     def test_gate_is_registered(self):
         self.assertIn("DYNAMIC_CAPTURE", GATE)
         self.assertIn("GX_T_DYNAMIC_LEGACY_ORIGIN", GATE)

@@ -260,7 +260,7 @@ def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True,
     if hdr:
         environment.update({
             "GX_T_HDRDUMP": "1",
-            "GX_HDRDUMP_RT": "ssr",
+            "GX_HDRDUMP_RT": "ssr" if ssr else "",
             "GX_HDRDUMP_FRAME": str(FRAME),
             "GX_HDRDUMP_PATH": str(directory / "hdr.bin"),
         })

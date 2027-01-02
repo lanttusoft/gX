@@ -56,6 +56,7 @@
 #define gX_RHI_MIRROR_CLAMP_TO_EDGE                        0x8743   // GL_MIRROR_CLAMP_TO_EDGE
 #define gX_RHI_COLOR_ATTACHMENT0                           0x8CE0   // GL_COLOR_ATTACHMENT0
 #define gX_RHI_COLOR_BUFFER_BIT                            0x00004000   // GL_COLOR_BUFFER_BIT
+#define gX_RHI_COLOR_CLEAR_VALUE                           0x0C22   // GL_COLOR_CLEAR_VALUE
 #define gX_RHI_COLOR_WRITEMASK                             0x0C23   // GL_COLOR_WRITEMASK
 //opencode: queryable stencil write mask used by complete clear coverage.
 #define gX_RHI_STENCIL_WRITEMASK                           0x0B98   // GL_STENCIL_WRITEMASK

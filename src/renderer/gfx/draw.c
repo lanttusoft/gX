@@ -37,6 +37,7 @@
 #include "../../common/macros.h"
 #include "../../common/profiler.h"
 #include "../../common/path.h"
+#include "../../common/platform.h"
 #include "../../common/utils.h"
 #include "../../common/utils/shader.h"
 #include "../../gxmath/matrix.h"
@@ -105,6 +106,12 @@ typedef struct DrawEnv
     gX_I1 cubemapReuseTrace;
     gX_I1 depthPrecisionProbe;
     gX_I1 drawProgramTrace;
+    gX_I1 ssrMapPoisonRejectSet;
+    gX_U64 ssrMapPoisonRejectAt;
+    gX_I1 ssrMarchSetupErrorSet;
+    gX_U64 ssrMarchSetupErrorAt;
+    gX_I1 ssrMarchPendingErrorSet;
+    gX_U64 ssrMarchPendingErrorAt;
 #endif
 } DrawEnv;
 
@@ -167,6 +174,33 @@ static const DrawEnv *Draw_Env(gX_I0)
         env->depthPrecisionProbe = (probe && probe[0] == '1') ? 1 : 0;
     }
     env->drawProgramTrace = getenv("GX_T_DRAW_PROGRAM_TRACE") != NULL;
+    {
+        const gX_I8 *hook = getenv("GX_T_SSR_MAP_POISON_REJECT_FRAME");
+        if (hook && hook[0])
+        {
+            env->ssrMapPoisonRejectSet = 1;
+            env->ssrMapPoisonRejectAt = (gX_U64)strtoull(
+                (const char *)hook, NULL, 10);
+        }
+    }
+    {
+        const gX_I8 *hook = getenv("GX_T_SSR_MARCH_SETUP_ERROR_FRAME");
+        if (hook && hook[0])
+        {
+            env->ssrMarchSetupErrorSet = 1;
+            env->ssrMarchSetupErrorAt = (gX_U64)strtoull(
+                (const char *)hook, NULL, 10);
+        }
+    }
+    {
+        const gX_I8 *hook = getenv("GX_T_SSR_MARCH_PENDING_ERROR_FRAME");
+        if (hook && hook[0])
+        {
+            env->ssrMarchPendingErrorSet = 1;
+            env->ssrMarchPendingErrorAt = (gX_U64)strtoull(
+                (const char *)hook, NULL, 10);
+        }
+    }
 #endif
     env->ready = 1;
     return env;
@@ -5968,40 +6002,115 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     gX_RendererGFX_SSR_DumpNormals(gfx);
 }
 
-//ai: GX-I164 — debug-only numeric readback of the SSR map for gate evidence.
+//[ai: idea=GX-I364] frame-addressed raw SSR map dump path and current-frame gate.
+static gX_I1 ssr_map_dump_path(const gX_I8 *pattern, gX_U64 frame,
+    gX_I8 *out, size_t outSize)
+{
+    if (!pattern || !out || outSize == 0) return 0;
+    const gX_I8 *token = strstr((const char *)pattern, "{frame}");
+    if (!token)
+    {
+        int written = snprintf((char *)out, outSize, "%s",
+            (const char *)pattern);
+        return written > 0 && (size_t)written < outSize;
+    }
+    size_t prefix = (size_t)(token - pattern);
+    const gX_I8 *suffix = token + 7;
+    gX_I8 digits[32] = {0};
+    int digitCount = snprintf((char *)digits, sizeof(digits), "%06llu",
+        (unsigned long long)frame);
+    if (digitCount <= 0) return 0;
+    size_t suffixLength = strlen((const char *)suffix);
+    if (prefix + (size_t)digitCount + suffixLength >= outSize) return 0;
+    memcpy(out, pattern, prefix);
+    memcpy(out + prefix, digits, (size_t)digitCount);
+    memcpy(out + prefix + (size_t)digitCount, suffix, suffixLength + 1);
+    return 1;
+}
+
+//ai: GX-I164 — debug-only numeric readback of the accepted current SSR map.
 gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx)
 {
     if (!Draw_Env()->ssrMapStats
         || !gfx->ssr.map.wrapper.loadingState.loaded) return;
+    if (!gX_RendererGFX_SSR_MapCurrent(&gfx->ssr, maindata.frameCount))
+    {
+        if (gfx->state.ENABLE_SSR)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSR_MAP_STATS_REJECT: frame=%llu accepted=%d map_frame=%llu "
+                "loaded=%d",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)gfx->ssr.drewThisFrame,
+                (unsigned long long)gfx->ssr.mapFrame,
+                (gX_I32)gfx->ssr.map.wrapper.loadingState.loaded);
+        return;
+    }
     gX_U32 width = gfx->ssr.map.wrapper.width;
     gX_U32 height = gfx->ssr.map.wrapper.height;
     if (width == 0 || height == 0) return;
     gX_U64 count = (gX_U64)width * (gX_U64)height;
-    gX_F32 *pixels = (gX_F32 *)gX_Malloc((gX_U32)(count * 4u * sizeof(gX_F32)));
+    if (count > ((gX_U64)0xFFFFFFFFu - 16u)
+            / (gX_U64)(4u * sizeof(gX_F32)))
+    {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "SSR_MAP_STATS: extent too large (%ux%u)", width, height);
+        return;
+    }
+    gX_F32 *pixels = (gX_F32 *)gX_Malloc(
+        (gX_U32)(count * 4u * sizeof(gX_F32)));
     if (!pixels) return;
     if (!gX_RHI_ReadPixelsChecked(gfx->ssr.map.wrapper.rt.id, 1,
-            0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels)) {
+            0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels))
+    {
         gX_TraceLog_GFX(gX_LOG_WARNING, "SSR_MAP_STATS: readback rejected");
         gX_Free(pixels);
         return;
     }
-    //ai: GX-I173 phase 3 — opt-in raw SSR dump for the fallback route gate.
     {
         const gX_I8 *dump = getenv("GX_T_SSR_MAP_DUMP");
-        if (dump && dump[0]) {
-            FILE *file = fopen((const char *)dump, "wb");
-            if (file) {
-                gX_U8 magic[8] = {'S','S','R','M','A','P','0','1'};
-                gX_U32 extent[2] = {width, height};
-                fwrite(magic, 1, sizeof(magic), file);
-                fwrite(extent, sizeof(gX_U32), 2, file);
-                fwrite(pixels, sizeof(gX_F32), (size_t)(count * 4u), file);
-                fclose(file);
+        if (dump && dump[0])
+        {
+            gX_I8 path[1024] = {0};
+            if (ssr_map_dump_path(dump, maindata.frameCount, path,
+                    sizeof(path)))
+            {
+                gX_U64 pixelBytes = count * 4u * sizeof(gX_F32);
+                gX_U8 *blob = (gX_U8 *)malloc((size_t)(16u + pixelBytes));
+                if (!blob)
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "SSR_MAP_DUMP_FAIL: frame=%llu path=%s "
+                        "reason=alloc",
+                        (unsigned long long)maindata.frameCount, path);
+                else
+                {
+                    gX_U8 magic[8] = {'S','S','R','M','A','P','0','1'};
+                    gX_U32 extent[2] = {width, height};
+                    memcpy(blob, magic, sizeof(magic));
+                    memcpy(blob + sizeof(magic), extent, sizeof(extent));
+                    memcpy(blob + 16u, pixels, (size_t)pixelBytes);
+                    if (gX_Platform_WriteFileAtomic(path, blob,
+                            16u + pixelBytes, 0) == 0)
+                        gX_TraceLog_GFX(gX_LOG_NOTICE,
+                            "SSR_MAP_DUMP: frame=%llu path=%s size=%ux%u",
+                            (unsigned long long)maindata.frameCount, path,
+                            width, height);
+                    else
+                        gX_TraceLog_GFX(gX_LOG_WARNING,
+                            "SSR_MAP_DUMP_FAIL: frame=%llu path=%s "
+                            "reason=write",
+                            (unsigned long long)maindata.frameCount, path);
+                    free(blob);
+                }
             }
+            else
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "SSR_MAP_DUMP_FAIL: frame=%llu path=%s reason=path",
+                    (unsigned long long)maindata.frameCount, path);
         }
     }
     gX_F64 sum[4] = {0.0, 0.0, 0.0, 0.0};
-    for (gX_U64 i = 0; i < count; i++) {
+    for (gX_U64 i = 0; i < count; i++)
+    {
         sum[0] += pixels[i * 4u + 0u];
         sum[1] += pixels[i * 4u + 1u];
         sum[2] += pixels[i * 4u + 2u];
@@ -6460,6 +6569,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 {
     const DrawEnv *env = Draw_Env();
     gfx->ssr.drewThisFrame = 0;
+    gfx->ssr.mapFrame = 0;
     //opencode: SSR — screen-space reflections pass
     //opencode: hunt - the M2-era !sceneHasPlanarRefl skip is GONE: it
     //   silently disabled the whole march (plus aux fallback, vp/invVP/
@@ -6498,6 +6608,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             gfx->state.ENABLE_SSR && gfx->ssr.shader.loaded && gfx->ssr.map.wrapper.loadingState.loaded &&
             gfx->ssr.hizInited && gfx->ssr.hizFresh)
         {
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         GX_PROFILE_ZONE_BEGIN("gfx:ssr");
         //opencode: SSR ray-march must WRITE (replace), not blend — the shader
         //   outputs non-premultiplied RGBA with alpha=confidence; GL blending
@@ -7331,22 +7442,51 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_RHI_Depth_Func(gX_RHI_ALWAYS);
                 gX_RHI_Depth_Write(1);
             }
-            if (!marchFail) {
+//[ai: idea=GX-I364] setup/pending/draw-reject acceptance controls.
+#ifndef GX_LEAN_RELEASE
+            if (env->ssrMarchSetupErrorSet
+                && maindata.frameCount == env->ssrMarchSetupErrorAt)
+                gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
+            gX_U32 setupError = gX_RHI_GetError();
+            if (setupError != gX_RHI_NO_ERROR)
                 while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-                marchAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+            gX_I1 attemptDraw = setupError == gX_RHI_NO_ERROR;
+#ifndef GX_LEAN_RELEASE
+            if (attemptDraw && marchFail)
+                gX_Drawing_RejectNextScreenQuad();
+#else
+            if (marchFail) attemptDraw = 0;
+#endif
+            if (attemptDraw) {
+                gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
+#ifndef GX_LEAN_RELEASE
+                if (env->ssrMarchPendingErrorSet
+                    && maindata.frameCount == env->ssrMarchPendingErrorAt)
+                    gX_RHI_ActiveTexture(0xFFFF);
+#endif
+                gX_U32 pendingBefore = gX_RHI_Validate_PendingErrors();
+                gX_I1 drawSubmitted = gX_Drawing_DrawScreenQuad(0, 0,
                     (gX_F32)gfx->ssr.map.wrapper.width,
                     (gX_F32)gfx->ssr.map.wrapper.height);
-                marchAccepted = marchAccepted
-                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                gX_U32 rejects = gX_RHI_Validate_DrawRejects() - rejectsBefore;
+                gX_U32 pendingErrors =
+                    gX_RHI_Validate_PendingErrors() - pendingBefore;
+                gX_U32 glError = gX_RHI_GetError();
+                marchAccepted = drawSubmitted && rejects == 0
+                    && pendingErrors == 0 && glError == gX_RHI_NO_ERROR;
             }
             if (routeDepth) {
                 gX_RHI_Depth_Func((gX_U32)prevDepthFunc);
                 gX_RHI_Depth_Write(prevDepthMask);
                 if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
             }
-            gfx->ssr.drewThisFrame = marchAccepted;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
+        if (marchAccepted && gX_RHI_GetError() != gX_RHI_NO_ERROR)
+            marchAccepted = 0;
+        gfx->ssr.drewThisFrame = marchAccepted;
+        gfx->ssr.mapFrame = marchAccepted ? maindata.frameCount : 0;
         gX_RHI_Blend_Restore(&ssrPB);
         GFX_BLEND_TRACE("ssr");
         GX_PROFILE_ZONE_END("gfx:ssr");
@@ -7369,7 +7509,61 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gfx->ssr.map.wrapper.loadingState.loaded, gfx->ssr.shader.shader.id);
         }
     }
-
+//[ai: idea=GX-I364] rejected-map poison witness with state restore/readback.
+#ifndef GX_LEAN_RELEASE
+    if (!gfx->ssr.drewThisFrame && gfx->state.ENABLE_SSR
+        && env->ssrMapPoisonRejectSet
+        && maindata.frameCount == env->ssrMapPoisonRejectAt
+        && gfx->ssr.map.wrapper.loadingState.loaded
+        && gfx->ssr.map.wrapper.rt.id != 0)
+    {
+        gX_I1 scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+        gX_I32 scissorBox[4] = {0, 0, 0, 0};
+        gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, scissorBox);
+        gX_F32 clearWas[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        gX_RHI_GetFloatv(gX_RHI_COLOR_CLEAR_VALUE, clearWas);
+        gX_Drawing_BeginTexture(gfx->ssr.map.wrapper.rt);
+        gX_Drawing_ClearBG((gX_Color){255, 0, 255, 255});
+        gX_Drawing_EndTexture();
+        gX_RHI_ClearColor(clearWas[0], clearWas[1], clearWas[2],
+            clearWas[3]);
+        gX_RHI_Scissor(scissorBox[0], scissorBox[1], scissorBox[2],
+            scissorBox[3]);
+        if (scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+        else gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+        gX_I1 scissorNow = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+        gX_I32 boxNow[4] = {0, 0, 0, 0};
+        gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, boxNow);
+        gX_F32 clearNow[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        gX_RHI_GetFloatv(gX_RHI_COLOR_CLEAR_VALUE, clearNow);
+        gX_I1 restored = scissorNow == scissorWas
+            && boxNow[0] == scissorBox[0] && boxNow[1] == scissorBox[1]
+            && boxNow[2] == scissorBox[2] && boxNow[3] == scissorBox[3]
+            && fabsf(clearNow[0] - clearWas[0]) <= 1.0e-6f
+            && fabsf(clearNow[1] - clearWas[1]) <= 1.0e-6f
+            && fabsf(clearNow[2] - clearWas[2]) <= 1.0e-6f
+            && fabsf(clearNow[3] - clearWas[3]) <= 1.0e-6f;
+        gX_F32 pixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        gX_I1 readOk = gX_RHI_ReadPixelsChecked(
+            gfx->ssr.map.wrapper.rt.id, 1, 0, 0, 1, 1, gX_RHI_RGBA,
+            gX_RHI_FLOAT, pixel);
+        gX_I1 poisonOk = restored && readOk && pixel[0] > 0.9f
+            && pixel[1] < 0.1f && pixel[2] > 0.9f && pixel[3] > 0.9f;
+        if (poisonOk)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSR_MAP_POISON: frame=%llu phase=rejected-map ok=1 "
+                "r=%.3f g=%.3f b=%.3f a=%.3f restored=1",
+                (unsigned long long)maindata.frameCount,
+                pixel[0], pixel[1], pixel[2], pixel[3]);
+        else
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "SSR_MAP_POISON_FAIL: frame=%llu phase=rejected-map ok=0 "
+                "read=%d restored=%d r=%.3f g=%.3f b=%.3f a=%.3f",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)readOk, (gX_I32)restored,
+                pixel[0], pixel[1], pixel[2], pixel[3]);
+    }
+#endif
 }
 
 //ai: GX-I215 — opt-in scene-depth state witness around translucent stages.

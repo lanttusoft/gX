@@ -50,6 +50,7 @@
 
 #include "../../common/log.h"
 #include "../../common/alloc.h"
+#include "../../common/platform.h"
 #include "../../common/utils/shader.h"
 //opencode: hunt - SetValue_* prototypes (implicit decl promoted float args to double, zeroing uploads)
 #include "../../common/macros.h"
@@ -139,6 +140,8 @@ typedef struct PipelineEnv
     gX_I1 hdrMipFailSet;
     gX_I1 skyLutDrawRejectSet;
     gX_I1 sceneCopyDrawFail;
+    gX_I1 sceneCopyBatchReject;
+    gX_I1 sceneCopyBatchRejectSet;
     //[ai: idea=GX-I364] composite acceptance/blend diagnostic controls.
     gX_I1 ssrCompDrawRejectSet;
     gX_I1 ssrCompBatchRejectSet;
@@ -167,6 +170,7 @@ typedef struct PipelineEnv
     gX_U64 targetFailAt;
     gX_U64 hdrMipFailAt;
     gX_U64 skyLutDrawRejectAt;
+    gX_U64 sceneCopyBatchRejectAt;
     gX_U64 ssrCompDrawRejectAt;
     gX_U64 ssrCompBatchRejectAt;
     gX_U64 ssrCompSetupErrorAt;
@@ -341,6 +345,15 @@ static const PipelineEnv *Pipeline_Env(void)
     }
     hook = getenv("GX_T_SCENE_COPY_DRAW_FAIL");
     env->sceneCopyDrawFail = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_COPY_BATCH_REJECT");
+    env->sceneCopyBatchReject = (hook && hook[0] == '1') ? 1 : 0;
+    hook = getenv("GX_T_SCENE_COPY_BATCH_REJECT_FRAME");
+    if (hook && hook[0])
+    {
+        env->sceneCopyBatchRejectSet = 1;
+        env->sceneCopyBatchRejectAt =
+            (gX_U64)strtoull((const char *)hook, NULL, 10);
+    }
     hook = getenv("GX_T_SSR_COMP_DRAW_REJECT_FRAME");
     if (hook && hook[0])
     {
@@ -521,8 +534,7 @@ static gX_I1 Pass_On_SsrVis(gX_RendererGFX *gfx)
 {
     return (gfx_common_depth_admitted(&gfx->common)
         && !gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
-        && gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded);
+        && gX_RendererGFX_SSR_MapCurrent(&gfx->ssr, maindata.frameCount));
 }
 //ai: Raw bypasses the optional post chain, but not the in-processing effects
 //    (SSAO/SSGI/SSR/contact) that a debug Raw look may solo.
@@ -545,8 +557,8 @@ static gX_I1 Pass_On_PostTarget(gX_RendererGFX *gfx)
 static gX_I1 Pass_On_SsrBase(gX_RendererGFX *gfx)
 {
     return (gfx_common_depth_admitted(&gfx->common)
-        && gfx->state.ENABLE_SSR && gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded);
+        && gfx->state.ENABLE_SSR
+        && gX_RendererGFX_SSR_MapCurrent(&gfx->ssr, maindata.frameCount));
 }
 static gX_I1 Pass_On_SsrHdr(gX_RendererGFX *gfx)
 {
@@ -1130,8 +1142,10 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    gfx->ssr.resolveFrame = 0;
     if (!gfx_common_depth_admitted(&gfx->common)) {
         gfx->ssr.drewThisFrame = 0;
+        gfx->ssr.mapFrame = 0;
         gfx->common.hdrMipsFrame = 0;
         return;
     }
@@ -1243,23 +1257,82 @@ static gX_I0 Pass_Run_Clusters(gX_RendererGFX *gfx, gX_RenderTexture *)
     return;
 }
 //ai: G06 test seed — paint a scratch magenta so an unseeded read is visible.
-static gX_I0 SceneCopy_ClearMagenta(gX_RenderTexture_Wrapper *Target)
+static gX_I1 SceneCopy_ClearMagenta(gX_RenderTexture_Wrapper *Target,
+    gX_F32 *outPixel, gX_I1 *outRestored)
 {
-    if (!Target || !Target->loadingState.loaded || Target->rt.id == 0) return;
+    for (gX_I32 i = 0; i < 4; i++)
+        if (outPixel) outPixel[i] = 0.0f;
+    if (outRestored) *outRestored = 0;
+    if (!Target || !Target->loadingState.loaded || Target->rt.id == 0)
+        return 0;
+    gX_I1 scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    gX_I32 scissorBox[4] = {0, 0, 0, 0};
+    gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, scissorBox);
+    gX_F32 clearWas[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gX_RHI_GetFloatv(gX_RHI_COLOR_CLEAR_VALUE, clearWas);
     gX_Drawing_BeginTexture(Target->rt);
     gX_Drawing_ClearBG((gX_Color){255, 0, 255, 255});
     gX_Drawing_EndTexture();
+    gX_RHI_ClearColor(clearWas[0], clearWas[1], clearWas[2], clearWas[3]);
+    gX_RHI_Scissor(scissorBox[0], scissorBox[1], scissorBox[2],
+        scissorBox[3]);
+    if (scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+    else gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+    gX_I1 scissorNow = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    gX_I32 boxNow[4] = {0, 0, 0, 0};
+    gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, boxNow);
+    gX_F32 clearNow[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gX_RHI_GetFloatv(gX_RHI_COLOR_CLEAR_VALUE, clearNow);
+    gX_I1 restored = scissorNow == scissorWas
+        && boxNow[0] == scissorBox[0] && boxNow[1] == scissorBox[1]
+        && boxNow[2] == scissorBox[2] && boxNow[3] == scissorBox[3]
+        && fabsf(clearNow[0] - clearWas[0]) <= 1.0e-6f
+        && fabsf(clearNow[1] - clearWas[1]) <= 1.0e-6f
+        && fabsf(clearNow[2] - clearWas[2]) <= 1.0e-6f
+        && fabsf(clearNow[3] - clearWas[3]) <= 1.0e-6f;
+    if (outRestored) *outRestored = restored;
+    gX_F32 pixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gX_I1 readOk = gX_RHI_ReadPixelsChecked(Target->rt.id, 1,
+        0, 0, 1, 1, gX_RHI_RGBA, gX_RHI_FLOAT, pixel);
+    if (outPixel)
+        for (gX_I32 i = 0; i < 4; i++) outPixel[i] = pixel[i];
+    return restored && readOk && pixel[0] > 0.9f && pixel[1] < 0.1f
+        && pixel[2] > 0.9f && pixel[3] > 0.9f;
 }
 
 static gX_I0 SceneCopy_Seed(gX_RendererGFX *gfx, const PipelineEnv *env)
 {
     if (!env->sceneCopySeedSet) return;
-    if (env->sceneCopySeedSsr) SceneCopy_ClearMagenta(&gfx->bloom.ssrScene.wrapper);
-    if (env->sceneCopySeedScene) SceneCopy_ClearMagenta(&gfx->bloom.scene.wrapper);
+    gX_F32 ssrPixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gX_F32 scenePixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gX_I1 ssrRestored = 0;
+    gX_I1 sceneRestored = 0;
+    gX_I1 ssrOk = 0;
+    gX_I1 sceneOk = 0;
+    if (env->sceneCopySeedSsr)
+        ssrOk = SceneCopy_ClearMagenta(&gfx->bloom.ssrScene.wrapper,
+            ssrPixel, &ssrRestored);
+    if (env->sceneCopySeedScene)
+        sceneOk = SceneCopy_ClearMagenta(&gfx->bloom.scene.wrapper,
+            scenePixel, &sceneRestored);
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "SCENE_COPY_SEED: frame=%llu ssr=%d scene=%d",
         (unsigned long long)maindata.frameCount,
         (gX_I32)env->sceneCopySeedSsr, (gX_I32)env->sceneCopySeedScene);
+    if (env->sceneCopySeedSsr)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SCENE_COPY_SEED_CHECK: frame=%llu target=ssr ok=%d "
+            "r=%.3f g=%.3f b=%.3f a=%.3f restored=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)ssrOk,
+            ssrPixel[0], ssrPixel[1], ssrPixel[2], ssrPixel[3],
+            (gX_I32)ssrRestored);
+    if (env->sceneCopySeedScene)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SCENE_COPY_SEED_CHECK: frame=%llu target=scene ok=%d "
+            "r=%.3f g=%.3f b=%.3f a=%.3f restored=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)sceneOk,
+            scenePixel[0], scenePixel[1], scenePixel[2], scenePixel[3],
+            (gX_I32)sceneRestored);
 }
 
 static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
@@ -1334,17 +1407,36 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (env->sceneCopyDrawFail) copyDrawOk = 0;
 #endif
     while (copyDrawOk && gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    //[ai: idea=GX-I364] publish the copy only after validated batch submission.
+    gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
+    gX_U32 pendingBefore = gX_RHI_Validate_PendingErrors();
+    gX_I1 copySubmitted = 0;
     gX_Drawing_BeginTexture(*copyTarget);
 #ifndef GX_LEAN_RELEASE
-    if (copyDrawOk)
+    if (copyDrawOk && (env->sceneCopyBatchReject
+            || (env->sceneCopyBatchRejectSet
+                && maindata.frameCount == env->sceneCopyBatchRejectAt)))
+        gX_Batch_RejectNextFlush();
 #endif
+    if (copyDrawOk)
         gX_Texture_Draw(srcTex, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+            .dst = {0, 0, (gX_F32)maindata.renderWidth,
+                (gX_F32)maindata.renderHeight},
             .tint = gX_WHITE, .scale = {1, 1}
         });
+    if (copyDrawOk)
+        copySubmitted = gX_Batch_LastFlushAccepted();
+    if (copyDrawOk)
+        gX_Batch_Flush();
     gX_Drawing_EndTexture();
     if (copyDrawOk)
-        copyDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    {
+        gX_U32 rejects = gX_RHI_Validate_DrawRejects() - rejectsBefore;
+        gX_U32 pendingErrors = gX_RHI_Validate_PendingErrors() - pendingBefore;
+        gX_U32 glError = gX_RHI_GetError();
+        copyDrawOk = copySubmitted && rejects == 0 && pendingErrors == 0
+            && glError == gX_RHI_NO_ERROR;
+    }
     gX_RHI_Blend_Restore(&scPB);
     GX_PROFILE_ZONE_END("gfx:scene_copy");
 
@@ -1451,16 +1543,16 @@ static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)
     return;
 }
 //[ai: idea=GX-I364] validate the SSR composite draw and restore exact blend state.
-static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target)
+static gX_I1 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target)
 {
-    if (!gfx || !target) return;
+    if (!gfx || !target) return 0;
     const PipelineEnv *env = Pipeline_Env();
     gX_RHI_Debug_PushGroup("GFX_SSR_Composite");
     GX_PROFILE_ZONE_BEGIN("gfx:ssr_composite");
     gX_I1 targetValid = target->id != 0 && target->texture.id != 0
         && target->texture.width > 0 && target->texture.height > 0;
-    gX_I1 mapValid = gfx->ssr.map.wrapper.loadingState.loaded
-        && gfx->ssr.map.wrapper.rt.texture.id != 0;
+    gX_I1 mapValid = gX_RendererGFX_SSR_MapCurrent(&gfx->ssr,
+        maindata.frameCount);
     gX_I1 materialResponse = gfx->ssr.materialF0Enabled
         && gX_RendererGFX_SSR_MaterialCurrent(&gfx->ssr,
             maindata.frameCount);
@@ -1581,6 +1673,7 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
     }
     GX_PROFILE_ZONE_END("gfx:ssr_composite");
     gX_RHI_Debug_PopGroup();
+    return accepted;
 }
 
 static gX_I0 Pass_Run_SsrComp(gX_RendererGFX *gfx, gX_RenderTexture *)
@@ -1590,12 +1683,15 @@ static gX_I0 Pass_Run_SsrComp(gX_RendererGFX *gfx, gX_RenderTexture *)
     Pass_Run_SsrComposite(gfx, &gfx->bloom.scene.wrapper.rt);
 }
 
+//[ai: idea=GX-I364] resolve evidence stamp only after accepted composite.
 static gX_I0 Pass_Run_SsrResolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    gfx->ssr.resolveFrame = 0;
     if (!gX_RendererGFX_Feature_SceneCopyCurrent(gfx,
             gX_GFX_SCENE_COPY_SSR)) return;
     if (!gfx->bloom.ssrScene.wrapper.loadingState.loaded) return;
-    Pass_Run_SsrComposite(gfx, &gfx->bloom.ssrScene.wrapper.rt);
+    if (Pass_Run_SsrComposite(gfx, &gfx->bloom.ssrScene.wrapper.rt))
+        gfx->ssr.resolveFrame = maindata.frameCount;
 }
 
 //ai: GX-I165 — forward source id + SSR confidence into one numeric map.
@@ -1608,8 +1704,8 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
         || gfx->ssr.sourceMapShader.shader.id == 0) return;
     gX_I1 hasMaterial = gX_RendererGFX_SSR_MaterialCurrent(
         &gfx->ssr, maindata.frameCount);
-    gX_I1 hasSsr = gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded;
+    gX_I1 hasSsr = gX_RendererGFX_SSR_MapCurrent(&gfx->ssr,
+        maindata.frameCount);
     gX_Shader shader = gfx->ssr.sourceMapShader.shader;
     gX_RenderTexture *target = &gfx->ssr.sourceMap.wrapper.rt;
     gX_GL_State_Push();
@@ -1755,6 +1851,61 @@ static gX_I0 Pass_Run_DepthVis(gX_RendererGFX *gfx, gX_RenderTexture *)
     }
     return;
 }
+//[ai: idea=GX-I364] HDR selector preserves current-source provenance and
+//    rejects a retained SSR scene unless this frame's resolve was accepted.
+static gX_I1 Pass_HdrDumpSelect(gX_RendererGFX *gfx, const gX_I8 *hook,
+    gX_RenderTexture **outRt, const gX_I8 **outSource)
+{
+    if (!gfx || !outRt || !outSource) return 0;
+    *outRt = NULL;
+    *outSource = NULL;
+    if (hook && strcmp((const char *)hook, "ssr") == 0)
+    {
+        if (!gX_RendererGFX_SSR_ResolveCurrent(&gfx->ssr,
+                maindata.frameCount)
+            || !gfx->bloom.ssrScene.wrapper.loadingState.loaded
+            || gfx->bloom.ssrScene.wrapper.rt.id == 0
+            || gfx->bloom.ssrScene.wrapper.rt.texture.id == 0
+            || gfx->bloom.ssrScene.wrapper.rt.texture.width == 0
+            || gfx->bloom.ssrScene.wrapper.rt.texture.height == 0)
+            return 0;
+        *outRt = &gfx->bloom.ssrScene.wrapper.rt;
+        *outSource = (const gX_I8 *)"ssr";
+        return 1;
+    }
+    if (hook && strcmp((const char *)hook, "ldr") == 0
+        && gfx->sceneColorLDR.wrapper.loadingState.loaded)
+    {
+        *outRt = &gfx->sceneColorLDR.wrapper.rt;
+        *outSource = (const gX_I8 *)"ldr";
+        return 1;
+    }
+    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded
+        || gfx->bloom.hdrScene.wrapper.rt.id == 0
+        || gfx->bloom.hdrScene.wrapper.rt.texture.id == 0)
+        return 0;
+    *outRt = &gfx->bloom.hdrScene.wrapper.rt;
+    *outSource = (const gX_I8 *)"hdrScene";
+    return 1;
+}
+
+static gX_I0 Pass_HdrDumpRejectReason(gX_RendererGFX *gfx,
+    const gX_I8 *hook, const gX_I8 *reason)
+{
+    const gX_I8 *source = (hook && hook[0]) ? hook
+        : (const gX_I8 *)"hdrScene";
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "HDRDUMP_REJECT: frame=%d source=%s reason=%s resolve_frame=%llu",
+        (gX_I32)maindata.frameCount, (const char *)source,
+        (const char *)reason,
+        (unsigned long long)gfx->ssr.resolveFrame);
+}
+
+static gX_I0 Pass_HdrDumpReject(gX_RendererGFX *gfx, const gX_I8 *hook)
+{
+    Pass_HdrDumpRejectReason(gfx, hook, (const gX_I8 *)"current");
+}
+
 //[ai: GX-I260 — debug-only multi-frame HDR capture for launch consolidation.]
 #ifndef GX_LEAN_RELEASE
 static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
@@ -1764,27 +1915,16 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
     if (!FrameHook || !PathHook) return 0;
     if (!strchr((const char *)FrameHook, ',')
         && !strchr((const char *)PathHook, ',')) return 0;
-    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return 1;
     static gX_U32 DumpedMask = 0;
-    gX_RenderTexture *Rt = &gfx->bloom.hdrScene.wrapper.rt;
-    //[ai: idea=GX-I364] record actual HDR dump source and texture provenance.
-    const gX_I8 *Source = "hdrScene";
     const gX_I8 *RtHook = getenv("GX_HDRDUMP_RT");
-    if (RtHook && strcmp((const char *)RtHook, "ldr") == 0
-        && gfx->sceneColorLDR.wrapper.loadingState.loaded)
-    {
-        Rt = &gfx->sceneColorLDR.wrapper.rt;
-        Source = "ldr";
-    }
-    else if (RtHook && strcmp((const char *)RtHook, "ssr") == 0
-        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
-    {
-        Rt = &gfx->bloom.ssrScene.wrapper.rt;
-        Source = "ssr";
-    }
+    const gX_I1 SsrRequest = RtHook
+        && strcmp((const char *)RtHook, "ssr") == 0;
+    if (!SsrRequest
+        && !gfx->bloom.hdrScene.wrapper.loadingState.loaded) return 1;
     const gX_I8 *Frames = FrameHook;
     const gX_I8 *Paths = PathHook;
     gX_I32 Index = 0;
+    gX_I32 CurrentFrame = (gX_I32)maindata.frameCount;
     while (*Frames && *Paths && Index < 32)
     {
         gX_I32 Target = atoi((const char *)Frames);
@@ -1793,8 +1933,14 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
         while (*Paths && *Paths != ',') Paths++;
         size_t PathLength = (size_t)(Paths - PathStart);
         gX_U32 Bit = 1u << (gX_U32)Index;
-        if ((gX_I32)maindata.frameCount >= Target
-            && (DumpedMask & Bit) == 0)
+        gX_I1 Due = (DumpedMask & Bit) == 0 && CurrentFrame >= Target;
+        if (SsrRequest && Due && CurrentFrame > Target)
+        {
+            DumpedMask |= Bit;
+            Pass_HdrDumpRejectReason(gfx, RtHook, (const gX_I8 *)"stale-frame");
+            Due = 0;
+        }
+        if (Due)
         {
             DumpedMask |= Bit;
             gX_I8 Path[1024];
@@ -1806,56 +1952,83 @@ static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
             {
                 memcpy(Path, PathStart, PathLength);
                 Path[PathLength] = 0;
-                gX_U32 Width = (gX_U32)Rt->texture.width;
-                gX_U32 Height = (gX_U32)Rt->texture.height;
-                gX_U64 PixelsCount = (gX_U64)Width * (gX_U64)Height * 4u;
-                gX_F32 *Pixels = (gX_F32 *)malloc(
-                    (size_t)(PixelsCount * sizeof(gX_F32)));
-                if (!Pixels)
+                gX_RenderTexture *Rt = NULL;
+                const gX_I8 *Source = NULL;
+                if (!Pass_HdrDumpSelect(gfx, RtHook, &Rt, &Source))
                 {
-                    gX_TraceLog_GFX(gX_LOG_ERROR,
-                        "HDRDUMP allocation failed (%ux%u)", Width, Height);
+                    Pass_HdrDumpReject(gfx, RtHook);
                 }
                 else
                 {
-                    if (!gX_RHI_ReadPixelsChecked(Rt->id, 1, 0, 0,
-                            Width, Height, gX_RHI_RGBA, gX_RHI_FLOAT, Pixels))
+                    gX_U32 Width = (gX_U32)Rt->texture.width;
+                    gX_U32 Height = (gX_U32)Rt->texture.height;
+                    gX_U64 PixelsCount = (gX_U64)Width * (gX_U64)Height * 4u;
+                    gX_F32 *Pixels = (gX_F32 *)malloc(
+                        (size_t)(PixelsCount * sizeof(gX_F32)));
+                    if (!Pixels)
                     {
                         gX_TraceLog_GFX(gX_LOG_ERROR,
-                            "HDRDUMP readback rejected (%ux%u)", Width, Height);
+                            "HDRDUMP allocation failed (%ux%u)",
+                            Width, Height);
                     }
                     else
                     {
-                        FILE *File = fopen((const char *)Path, "wb");
-                        if (!File)
+                        if (!gX_RHI_ReadPixelsChecked(Rt->id, 1, 0, 0,
+                                Width, Height, gX_RHI_RGBA, gX_RHI_FLOAT,
+                                Pixels))
                         {
                             gX_TraceLog_GFX(gX_LOG_ERROR,
-                                "HDRDUMP open failed: %s", Path);
+                                "HDRDUMP readback rejected (%ux%u)",
+                                Width, Height);
                         }
                         else
                         {
-                            const gX_I8 Magic[8] = {'G', 'X', 'H', 'D',
-                                'R', '1', 0, 0};
-                            gX_U32 Channels = 4;
-                            fwrite(Magic, sizeof(Magic), 1, File);
-                            fwrite(&Width, sizeof(Width), 1, File);
-                            fwrite(&Height, sizeof(Height), 1, File);
-                            fwrite(&Channels, sizeof(Channels), 1, File);
-                            fwrite(Pixels, sizeof(gX_F32),
-                                (size_t)PixelsCount, File);
-                            fclose(File);
-                            gX_TraceLog_GFX(gX_LOG_NOTICE,
-                                "HDRDUMP path=%s size=%ux%u frame=%d",
-                                Path, Width, Height,
-                                (gX_I32)maindata.frameCount);
-                            gX_TraceLog_GFX(gX_LOG_NOTICE,
-                                "HDRDUMP_SOURCE: frame=%d source=%s tex=%u "
-                                "rt=%u",
-                                (gX_I32)maindata.frameCount, Source,
-                                Rt->texture.id, Rt->id);
+                            const gX_U64 PixelBytes =
+                                PixelsCount * sizeof(gX_F32);
+                            gX_U8 *Blob = (gX_U8 *)malloc(
+                                (size_t)(20u + PixelBytes));
+                            if (!Blob)
+                            {
+                                gX_TraceLog_GFX(gX_LOG_ERROR,
+                                    "HDRDUMP allocation failed (%ux%u)",
+                                    Width, Height);
+                            }
+                            else
+                            {
+                                const gX_I8 Magic[8] = {'G', 'X', 'H', 'D',
+                                    'R', '1', 0, 0};
+                                gX_U32 Channels = 4;
+                                memcpy(Blob, Magic, sizeof(Magic));
+                                memcpy(Blob + 8u, &Width, sizeof(Width));
+                                memcpy(Blob + 12u, &Height, sizeof(Height));
+                                memcpy(Blob + 16u, &Channels,
+                                    sizeof(Channels));
+                                memcpy(Blob + 20u, Pixels,
+                                    (size_t)PixelBytes);
+                                if (gX_Platform_WriteFileAtomic(Path, Blob,
+                                        20u + PixelBytes, 0) == 0)
+                                {
+                                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                        "HDRDUMP path=%s size=%ux%u frame=%d",
+                                        Path, Width, Height,
+                                        (gX_I32)maindata.frameCount);
+                                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                        "HDRDUMP_SOURCE: frame=%d source=%s "
+                                        "tex=%u rt=%u",
+                                        (gX_I32)maindata.frameCount, Source,
+                                        Rt->texture.id, Rt->id);
+                                }
+                                else
+                                    gX_TraceLog_GFX(gX_LOG_ERROR,
+                                        "HDRDUMP write failed: %s "
+                                        "size=%ux%u frame=%d",
+                                        Path, Width, Height,
+                                        (gX_I32)maindata.frameCount);
+                                free(Blob);
+                            }
                         }
+                        free(Pixels);
                     }
-                    free(Pixels);
                 }
             }
         }
@@ -1878,29 +2051,37 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
     if (gX_RendererGFX_DumpHDRFrames(gfx)) return;
 #endif
     static gX_I1 dumped = false;
-    if (dumped || !gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
+    if (dumped) return;
     gX_I32 targetFrame = 1;
     const gX_I8 *frameHook = getenv("GX_HDRDUMP_FRAME");
-    if (frameHook && frameHook[0]) targetFrame = atoi((const char *)frameHook);
-    if ((gX_I32)maindata.frameCount < targetFrame) return;
-
-    gX_RenderTexture *rt = &gfx->bloom.hdrScene.wrapper.rt;
-    //[ai: idea=GX-I364] record actual HDR dump source and texture provenance.
-    const gX_I8 *rtSource = "hdrScene";
+    gX_I1 explicitFrame = frameHook && frameHook[0];
+    if (explicitFrame) targetFrame = atoi((const char *)frameHook);
     const gX_I8 *rtHook = getenv("GX_HDRDUMP_RT");
-    if (rtHook && strcmp((const char *)rtHook, "ldr") == 0
-        && gfx->sceneColorLDR.wrapper.loadingState.loaded)
+    gX_I1 ssrRequest = rtHook && strcmp((const char *)rtHook, "ssr") == 0;
+    gX_I32 currentFrame = (gX_I32)maindata.frameCount;
+    if (ssrRequest && explicitFrame)
     {
-        rt = &gfx->sceneColorLDR.wrapper.rt;
-        rtSource = "ldr";
+        if (currentFrame < targetFrame) return;
+        if (currentFrame > targetFrame)
+        {
+            Pass_HdrDumpRejectReason(gfx, rtHook,
+                (const gX_I8 *)"stale-frame");
+            dumped = true;
+            return;
+        }
     }
-    //ai: GX-I173 phase 3 — dump the resolved SSR scene, not only the pre-SSR
-    //    scene, so the fallback composite can be witnessed without UI pixels.
-    else if (rtHook && strcmp((const char *)rtHook, "ssr") == 0
-        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+    else if (!ssrRequest)
     {
-        rt = &gfx->bloom.ssrScene.wrapper.rt;
-        rtSource = "ssr";
+        if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
+        if (currentFrame < targetFrame) return;
+    }
+    gX_RenderTexture *rt = NULL;
+    const gX_I8 *rtSource = NULL;
+    if (!Pass_HdrDumpSelect(gfx, rtHook, &rt, &rtSource))
+    {
+        Pass_HdrDumpReject(gfx, rtHook);
+        dumped = true;
+        return;
     }
     gX_U32 width = (gX_U32)rt->texture.width;
     gX_U32 height = (gX_U32)rt->texture.height;
@@ -1922,28 +2103,39 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
 
     const gX_I8 *path = getenv("GX_HDRDUMP_PATH");
     if (!path || !path[0]) path = "/tmp/gx_hdr.bin";
-    FILE *file = fopen((const char *)path, "wb");
-    if (!file) {
-        gX_TraceLog_GFX(gX_LOG_ERROR, "HDRDUMP open failed: %s", path);
+    gX_U64 pixelBytes = pixelsCount * sizeof(gX_F32);
+    gX_U8 *blob = (gX_U8 *)malloc((size_t)(20u + pixelBytes));
+    if (!blob)
+    {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "HDRDUMP allocation failed (%ux%u)", width, height);
         free(pixels);
         dumped = true;
         return;
     }
     const gX_I8 magic[8] = {'G', 'X', 'H', 'D', 'R', '1', 0, 0};
     gX_U32 channels = 4;
-    fwrite(magic, sizeof(magic), 1, file);
-    fwrite(&width, sizeof(width), 1, file);
-    fwrite(&height, sizeof(height), 1, file);
-    fwrite(&channels, sizeof(channels), 1, file);
-    fwrite(pixels, sizeof(gX_F32), (size_t)pixelsCount, file);
-    fclose(file);
+    memcpy(blob, magic, sizeof(magic));
+    memcpy(blob + 8u, &width, sizeof(width));
+    memcpy(blob + 12u, &height, sizeof(height));
+    memcpy(blob + 16u, &channels, sizeof(channels));
+    memcpy(blob + 20u, pixels, (size_t)pixelBytes);
     free(pixels);
     dumped = true;
-    gX_TraceLog_GFX(gX_LOG_NOTICE, "HDRDUMP path=%s size=%ux%u frame=%d",
-        path, width, height, (gX_I32)maindata.frameCount);
-    gX_TraceLog_GFX(gX_LOG_NOTICE,
-        "HDRDUMP_SOURCE: frame=%d source=%s tex=%u rt=%u",
-        (gX_I32)maindata.frameCount, rtSource, rt->texture.id, rt->id);
+    if (gX_Platform_WriteFileAtomic(path, blob, 20u + pixelBytes, 0) == 0)
+    {
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "HDRDUMP path=%s size=%ux%u frame=%d",
+            path, width, height, (gX_I32)maindata.frameCount);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "HDRDUMP_SOURCE: frame=%d source=%s tex=%u rt=%u",
+            (gX_I32)maindata.frameCount, rtSource, rt->texture.id, rt->id);
+    }
+    else
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "HDRDUMP write failed: %s size=%ux%u frame=%d",
+            path, width, height, (gX_I32)maindata.frameCount);
+    free(blob);
 }
 
 //ai: transparent-background mask predicate — Battle or the opt-in GFX mode
@@ -2830,8 +3022,8 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_I32 channelMode = 0;
     if ((!strcmp((const char *)name, "ssr")
             || !strcmp((const char *)name, "ssrNoTAA"))
-        && gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded) {
+        && gX_RendererGFX_SSR_MapCurrent(&gfx->ssr,
+            maindata.frameCount)) {
         srcTex = gfx->ssr.map.wrapper.rt.texture;
         srcTarget = &gfx->ssr.map.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "reflection_source")
@@ -2990,10 +3182,6 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && gfx->taa.resolveMap.wrapper.loadingState.loaded) {
         srcTex = gfx->taa.resolveMap.wrapper.rt.texture;
         srcTarget = &gfx->taa.resolveMap.wrapper.rt; haveTex = 1;
-    } else if (!strcmp((const char *)name, "planar")
-        && gfx->reflection.planar.wrapper.loadingState.loaded) {
-        srcTex = gfx->reflection.planar.wrapper.rt.texture;
-        srcTarget = &gfx->reflection.planar.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "mirrorB")
         && gfx->mirror.freshB.wrapper.loadingState.loaded) {
         //opencode: two-mirror inspector — plane-1 bounce RT.
@@ -3023,6 +3211,7 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             srcTarget = &taaResolve->wrapper.rt; haveTex = 1;
         }
     } else if (!strcmp((const char *)name, "cube")
+        && gfx->reflection.cubeUpdatedThisFrame
         && gfx->reflection.cubeReady
         && gfx->reflection.dynamicCubemap.id != 0) {
         srcTex = gfx->reflection.dynamicCubemap; haveTex = 1;

@@ -255,7 +255,10 @@ A source is usable only when its whole tuple is current:
   successful coverage-pass write, not merely an allocated texture.
 - Glass interface record: the record frame is current only when the pre-glass
   copy and every refractive model draw in the record pass are accepted.
-- SSR: current map and Hi-Z at the expected size.
+- SSR: current accepted march (`drewThisFrame` plus the current `mapFrame`
+  stamp) and current Hi-Z at the expected size. The HDR resolve stamps
+  `resolveFrame` only after the accepted composite; evidence and inspectors
+  never publish a retained or cleared map/scene.
 - Probes: current generation and a complete six-face bake whose callbacks
   report model-draw acceptance.
 - Dynamic cube: current write flag and a successful face set; model-return
@@ -304,8 +307,9 @@ tonemap, gamma or dither; the receiver applies the response once.
   index / 3 and clamped bounce limit / 3 (A = 1 on active pixels) for the
   bounce-bound and cumulative-distance witness.
 - Diagnostics read only current tuples: the planar inspector rejects a failed
-  or stale plane, and the SSR inspector/visualizer require a current accepted
-  march.
+  or stale plane, the SSR inspector/visualizer and raw stats/dump require a
+  current accepted march, the HDR `ssr` selector requires a current accepted
+  resolve, and the cube inspector requires a current accepted cube capture.
 - A screenshot alone is not evidence. Gates read linear HDR or native source
   ids, not only tonemapped PNGs.
 
@@ -319,7 +323,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate and flipped-predicate control; plane-0 rejection preserves the plane-1->2 route (`71,678/71,678`) and HDR; rejected plane 1 keeps ordinary SSR (`288,755` pixels, mean `0.0829`) exactly equal to `GX_T_DEFER=0` with no ID 8; refractive glass splits a committed ROI (`34,601/37,077`), clears route/ID 8/SSR alpha and fallback HDR inside glass with velocity on or off, and restores ID 8 (`32,174`) on the uncovered plane-1->2 ROI when glass is removed |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
-| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`); composite acceptance is traced after submission with batch/error validation, forced ADD/restoration is verified with same-factor and distinct-alpha inherited states, the dropped resolved HDR differs on RGB, and the HDR dump source/tex matches the frame-30 composite target |
+| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`); composite acceptance is traced after submission with batch/error validation, forced ADD/restoration is verified with same-factor and distinct-alpha inherited states, accepted resolved HDR bytes/source match the frame-30 composite target, rejected composite arms refuse HDR dumps (`HDRDUMP_REJECT`) and compare final canvas (`postfx`) output (drop differs on RGB; error/pending match base; setup/batch match drop); rejected-evidence witness warms 19, skips Hi-Z 20, rejects march 21 and recovers 22: raw stats and frame-addressed map dumps are enabled throughout the run (accepted warm-up frames 2–18 also emit them), while within the four-frame observation window raw stats/files, HDR `ssr` selector dumps/sources and `GX_RT_VIEW=ssr` dumps are accepted only on 19/22 and absent on 20/21, rejected frames log `HDRDUMP_REJECT` and `SSR_MAP_STATS_REJECT`, accepted HDR matches a clean control run byte-for-byte whose view-shake frames differ, the single-frame selector rejects frame 20 without provenance, rejected map/scene targets are pinned by readback-verified magenta clears with restored state, and RT view dumps match raw map payloads for frames 19/22; early single/multi selector requests reject stale frames without writing the missed path, the no-frame-hook control dumps the first rendering frame, and atomic dump write failures preserve symlink destinations; showcase debug view 4 draws the current SSR map and suppresses stale/rejected maps |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat, current-pair odd-resize consumer validation, and A view→B slab→histA / B view→A slab→histB correspondence with a swapped-mapping control |
@@ -1138,13 +1142,77 @@ that non-strict validation drains before submission (`GX_VALIDATE=1`),
 and `GX_T_SSR_COMP_BLEND_SEED` injects a same-factor
 reverse-subtract/subtract state before the save. `HDRDUMP_SOURCE` records the
 actual dump source and texture id; `ssr-hiz-route` requires the resolved SSR
-source/target match, byte-identical resolved HDR bytes for the seeded,
-inherited `GX_T_BLEND_INHERIT=1`, post-submission-error, and pending-error
-arms, positive RGB-only HDR differences for the dropped draw, complete
-success tuples for positive frames, traces for drop/batch/setup/post-error/
-pending arms (`draw=0/0/0/1/1 accepted=0 glerr=0/0/1282/1282/0
-pending=0/0/0/0/1`), and exact restoration of distinct alpha factors and
-equations.
+source/target match and byte-identical resolved HDR bytes for the seeded and
+inherited `GX_T_BLEND_INHERIT=1` accepted arms. Rejected composite arms refuse
+HDR dumps (`HDRDUMP_REJECT` with no path/source) and compare final-canvas
+`GX_T_POSTFX_DUMP` bytes: post-submission-error and pending-error match the
+accepted base canvas, setup-error and batch-reject match the dropped-draw
+canvas, and the dropped draw differs from base on RGB. The gate also checks
+complete success tuples for positive frames, rejection/error tuples and
+trace/pending counts for drop/batch/setup/post-error/pending arms
+(`draw=0/0/0/1/1 accepted=0 glerr=0/0/1282/1282/0 pending=0/0/0/0/1`), and
+exact restoration of distinct alpha factors and equations.
+
+<!-- [ai: idea=GX-I364] rejected SSR evidence routes fail closed. -->
+Rejected SSR targets are never published as evidence. `gX_RendererGFX_SSR_MapCurrent`
+requires an accepted current march (`drewThisFrame` plus `mapFrame`) and
+`gX_RendererGFX_SSR_ResolveCurrent` requires a current accepted HDR resolve
+(`resolveFrame`). `SSR_MAP_STATS` and `GX_T_SSR_MAP_DUMP` read/write only the
+accepted current map; the dump path supports a `{frame}` placeholder for
+frame-addressed files, and rejected frames emit `SSR_MAP_STATS_REJECT`
+without reading back or writing a map. `GX_HDRDUMP_RT=ssr` validates the
+current resolve in both single-frame and comma-separated multi-frame dumps,
+logging `HDRDUMP_REJECT` instead of falling back to another target.
+Explicit `GX_HDRDUMP_RT=ssr` requests use exact-frame scheduling: an
+unavailable or already-passed target frame logs `HDRDUMP_REJECT`
+(`stale-frame` when passed) and never dumps later data into an earlier
+path, while a no-frame-hook request captures the first rendering frame and
+non-SSR selector scheduling is unchanged. Raw/HDR dumps use
+`gX_Platform_WriteFileAtomic` (private temporary file + rename): success and
+provenance markers require a complete write/flush/close/replace
+(`SSR_MAP_DUMP_FAIL`/`HDRDUMP write failed` on failure), existing non-regular
+destinations (symlink/special/directory) are rejected before writing so they
+are preserved on success and failure, failed writes leave the supplied
+destination untouched, and oversized raw readbacks are rejected before the
+32-bit allocation. `GX_RT_VIEW=ssr` requires the current map; generic
+`GX_RT_VIEW=planar` uses the validated per-plane capture lookup;
+`GX_RT_VIEW=cube` requires the current `cubeUpdatedThisFrame` write.
+Showcase debug view 4 uses the current
+SSR map predicate and view 8 uses the validated plane-0 capture; unavailable
+views suppress the overlay draw (and their live witnesses compare the lower
+canvas against the same view-0 baseline, so a retained map or capture cannot
+pass through HUD text differences). `GX_T_SSR_MAP_POISON_REJECT_FRAME` clears
+a rejected map to magenta, restores inherited clear/scissor state and verifies
+the cleared pixel through a readback (`SSR_MAP_POISON ... ok=1 ... restored=1`);
+`GX_T_SCENE_COPY_SEED=ssr|scene` clears its scratch with the same state
+restoration and readback (`SCENE_COPY_SEED_CHECK ... ok=1 ... restored=1`).
+Scene copy publishes its current seed only after actual batch submission,
+strict draw rejects and validation pending errors are clean
+(`GX_T_SCENE_COPY_BATCH_REJECT` and `GX_T_SCENE_COPY_BATCH_REJECT_FRAME`
+inject batch rejection). The SSR march drains inherited GL errors before
+setup, checks setup errors and pending validation errors before stamping
+`mapFrame` (`GX_T_SSR_MARCH_SETUP_ERROR_FRAME`,
+`GX_T_SSR_MARCH_PENDING_ERROR_FRAME`), and the `ssr-hiz-route`
+rejected-evidence witness warms frame 19, skips Hi-Z at frame 20, rejects the
+march at frame 21 and recovers at frame 22: raw stats and map dumps are
+enabled across the run (accepted warm-up frames 2–18 also appear), while
+within the four-frame observation window raw stats/files, HDR selector
+dumps/sources and `GX_RT_VIEW=ssr` dumps are accepted only on 19/22 and
+absent on 20/21; rejected frames instead record `HDRDUMP_REJECT` and
+`SSR_MAP_STATS_REJECT`; an early single/multi request for missed frame 1
+rejects at frame 2 as `stale-frame` and writes neither the missed path nor a
+later frame into it, while the no-frame-hook control dumps the first
+rendering frame and a write-failure control preserves symlink destinations
+with explicit failure markers. The witness strictly parses the contiguous
+build/march interval, pins rejected targets with readback-verified magenta
+pixels, checks each frame's seed check, calibrates clean-control magenta
+contamination independently, compares accepted frame 19/22 HDR byte-for-byte
+with
+a clean control run whose deterministic view-shake frames differ, checks
+single-frame HDR rejection without contradictory provenance, and matches RT
+view dumps with raw map payloads for frames 19/22. `dynamic-origin-check` adds
+the cube inspector warm-skip control with capture traces proving a pre-skip
+capture and no post-skip capture.
 
 Owner ids are integer labels: the beauty ownership gate and the SSR owner
 reader use exact `texelFetch` samples, so a bilinear adjacent-id blend cannot
@@ -1227,7 +1295,10 @@ origin; `GX_T_DYNAMIC_LEGACY_ORIGIN=1` keeps the old per-receiver
 gameplay-camera reconstruction as the control. A warm-skipped or failed face
 set is not a reflection source, so consumers fail closed instead of sampling
 stale faces. `dynamic-origin-check` covers fixed translation shake, the
-two-plane split and the warm-skip arm.
+two-plane split, the warm-skip arm and the cube inspector's warm-skip
+rejection: a current cube capture renders, while `GX_RT_VIEW=cube` after
+`GX_T_CUBEMAP_SKIP_FROM` matches the no-inspector baseline instead of drawing
+retained faces, with pre-skip capture and no post-skip capture traces.
 
 ## Mirror-RT sky camera
 

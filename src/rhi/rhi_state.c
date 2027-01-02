@@ -404,12 +404,11 @@ gX_I0 gX_RHI_GetIntegerv(gX_U32 pname, gX_I32 *data)
     glGetIntegerv((GLenum)pname, data);
 }
 
+//[ai: idea=GX-I364] preserve full vector results (e.g. clear color).
 gX_I0 gX_RHI_GetFloatv(gX_U32 pname, gX_F32 *data)
 {
     if (!data) return;
-    GLfloat val = 0.0f;
-    glGetFloatv((GLenum)pname, &val);
-    *data = (gX_F32)val;
+    glGetFloatv((GLenum)pname, data);
 }
 
 gX_I0 gX_RHI_GetBooleanv(gX_U32 pname, gX_I1 *data)

@@ -72,6 +72,40 @@ def capture(run, tag, legacy=False, skip=0):
     return audit.load_rgb(shot), log
 
 
+#ai: GX-I364 — generic cube inspector must require a current accepted capture.
+def capture_cube_view(run, tag, skip=None, view=True):
+    directory = run / tag
+    directory.mkdir()
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_MIRROR_PAIR": "1",
+        "GX_DYNAMIC_ORIGIN_TRACE": "1",
+        "GX_T_VIEW_SHAKE": "1",
+        "GX_T_VIEW_SHAKE_AMP": "0.2",
+        "GX_T_VIEW_SHAKE_ANGLE": "0",
+        "GX_T_VIEW_SHAKE_TIME": "0.5",
+        "GX_T_VIEW_SHAKE_SEED": "7",
+        "GX_T_TAA": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+    }
+    if view:
+        environment["GX_RT_VIEW"] = "cube"
+    if skip is not None:
+        environment["GX_T_CUBEMAP_SKIP_FROM"] = str(skip)
+    result = audit.run_scene(
+        "--showcase-minimal", audit.scene_env(environment, clean=True),
+        width=WIDTH, height=HEIGHT, frames=24, shot_frame=23,
+        screenshot_dir=directory, timeout=120, check=True, clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    return audit.load_rgb(shot), log
+
+
 #ai: default planar state without a reflection consumer must not capture a cube.
 def capture_preset_gate(run, tag, reflective):
     directory = run / tag
@@ -153,6 +187,14 @@ def main():
             legacy, legacy_log = capture(run, "legacy", legacy=True)
             skip, skip_log = capture(run, "skip", skip=25)
             never, never_log = capture(run, "never", skip=1)
+            cube_view, cube_view_log = capture_cube_view(
+                run, "cube_view_valid")
+            cube_baseline, _ = capture_cube_view(
+                run, "cube_view_baseline", view=False)
+            skipped_view, skipped_view_log = capture_cube_view(
+                run, "cube_view_skip", skip=20)
+            skipped_baseline, _ = capture_cube_view(
+                run, "cube_view_skip_baseline", skip=20, view=False)
             no_consumer_log = capture_preset_gate(
                 run, "no_consumer", False)
             consumer_log = capture_preset_gate(
@@ -208,6 +250,33 @@ def main():
 
         mat_rows = MAT_RE.findall(
             current_log + skip_log + never_log)
+        cube_view_delta = float(np.abs(
+            cube_view.astype(np.float32)
+            - cube_baseline.astype(np.float32)).mean())
+        if cube_view_delta < 0.5:
+            raise RuntimeError(
+                f"cube inspector valid arm did not draw ({cube_view_delta})")
+        valid_caps = CAP_RE.findall(cube_view_log)
+        valid_ok = [int(row[0]) for row in valid_caps if row[4] == "1"]
+        if not valid_ok or max(valid_ok) < 22:
+            raise RuntimeError(
+                f"cube inspector valid arm capture missing "
+                f"(max={max(valid_ok) if valid_ok else None})")
+        skip_caps = CAP_RE.findall(skipped_view_log)
+        skip_ok = [int(row[0]) for row in skip_caps if row[4] == "1"]
+        if not any(frame < 20 for frame in skip_ok):
+            raise RuntimeError(
+                f"cube inspector skip arm lacked warm capture: {skip_ok}")
+        if any(frame >= 20 for frame in skip_ok):
+            raise RuntimeError(
+                f"cube inspector skip arm captured after skip: {skip_ok}")
+        skipped_view_delta = float(np.abs(
+            skipped_view.astype(np.float32)
+            - skipped_baseline.astype(np.float32)).mean())
+        if skipped_view_delta > 0.01:
+            raise RuntimeError(
+                "warm-skipped cube inspector drew retained content "
+                f"({skipped_view_delta})")
         if not mat_rows:
             raise RuntimeError("dynamic material trace missing")
         if not any(int(row[3]) > 0 for row in mat_rows):

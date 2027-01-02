@@ -10,6 +10,7 @@
 
 import copy
 import json
+import os
 import re
 import struct
 import sys
@@ -772,18 +773,11 @@ def build_admission_case(run, tag, extra, inspector_dir=None):
     log = audit.strip_ansi(result.stdout or "")
     if GL_ERROR.search(log):
         raise RuntimeError(f"{tag}: GL invalid operation")
-    build = {}
-    for match in re.finditer(
-            r"HIZ_BUILD: frame=(\d+) fresh=(\d) levels=(\d+)", log):
-        build[int(match.group(1))] = int(match.group(2))
-    march = {}
-    for match in re.finditer(
-            r"SSR_MARCH: frame=(\d+) accepted=(\d) fresh=(\d)", log):
-        march[int(match.group(1))] = int(match.group(2))
+    build, build_skip, march = parse_build_march_records(log, tag)
     comp, blend = parse_ssr_composite_trace(log, tag)
     if set(comp) != set(blend):
         raise RuntimeError(f"{tag}: composite trace sets differ")
-    return build, march, comp, log
+    return build, build_skip, march, comp, log
 
 
 def check_build_admission(run):
@@ -792,32 +786,51 @@ def check_build_admission(run):
         "fail-level": {"GX_T_HIZ_FAIL_LEVEL": "2",
                        "GX_T_HIZ_FAIL_FRAME": "20"},
         "march-fail": {"GX_T_SSR_MARCH_FAIL_FRAME": "20"},
+        "march-setup-error": {"GX_T_SSR_MARCH_SETUP_ERROR_FRAME": "20"},
+        "march-pending-error": {
+            "GX_VALIDATE": "1",
+            "GX_T_SSR_MARCH_PENDING_ERROR_FRAME": "20"},
     }
     for tag, extra in arms.items():
-        build, march, comp, log = build_admission_case(run, tag, extra)
+        build, build_skip, march, comp, log = build_admission_case(
+            run, tag, extra)
         for frame in (19, 21):
-            if build.get(frame) != 1:
+            if build.get(frame) != 1 or frame in build_skip:
                 raise RuntimeError(
                     f"{tag}: frame {frame} build not fresh")
-            if march.get(frame) != 1:
+            if march.get(frame) != (1, 1, False):
                 raise RuntimeError(
-                    f"{tag}: frame {frame} march not accepted")
+                    f"{tag}: frame {frame} march state {march.get(frame)}")
             record = comp.get(frame)
             if record is None:
                 raise RuntimeError(
                     f"{tag}: frame {frame} composite not admitted")
             require_composite_tuple(f"{tag} frame {frame}", record,
                                     COMP_SUCCESS)
-        if march.get(20) != 0:
-            raise RuntimeError(f"{tag}: frame 20 march was accepted")
+        if tag in ("march-fail", "march-setup-error", "march-pending-error"):
+            if build.get(20) != 1 or 20 in build_skip:
+                raise RuntimeError(
+                    f"{tag}: build should stay fresh at frame 20")
+            if march.get(20) != (0, 1, False):
+                raise RuntimeError(
+                    f"{tag}: frame 20 march state {march.get(20)} != "
+                    "(0, 1, False)")
+        else:
+            if build.get(20) != 0:
+                raise RuntimeError(
+                    f"{tag}: frame 20 build was published fresh")
+            if march.get(20) != (0, 0, True):
+                raise RuntimeError(
+                    f"{tag}: frame 20 march state {march.get(20)} != "
+                    "(0, 0, True)")
+            if tag == "skip" and 20 not in build_skip:
+                raise RuntimeError(
+                    "skip: frame 20 was not a skip build")
+            if tag == "fail-level" and 20 in build_skip:
+                raise RuntimeError(
+                    "fail-level: frame 20 was mislabeled as skip build")
         if 20 in comp:
             raise RuntimeError(f"{tag}: frame 20 composite accepted the map")
-        if tag == "march-fail":
-            if build.get(20) != 1:
-                raise RuntimeError(
-                    "march-fail: build should stay fresh at frame 20")
-        elif build.get(20) != 0:
-            raise RuntimeError(f"{tag}: frame 20 build was published")
     valid_dir = run / "inspector-valid"
     valid_dir.mkdir()
     build_admission_case(run, "inspector-valid", {},
@@ -928,7 +941,26 @@ def parse_composite_trace(log, tag):
     require_composite_tuple(f"{tag} previous", previous, COMP_SUCCESS)
     return comp, blend, frame_comp, frame_blend
 
-def composite_capture(run, tag, extra):
+def parse_hdr_lines(tag, log, marker, regex):
+    records = []
+    for line in log.splitlines():
+        if marker not in line:
+            continue
+        text = line.split(marker, 1)[1].strip()
+        match = regex.fullmatch(text)
+        if not match:
+            raise RuntimeError(f"{tag}: malformed {marker} {text!r}")
+        records.append(match.groups())
+    return records
+
+
+HDR_SOURCE_RE = re.compile(r"frame=(\d+) source=(\S+) tex=(\d+) rt=(\d+)")
+HDR_REJECT_RE = re.compile(
+    r"frame=(\d+) source=(\S+) reason=(\S+) resolve_frame=(\d+)")
+HDR_PATH_RE = re.compile(r"(\S+) size=(\d+)x(\d+) frame=(\d+)")
+
+
+def composite_capture(run, tag, extra, expect_hdr=True):
     directory = run / tag
     directory.mkdir()
     document = route_document()
@@ -955,6 +987,10 @@ def composite_capture(run, tag, extra):
         "GX_HDRDUMP_RT": "ssr",
         "GX_HDRDUMP_FRAME": str(COMPOSITE_FRAME),
         "GX_HDRDUMP_PATH": str(hdr_path),
+        "GX_T_POSTFX_DUMP": "1",
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_RT_DUMP_FRAME": str(COMPOSITE_FRAME),
+        "GX_RT_DUMP_COUNT": "1",
         **extra,
     }, clean=True)
     result = audit.run_scene("--gfx", environment, width=1024, height=768,
@@ -966,40 +1002,880 @@ def composite_capture(run, tag, extra):
     (directory / "renderer.log").write_text(log)
     if GL_ERROR.search(log):
         raise RuntimeError(f"{tag}: GL invalid operation")
-    audit.require_hdr_dump(log, hdr_path, COMPOSITE_FRAME, 1024, 768)
-    pixels = read_composite_hdr(hdr_path)
     comp, blend, frame_comp, frame_blend = parse_composite_trace(log, tag)
-    source_records = []
+    source_records = parse_hdr_lines(
+        tag, log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE)
+    hdr_paths = parse_hdr_lines(tag, log, "HDRDUMP path=", HDR_PATH_RE)
+    hdr_rejects = parse_hdr_lines(
+        tag, log, "HDRDUMP_REJECT:", HDR_REJECT_RE)
+    if expect_hdr:
+        audit.require_hdr_dump(log, hdr_path, COMPOSITE_FRAME, 1024, 768)
+        pixels = read_composite_hdr(hdr_path)
+        if len(hdr_paths) != 1 or int(hdr_paths[0][3]) != COMPOSITE_FRAME:
+            raise RuntimeError(f"{tag}: HDRDUMP path records {hdr_paths}")
+        frame_sources = [
+            row for row in source_records if int(row[0]) == COMPOSITE_FRAME]
+        if len(frame_sources) != 1:
+            raise RuntimeError(
+                f"{tag}: HDRDUMP_SOURCE frame {COMPOSITE_FRAME} count "
+                f"{len(frame_sources)}")
+        source = frame_sources[0]
+        if (source[1] != "ssr" or int(source[2]) != frame_comp["target"]
+                or int(source[3]) == 0):
+            raise RuntimeError(
+                f"{tag}: HDR dump source {source} does not match "
+                f"composite target {frame_comp['target']}")
+        if any(int(row[0]) == COMPOSITE_FRAME for row in hdr_rejects):
+            raise RuntimeError(f"{tag}: accepted composite logged reject")
+    else:
+        pixels = None
+        if hdr_path.exists() or hdr_paths or source_records:
+            raise RuntimeError(
+                f"{tag}: rejected composite wrote HDR evidence")
+        if len(hdr_rejects) != 1:
+            raise RuntimeError(
+                f"{tag}: rejected composite HDR reject count "
+                f"{len(hdr_rejects)}")
+        reject = hdr_rejects[0]
+        if (int(reject[0]), reject[1], reject[2],
+                int(reject[3])) != (COMPOSITE_FRAME, "ssr", "current", 0):
+            raise RuntimeError(
+                f"{tag}: malformed rejected composite HDR reject {reject}")
+    postfx_path = directory / f"postfx_{COMPOSITE_FRAME:06d}.gxrt"
+    if not postfx_path.is_file():
+        raise RuntimeError(f"{tag}: final canvas postfx dump missing")
+    postfx = read_rt(postfx_path)
+    return pixels, postfx, comp, blend, frame_comp, frame_blend
+
+
+#ai: GX-I364 — rejected-frame evidence routes and frame-addressed raw outputs.
+EVIDENCE_FRAMES = (19, 20, 21, 22)
+EVIDENCE_FIRST_FRAME = 2
+EVIDENCE_LAST_FRAME = EVIDENCE_FRAMES[-1]
+EVIDENCE_ACCEPTED = (19, 22)
+EVIDENCE_REJECTED = (20, 21)
+EVIDENCE_SIZE = (1024, 768)
+EVIDENCE_MIN_ALPHA = 1.0e-4
+EVIDENCE_MAX_MAGENTA = 0.02
+EVIDENCE_MIN_HDR_MEAN = 1.0e-3
+EVIDENCE_MIN_HDR_PEAK = 1.0e-2
+EVIDENCE_MIN_SCENE_DIFF_MEAN = 1.0e-3
+
+
+def read_ssr_map_dump(path, width=EVIDENCE_SIZE[0],
+                      height=EVIDENCE_SIZE[1]):
+    data = path.read_bytes()
+    if len(data) < 16 or data[:8] != b"SSRMAP01":
+        raise RuntimeError(f"{path}: invalid SSR map dump header")
+    dump_width, dump_height = struct.unpack_from("<II", data, 8)
+    if (dump_width, dump_height) != (width, height):
+        raise RuntimeError(
+            f"{path}: invalid SSR map dump dimensions "
+            f"{dump_width}x{dump_height}")
+    if len(data) != 16 + width * height * 4 * 4:
+        raise RuntimeError(f"{path}: invalid SSR map dump payload length")
+    payload = np.frombuffer(data, dtype="<f4", offset=16).reshape(
+        height, width, 4)[::-1].copy()
+    if not np.isfinite(payload).all():
+        raise RuntimeError(f"{path}: non-finite SSR map dump payload")
+    return payload
+
+
+def magenta_fraction(image):
+    rgb = image[..., :3]
+    magenta = ((rgb[..., 0] > 0.5) & (rgb[..., 1] < 0.2)
+               & (rgb[..., 2] > 0.5))
+    return float(magenta.mean())
+
+
+HIZ_OK_RE = re.compile(
+    r"frame=(\d+) fresh=([01]) levels=(\d+) fail_level=(-?\d+) "
+    r"fail_frame=([01])")
+HIZ_SKIP_RE = re.compile(r"frame=(\d+) fresh=([01]) levels=(\d+) skip=1")
+MARCH_RE = re.compile(
+    r"frame=(\d+) accepted=([01]) fresh=([01])( skipped=1)?")
+STATS_RE = re.compile(
+    r"frame=(\d+) size=(\d+)x(\d+) "
+    r"mean=([-+0-9.eE]+),([-+0-9.eE]+),([-+0-9.eE]+),([-+0-9.eE]+)")
+STATS_REJECT_RE = re.compile(
+    r"frame=(\d+) accepted=([01]) map_frame=(\d+) loaded=([01])")
+DUMP_RE = re.compile(r"frame=(\d+) path=(\S+) size=(\d+)x(\d+)")
+RT_SSR_RE = re.compile(r"ssr frame=(\d+) (\d+)x(\d+) channels=4")
+POISON_RE = re.compile(
+    r"frame=(\d+) phase=rejected-map ok=1 "
+    r"r=([-+0-9.eE]+) g=([-+0-9.eE]+) b=([-+0-9.eE]+) a=([-+0-9.eE]+) "
+    r"restored=1")
+POISON_FAIL_RE = re.compile(r"frame=(\d+) phase=rejected-map ok=0")
+SEED_RE = re.compile(r"frame=(\d+) ssr=([01]) scene=([01])")
+SEED_CHECK_RE = re.compile(
+    r"frame=(\d+) target=(ssr|scene) ok=([01]) "
+    r"r=([-+0-9.eE]+) g=([-+0-9.eE]+) b=([-+0-9.eE]+) a=([-+0-9.eE]+) "
+    r"restored=([01])")
+
+
+def strict_records(log, marker, regex, label):
+    records = []
     for line in log.splitlines():
-        if "HDRDUMP_SOURCE:" not in line:
+        if marker not in line:
             continue
-        text = line.split("HDRDUMP_SOURCE:", 1)[1].strip()
-        match = re.fullmatch(
-            r"frame=(\d+) source=(\S+) tex=(\d+) rt=(\d+)", text)
+        text = line.split(marker, 1)[1].strip()
+        match = regex.fullmatch(text)
         if not match:
-            raise RuntimeError(f"{tag}: malformed HDRDUMP_SOURCE {text!r}")
-        source_records.append({
-            "frame": int(match.group(1)),
-            "source": match.group(2),
-            "tex": int(match.group(3)),
-            "rt": int(match.group(4)),
+            raise RuntimeError(f"{label}: malformed record {text!r}")
+        records.append(match.groups())
+    return records
+
+
+def check_magenta_pixel(label, red, green, blue, alpha):
+    values = tuple(float(value) for value in (red, green, blue, alpha))
+    if not all(np.isfinite(value) for value in values):
+        raise RuntimeError(f"{label}: non-finite magenta pixel {values}")
+    if not (values[0] > 0.9 and values[1] < 0.1
+            and values[2] > 0.9 and values[3] > 0.9):
+        raise RuntimeError(f"{label}: poison pixel is not magenta {values}")
+
+
+def parse_build_march_records(log, tag):
+    build_fresh = {}
+    build_skip = set()
+    for line in log.splitlines():
+        if "HIZ_BUILD:" not in line:
+            continue
+        text = line.split("HIZ_BUILD:", 1)[1].strip()
+        match = HIZ_SKIP_RE.fullmatch(text)
+        if match:
+            frame = int(match.group(1))
+            if frame in build_fresh or frame in build_skip:
+                raise RuntimeError(f"{tag}: duplicate HIZ_BUILD frame {frame}")
+            if int(match.group(2)) != 0 or int(match.group(3)) <= 0:
+                raise RuntimeError(f"{tag}: malformed skip build {text!r}")
+            build_skip.add(frame)
+            build_fresh[frame] = 0
+            continue
+        match = HIZ_OK_RE.fullmatch(text)
+        if not match:
+            raise RuntimeError(f"{tag}: malformed HIZ_BUILD {text!r}")
+        frame = int(match.group(1))
+        if frame in build_fresh or frame in build_skip:
+            raise RuntimeError(f"{tag}: duplicate HIZ_BUILD frame {frame}")
+        fresh = int(match.group(2))
+        levels = int(match.group(3))
+        fail_frame = int(match.group(5))
+        if levels <= 0 or (fresh == 1 and fail_frame != 0):
+            raise RuntimeError(f"{tag}: inconsistent HIZ_BUILD {text!r}")
+        build_fresh[frame] = fresh
+    march = {}
+    for groups in strict_records(log, "SSR_MARCH:", MARCH_RE, tag):
+        frame = int(groups[0])
+        accepted = int(groups[1])
+        fresh = int(groups[2])
+        skipped = groups[3] is not None
+        if frame in march:
+            raise RuntimeError(f"{tag}: duplicate SSR_MARCH frame {frame}")
+        if skipped and (accepted != 0 or fresh != 0):
+            raise RuntimeError(f"{tag}: malformed skipped march frame {frame}")
+        if not skipped and fresh == 0:
+            raise RuntimeError(
+                f"{tag}: fresh=0 march without skip at frame {frame}")
+        march[frame] = (accepted, fresh, skipped)
+    if not march:
+        raise RuntimeError(f"{tag}: no SSR_MARCH records")
+    if set(build_fresh) != set(march):
+        raise RuntimeError(
+            f"{tag}: build frames {sorted(build_fresh)} != march frames "
+            f"{sorted(march)}")
+    for frame in sorted(march):
+        accepted, fresh, skipped = march[frame]
+        if skipped:
+            expected = (0, 0, True)
+        elif accepted:
+            expected = (1, 1, False)
+        else:
+            expected = (0, 1, False)
+        if (accepted, fresh, skipped) != expected:
+            raise RuntimeError(f"{tag}: bad march state frame {frame}")
+        if build_fresh[frame] != fresh:
+            raise RuntimeError(
+                f"{tag}: build/march freshness disagrees at frame {frame}")
+    return build_fresh, build_skip, march
+
+
+def validate_evidence_log(log, directory, tag="rejected-evidence"):
+    directory = Path(directory)
+    build_fresh, build_skip, march = parse_build_march_records(log, tag)
+    expected_frames = set(range(EVIDENCE_FIRST_FRAME,
+                                EVIDENCE_LAST_FRAME + 1))
+    if set(march) != expected_frames:
+        raise RuntimeError(
+            f"{tag}: march frames {sorted(march)} != contiguous "
+            f"{EVIDENCE_FIRST_FRAME}..{EVIDENCE_LAST_FRAME}")
+    if set(build_fresh) != expected_frames:
+        raise RuntimeError(
+            f"{tag}: build frames {sorted(build_fresh)} != contiguous "
+            f"{EVIDENCE_FIRST_FRAME}..{EVIDENCE_LAST_FRAME}")
+    for frame, expected in (
+            (EVIDENCE_ACCEPTED[0], (1, 1, False)),
+            (EVIDENCE_REJECTED[0], (0, 0, True)),
+            (EVIDENCE_REJECTED[1], (0, 1, False)),
+            (EVIDENCE_ACCEPTED[1], (1, 1, False))):
+        if march.get(frame) != expected:
+            raise RuntimeError(
+                f"{tag}: frame {frame} march state {march.get(frame)} "
+                f"!= {expected}")
+        if expected[2]:
+            if frame not in build_skip:
+                raise RuntimeError(f"{tag}: frame {frame} missing skip build")
+        elif frame in build_skip or build_fresh.get(frame) != 1:
+            raise RuntimeError(
+                f"{tag}: frame {frame} build not fresh")
+    rejected_frames = {
+        frame for frame, state in march.items() if state[0] == 0}
+    accepted_frames = {
+        frame for frame, state in march.items() if state[0] == 1}
+    if rejected_frames != set(EVIDENCE_REJECTED):
+        raise RuntimeError(
+            f"{tag}: rejected march frames {sorted(rejected_frames)}")
+
+    stats = {}
+    for groups in strict_records(log, "SSR_MAP_STATS:", STATS_RE, tag):
+        frame = int(groups[0])
+        if frame in stats:
+            raise RuntimeError(f"{tag}: duplicate SSR_MAP_STATS frame {frame}")
+        if (int(groups[1]), int(groups[2])) != EVIDENCE_SIZE:
+            raise RuntimeError(f"{tag}: SSR_MAP_STATS size mismatch {frame}")
+        means = tuple(float(groups[index]) for index in range(3, 7))
+        if not all(np.isfinite(value) for value in means):
+            raise RuntimeError(f"{tag}: non-finite SSR_MAP_STATS {frame}")
+        stats[frame] = means
+    if set(stats) != accepted_frames:
+        raise RuntimeError(
+            f"{tag}: SSR_MAP_STATS frames {sorted(stats)} != "
+            f"{sorted(accepted_frames)}")
+
+    stats_rejects = set()
+    for groups in strict_records(
+            log, "SSR_MAP_STATS_REJECT:", STATS_REJECT_RE, tag):
+        frame = int(groups[0])
+        if frame in stats_rejects:
+            raise RuntimeError(
+                f"{tag}: duplicate SSR_MAP_STATS_REJECT frame {frame}")
+        if (int(groups[1]), int(groups[2]), int(groups[3])) != (0, 0, 1):
+            raise RuntimeError(
+                f"{tag}: bad SSR_MAP_STATS_REJECT state frame {frame}")
+        stats_rejects.add(frame)
+    if stats_rejects != rejected_frames:
+        raise RuntimeError(
+            f"{tag}: SSR_MAP_STATS_REJECT frames {sorted(stats_rejects)} != "
+            f"{sorted(rejected_frames)}")
+
+    dumps = {}
+    for groups in strict_records(log, "SSR_MAP_DUMP:", DUMP_RE, tag):
+        frame = int(groups[0])
+        if frame in dumps:
+            raise RuntimeError(f"{tag}: duplicate SSR_MAP_DUMP frame {frame}")
+        if (int(groups[2]), int(groups[3])) != EVIDENCE_SIZE:
+            raise RuntimeError(f"{tag}: SSR_MAP_DUMP size mismatch {frame}")
+        expected_path = str(directory / f"ssr_map_{frame:06d}.f32")
+        if groups[1] != expected_path:
+            raise RuntimeError(
+                f"{tag}: SSR_MAP_DUMP frame {frame} path {groups[1]!r} "
+                f"!= {expected_path!r}")
+        dumps[frame] = groups[1]
+    if set(dumps) != accepted_frames:
+        raise RuntimeError(
+            f"{tag}: SSR_MAP_DUMP frames {sorted(dumps)} != "
+            f"{sorted(accepted_frames)}")
+
+    comp, blend = parse_ssr_composite_trace(log, tag)
+    if set(comp) != accepted_frames or set(blend) != accepted_frames:
+        raise RuntimeError(
+            f"{tag}: composite frames {sorted(comp)} != "
+            f"{sorted(accepted_frames)}")
+    for frame in sorted(accepted_frames):
+        require_composite_tuple(
+            f"{tag} frame {frame}", comp[frame], COMP_SUCCESS)
+
+    hdr_paths = {}
+    for groups in strict_records(log, "HDRDUMP path=", HDR_PATH_RE, tag):
+        frame = int(groups[3])
+        if frame in hdr_paths:
+            raise RuntimeError(f"{tag}: duplicate HDRDUMP frame {frame}")
+        if (int(groups[1]), int(groups[2])) != EVIDENCE_SIZE:
+            raise RuntimeError(f"{tag}: HDRDUMP size mismatch {frame}")
+        expected_path = str(directory / f"hdr_{frame}.bin")
+        if groups[0] != expected_path:
+            raise RuntimeError(
+                f"{tag}: HDRDUMP frame {frame} path {groups[0]!r} "
+                f"!= {expected_path!r}")
+        hdr_paths[frame] = groups[0]
+    if set(hdr_paths) != set(EVIDENCE_ACCEPTED):
+        raise RuntimeError(f"{tag}: HDRDUMP frames {sorted(hdr_paths)}")
+
+    hdr_sources = {}
+    for groups in strict_records(log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE, tag):
+        frame = int(groups[0])
+        if frame in hdr_sources:
+            raise RuntimeError(f"{tag}: duplicate HDRDUMP_SOURCE frame {frame}")
+        if frame not in comp or groups[1] != "ssr" \
+                or int(groups[2]) != comp[frame]["target"] \
+                or int(groups[3]) == 0:
+            raise RuntimeError(
+                f"{tag}: HDRDUMP_SOURCE frame {frame} mismatch {groups}")
+        hdr_sources[frame] = {
+            "source": groups[1],
+            "tex": int(groups[2]),
+            "rt": int(groups[3]),
+        }
+    if set(hdr_sources) != set(EVIDENCE_ACCEPTED):
+        raise RuntimeError(
+            f"{tag}: HDRDUMP_SOURCE frames {sorted(hdr_sources)}")
+
+    hdr_rejects = set()
+    for groups in strict_records(log, "HDRDUMP_REJECT:", HDR_REJECT_RE, tag):
+        frame = int(groups[0])
+        if frame in hdr_rejects:
+            raise RuntimeError(f"{tag}: duplicate HDRDUMP_REJECT frame {frame}")
+        if (groups[1], groups[2], int(groups[3])) != ("ssr", "current", 0):
+            raise RuntimeError(
+                f"{tag}: HDRDUMP_REJECT frame {frame} state {groups}")
+        hdr_rejects.add(frame)
+    if hdr_rejects != set(EVIDENCE_REJECTED):
+        raise RuntimeError(
+            f"{tag}: HDRDUMP_REJECT frames {sorted(hdr_rejects)}")
+
+    rt_frames = set()
+    for groups in strict_records(log, "RT_DUMP:", RT_SSR_RE, tag):
+        frame = int(groups[0])
+        if frame in rt_frames:
+            raise RuntimeError(f"{tag}: duplicate RT_DUMP ssr frame {frame}")
+        if (int(groups[1]), int(groups[2])) != EVIDENCE_SIZE:
+            raise RuntimeError(f"{tag}: RT_DUMP ssr size mismatch {frame}")
+        rt_frames.add(frame)
+    if rt_frames != set(EVIDENCE_ACCEPTED):
+        raise RuntimeError(f"{tag}: RT_DUMP ssr frames {sorted(rt_frames)}")
+
+    poison = {}
+    for groups in strict_records(log, "SSR_MAP_POISON:", POISON_RE, tag):
+        frame = int(groups[0])
+        if frame in poison:
+            raise RuntimeError(f"{tag}: duplicate SSR_MAP_POISON frame {frame}")
+        check_magenta_pixel(
+            f"{tag} map poison frame {frame}",
+            groups[1], groups[2], groups[3], groups[4])
+        poison[frame] = tuple(float(value) for value in groups[1:5])
+    if set(poison) != {EVIDENCE_REJECTED[0]}:
+        raise RuntimeError(f"{tag}: map poison frames {sorted(poison)}")
+    if any("SSR_MAP_POISON_FAIL:" in line for line in log.splitlines()):
+        raise RuntimeError(f"{tag}: map poison failed")
+
+    seed_frames = set()
+    for groups in strict_records(log, "SCENE_COPY_SEED:", SEED_RE, tag):
+        frame = int(groups[0])
+        if frame in seed_frames:
+            raise RuntimeError(f"{tag}: duplicate SCENE_COPY_SEED frame {frame}")
+        if (int(groups[1]), int(groups[2])) != (1, 0):
+            raise RuntimeError(
+                f"{tag}: SCENE_COPY_SEED frame {frame} seed mismatch")
+        seed_frames.add(frame)
+    if not set(EVIDENCE_FRAMES).issubset(seed_frames):
+        raise RuntimeError(
+            f"{tag}: SCENE_COPY_SEED frames {sorted(seed_frames)}")
+    seed_checks = {}
+    for groups in strict_records(
+            log, "SCENE_COPY_SEED_CHECK:", SEED_CHECK_RE, tag):
+        key = (int(groups[0]), groups[1])
+        if key in seed_checks:
+            raise RuntimeError(f"{tag}: duplicate seed check {key}")
+        if groups[1] != "ssr":
+            raise RuntimeError(f"{tag}: unexpected seed target {groups[1]}")
+        pixel = tuple(float(value) for value in groups[3:7])
+        ok = int(groups[2]) == 1 and int(groups[7]) == 1
+        seed_checks[key] = (ok, pixel)
+    required_seeds = {(frame, "ssr") for frame in EVIDENCE_FRAMES}
+    if not required_seeds.issubset(seed_checks):
+        raise RuntimeError(
+            f"{tag}: missing seed checks {sorted(required_seeds - set(seed_checks))}")
+    for key in sorted(required_seeds):
+        ok, pixel = seed_checks[key]
+        if not ok:
+            raise RuntimeError(f"{tag}: seed check failed {key}")
+        check_magenta_pixel(
+            f"{tag} seed check {key}",
+            pixel[0], pixel[1], pixel[2], pixel[3])
+
+    return {
+        "accepted_frames": sorted(accepted_frames),
+        "rejected_frames": sorted(rejected_frames),
+        "stats": stats,
+        "dumps": dumps,
+        "hdr_paths": hdr_paths,
+        "hdr_sources": hdr_sources,
+        "rt_frames": sorted(rt_frames),
+        "poison": poison,
+        "seed_checks": seed_checks,
+    }
+
+
+def validate_single_hdr_reject(log, tag="single-hdr"):
+    if "HDRDUMP path=" in log:
+        raise RuntimeError(f"{tag}: rejected selector wrote HDR path")
+    sources = strict_records(log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE, tag)
+    if sources:
+        raise RuntimeError(f"{tag}: rejected selector wrote HDR source")
+    rejects = strict_records(log, "HDRDUMP_REJECT:", HDR_REJECT_RE, tag)
+    if len(rejects) != 1:
+        raise RuntimeError(f"{tag}: reject count {len(rejects)}")
+    groups = rejects[0]
+    if (int(groups[0]), groups[1], groups[2], int(groups[3])) != (
+            20, "ssr", "current", 0):
+        raise RuntimeError(f"{tag}: malformed reject {groups}")
+    return groups
+
+
+def read_rejected_evidence_hdr(path, label):
+    image = read_composite_hdr(path)
+    rgb = image[..., :3]
+    if not np.isfinite(image).all():
+        raise RuntimeError(f"{label}: non-finite HDR")
+    if float(np.abs(rgb).mean()) < EVIDENCE_MIN_HDR_MEAN:
+        raise RuntimeError(f"{label}: blank HDR payload")
+    if float(np.abs(rgb).max()) < EVIDENCE_MIN_HDR_PEAK:
+        raise RuntimeError(f"{label}: HDR payload has no signal")
+    return image
+
+
+#ai: GX-I364 — showcase debug view 4 must draw only a current accepted SSR map.
+SHOWCASE_VIEW_SIZE = (640, 480)
+SHOWCASE_VIEW_CROP_Y = 120
+
+
+def showcase_view_capture(run, tag, view, skip_build=False):
+    directory = run / tag
+    directory.mkdir()
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_NO_AE": "1",
+        "GX_T_HUD": "1",
+    }
+    if skip_build:
+        environment["GX_T_HIZ_SKIP_BUILD"] = "1"
+    result = audit.run_scene(
+        "--showcase-minimal", audit.scene_env(environment, clean=True),
+        width=SHOWCASE_VIEW_SIZE[0], height=SHOWCASE_VIEW_SIZE[1],
+        frames=24, shot_frame=23, screenshot_dir=directory, timeout=120,
+        check=True, extra_args=("--debug-view", str(view)))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    return audit.load_rgb(shot)[SHOWCASE_VIEW_CROP_Y:]
+
+
+def check_showcase_ssr_view(run):
+    root = run / "showcase-ssr-view"
+    root.mkdir()
+    valid_view = showcase_view_capture(root, "valid_view4", 4)
+    valid_base = showcase_view_capture(root, "valid_view0", 0)
+    skip_view = showcase_view_capture(root, "skip_view4", 4, skip_build=True)
+    skip_base = showcase_view_capture(root, "skip_view0", 0, skip_build=True)
+    valid_delta = np.abs(valid_view - valid_base)
+    valid_mean = float(valid_delta.mean())
+    valid_changed = float((valid_delta.max(axis=2) > 0).mean())
+    if valid_mean < 1.0 or valid_changed < 0.05:
+        raise RuntimeError(
+            "showcase view 4 did not draw the current SSR map "
+            f"(mean={valid_mean:.3f} changed={valid_changed:.3f})")
+    if not np.array_equal(skip_view, skip_base):
+        raise RuntimeError(
+            "showcase view 4 drew a stale or rejected SSR map")
+    skip_delta = np.abs(skip_view - valid_view)
+    if float(skip_delta.mean()) < 1.0:
+        raise RuntimeError(
+            "showcase view 4 skip control did not change the image")
+    return {"valid_mean": valid_mean, "valid_changed": valid_changed}
+
+
+def hdr_early_capture(run, tag, frame_hook, paths, extra=None):
+    directory = run / tag
+    directory.mkdir()
+    values = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_RT": "ssr",
+        "GX_HDRDUMP_PATH": ",".join(str(path) for path in paths),
+    }
+    if frame_hook is not None:
+        values["GX_HDRDUMP_FRAME"] = frame_hook
+    if extra:
+        values.update(extra)
+    environment = audit.scene_env(values, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=1024, height=768, frames=5,
+        timeout=120, check=True, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    return log
+
+
+def check_hdr_early_reject(run):
+    root = run / "hdr-early"
+    root.mkdir()
+    single_path = root / "single.bin"
+    single_log = hdr_early_capture(root, "single", "1", [single_path])
+    rejects = strict_records(
+        single_log, "HDRDUMP_REJECT:", HDR_REJECT_RE, "early single")
+    if len(rejects) != 1:
+        raise RuntimeError(f"early single: reject count {len(rejects)}")
+    if (int(rejects[0][0]), rejects[0][1], rejects[0][2]) != (
+            2, "ssr", "stale-frame"):
+        raise RuntimeError(f"early single: bad reject {rejects[0]}")
+    if (single_path.exists() or "HDRDUMP path=" in single_log
+            or "HDRDUMP_SOURCE:" in single_log):
+        raise RuntimeError("early single: stale SSR HDR was written")
+    miss_path = root / "miss.bin"
+    ok_path = root / "ok.bin"
+    multi_log = hdr_early_capture(
+        root, "multi", "1,2", [miss_path, ok_path])
+    rejects = strict_records(
+        multi_log, "HDRDUMP_REJECT:", HDR_REJECT_RE, "early multi")
+    if len(rejects) != 1:
+        raise RuntimeError(f"early multi: reject count {len(rejects)}")
+    if (int(rejects[0][0]), rejects[0][1], rejects[0][2]) != (
+            2, "ssr", "stale-frame"):
+        raise RuntimeError(f"early multi: bad reject {rejects[0]}")
+    if miss_path.exists():
+        raise RuntimeError("early multi: missed frame wrote evidence")
+    paths = strict_records(
+        multi_log, "HDRDUMP path=", HDR_PATH_RE, "early multi")
+    if len(paths) != 1:
+        raise RuntimeError(f"early multi: path records {paths}")
+    if (paths[0][0], int(paths[0][1]), int(paths[0][2]),
+            int(paths[0][3])) != (str(ok_path), 1024, 768, 2):
+        raise RuntimeError(f"early multi: bad path record {paths[0]}")
+    sources = strict_records(
+        multi_log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE, "early multi")
+    if len(sources) != 1 or int(sources[0][0]) != 2 \
+            or sources[0][1] != "ssr" or int(sources[0][2]) == 0 \
+            or int(sources[0][3]) == 0:
+        raise RuntimeError(f"early multi: source records {sources}")
+    if not ok_path.is_file():
+        raise RuntimeError("early multi: current frame HDR missing")
+    read_rejected_evidence_hdr(ok_path, "early multi current")
+    implicit_path = root / "implicit.bin"
+    implicit_log = hdr_early_capture(root, "implicit", None, [implicit_path])
+    if "HDRDUMP_REJECT:" in implicit_log:
+        raise RuntimeError("early implicit: no-frame-hook control rejected")
+    paths = strict_records(
+        implicit_log, "HDRDUMP path=", HDR_PATH_RE, "early implicit")
+    if len(paths) != 1 or (paths[0][0], int(paths[0][1]),
+            int(paths[0][2]), int(paths[0][3])) != (
+            str(implicit_path), 1024, 768, 2):
+        raise RuntimeError(f"early implicit: path records {paths}")
+    sources = strict_records(
+        implicit_log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE, "early implicit")
+    if len(sources) != 1 or int(sources[0][0]) != 2 \
+            or sources[0][1] != "ssr" or int(sources[0][2]) == 0 \
+            or int(sources[0][3]) == 0:
+        raise RuntimeError(f"early implicit: source records {sources}")
+    if not implicit_path.is_file():
+        raise RuntimeError("early implicit: no-frame-hook HDR missing")
+    read_rejected_evidence_hdr(implicit_path, "early implicit")
+    fail_root = root / "write-fail"
+    fail_root.mkdir()
+    protected = fail_root / "protected.bin"
+    raw_protected = fail_root / "raw-protected.bin"
+    protected.write_bytes(b"keep")
+    raw_protected.write_bytes(b"raw-keep")
+    hdr_link = fail_root / "hdr.bin"
+    raw_link = fail_root / "raw.bin"
+    os.symlink(str(protected), str(hdr_link))
+    os.symlink(str(raw_protected), str(raw_link))
+    fail_log = hdr_early_capture(
+        fail_root, "run", None, [hdr_link], {
+            "GX_T_SSR_MAP_STATS": "1",
+            "GX_T_SSR_MAP_DUMP": str(raw_link),
         })
-    frame_sources = [row for row in source_records
-                     if row["frame"] == COMPOSITE_FRAME]
-    if len(frame_sources) != 1:
-        raise RuntimeError(
-            f"{tag}: HDRDUMP_SOURCE frame {COMPOSITE_FRAME} count "
-            f"{len(frame_sources)}")
-    source_record = frame_sources[0]
-    if (source_record["source"] != "ssr"
-            or source_record["tex"] != frame_comp["target"]
-            or source_record["rt"] == 0):
-        raise RuntimeError(
-            f"{tag}: HDR dump source {source_record} does not match "
-            f"composite target {frame_comp['target']}")
-    return pixels, comp, blend, frame_comp, frame_blend
+    if "SSR_MAP_DUMP_FAIL:" not in fail_log \
+            or "HDRDUMP write failed:" not in fail_log:
+        raise RuntimeError("early write-fail: symlink reject markers missing")
+    for marker in ("SSR_MAP_DUMP:", "HDRDUMP path=", "HDRDUMP_SOURCE:"):
+        if marker in fail_log:
+            raise RuntimeError(f"early write-fail: success marker {marker}")
+    if not hdr_link.is_symlink() or not raw_link.is_symlink():
+        raise RuntimeError("early write-fail: destination link removed")
+    if protected.read_bytes() != b"keep" \
+            or raw_protected.read_bytes() != b"raw-keep":
+        raise RuntimeError("early write-fail: symlink target modified")
+    if list(fail_root.glob("*.gxtmp.*")):
+        raise RuntimeError("early write-fail: temporary file leaked")
+    stage_root = root / "write-fail-stage"
+    stage_root.mkdir()
+    stage_hdr = stage_root / "hdr.bin"
+    stage_raw = stage_root / "raw.bin"
+    stage_hdr.write_bytes(b"old-hdr")
+    stage_raw.write_bytes(b"old-raw")
+    stage_log = hdr_early_capture(
+        stage_root, "run", None, [stage_hdr], {
+            "GX_T_PERSIST_FAIL": "write",
+            "GX_T_SSR_MAP_STATS": "1",
+            "GX_T_SSR_MAP_DUMP": str(stage_raw),
+        })
+    if "SSR_MAP_DUMP_FAIL:" not in stage_log \
+            or "HDRDUMP write failed:" not in stage_log:
+        raise RuntimeError("early write-fail: stage failure markers missing")
+    for marker in ("SSR_MAP_DUMP:", "HDRDUMP path=", "HDRDUMP_SOURCE:"):
+        if marker in stage_log:
+            raise RuntimeError(
+                f"early write-fail: stage success marker {marker}")
+    if stage_hdr.read_bytes() != b"old-hdr" \
+            or stage_raw.read_bytes() != b"old-raw":
+        raise RuntimeError("early write-fail: staged destination changed")
+    if list(stage_root.glob("*.gxtmp.*")):
+        raise RuntimeError("early write-fail: staged temporary leaked")
+    return {"single": 2, "multi": (1, 2), "implicit": 2,
+            "write_fail": "closed"}
 
 
+def check_rejected_evidence(run):
+    directory = run / "rejected-evidence"
+    directory.mkdir()
+    document = route_document()
+    document["state"]["SSR_HDR"] = True
+    preset = run / "rejected-evidence.json"
+    preset.write_text(json.dumps(document))
+    hdr_paths = [directory / f"hdr_{frame}.bin"
+                 for frame in EVIDENCE_FRAMES]
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_SSR_HDR": "1",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_EDITOR_DEFAULT_SCENE": "0",
+        "GX_GFX_PANEL_SCENE": "0",
+        "GX_GFX_PANEL_INSPECTOR": "0",
+        "GX_GFX_PANEL_LABS": "0",
+        "GX_GFX_PANEL_ASSET": "0",
+        "GX_GFX_PANEL_FOOTER": "0",
+        "GX_T_HIZ_TRACE": "1",
+        "GX_T_SSR_MARCH_TRACE": "1",
+        "GX_T_SSR_COMP_TRACE": "1",
+        "GX_T_SSR_MAP_STATS": "1",
+        "GX_T_SSR_MAP_DUMP": str(directory / "ssr_map_{frame}.f32"),
+        "GX_T_SSR_MAP_POISON_REJECT_FRAME": "20",
+        "GX_T_SCENE_COPY_SEED": "ssr",
+        "GX_T_VIEW_SHAKE": "1",
+        "GX_T_VIEW_SHAKE_AMP": "0.3",
+        "GX_T_VIEW_SHAKE_ANGLE": "2",
+        "GX_T_VIEW_SHAKE_FREQ": "2.2",
+        "GX_T_VIEW_SHAKE_SEED": "7",
+        "GX_T_HIZ_SKIP_FRAME": "20",
+        "GX_T_SSR_MARCH_FAIL_FRAME": "21",
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_RT": "ssr",
+        "GX_HDRDUMP_FRAME": ",".join(str(frame) for frame in EVIDENCE_FRAMES),
+        "GX_HDRDUMP_PATH": ",".join(str(path) for path in hdr_paths),
+        "GX_RT_VIEW": "ssr",
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_RT_DUMP_FRAME": str(EVIDENCE_FRAMES[0]),
+        "GX_RT_DUMP_COUNT": str(len(EVIDENCE_FRAMES)),
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=EVIDENCE_SIZE[0],
+        height=EVIDENCE_SIZE[1], frames=EVIDENCE_FRAMES[-1] + 1,
+        shot_frame=EVIDENCE_FRAMES[-1], screenshot_dir=directory,
+        timeout=180, check=True, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError("rejected-evidence: GL invalid operation")
+    parsed = validate_evidence_log(log, directory)
+    accepted_frames = parsed["accepted_frames"]
+    raw_files = sorted(path.name for path in directory.glob("ssr_map_*.f32"))
+    expected_raw = sorted(f"ssr_map_{frame:06d}.f32"
+                          for frame in accepted_frames)
+    if raw_files != expected_raw:
+        raise RuntimeError(
+            f"rejected-evidence: raw map files {raw_files} != {expected_raw}")
+    maps = {}
+    for frame in EVIDENCE_ACCEPTED:
+        path = directory / f"ssr_map_{frame:06d}.f32"
+        image = read_ssr_map_dump(path)
+        raw_means = tuple(float(image[..., channel].mean())
+                          for channel in range(4))
+        if max(abs(raw_means[channel] - parsed["stats"][frame][channel])
+                for channel in range(4)) > 2.0e-5:
+            raise RuntimeError(
+                f"frame {frame}: raw map mean {raw_means} disagrees with "
+                f"stats {parsed['stats'][frame]}")
+        if raw_means[3] < EVIDENCE_MIN_ALPHA:
+            raise RuntimeError(
+                f"frame {frame}: raw map alpha mean {raw_means[3]} too weak")
+        if magenta_fraction(image) > EVIDENCE_MAX_MAGENTA:
+            raise RuntimeError(
+                f"frame {frame}: raw map still contains poison magenta")
+        maps[frame] = image
+
+    control_directory = run / "rejected-evidence-control"
+    control_directory.mkdir()
+    control_paths = [
+        control_directory / f"control_{frame}.bin"
+        for frame in EVIDENCE_ACCEPTED]
+    control_environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_SSR_HDR": "1",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_EDITOR_DEFAULT_SCENE": "0",
+        "GX_GFX_PANEL_SCENE": "0",
+        "GX_GFX_PANEL_INSPECTOR": "0",
+        "GX_GFX_PANEL_LABS": "0",
+        "GX_GFX_PANEL_ASSET": "0",
+        "GX_GFX_PANEL_FOOTER": "0",
+        "GX_T_VIEW_SHAKE": "1",
+        "GX_T_VIEW_SHAKE_AMP": "0.3",
+        "GX_T_VIEW_SHAKE_ANGLE": "2",
+        "GX_T_VIEW_SHAKE_FREQ": "2.2",
+        "GX_T_VIEW_SHAKE_SEED": "7",
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_RT": "ssr",
+        "GX_HDRDUMP_FRAME": ",".join(
+            str(frame) for frame in EVIDENCE_ACCEPTED),
+        "GX_HDRDUMP_PATH": ",".join(str(path) for path in control_paths),
+    }, clean=True)
+    control_result = audit.run_scene(
+        "--gfx", control_environment, width=EVIDENCE_SIZE[0],
+        height=EVIDENCE_SIZE[1], frames=EVIDENCE_FRAMES[-1] + 1,
+        shot_frame=EVIDENCE_FRAMES[-1], screenshot_dir=control_directory,
+        timeout=180, check=True, extra_args=("--gfx-editor",))
+    control_log = audit.strip_ansi(control_result.stdout or "")
+    (control_directory / "renderer.log").write_text(control_log)
+    if GL_ERROR.search(control_log):
+        raise RuntimeError("rejected-evidence control: GL invalid operation")
+    control_sources = {}
+    for groups in strict_records(
+            control_log, "HDRDUMP_SOURCE:", HDR_SOURCE_RE,
+            "rejected-evidence-control"):
+        frame = int(groups[0])
+        if frame in control_sources or groups[1] != "ssr" \
+                or int(groups[2]) == 0 or int(groups[3]) == 0:
+            raise RuntimeError(
+                f"control HDR source malformed frame {frame}")
+        control_sources[frame] = groups
+    control_hdr = {}
+    for index, frame in enumerate(EVIDENCE_ACCEPTED):
+        if not control_paths[index].is_file():
+            raise RuntimeError(f"control HDR frame {frame} missing")
+        control = read_rejected_evidence_hdr(
+            control_paths[index], f"control HDR frame {frame}")
+        clean_magenta = magenta_fraction(control)
+        if clean_magenta > EVIDENCE_MAX_MAGENTA:
+            raise RuntimeError(
+                f"control HDR frame {frame} contains magenta "
+                f"({clean_magenta:.4f})")
+        control_hdr[frame] = control
+    if set(control_sources) != set(EVIDENCE_ACCEPTED):
+        raise RuntimeError(
+            f"control HDR sources {sorted(control_sources)}")
+    scene_delta = np.abs(
+        control_hdr[EVIDENCE_ACCEPTED[0]][..., :3].astype(np.float32)
+        - control_hdr[EVIDENCE_ACCEPTED[1]][..., :3].astype(np.float32))
+    scene_mean = float(scene_delta.mean())
+    if scene_mean < EVIDENCE_MIN_SCENE_DIFF_MEAN:
+        raise RuntimeError(
+            f"control accepted frames did not change scene ({scene_mean})")
+
+    hdr = {}
+    for frame in EVIDENCE_ACCEPTED:
+        path = directory / f"hdr_{frame}.bin"
+        image = read_rejected_evidence_hdr(path, f"HDR frame {frame}")
+        if not hdr_byte_identical(image, control_hdr[frame]):
+            delta = np.abs(
+                image[..., :3].astype(np.float32)
+                - control_hdr[frame][..., :3].astype(np.float32))
+            raise RuntimeError(
+                f"HDR frame {frame} differs from clean reference "
+                f"(mean={float(delta.mean()):.6f})")
+        hdr[frame] = image
+    for frame in EVIDENCE_FRAMES:
+        path = hdr_paths[EVIDENCE_FRAMES.index(frame)]
+        if frame not in EVIDENCE_ACCEPTED and path.exists():
+            raise RuntimeError(
+                f"HDRDUMP rejected frame {frame} wrote {path}")
+
+    rt_files = sorted(path.name for path in directory.glob("ssr_*.gxrt"))
+    expected_rt = sorted(f"ssr_{frame:06d}.gxrt"
+                         for frame in EVIDENCE_ACCEPTED)
+    if rt_files != expected_rt:
+        raise RuntimeError(
+            f"rejected-evidence: RT view files {rt_files} != {expected_rt}")
+    for frame in EVIDENCE_ACCEPTED:
+        image = read_rt(directory / f"ssr_{frame:06d}.gxrt")
+        if not np.array_equal(image, maps[frame]):
+            raise RuntimeError(
+                f"frame {frame}: RT view dump and raw map dump disagree")
+
+    single_directory = run / "rejected-evidence-single"
+    single_directory.mkdir()
+    single_path = single_directory / "hdr_single.bin"
+    single_environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_SSR_HDR": "1",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_T_HIZ_SKIP_FRAME": "20",
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_RT": "ssr",
+        "GX_HDRDUMP_FRAME": "20",
+        "GX_HDRDUMP_PATH": str(single_path),
+    }, clean=True)
+    single_result = audit.run_scene(
+        "--gfx", single_environment, width=EVIDENCE_SIZE[0],
+        height=EVIDENCE_SIZE[1], frames=22, shot_frame=21,
+        screenshot_dir=single_directory, timeout=120, check=True,
+        extra_args=("--gfx-editor",))
+    single_log = audit.strip_ansi(single_result.stdout or "")
+    (single_directory / "renderer.log").write_text(single_log)
+    if GL_ERROR.search(single_log):
+        raise RuntimeError("single HDR reject: GL invalid operation")
+    validate_single_hdr_reject(single_log)
+    if single_path.exists() or list(single_directory.glob("*.bin")):
+        raise RuntimeError("single HDR selector wrote a rejected frame")
+
+    return {
+        "warm": EVIDENCE_ACCEPTED[0],
+        "recovered": EVIDENCE_ACCEPTED[1],
+        "rejected": EVIDENCE_REJECTED,
+        "raw": len(maps),
+        "hdr": len(hdr),
+        "rt": len(expected_rt),
+        "rejects": len(parsed["rejected_frames"]) * 2 + 1,
+        "scene_diff": scene_mean,
+    }
 COMP_SUCCESS = (1, 1, 1, 1, 0, 0, 0)
 
 
@@ -1037,10 +1913,11 @@ def composite_delta(tag, left, right):
 
 #ai: GX-I364 — composite acceptance, ADD forcing, and exact blend restore witness.
 def check_composite_acceptance(run):
-    base, _, _, base_comp, base_blend = composite_capture(run, "comp_base", {})
+    base, base_out, _, _, base_comp, base_blend = composite_capture(
+        run, "comp_base", {})
     require_composite_tuple("comp_base", base_comp, COMP_SUCCESS)
     require_composite_applied("comp_base", base_blend)
-    seed, _, _, seed_comp, seed_blend = composite_capture(
+    seed, seed_out, _, _, seed_comp, seed_blend = composite_capture(
         run, "comp_seed", {"GX_T_SSR_COMP_BLEND_SEED": "1"})
     require_composite_tuple("comp_seed", seed_comp, COMP_SUCCESS)
     require_composite_applied("comp_seed", seed_blend)
@@ -1049,8 +1926,9 @@ def check_composite_acceptance(run):
             seed_blend["restored_dstA"], seed_blend["restored_eq"],
             seed_blend["restored_eqA"]) != (1, 770, 771, 770, 771, 32779, 32778):
         raise RuntimeError(f"comp_seed: seeded state not restored {seed_blend}")
-    inherit, _, _, inherit_comp, inherit_blend = composite_capture(
-        run, "comp_inherit", {"GX_T_BLEND_INHERIT": "1"})
+    inherit, inherit_out, _, _, inherit_comp, inherit_blend = \
+        composite_capture(
+            run, "comp_inherit", {"GX_T_BLEND_INHERIT": "1"})
     require_composite_tuple("comp_inherit", inherit_comp, COMP_SUCCESS)
     require_composite_applied("comp_inherit", inherit_blend)
     if (inherit_blend["restored_enabled"], inherit_blend["restored_src"],
@@ -1059,54 +1937,77 @@ def check_composite_acceptance(run):
             inherit_blend["restored_eqA"]) != (1, 770, 1, 771, 0, 32778, 32779):
         raise RuntimeError(
             f"comp_inherit: inherited state not restored {inherit_blend}")
-    drop, drop_comp_all, _, drop_comp, drop_blend = composite_capture(
-        run, "comp_drop",
-        {"GX_T_SSR_COMP_DRAW_REJECT_FRAME": str(COMPOSITE_FRAME)})
+    drop_hdr, drop_out, drop_comp_all, _, drop_comp, drop_blend = \
+        composite_capture(
+            run, "comp_drop",
+            {"GX_T_SSR_COMP_DRAW_REJECT_FRAME": str(COMPOSITE_FRAME)},
+            expect_hdr=False)
+    if drop_hdr is not None:
+        raise RuntimeError("comp_drop: unexpected HDR payload")
     require_composite_tuple("comp_drop", drop_comp, (0, 0, 1, 1, 0, 0, 0))
     if drop_comp_all.get(COMPOSITE_FRAME - 1, {}).get("draw") != 1:
         raise RuntimeError("comp_drop: frame-30 drop affected earlier frame")
     require_composite_applied("comp_drop", drop_blend)
-    error, _, _, error_comp, error_blend = composite_capture(
+    error_hdr, error_out, _, _, error_comp, error_blend = composite_capture(
         run, "comp_error",
-        {"GX_T_SSR_COMP_ERROR_FRAME": str(COMPOSITE_FRAME)})
+        {"GX_T_SSR_COMP_ERROR_FRAME": str(COMPOSITE_FRAME)},
+        expect_hdr=False)
+    if error_hdr is not None:
+        raise RuntimeError("comp_error: unexpected HDR payload")
     require_composite_tuple("comp_error", error_comp, (0, 1, 1, 1, 0, 1282, 0))
     require_composite_applied("comp_error", error_blend)
-    setup, _, _, setup_comp, setup_blend = composite_capture(
+    setup_hdr, setup_out, _, _, setup_comp, setup_blend = composite_capture(
         run, "comp_setup_error",
-        {"GX_T_SSR_COMP_SETUP_ERROR_FRAME": str(COMPOSITE_FRAME)})
+        {"GX_T_SSR_COMP_SETUP_ERROR_FRAME": str(COMPOSITE_FRAME)},
+        expect_hdr=False)
+    if setup_hdr is not None:
+        raise RuntimeError("comp_setup_error: unexpected HDR payload")
     require_composite_tuple("comp_setup_error", setup_comp, (0, 0, 1, 1, 0, 1282, 0))
     require_composite_applied("comp_setup_error", setup_blend)
-    batch, batch_all, _, batch_comp, batch_blend = composite_capture(
-        run, "comp_batch_reject",
-        {"GX_T_SSR_COMP_BATCH_REJECT_FRAME": str(COMPOSITE_FRAME)})
+    batch_hdr, batch_out, batch_all, _, batch_comp, batch_blend = \
+        composite_capture(
+            run, "comp_batch_reject",
+            {"GX_T_SSR_COMP_BATCH_REJECT_FRAME": str(COMPOSITE_FRAME)},
+            expect_hdr=False)
+    if batch_hdr is not None:
+        raise RuntimeError("comp_batch_reject: unexpected HDR payload")
     require_composite_tuple("comp_batch_reject", batch_comp, (0, 0, 1, 1, 0, 0, 0))
     if batch_all.get(COMPOSITE_FRAME - 1, {}).get("draw") != 1:
         raise RuntimeError("comp_batch_reject: drop affected earlier frame")
     require_composite_applied("comp_batch_reject", batch_blend)
-    pending, _, _, pending_comp, pending_blend = composite_capture(
-        run, "comp_pending_error",
-        {"GX_VALIDATE": "1",
-         "GX_T_SSR_COMP_PENDING_ERROR_FRAME": str(COMPOSITE_FRAME)})
+    pending_hdr, pending_out, _, _, pending_comp, pending_blend = \
+        composite_capture(
+            run, "comp_pending_error",
+            {"GX_VALIDATE": "1",
+             "GX_T_SSR_COMP_PENDING_ERROR_FRAME": str(COMPOSITE_FRAME)},
+            expect_hdr=False)
+    if pending_hdr is not None:
+        raise RuntimeError("comp_pending_error: unexpected HDR payload")
     require_composite_tuple("comp_pending_error", pending_comp,
                             (0, 1, 1, 1, 0, 0, 1))
     require_composite_applied("comp_pending_error", pending_blend)
-    for label, image in (("seed", seed), ("inherit", inherit),
-                         ("error", error), ("pending", pending)):
+    for label, image in (("seed", seed), ("inherit", inherit)):
         if not hdr_byte_identical(base, image):
             mean, changed, _ = composite_delta(label, base, image)
             raise RuntimeError(
                 f"comp_{label}: resolved HDR bytes changed "
                 f"(mean={mean:.6f} changed={changed:.4%})")
-    for label, image in (("setup", setup), ("batch", batch)):
-        if not hdr_byte_identical(drop, image):
-            mean, changed, _ = composite_delta(label, drop, image)
+    for label, image in (("error", error_out), ("pending", pending_out)):
+        if not hdr_byte_identical(base_out, image):
+            mean, changed, _ = composite_delta(label, base_out, image)
             raise RuntimeError(
-                f"comp_{label}: skipped draw resolved HDR bytes differ from "
+                f"comp_{label}: final canvas bytes changed "
+                f"(mean={mean:.6f} changed={changed:.4%})")
+    for label, image in (("setup", setup_out), ("batch", batch_out)):
+        if not hdr_byte_identical(drop_out, image):
+            mean, changed, _ = composite_delta(label, drop_out, image)
+            raise RuntimeError(
+                f"comp_{label}: skipped draw final canvas differs from "
                 f"drop (mean={mean:.6f} changed={changed:.4%})")
-    mean, changed, maximum = composite_delta("drop", base, drop)
+    mean, changed, maximum = composite_delta("drop", base_out, drop_out)
     if mean < COMP_MIN_DIFF_MEAN or changed < COMP_MIN_DIFF_CHANGED:
         raise RuntimeError(
-            "comp_drop: dropped composite still matched resolved HDR "
+            "comp_drop: dropped composite still matched final canvas "
             f"(mean={mean:.6f} changed={changed:.4%} max={maximum:.6f})")
     return {
         "drop_mean": mean,
@@ -1366,6 +2267,9 @@ def checks(out):
         self_hit = check_self_hit_admission(run)
         bounds = check_bounce_budget(run)
         composite = check_composite_acceptance(run)
+        evidence = check_rejected_evidence(run)
+        early_hdr = check_hdr_early_reject(run)
+        showcase_view = check_showcase_ssr_view(run)
     print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
           f"isolated_levels={len(isolated)} feedback=exact")
     print(f"SSR build admission arms={admission} skipped/rejected never "
@@ -1380,6 +2284,19 @@ def checks(out):
           f"error_gl={composite['error_gl']} "
           f"setup_gl={composite['setup_gl']} "
           f"pending_err={composite['pending_err']}")
+    print("SSR rejected evidence "
+          f"warm={evidence['warm']} rejected={evidence['rejected']} "
+          f"recovered={evidence['recovered']} raw={evidence['raw']} "
+          f"hdr={evidence['hdr']} rt={evidence['rt']} "
+          f"rejects={evidence['rejects']} "
+          f"scene_diff={evidence['scene_diff']:.6f}")
+    print("SSR HDR selector early-frame reject "
+          f"single={early_hdr['single']} multi={early_hdr['multi']} "
+          f"implicit={early_hdr['implicit']} "
+          f"write-fail={early_hdr['write_fail']} stale=closed")
+    print("SSR showcase view4 "
+          f"mean={showcase_view['valid_mean']:.3f} "
+          f"changed={showcase_view['valid_changed']:.3f} skip=closed")
     print("SSR routes "
           f"geometry={route['geometry']:.4f} sky={route['sky']:.4f} "
           f"env={route['environment']:.4f}")
