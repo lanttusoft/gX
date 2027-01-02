@@ -4,6 +4,7 @@
 # This file is part of gX. See LICENSE.
 
 #ai: guard albedo-map contribution in the live raylib Phong ambient path.
+#ai: GX-I366 slice 4 — the live Phong shadow tail now starts at weighted bias.
 from pathlib import Path
 import unittest
 
@@ -39,7 +40,7 @@ class PhongAmbientAlbedoContract(unittest.TestCase):
         phong_branch = self.shader.index(
             "} else if (lightingModel == 3) {", live_main
         )
-        branch_end = self.shader.index("float shadowAttn", phong_branch)
+        branch_end = self.shader.index("float shadowDiffuseAttn", phong_branch)
         branch = self.shader[phong_branch:branch_end]
         self.assertIn("phong_ambient(texcoord)", branch)
         self.assertNotIn(
@@ -52,7 +53,7 @@ class PhongAmbientAlbedoContract(unittest.TestCase):
         phong_branch = self.shader.index(
             "} else if (lightingModel == 3) {", live_main
         )
-        branch_end = self.shader.index("float shadowAttn", phong_branch)
+        branch_end = self.shader.index("float shadowDiffuseAttn", phong_branch)
         branch = self.shader[phong_branch:branch_end]
         self.assertIn(
             "vec3 ambient = (enableLightingAmbient == 1)\n"

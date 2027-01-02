@@ -20,9 +20,10 @@ class NormalMapSpaceContract(unittest.TestCase):
         cls.shader = (ROOT / "resources/shader/standard.frag").read_text()
         marker = "//opencode: full PBR/Phong path - used on raylib backend"
         main = cls.shader.index("void main()", cls.shader.index(marker))
+        #ai: GX-I366 slice 4 — live Phong cascade sampler and weighted shadow tail.
         cls.phong = cls.shader[
             cls.shader.index("} else if (lightingModel == 3) {", main):
-            cls.shader.index("float shadowAttn", main)]
+            cls.shader.index("float shadowDiffuseAttn", main)]
         cls.pbr = cls.shader[
             cls.shader.index("} else if (lightingModel == 4)", main):
             cls.shader.index("} else if (lightingModel == 3) {", main)]
@@ -49,8 +50,9 @@ class NormalMapSpaceContract(unittest.TestCase):
             self.phong
         )
         self.assertIn(
-            "gX_Shadow_PCF(fs_in.lightspaceFragPosition, shadowNormal,\n"
-            "                worldLdir, shadowMap);", self.phong
+            "gX_SunShadowSample(fs_in.fragPosition,\n"
+            "                fs_in.lightspaceFragPosition, vDist, "
+            "shadowNormal, worldLdir);", self.phong
         )
 
     def test_point_shadow_bias_uses_world_space(self):
