@@ -796,5 +796,142 @@ int main(void) {
                         "GX_GL32_CONTEXT"):
                 self.assertEqual(environment[key], "0")
 
+    #[ai: idea=GX-I366] CSM projection witness parser and source controls.
+    def test_csm_projection_witness_controls(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "def csm_projection_fixture(",
+                "def csm_volumes(",
+                "def csm_view_depth(",
+                "def csm_projection_checks(",
+                "csm_projection_checks(run, expect_route)",
+                "CSM_VOLUME_RE = re.compile(",
+                "SHADOW_CSM_PROJECTION: PASS",
+                "single_translated", "single_rotated",
+                "camera_cascade0", "camera_cascade1",
+                "csm_caster_position", "csm_expected_volume",
+                "csm_require_volume", "csm_volume_covers",
+                "csm_project_relative", "csm_patch_mean",
+                "far_shadow_depth", "projected shadow patch too weak",
+                "projected shadow patch did not clear",
+                "layer-1 failure kept",
+                '"usePBR": True, "lightingModel": 4',
+                "(3, (2.0, 3.0, 4.0, 100.0))",
+                "sun_far_dump", "(10.0, 12.0, 16.0, 100.0)"):
+            self.assertIn(token, gate)
+
+        def line(frame=check.FRAME, cascade=0, target=(24.0, 0.5, -12.0),
+                 size=8.0, near=0.05, far=20.0):
+            return (
+                f"CSM_VOLUME: frame={frame} cascade={cascade} "
+                f"target={target[0]:.6f},{target[1]:.6f},{target[2]:.6f} "
+                f"size={size:.6f} near={near:.6f} far={far:.6f}\n")
+
+        valid = line(cascade=0) + line(cascade=1, target=(25.0, 1.0, -13.0))
+        parsed = check.csm_volumes(valid, "valid", 2)
+        self.assertEqual(set(parsed), {0, 1})
+        self.assertAlmostEqual(parsed[0]["size"], 8.0, places=5)
+        self.assertEqual(parsed[1]["target"], (25.0, 1.0, -13.0))
+        self.assertLess(
+            check.csm_view_depth((0.0, 5.0, 7.0)),
+            10.0)
+        self.assertGreater(
+            check.csm_view_depth((0.0, 8.0, 16.0)),
+            10.0)
+
+        cases = (
+            (line(cascade=0), "missing cascade",
+             r"frame-40 CSM cascades \[0\] expected \[0, 1\]"),
+            (valid + line(cascade=2), "extra cascade",
+             r"frame-40 CSM cascades \[0, 1, 2\] expected \[0, 1\]"),
+            (valid + line(cascade=0), "duplicate record",
+             "duplicate CSM_VOLUME record"),
+            (valid.replace("CSM_VOLUME:", "CSM_VOLUME: CSM_VOLUME:", 1),
+             "duplicate marker", "duplicate CSM_VOLUME marker"),
+            (valid.replace("target=24.000000", "target=bad", 1),
+             "malformed numeric", "malformed CSM_VOLUME trace"),
+            (valid.replace("far=20.000000", "far=20.000000 extra", 1),
+             "trailing suffix", "malformed CSM_VOLUME trace"),
+            (valid.replace("size=8.000000", "size=0.000000", 1),
+             "zero size", "invalid CSM volume depth/size"),
+            (valid.replace("near=0.050000 far=20.000000",
+                           "near=25.000000 far=20.000000", 1),
+             "inverted depth", "invalid CSM volume depth/size"),
+            ("", "missing trace", r"frame-40 CSM cascades \[\] expected \[0, 1\]"),
+        )
+        for log, label, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    check.csm_volumes(log, "negative", 2)
+
+        expected = {
+            "target": (24.0, 0.5, -12.0),
+            "size": 8.0,
+            "near": 0.05,
+            "far": 20.0,
+        }
+        check.csm_require_volume("valid", dict(expected), expected)
+        wrong_cases = (
+            ("target", "target", {**expected, "target": (24.1, 0.5, -12.0)}),
+            ("size", "size", {**expected, "size": 8.2}),
+            ("near doubled", "near", {**expected, "near": 0.1}),
+            ("near outside", "near", {**expected, "near": 0.2}),
+            ("far", "far", {**expected, "far": 20.3}),
+        )
+        for label, key, actual in wrong_cases:
+            with self.subTest(volume=label):
+                with self.assertRaisesRegex(RuntimeError, key):
+                    check.csm_require_volume("negative", actual, expected)
+
+        fixture = check.csm_projection_fixture(shadows=True, cascades=1)
+        caster_scale = check.CSM_PROJECTION_CASTER_SCALE
+        self.assertEqual(fixture["models"][1]["params"]["scale"],
+                         [caster_scale] * 3)
+        caster = check.csm_caster_position(0.0)
+        model_points = check.csm_model_points(0.0)
+        for corner in range(8):
+            expected_corner = [
+                caster[axis] + (caster_scale if corner & (1 << axis)
+                                else -caster_scale)
+                for axis in range(3)]
+            self.assertTrue(any(
+                np.allclose(point, expected_corner)
+                for point in model_points))
+
+        basis = check.csm_light_basis()
+        aspect = check.WIDTH / check.HEIGHT
+        split0 = check.CSM_PROJECTION_DISTANCES[0]
+        blend_end = split0 * (1.0 + 0.1 * check.CSM_PROJECTION_BLEND_SCALE)
+        near_corners = check.csm_slice_corners(
+            check.CSM_PROJECTION_CAMERA_FAR, check.CSM_PROJECTION_NEAR,
+            blend_end, aspect)
+        far_corners = check.csm_slice_corners(
+            check.CSM_PROJECTION_CAMERA_FAR, split0,
+            check.CSM_PROJECTION_DISTANCES[1], aspect)
+        near_volume = check.csm_expected_volume(
+            basis, near_corners, near_corners)
+        far_volume = check.csm_expected_volume(
+            basis, far_corners, far_corners)
+        self.assertTrue(check.csm_volume_covers(
+            basis, near_volume, near_corners))
+        self.assertTrue(check.csm_volume_covers(
+            basis, far_volume, far_corners))
+        self.assertFalse(check.csm_volume_covers(
+            basis, near_volume, far_corners))
+        undersized = {**far_volume, "size": far_volume["size"] * 0.5}
+        self.assertFalse(check.csm_volume_covers(
+            basis, undersized, far_corners))
+        _direction, right, _up = basis
+        displacement = far_volume["size"] * 2.0
+        target = far_volume["target"]
+        displaced = {
+            **far_volume,
+            "target": (target[0] + right[0] * displacement,
+                       target[1] + right[1] * displacement,
+                       target[2] + right[2] * displacement),
+        }
+        self.assertFalse(check.csm_volume_covers(
+            basis, displaced, far_corners))
+
 if __name__ == "__main__":
     unittest.main()

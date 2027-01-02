@@ -234,11 +234,41 @@ gates for it now.
   the fog gate adds isolated positive and fog-specific fallback range controls,
   and 23/23 targeted mutations are killed.
   P2-4 cookie atlas rect geometry remains in the queue.
+- **Slice 3 (implemented on branch `fix/lighting-shadow-csm` off `5dd742c2`):**
+  P1-4 translated/rotated scene and camera-travel sun/CSM projection.
+  Attached GLB directional-light updates and deferred CSM storage allocation
+  now run before fitting; world-space model AABB corners include the shared
+  SRT rotation matrix. Light-space bounds fit the translated scene and each
+  cascade's gameplay-camera frustum slice extended through the shader blend
+  endpoint, union only shadow-caster depth ranges, and compute lateral and
+  depth padding independently. Per-cascade target, size, near and far planes
+  are stored in `gX_RendererGFX_CSM` and applied with scoped save/restore
+  during depth draws; missing CSM storage falls back to the single scene
+  volume. `shadow-admission-check` adds a strict `CSM_VOLUME` parser and
+  translated single, rotated single, and camera-travel cascade-0/1 PBR shadow
+  arms with independent expected-volume checks; the cascade-1 arm samples a
+  projected far-floor patch and verifies that failing layer 1 clears it. The
+  original layer-3 sampling arm is preserved while the depth dump uses a
+  separate capture. Full shadow admission passes on uniform and compute routes
+  (`single=20026px rotated=21111px near=19876px far=4607px travel=8.893
+  sizes=11.879/8.028 far-patch=98.45 fail-patch=137.70 fail-shadow=136px`,
+  `csm-missing=0.000`); fog, terrain, transparent, cutout, view-effect,
+  `csm-contracts` and point-depth checks pass. `test_view_effect_contract`
+  adds a native projection helper probe (independent slice-corner coverage,
+  padding independence, depth union, wrong-size/displaced/frozen-cascade
+  negatives) and source ordering/wiring controls. Two read-only GPT-6.3 Astra
+  review tracks completed three rounds plus clean final confirmations with no
+  remaining P0-P3 findings after fixing cascade-1 witness coverage, layer-3
+  sampling retention, independent slice fitting checks, blend-endpoint fitting,
+  GLB light ordering, lateral/depth padding, deferred allocation ordering,
+  shared expected caster geometry, tightened near-plane witness tolerance and
+  premature ledger claims; 14 contract suites / 202 tests, 26/26 targeted
+  mutation controls, Debug and compute builds, `--test-only` 0 errors and
+  static 27/27 checks pass; clean-HEAD `make check-fast` recorded in evidence.
 - **Remaining correctness queue (proposed order):**
-  1. P1-4 translated scene/camera-aware sun/CSM projection.
-  2. P2-1/P2-2 live Phong cascade coverage and partial-prefix split contract.
-  3. P2-4 cookie atlas rect scaling.
-  4. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
+  1. P2-1/P2-2 live Phong cascade coverage and partial-prefix split contract.
+  2. P2-4 cookie atlas rect scaling.
+  3. P2-5 conservative cluster bound, P2-6 sun checkbox, P2-7 local
      directional policy, P2-8 PBR lobe controls, P2-9 parallax invariance,
      P3-1 shared resolution contract.
 - **Performance queue:** R1–R8 candidates above, starting with R2/R4/R1 and a

@@ -1759,6 +1759,7 @@ static gX_I0 gfx_csm_depth_dump(gX_RendererGFX *gfx, gX_I32 count)
 }
 #endif
 
+//[ai: idea=GX-I366] render and trace per-cascade fitted sun/CSM volumes.
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
 {
 
@@ -1793,6 +1794,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gX_F32 savedSize = gfx->sun.camera.size;
             gX_F32 savedNear = gfx->sun.camera.near;
             gX_F32 savedFar = gfx->sun.camera.far;
+            gX_F32v3 savedTarget = gfx->sun.camera.camera3D.target;
+            gX_F32v3 savedPosition = gfx->sun.camera.camera3D.position;
+            gX_Matrix savedView = gfx->sun.camera.view;
+            gX_Matrix savedProjection = gfx->sun.camera.projection;
             gX_Matrix savedVP = gfx->sun.camera.viewProjection;
             gX_RenderTexture *savedRT = gfx->sun.camera.map;
             gX_RenderTexture *savedFirstRT = gfx->first.rt;
@@ -1803,9 +1808,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gX_I1 ok = failLayer != 0;
 
             gfx->first.rt = gfx->sun.camera.map;
+            gfx->sun.camera.camera3D.target = gfx->csm.centers[0];
             gfx->sun.camera.size = gfx->csm.frustumSizes[0];
-            gfx->sun.camera.near = 0.1f;
-            gfx->sun.camera.far = gfx->csm.frustumSizes[0] * 4.0f;
+            gfx->sun.camera.near = gfx->csm.nearPlanes[0];
+            gfx->sun.camera.far = gfx->csm.farPlanes[0];
             gX_RendererGFX_Light_Update(gfx, &gfx->sun);
             if (ok && !gfx_shadow_fbo_complete(gfx->sun.camera.map->id))
                 ok = 0;
@@ -1839,9 +1845,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                     ok = 0;
                     break;
                 }
+                gfx->sun.camera.camera3D.target = gfx->csm.centers[ci];
                 gfx->sun.camera.size = gfx->csm.frustumSizes[ci];
-                gfx->sun.camera.near = 0.1f;
-                gfx->sun.camera.far = gfx->csm.frustumSizes[ci] * 4.0f;
+                gfx->sun.camera.near = gfx->csm.nearPlanes[ci];
+                gfx->sun.camera.far = gfx->csm.farPlanes[ci];
                 gX_RendererGFX_Light_Update(gfx, &gfx->sun);
 
                 gfx->sun.camera.map = &gfx->csm.map.wrapper.rt;
@@ -1880,6 +1887,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gfx->sun.camera.size = savedSize;
             gfx->sun.camera.near = savedNear;
             gfx->sun.camera.far = savedFar;
+            gfx->sun.camera.camera3D.target = savedTarget;
+            gfx->sun.camera.camera3D.position = savedPosition;
+            gfx->sun.camera.view = savedView;
+            gfx->sun.camera.projection = savedProjection;
             gfx->sun.camera.viewProjection = savedVP;
             gfx->sun.camera.map = savedRT;
             gfx->first.rt = savedFirstRT;
@@ -1902,6 +1913,19 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                     "SUN_SHADOW_BUILD: frame=%llu accepted=%d admitted=%d requested=%d fail_layer=%d",
                     (unsigned long long)maindata.frameCount, (gX_I32)ok,
                     admitted, count, failLayer);
+            if (getenv("GX_T_SHADOW_BUILD_TRACE"))
+            {
+                for (gX_I32 ci = 0; ci < count; ci++)
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "CSM_VOLUME: frame=%llu cascade=%d target=%.6f,%.6f,%.6f size=%.6f near=%.6f far=%.6f",
+                        (unsigned long long)maindata.frameCount, ci,
+                        (gX_F64)gfx->csm.centers[ci].x,
+                        (gX_F64)gfx->csm.centers[ci].y,
+                        (gX_F64)gfx->csm.centers[ci].z,
+                        (gX_F64)gfx->csm.frustumSizes[ci],
+                        (gX_F64)gfx->csm.nearPlanes[ci],
+                        (gX_F64)gfx->csm.farPlanes[ci]);
+            }
 #ifndef GX_LEAN_RELEASE
             gfx_csm_depth_dump(gfx, count);
 #endif
@@ -1945,6 +1969,16 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                     "SUN_SHADOW_BUILD: frame=%llu accepted=%d admitted=%d requested=1 fail_layer=%d",
                     (unsigned long long)maindata.frameCount, (gX_I32)ok,
                     ok ? 1 : 0, failLayer);
+            if (getenv("GX_T_SHADOW_BUILD_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "CSM_VOLUME: frame=%llu cascade=0 target=%.6f,%.6f,%.6f size=%.6f near=%.6f far=%.6f",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_F64)gfx->csm.centers[0].x,
+                    (gX_F64)gfx->csm.centers[0].y,
+                    (gX_F64)gfx->csm.centers[0].z,
+                    (gX_F64)gfx->csm.frustumSizes[0],
+                    (gX_F64)gfx->csm.nearPlanes[0],
+                    (gX_F64)gfx->csm.farPlanes[0]);
             GX_PROFILE_ZONE_END("gfx:shadow");
         }
     }

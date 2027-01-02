@@ -39,6 +39,7 @@
 #include "../../input.h"
 #include "../../gxmath/matrix.h"
 #include "../../gxmath/constants.h"
+#include "../../gxmath/vector3.h"
 #include "../gfx.h"
 #include "../renderer.h"
 #include "../../main.h"
@@ -48,6 +49,7 @@
 #include "gl_level.h"
 #include "features.h"
 #include "layout.h"
+#include "glass_contract.h"
 #include "animation.h"
 #include "bloom.h"
 #include "dof.h"
@@ -673,6 +675,223 @@ static gX_I0 gfx_ibl_refresh_update(gX_RendererGFX *gfx)
 //ai: detect GTAO/SSGI activation and algorithm transitions before clearing temporal targets.
 //ai: cache SSGI's exact hasVelocity uniform so its accumulation pass can reproject history.
 //ai: load the shared velocity pass whenever temporal GTAO is active.
+//[ai: idea=GX-I366] translated scene and camera-travel-aware sun/CSM projection helpers.
+typedef struct gfx_shadow_basis
+{
+    gX_F32v3 dir;
+    gX_F32v3 right;
+    gX_F32v3 up;
+} gfx_shadow_basis;
+
+typedef struct gfx_shadow_bounds
+{
+    gX_F32 minRight;
+    gX_F32 maxRight;
+    gX_F32 minUp;
+    gX_F32 maxUp;
+    gX_F32 minDepth;
+    gX_F32 maxDepth;
+    gX_I1 any;
+} gfx_shadow_bounds;
+
+typedef struct gfx_shadow_volume
+{
+    gX_F32v3 target;
+    gX_F32 size;
+    gX_F32 nearPlane;
+    gX_F32 farPlane;
+} gfx_shadow_volume;
+
+static gX_I1 gfx_shadow_normalize(gX_F32v3 value, gX_F32v3 *out)
+{
+    gX_F32 length = sqrtf(value.x * value.x + value.y * value.y
+        + value.z * value.z);
+    if (!(length > 1e-6f) || !isfinite(length)) return 0;
+    out->x = value.x / length;
+    out->y = value.y / length;
+    out->z = value.z / length;
+    return 1;
+}
+
+static gX_I1 gfx_shadow_basis_build(gX_F32v3 lightDir, gfx_shadow_basis *basis)
+{
+    if (!basis) return 0;
+    gX_F32v3 dir;
+    if (!gfx_shadow_normalize(lightDir, &dir)) return 0;
+    gX_F32v3 upRef = {0.0f, 1.0f, 0.0f};
+    if (fabsf(dir.y) > 0.99f) upRef = (gX_F32v3){0.0f, 0.0f, 1.0f};
+    gX_F32v3 right = {
+        dir.y * upRef.z - dir.z * upRef.y,
+        dir.z * upRef.x - dir.x * upRef.z,
+        dir.x * upRef.y - dir.y * upRef.x};
+    if (!gfx_shadow_normalize(right, &right)) return 0;
+    gX_F32v3 up = {
+        right.y * dir.z - right.z * dir.y,
+        right.z * dir.x - right.x * dir.z,
+        right.x * dir.y - right.y * dir.x};
+    basis->dir = dir;
+    basis->right = right;
+    basis->up = up;
+    return 1;
+}
+
+static gX_I0 gfx_shadow_bounds_reset(gfx_shadow_bounds *bounds)
+{
+    if (!bounds) return;
+    bounds->minRight = 1e30f;
+    bounds->maxRight = -1e30f;
+    bounds->minUp = 1e30f;
+    bounds->maxUp = -1e30f;
+    bounds->minDepth = 1e30f;
+    bounds->maxDepth = -1e30f;
+    bounds->any = 0;
+}
+
+static gX_I0 gfx_shadow_bounds_add(gfx_shadow_bounds *bounds,
+    const gfx_shadow_basis *basis, gX_F32v3 point)
+{
+    if (!bounds || !basis) return;
+    gX_F32 right = point.x * basis->right.x + point.y * basis->right.y
+        + point.z * basis->right.z;
+    gX_F32 up = point.x * basis->up.x + point.y * basis->up.y
+        + point.z * basis->up.z;
+    gX_F32 depth = point.x * basis->dir.x + point.y * basis->dir.y
+        + point.z * basis->dir.z;
+    if (!bounds->any)
+    {
+        bounds->minRight = right;
+        bounds->maxRight = right;
+        bounds->minUp = up;
+        bounds->maxUp = up;
+        bounds->minDepth = depth;
+        bounds->maxDepth = depth;
+        bounds->any = 1;
+        return;
+    }
+    if (right < bounds->minRight) bounds->minRight = right;
+    if (right > bounds->maxRight) bounds->maxRight = right;
+    if (up < bounds->minUp) bounds->minUp = up;
+    if (up > bounds->maxUp) bounds->maxUp = up;
+    if (depth < bounds->minDepth) bounds->minDepth = depth;
+    if (depth > bounds->maxDepth) bounds->maxDepth = depth;
+}
+
+static gX_I0 gfx_shadow_bounds_union_depth(gfx_shadow_bounds *bounds,
+    const gfx_shadow_bounds *other)
+{
+    if (!bounds || !other || !other->any) return;
+    if (!bounds->any)
+    {
+        *bounds = *other;
+        return;
+    }
+    if (other->minDepth < bounds->minDepth)
+        bounds->minDepth = other->minDepth;
+    if (other->maxDepth > bounds->maxDepth)
+        bounds->maxDepth = other->maxDepth;
+}
+
+static gX_I1 gfx_shadow_volume_finish(const gfx_shadow_basis *basis,
+    const gfx_shadow_bounds *bounds, gfx_shadow_volume *volume)
+{
+    if (!basis || !bounds || !volume || !bounds->any) return 0;
+    gX_F32 midRight = (bounds->minRight + bounds->maxRight) * 0.5f;
+    gX_F32 midUp = (bounds->minUp + bounds->maxUp) * 0.5f;
+    gX_F32 midDepth = (bounds->minDepth + bounds->maxDepth) * 0.5f;
+    gX_F32 halfRight = (bounds->maxRight - bounds->minRight) * 0.5f;
+    gX_F32 halfUp = (bounds->maxUp - bounds->minUp) * 0.5f;
+    gX_F32 halfDepth = (bounds->maxDepth - bounds->minDepth) * 0.5f;
+    gX_F32 maxLateral = fmaxf(halfRight, halfUp);
+    if (!isfinite(midRight) || !isfinite(midUp) || !isfinite(midDepth)
+        || !isfinite(maxLateral) || !isfinite(halfDepth)) return 0;
+    if (halfRight < 0.0f || halfUp < 0.0f || halfDepth < 0.0f) return 0;
+    gX_F32 lateralPadding = fmaxf(0.1f, maxLateral * 0.05f);
+    gX_F32 depthPadding = fmaxf(0.1f, halfDepth * 0.05f);
+    gX_F32 lateral = maxLateral + lateralPadding;
+    gX_F32 depthHalf = halfDepth + depthPadding;
+    if (!(lateral > 0.0f) || !(depthHalf > 0.0f)) return 0;
+    volume->target.x = basis->right.x * midRight + basis->up.x * midUp
+        + basis->dir.x * midDepth;
+    volume->target.y = basis->right.y * midRight + basis->up.y * midUp
+        + basis->dir.y * midDepth;
+    volume->target.z = basis->right.z * midRight + basis->up.z * midUp
+        + basis->dir.z * midDepth;
+    volume->size = lateral;
+    volume->nearPlane = 0.05f;
+    volume->farPlane = depthHalf * 2.0f;
+    return 1;
+}
+
+static gX_I1 gfx_shadow_slice_bounds(gX_F32v3 cameraPosition,
+    gX_F32v3 cameraTarget, gX_F32v3 cameraUp, gX_F32 fovyDegrees,
+    gX_F32 aspect, gX_F32 nearDepth, gX_F32 farDepth,
+    const gfx_shadow_basis *basis, gfx_shadow_bounds *bounds)
+{
+    if (!basis || !bounds) return 0;
+    if (!(aspect > 0.0f) || !isfinite(aspect)) return 0;
+    if (!(fovyDegrees > 0.0f) || fovyDegrees >= 180.0f
+        || !isfinite(fovyDegrees)) return 0;
+    if (!(nearDepth > 0.0f) || !(farDepth > nearDepth)
+        || !isfinite(nearDepth) || !isfinite(farDepth)) return 0;
+    gX_F32v3 forwardInput = {
+        cameraTarget.x - cameraPosition.x,
+        cameraTarget.y - cameraPosition.y,
+        cameraTarget.z - cameraPosition.z};
+    gX_F32v3 forward;
+    if (!gfx_shadow_normalize(forwardInput, &forward)) return 0;
+    gX_F32v3 upHint = cameraUp;
+    if (!gfx_shadow_normalize(upHint, &upHint))
+        upHint = (gX_F32v3){0.0f, 1.0f, 0.0f};
+    gX_F32v3 right = {
+        forward.y * upHint.z - forward.z * upHint.y,
+        forward.z * upHint.x - forward.x * upHint.z,
+        forward.x * upHint.y - forward.y * upHint.x};
+    if (!gfx_shadow_normalize(right, &right))
+    {
+        upHint = fabsf(forward.y) > 0.99f
+            ? (gX_F32v3){0.0f, 0.0f, 1.0f}
+            : (gX_F32v3){0.0f, 1.0f, 0.0f};
+        right = (gX_F32v3){
+            forward.y * upHint.z - forward.z * upHint.y,
+            forward.z * upHint.x - forward.x * upHint.z,
+            forward.x * upHint.y - forward.y * upHint.x};
+        if (!gfx_shadow_normalize(right, &right)) return 0;
+    }
+    gX_F32v3 up = {
+        right.y * forward.z - right.z * forward.y,
+        right.z * forward.x - right.x * forward.z,
+        right.x * forward.y - right.y * forward.x};
+    if (!gfx_shadow_normalize(up, &up)) return 0;
+    gX_F32 tanHalf = tanf(fovyDegrees * 0.5f * gX_DEG2RAD);
+    if (!(tanHalf > 0.0f) || !isfinite(tanHalf)) return 0;
+    for (gX_I32 di = 0; di < 2; di++)
+    {
+        gX_F32 depth = di == 0 ? nearDepth : farDepth;
+        gX_F32 halfH = depth * tanHalf;
+        gX_F32 halfW = halfH * aspect;
+        gX_F32v3 center = {
+            cameraPosition.x + forward.x * depth,
+            cameraPosition.y + forward.y * depth,
+            cameraPosition.z + forward.z * depth};
+        for (gX_I32 sx = -1; sx <= 1; sx += 2)
+        {
+            for (gX_I32 sy = -1; sy <= 1; sy += 2)
+            {
+                gX_F32v3 point = {
+                    center.x + right.x * halfW * (gX_F32)sx
+                        + up.x * halfH * (gX_F32)sy,
+                    center.y + right.y * halfW * (gX_F32)sx
+                        + up.y * halfH * (gX_F32)sy,
+                    center.z + right.z * halfW * (gX_F32)sx
+                        + up.z * halfH * (gX_F32)sy};
+                gfx_shadow_bounds_add(bounds, basis, point);
+            }
+        }
+    }
+    return 1;
+}
+
+//[ai: idea=GX-I366] fit sun/CSM volumes to rotated/translated scene and camera frustum slices.
 gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 {
     const UpdateEnv *env = Update_Env();
@@ -1368,87 +1587,199 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         }
     }
 
-    //opencode: CSM scene bounds + cascade frustum computation. The sun ortho
-    //   half-extent is derived from scene AABBs (single cascade) or from the
-    //   camera frustum at each split distance (cascadeCount > 1). Previously
-    //   sun.camera.size was never set (0 -> degenerate Ortho) and
-    //   csm.frustumSizes/splits had no writers, so CSM was fully inert.
-    {
-        gX_F32 minX = 1e30f, minY = 1e30f, minZ = 1e30f;
-        gX_F32 maxX = -1e30f, maxY = -1e30f, maxZ = -1e30f;
-        gX_I1 anyModel = 0;
-        GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, m) {
-            if (!m->loaded || !m->aabbValid) continue;
-            gX_F32v3 wMin = {
-                m->params.pos.x + m->aabbMin[0] * m->params.scale.x,
-                m->params.pos.y + m->aabbMin[1] * m->params.scale.y,
-                m->params.pos.z + m->aabbMin[2] * m->params.scale.z
-            };
-            gX_F32v3 wMax = {
-                m->params.pos.x + m->aabbMax[0] * m->params.scale.x,
-                m->params.pos.y + m->aabbMax[1] * m->params.scale.y,
-                m->params.pos.z + m->aabbMax[2] * m->params.scale.z
-            };
-            if (wMin.x < minX) minX = wMin.x;
-            if (wMax.x > maxX) maxX = wMax.x;
-            if (wMin.y < minY) minY = wMin.y;
-            if (wMax.y > maxY) maxY = wMax.y;
-            if (wMin.z < minZ) minZ = wMin.z;
-            if (wMax.z > maxZ) maxZ = wMax.z;
-            anyModel = 1;
-        }
-        gX_F32 sceneSize = 20.0f;
-        if (anyModel) {
-            gX_F32 hw = (maxX - minX) * 0.5f;
-            gX_F32 hh = (maxZ - minZ) * 0.5f;
-            sceneSize = fmaxf(hw, hh) * 1.5f;
-        }
-        gfx->sun.camera.size = sceneSize;
-        gfx->sun.camera.near = 0.1f;
-        gfx->sun.camera.far = sceneSize * 4.0f;
-
-        //ai: G25 test hook — switch the authored cascade count after a warm run.
-        if (env->csmTransitionSet
-            && maindata.frameCount >= env->csmTransitionAt)
-            gfx->csm.cascadeCount = env->csmTransitionCount;
-
-        //opencode: per-cascade view-space splits + ortho frustum sizes.
-        //   World distances approximate view-space depth (good enough for the
-        //   shader's split test); frustumSize_i covers the view cone at split_i.
-        if (gfx->csm.cascadeCount > 1) {
-            gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-            gX_F32 tanHalf = tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f);
-            gX_F32 farPlane = camera.frustum.far;
-            for (gX_I32 ci = 0; ci < 4; ci++) {
-                //opencode: every cascade uses its configured distance (the
-                //   old fallback sent the LAST cascade to the raw camera far
-                //   plane (1000): cascade 1 spanned +-600 units, so all
-                //   mid-field shadows washed sub-texel (crisp inside split
-                //   10, gone beyond it). Clamp to farPlane for safety.
-                gX_F32 split = gfx->csm.cascadeDistances[ci];
-                //opencode: force split 0 across the showcase slab for seam probes.
-                if (ci == 0 && env->csmSplitSet)
-                    split = env->csmSplit;
-                split = fminf(split, farPlane);
-                gfx->csm.splits[ci] = split;
-                gX_F32 halfH = split * tanHalf;
-                gX_F32 halfW = halfH * aspect;
-                gfx->csm.frustumSizes[ci] = fmaxf(halfW, halfH);
-            }
-        } else {
-            for (gX_I32 ci = 0; ci < 4; ci++) {
-                gfx->csm.splits[ci] = 0.0f;
-                gfx->csm.frustumSizes[ci] = sceneSize;
-            }
-        }
-    }
-
 #ifndef GX_LEAN_RELEASE
     GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, attachedModel) {
         if (attachedModel->loaded && attachedModel->glbData)
             gX_RendererGFX_GLB_UpdateModelLights(gfx, attachedModel);
     }
 #endif
+    //opencode: CSM shadow map deferred init — create 2D array depth texture + FBO
+    //ai: L05 test hook — force the single-map fallback with CSM shape present.
+    if (!env->csmStorageDisabled
+        && !gfx->csm.inited && gfx->csm.arrayTexId == 0)
+    {
+        gX_U32 w = gX_GFX_SHADOW_MAP_SIZE;
+        gX_U32 h = gX_GFX_SHADOW_MAP_SIZE;
+        gX_U32 tex = gX_RHI_Tex_CreateArrayDepth(w, h, 4,
+            gX_RHI_DEPTH_COMPONENT24, "csm_array");
+        gX_U32 fbo = 0;
+        if (tex == 0) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "CSM array allocation failed — CSM disabled for this attempt");
+        } else {
+            gX_F32 borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
+            gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_BORDER_COLOR, borderColor);
+            fbo = gX_RHI_FBO_CreateLayerDepth(tex, 0, "csm_fbo");
+            if (fbo == 0) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "CSM layer FBO allocation failed — CSM disabled for this attempt");
+                gX_RHI_Tex_Delete(tex);
+                tex = 0;
+            }
+        }
+        if (tex == 0 || fbo == 0) {
+            gfx->csm.arrayTexId = 0;
+            gfx->csm.fboId = 0;
+            gfx->csm.map.wrapper.rt.id = 0;
+            gfx->csm.map.wrapper.rt.depth.id = 0;
+            gfx->csm.map.wrapper.rt.texture.id = 0;
+            gfx->csm.map.wrapper.width = 0;
+            gfx->csm.map.wrapper.height = 0;
+            gfx->csm.map.wrapper.loadingState.loaded = false;
+            gfx->csm.inited = false;
+        } else {
+            gfx->csm.arrayTexId = tex;
+            gfx->csm.fboId = fbo;
+            gfx->csm.map.wrapper.rt.id = fbo;
+            gfx->csm.map.wrapper.rt.depth.id = tex;
+            gfx->csm.map.wrapper.rt.texture.id = 0;
+            //opencode: texture.width/height drive the viewport in BeginTexture —
+            //   without these the CSM layers rendered at 0x0 (nothing drawn)
+            gfx->csm.map.wrapper.rt.texture.width = (gX_I32)w;
+            gfx->csm.map.wrapper.rt.texture.height = (gX_I32)h;
+            gfx->csm.map.wrapper.width = w;
+            gfx->csm.map.wrapper.height = h;
+            gfx->csm.map.wrapper.loadingState.loaded = true;
+            gfx->csm.inited = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CSM array texture created: %dx%d layers=4 tex=%u fbo=%u",
+                w, h, tex, fbo);
+        }
+    }
+
+    {
+        gfx_shadow_basis shadowBasis;
+        gX_I1 basisOk = gfx_shadow_basis_build(gfx->sun.dir, &shadowBasis);
+        gfx_shadow_bounds sceneBounds;
+        gfx_shadow_bounds casterBounds;
+        gfx_shadow_bounds_reset(&sceneBounds);
+        gfx_shadow_bounds_reset(&casterBounds);
+        if (basisOk)
+        {
+            GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model)
+            {
+                if (!model->loaded || !model->aabbValid) continue;
+                gX_Matrix world = gX_RendererGFX_Model_WorldMatrix(model);
+                gX_I1 casts = gfx_shadow_caster(
+                    model->params.enableRefraction,
+                    model->params.enableBlending,
+                    model->params.blendOpacity, gfx->state.shaderQuality);
+                for (gX_I32 corner = 0; corner < 8; corner++)
+                {
+                    gX_F32v3 local = {
+                        (corner & 1) ? model->aabbMax[0] : model->aabbMin[0],
+                        (corner & 2) ? model->aabbMax[1] : model->aabbMin[1],
+                        (corner & 4) ? model->aabbMax[2] : model->aabbMin[2]};
+                    gX_F32v3 point = gX_F32v3_Transform(local, world);
+                    gfx_shadow_bounds_add(&sceneBounds, &shadowBasis, point);
+                    if (casts)
+                        gfx_shadow_bounds_add(&casterBounds, &shadowBasis,
+                            point);
+                }
+            }
+        }
+        gfx_shadow_volume sceneVolume;
+        gX_I1 sceneVolumeOk = basisOk
+            && gfx_shadow_volume_finish(&shadowBasis, &sceneBounds,
+                &sceneVolume);
+        if (!sceneVolumeOk)
+        {
+            sceneVolume.target = (gX_F32v3){0.0f, 0.0f, 0.0f};
+            sceneVolume.size = 20.0f;
+            sceneVolume.nearPlane = 0.1f;
+            sceneVolume.farPlane = 80.0f;
+        }
+        if (env->csmTransitionSet
+            && maindata.frameCount >= env->csmTransitionAt)
+            gfx->csm.cascadeCount = env->csmTransitionCount;
+        gX_F32 aspect = (gX_F32)maindata.renderWidth
+            / (gX_F32)maindata.renderHeight;
+        if (!(aspect > 0.0f) || !isfinite(aspect)) aspect = 1.0f;
+        gX_F32 nearPlane = camera.frustum.near;
+        if (!(nearPlane > 0.0f) || !isfinite(nearPlane)) nearPlane = 0.1f;
+        gX_F32 farPlane = camera.frustum.far;
+        if (!(farPlane > nearPlane) || !isfinite(farPlane))
+            farPlane = nearPlane + 1000.0f;
+        gX_I1 csmStorageReady = gfx->csm.cascadeCount > 1
+            && gfx->csm.fboId > 0 && gfx->csm.arrayTexId > 0;
+        gX_I32 cascadeCount = gfx->csm.cascadeCount;
+        if (cascadeCount > 4) cascadeCount = 4;
+        gX_F32 blendScale = gfx->csm.blendScale;
+        if (!isfinite(blendScale) || blendScale < 0.0f) blendScale = 0.0f;
+        if (csmStorageReady)
+        {
+            for (gX_I32 ci = 0; ci < 4; ci++)
+            {
+                gX_F32 split = gfx->csm.cascadeDistances[ci];
+                if (!isfinite(split) || split < 0.0f) split = 0.0f;
+                if (ci == 0 && env->csmSplitSet)
+                    split = env->csmSplit;
+                split = fminf(split, farPlane);
+                gfx->csm.splits[ci] = split;
+                gX_F32 sliceNear = ci == 0 ? nearPlane
+                    : gfx->csm.splits[ci - 1];
+                gX_F32 sliceFar = split;
+                if (ci + 1 < cascadeCount && split > 0.0f)
+                {
+                    gX_F32 blendEnd = split * (1.0f + 0.1f * blendScale);
+                    if (blendEnd > sliceFar)
+                        sliceFar = fminf(blendEnd, farPlane);
+                }
+                gfx_shadow_volume volume = sceneVolume;
+                gfx_shadow_bounds sliceBounds;
+                gfx_shadow_bounds_reset(&sliceBounds);
+                if (basisOk && sliceFar > sliceNear
+                    && gfx_shadow_slice_bounds(camera.camera3D.position,
+                        camera.camera3D.target, camera.camera3D.up,
+                        camera.camera3D.fovy, aspect, sliceNear, sliceFar,
+                        &shadowBasis, &sliceBounds))
+                {
+                    if (casterBounds.any)
+                        gfx_shadow_bounds_union_depth(&sliceBounds,
+                            &casterBounds);
+                    else if (sceneBounds.any)
+                        gfx_shadow_bounds_union_depth(&sliceBounds,
+                            &sceneBounds);
+                    if (!gfx_shadow_volume_finish(&shadowBasis, &sliceBounds,
+                            &volume))
+                        volume = sceneVolume;
+                }
+                gfx->csm.centers[ci] = volume.target;
+                gfx->csm.frustumSizes[ci] = volume.size;
+                gfx->csm.nearPlanes[ci] = volume.nearPlane;
+                gfx->csm.farPlanes[ci] = volume.farPlane;
+            }
+            gfx->sun.camera.camera3D.target = gfx->csm.centers[0];
+            gfx->sun.camera.size = gfx->csm.frustumSizes[0];
+            gfx->sun.camera.near = gfx->csm.nearPlanes[0];
+            gfx->sun.camera.far = gfx->csm.farPlanes[0];
+        }
+        else
+        {
+            for (gX_I32 ci = 0; ci < 4; ci++)
+            {
+                gfx->csm.splits[ci] = 0.0f;
+                gfx->csm.centers[ci] = sceneVolume.target;
+                gfx->csm.frustumSizes[ci] = sceneVolume.size;
+                gfx->csm.nearPlanes[ci] = sceneVolume.nearPlane;
+                gfx->csm.farPlanes[ci] = sceneVolume.farPlane;
+            }
+            gfx->sun.camera.camera3D.target = sceneVolume.target;
+            gfx->sun.camera.size = sceneVolume.size;
+            gfx->sun.camera.near = sceneVolume.nearPlane;
+            gfx->sun.camera.far = sceneVolume.farPlane;
+        }
+    }
+
     gX_RendererGFX_Light_Update(gfx, &gfx->sun);
     //opencode: ENABLE_SHADOWS is now independent from sun.castShadows.
     //   ImGui toggles of ENABLE_SHADOWS are no longer overwritten per-frame.
@@ -1618,69 +1949,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->bloom.blurVShader.locsStale = false;
         gfx->bloom.compositeShader.locsStale = false;
         gfx->bloom.luminanceShader.locsStale = false;
-    }
-
-    //opencode: CSM shadow map deferred init — create 2D array depth texture + FBO
-    //ai: L05 test hook — force the single-map fallback with CSM shape present.
-    if (!env->csmStorageDisabled
-        && !gfx->csm.inited && gfx->csm.arrayTexId == 0)
-    {
-        gX_U32 w = gX_GFX_SHADOW_MAP_SIZE;
-        gX_U32 h = gX_GFX_SHADOW_MAP_SIZE;
-        gX_U32 tex = gX_RHI_Tex_CreateArrayDepth(w, h, 4,
-            gX_RHI_DEPTH_COMPONENT24, "csm_array");
-        gX_U32 fbo = 0;
-        if (tex == 0) {
-            gX_TraceLog_GFX(gX_LOG_WARNING,
-                "CSM array allocation failed — CSM disabled for this attempt");
-        } else {
-            gX_F32 borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
-            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
-                gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
-            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
-                gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
-            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
-                gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
-            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
-                gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
-            gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D_ARRAY,
-                gX_RHI_TEXTURE_BORDER_COLOR, borderColor);
-            fbo = gX_RHI_FBO_CreateLayerDepth(tex, 0, "csm_fbo");
-            if (fbo == 0) {
-                gX_TraceLog_GFX(gX_LOG_WARNING,
-                    "CSM layer FBO allocation failed — CSM disabled for this attempt");
-                gX_RHI_Tex_Delete(tex);
-                tex = 0;
-            }
-        }
-        if (tex == 0 || fbo == 0) {
-            gfx->csm.arrayTexId = 0;
-            gfx->csm.fboId = 0;
-            gfx->csm.map.wrapper.rt.id = 0;
-            gfx->csm.map.wrapper.rt.depth.id = 0;
-            gfx->csm.map.wrapper.rt.texture.id = 0;
-            gfx->csm.map.wrapper.width = 0;
-            gfx->csm.map.wrapper.height = 0;
-            gfx->csm.map.wrapper.loadingState.loaded = false;
-            gfx->csm.inited = false;
-        } else {
-            gfx->csm.arrayTexId = tex;
-            gfx->csm.fboId = fbo;
-            gfx->csm.map.wrapper.rt.id = fbo;
-            gfx->csm.map.wrapper.rt.depth.id = tex;
-            gfx->csm.map.wrapper.rt.texture.id = 0;
-            //opencode: texture.width/height drive the viewport in BeginTexture —
-            //   without these the CSM layers rendered at 0x0 (nothing drawn)
-            gfx->csm.map.wrapper.rt.texture.width = (gX_I32)w;
-            gfx->csm.map.wrapper.rt.texture.height = (gX_I32)h;
-            gfx->csm.map.wrapper.width = w;
-            gfx->csm.map.wrapper.height = h;
-            gfx->csm.map.wrapper.loadingState.loaded = true;
-            gfx->csm.inited = true;
-            gX_TraceLog_GFX(gX_LOG_NOTICE,
-                "CSM array texture created: %dx%d layers=4 tex=%u fbo=%u",
-                w, h, tex, fbo);
-        }
     }
 
     //opencode: cookie fallback texture — deferred GL init (1x1 white pixel)

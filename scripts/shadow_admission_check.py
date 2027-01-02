@@ -189,6 +189,7 @@ def with_volume_fog(document):
 
 
 #ai: GX-I215 — far-CSM depth-only admission and native layer readback witness.
+#[ai: idea=GX-I366] camera-centred cascade slices require visible-floor depth splits for the readback layers.
 def pbr_fixture(shadows, cascades, splits):
     document = fixture(False, shadows, cascades)
     document["state"]["shaderQuality"] = 1
@@ -1242,6 +1243,502 @@ def cookie_checks(run, expect_route):
     return expect_route, metrics
 
 
+#[ai: idea=GX-I366] translated/rotated scene and camera-travel sun/CSM projection witness.
+CSM_PROJECTION_CENTER = (24.0, 0.0, -12.0)
+CSM_PROJECTION_DISTANCES = (10.0, 30.0, 60.0, 100.0)
+CSM_PROJECTION_ROTATION = 35.0
+CSM_PROJECTION_SUN_DIR = (1.0, -1.0, 1.0)
+CSM_PROJECTION_TARGET_OFFSET = (0.0, 0.5, 0.0)
+CSM_PROJECTION_FOVY = 45.0
+CSM_PROJECTION_NEAR = 0.1
+CSM_PROJECTION_FAR = 1000.0
+CSM_PROJECTION_BLEND_SCALE = 1.0
+CSM_PROJECTION_CAMERA_NEAR = (0.0, 5.0, 7.0)
+CSM_PROJECTION_CAMERA_FAR = (0.0, 8.0, 16.0)
+CSM_PROJECTION_ROTATED_LOCAL = (2.0, -1.0)
+CSM_PROJECTION_CASTER_LOCAL = (2.5, -1.4)
+CSM_PROJECTION_CASTER_SCALE = 0.7
+CSM_PROJECTION_SHADOW_POINT = (
+    CSM_PROJECTION_CASTER_LOCAL[0] + 2.0 * CSM_PROJECTION_CASTER_SCALE,
+    0.0,
+    CSM_PROJECTION_CASTER_LOCAL[1] + 2.0 * CSM_PROJECTION_CASTER_SCALE)
+CSM_VOLUME_RE = re.compile(
+    r"CSM_VOLUME: frame=(\d+) cascade=(\d+) "
+    r"target=(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+) "
+    r"size=(-?\d+\.\d+) near=(-?\d+\.\d+) far=(-?\d+\.\d+)")
+
+
+def csm_caster_position(rotated):
+    center = CSM_PROJECTION_CENTER
+    if not rotated:
+        return [center[0] + CSM_PROJECTION_CASTER_LOCAL[0],
+                center[1] + CSM_PROJECTION_CASTER_SCALE,
+                center[2] + CSM_PROJECTION_CASTER_LOCAL[1]]
+    angle = math.radians(rotated)
+    local_x, local_z = CSM_PROJECTION_ROTATED_LOCAL
+    return [
+        center[0] + math.cos(angle) * local_x - math.sin(angle) * local_z,
+        center[1] + CSM_PROJECTION_CASTER_SCALE,
+        center[2] + math.sin(angle) * local_x + math.cos(angle) * local_z]
+
+
+def csm_projection_fixture(shadows=True, cascades=1, rotated=0.0,
+                           camera_offset=CSM_PROJECTION_CAMERA_NEAR):
+    center = CSM_PROJECTION_CENTER
+    document = json.loads(
+        (ROOT / "resources/tools/gfx_editor.json").read_text())
+    cube = next(entry for entry in document["models"]
+                if entry.get("path", "").endswith("primitive/cube.glb"))
+    material = {"rotation": [0.0, rotated, 0.0],
+                "usePBR": True, "lightingModel": 4}
+    floor = fixture_source.model(
+        cube, [center[0], center[1] - 0.06, center[2]],
+        [10.0, 0.06, 6.0], [220, 220, 220, 255], material)
+    caster = fixture_source.model(
+        cube, csm_caster_position(rotated),
+        [CSM_PROJECTION_CASTER_SCALE] * 3,
+        [255, 0, 255, 255], material)
+    document["models"] = [floor, caster]
+    document["sun"].update({
+        "dir": list(CSM_PROJECTION_SUN_DIR),
+        "brightness": 2.0,
+        "castShadows": True,
+    })
+    document["lights"] = []
+    document["state"].update({
+        "ENABLE_SHADOWS": bool(shadows),
+        "ENABLE_POINT_SHADOWS": False,
+        "ENABLE_LAYERED_SHADOWS": False,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_SSR": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_FXAA": False,
+        "ENABLE_TAA": False,
+        "ENABLE_AGX_TONEMAP": False,
+        "ENABLE_SKYBOX": False,
+        "ENABLE_PROCEDURAL_SKY": False,
+        "ENABLE_COOKIES": False,
+        "ENABLE_PARTICLES": False,
+        "ENABLE_LIGHTING_AMBIENT": False,
+        "ENABLE_LIGHTING_DIFFUSE": True,
+        "ENABLE_LIGHTING_SPECULAR": False,
+        "ENABLE_ENV_AMBIENT": False,
+        "ENABLE_WATER": False,
+        "ENABLE_FOG": False,
+        "ENABLE_VOLUME_FOG": False,
+        "ENABLE_MOTION_BLUR": False,
+        "ENABLE_DOF": False,
+        "shaderQuality": 1,
+        "qualityPreset": 1,
+    })
+    document["csm"].update({
+        "cascadeCount": cascades,
+        "distance0": CSM_PROJECTION_DISTANCES[0],
+        "distance1": CSM_PROJECTION_DISTANCES[1],
+        "distance2": CSM_PROJECTION_DISTANCES[2],
+        "distance3": CSM_PROJECTION_DISTANCES[3],
+        "blendScale": CSM_PROJECTION_BLEND_SCALE,
+    })
+    document["camera"] = {
+        "position": [center[0] + camera_offset[0],
+                     center[1] + camera_offset[1],
+                     center[2] + camera_offset[2]],
+        "target": [center[0] + CSM_PROJECTION_TARGET_OFFSET[0],
+                   center[1] + CSM_PROJECTION_TARGET_OFFSET[1],
+                   center[2] + CSM_PROJECTION_TARGET_OFFSET[2]],
+        "up": [0.0, 1.0, 0.0],
+        "fovy": CSM_PROJECTION_FOVY,
+        "projection": 0,
+    }
+    return document
+
+
+def csm_volumes(log, label, expected):
+    records = {}
+    for line in (log or "").splitlines():
+        if "CSM_VOLUME:" not in line:
+            continue
+        if line.count("CSM_VOLUME:") != 1:
+            raise RuntimeError(f"{label}: duplicate CSM_VOLUME marker")
+        text = line[line.index("CSM_VOLUME:"):]
+        match = CSM_VOLUME_RE.fullmatch(text)
+        if not match:
+            raise RuntimeError(f"{label}: malformed CSM_VOLUME trace")
+        frame = int(match.group(1))
+        cascade = int(match.group(2))
+        values = [float(match.group(i)) for i in range(3, 9)]
+        if not range_finite(*values):
+            raise RuntimeError(f"{label}: nonfinite CSM_VOLUME field")
+        target = tuple(values[0:3])
+        size, near_plane, far_plane = values[3:6]
+        if size <= 0.0 or near_plane <= 0.0 or far_plane <= near_plane:
+            raise RuntimeError(f"{label}: invalid CSM volume depth/size")
+        key = (frame, cascade)
+        if key in records:
+            raise RuntimeError(f"{label}: duplicate CSM_VOLUME record")
+        records[key] = {
+            "target": target,
+            "size": size,
+            "near": near_plane,
+            "far": far_plane,
+        }
+    frame_rows = {cascade: value
+                  for (frame, cascade), value in records.items()
+                  if frame == FRAME}
+    if set(frame_rows) != set(range(expected)):
+        raise RuntimeError(
+            f"{label}: frame-{FRAME} CSM cascades {sorted(frame_rows)} "
+            f"expected {list(range(expected))}")
+    return frame_rows
+
+
+def csm_view_depth(camera_offset, point=(0.0, 0.0, 0.0)):
+    center = np.asarray(CSM_PROJECTION_CENTER, dtype=np.float64)
+    target = center + np.asarray(CSM_PROJECTION_TARGET_OFFSET,
+                                 dtype=np.float64)
+    position = center + np.asarray(camera_offset, dtype=np.float64)
+    world_point = center + np.asarray(point, dtype=np.float64)
+    forward = target - position
+    forward /= np.linalg.norm(forward)
+    return float(np.dot(world_point - position, forward))
+
+
+def csm_light_basis():
+    direction = np.asarray(CSM_PROJECTION_SUN_DIR, dtype=np.float64)
+    direction /= np.linalg.norm(direction)
+    up_ref = (np.array([0.0, 0.0, 1.0], dtype=np.float64)
+              if abs(direction[1]) > 0.99
+              else np.array([0.0, 1.0, 0.0], dtype=np.float64))
+    right = np.cross(direction, up_ref)
+    right /= np.linalg.norm(right)
+    up = np.cross(right, direction)
+    up /= np.linalg.norm(up)
+    return direction, right, up
+
+
+def csm_model_points(rotated):
+    center = np.asarray(CSM_PROJECTION_CENTER, dtype=np.float64)
+    angle = math.radians(rotated)
+    cosine, sine = math.cos(angle), math.sin(angle)
+    floor_center = center + np.array([0.0, -0.06, 0.0])
+    models = (
+        (np.array([10.0, 0.06, 6.0]), floor_center),
+        (np.array([CSM_PROJECTION_CASTER_SCALE] * 3),
+         np.asarray(csm_caster_position(rotated), dtype=np.float64)),
+    )
+    points = []
+    for scale, position in models:
+        for corner in range(8):
+            local = np.array([
+                scale[0] if corner & 1 else -scale[0],
+                scale[1] if corner & 2 else -scale[1],
+                scale[2] if corner & 4 else -scale[2]])
+            rotated_point = np.array([
+                cosine * local[0] - sine * local[2],
+                local[1],
+                sine * local[0] + cosine * local[2]])
+            points.append(position + rotated_point)
+    return points
+
+
+def csm_slice_corners(camera_offset, near_depth, far_depth, aspect):
+    center = np.asarray(CSM_PROJECTION_CENTER, dtype=np.float64)
+    position = center + np.asarray(camera_offset, dtype=np.float64)
+    target = center + np.asarray(CSM_PROJECTION_TARGET_OFFSET,
+                                 dtype=np.float64)
+    forward = target - position
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, np.array([0.0, 1.0, 0.0], dtype=np.float64))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    up /= np.linalg.norm(up)
+    half_tangent = math.tan(math.radians(CSM_PROJECTION_FOVY) * 0.5)
+    points = []
+    for depth in (near_depth, far_depth):
+        half_h = depth * half_tangent
+        half_w = half_h * aspect
+        center_point = position + forward * depth
+        for sx in (-1.0, 1.0):
+            for sy in (-1.0, 1.0):
+                points.append(center_point + right * (half_w * sx)
+                              + up * (half_h * sy))
+    return points
+
+
+def csm_point_inside(basis, volume, point, xy=True, depth=True, tol=0.05):
+    direction, right, up = basis
+    offset = np.asarray(point, dtype=np.float64) - np.asarray(
+        volume["target"], dtype=np.float64)
+    right_value = float(np.dot(offset, right))
+    up_value = float(np.dot(offset, up))
+    depth_value = float(np.dot(offset, direction)) + volume["far"] * 0.5
+    if xy and (abs(right_value) > volume["size"] + tol
+               or abs(up_value) > volume["size"] + tol):
+        return False
+    if depth and not (volume["near"] - tol <= depth_value
+                      <= volume["far"] + tol):
+        return False
+    return True
+
+
+def csm_volume_covers(basis, volume, points, xy=True, depth=True, tol=0.05):
+    return all(csm_point_inside(basis, volume, point, xy=xy, depth=depth,
+                                tol=tol) for point in points)
+
+
+def csm_expected_volume(basis, lateral_points, depth_points):
+    direction, right, up = basis
+    rights = [float(np.dot(point, right)) for point in lateral_points]
+    ups = [float(np.dot(point, up)) for point in lateral_points]
+    depths = [float(np.dot(point, direction)) for point in depth_points]
+    min_r, max_r = min(rights), max(rights)
+    min_u, max_u = min(ups), max(ups)
+    min_d, max_d = min(depths), max(depths)
+    mid_r = (min_r + max_r) * 0.5
+    mid_u = (min_u + max_u) * 0.5
+    mid_d = (min_d + max_d) * 0.5
+    half_r = (max_r - min_r) * 0.5
+    half_u = (max_u - min_u) * 0.5
+    half_d = (max_d - min_d) * 0.5
+    max_lateral = max(half_r, half_u)
+    lateral_padding = max(0.1, max_lateral * 0.05)
+    depth_padding = max(0.1, half_d * 0.05)
+    target = right * mid_r + up * mid_u + direction * mid_d
+    return {
+        "target": tuple(float(value) for value in target),
+        "size": float(max_lateral + lateral_padding),
+        "near": 0.05,
+        "far": float((half_d + depth_padding) * 2.0),
+    }
+
+
+def csm_require_volume(label, actual, expected):
+    for key in ("size", "near", "far"):
+        tolerance = 0.005 if key == "near" else 0.05
+        if abs(actual[key] - expected[key]) > tolerance:
+            raise RuntimeError(
+                f"{label}: {key}={actual[key]:.6f} expected "
+                f"{expected[key]:.6f}")
+    for index, axis in enumerate("xyz"):
+        if abs(actual["target"][index] - expected["target"][index]) > 0.05:
+            raise RuntimeError(
+                f"{label}: target.{axis}={actual['target'][index]:.6f} "
+                f"expected {expected['target'][index]:.6f}")
+
+
+def csm_project_relative(camera_offset, point, width, height):
+    center = np.asarray(CSM_PROJECTION_CENTER, dtype=np.float64)
+    position = center + np.asarray(camera_offset, dtype=np.float64)
+    target = center + np.asarray(CSM_PROJECTION_TARGET_OFFSET,
+                                 dtype=np.float64)
+    world = center + np.asarray(point, dtype=np.float64)
+    forward = target - position
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, np.array([0.0, 1.0, 0.0], dtype=np.float64))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    up /= np.linalg.norm(up)
+    relative = world - position
+    depth = float(np.dot(relative, forward))
+    if depth <= 0.0:
+        raise RuntimeError("projected CSM point behind camera")
+    focal = 1.0 / math.tan(math.radians(CSM_PROJECTION_FOVY) * 0.5)
+    aspect = width / height
+    ndc_x = float(np.dot(relative, right)) * focal / aspect / depth
+    ndc_y = float(np.dot(relative, up)) * focal / depth
+    return ((ndc_x * 0.5 + 0.5) * width,
+            (1.0 - (ndc_y * 0.5 + 0.5)) * height)
+
+
+def csm_patch_mean(image, px, py, radius=6):
+    height, width = image.shape[:2]
+    ix, iy = int(round(px)), int(round(py))
+    if (ix - radius < 0 or iy - radius < 0 or ix + radius >= width
+            or iy + radius >= height):
+        raise RuntimeError(
+            f"CSM shadow patch outside viewport at ({ix},{iy})")
+    patch = image[iy - radius:iy + radius + 1,
+                  ix - radius:ix + radius + 1]
+    return float(patch.mean())
+
+
+def csm_projection_checks(run, expect_route):
+    center = CSM_PROJECTION_CENTER
+    basis = csm_light_basis()
+    near_depth = csm_view_depth(CSM_PROJECTION_CAMERA_NEAR)
+    far_depth = csm_view_depth(CSM_PROJECTION_CAMERA_FAR)
+    split0, split1 = CSM_PROJECTION_DISTANCES[0:2]
+    if not (0.0 < near_depth < split0 < far_depth < split1):
+        raise RuntimeError(
+            f"camera travel depths {near_depth:.3f}/{far_depth:.3f} do not "
+            f"straddle split0={split0}")
+    far_shadow_depth = csm_view_depth(
+        CSM_PROJECTION_CAMERA_FAR, CSM_PROJECTION_SHADOW_POINT)
+    if not (split0 < far_shadow_depth < split1):
+        raise RuntimeError(
+            f"far shadow depth {far_shadow_depth:.3f} is not in cascade 1")
+    aspect = WIDTH / HEIGHT
+    arms = (
+        ("single_translated", 1, {}),
+        ("single_rotated", 1, {"rotated": CSM_PROJECTION_ROTATION}),
+        ("camera_cascade0", 2, {"cascades": 2,
+                                "camera_offset":
+                                    CSM_PROJECTION_CAMERA_NEAR}),
+        ("camera_cascade1", 2, {"cascades": 2,
+                                "camera_offset":
+                                    CSM_PROJECTION_CAMERA_FAR}),
+    )
+    captured = {}
+    for tag, cascades, options in arms:
+        base = {"shadows": True, "cascades": cascades}
+        base.update(options)
+        env = route_env(expect_route, {"GX_T_SHADOW_BUILD_TRACE": "1"})
+        on_image, on_log = capture(run, tag + "_on",
+                                   csm_projection_fixture(**base), env)
+        off_options = dict(base)
+        off_options["shadows"] = False
+        off_image, off_log = capture(run, tag + "_off",
+                                     csm_projection_fixture(**off_options),
+                                     env)
+        for name, log in ((tag + "_on", on_log), (tag + "_off", off_log)):
+            if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", log):
+                raise RuntimeError(f"{name}: GL/engine error in renderer log")
+        require_current(tag, on_log, sun=1, cascades=cascades,
+                        requested=cascades, surface=cascades)
+        count = require_shadow(tag, off_image, on_image, minimum=1000)
+        volumes = csm_volumes(on_log, tag, cascades)
+        rotated = base.get("rotated", 0.0)
+        camera_offset = base.get("camera_offset",
+                                 CSM_PROJECTION_CAMERA_NEAR)
+        model_points = csm_model_points(rotated)
+        if cascades == 1:
+            expected = csm_expected_volume(basis, model_points, model_points)
+            csm_require_volume(f"{tag}/0", volumes[0], expected)
+            if not csm_volume_covers(basis, volumes[0], model_points):
+                raise RuntimeError(
+                    f"{tag}: single volume does not cover scene corners")
+        else:
+            for cascade in range(cascades):
+                slice_near = (CSM_PROJECTION_NEAR if cascade == 0
+                              else CSM_PROJECTION_DISTANCES[cascade - 1])
+                split = CSM_PROJECTION_DISTANCES[cascade]
+                slice_far = split
+                if cascade + 1 < cascades and split > 0.0:
+                    slice_far = min(
+                        split * (1.0 + 0.1 * CSM_PROJECTION_BLEND_SCALE),
+                        CSM_PROJECTION_FAR)
+                corners = csm_slice_corners(
+                    camera_offset, slice_near, slice_far, aspect)
+                expected = csm_expected_volume(
+                    basis, corners, corners + model_points)
+                csm_require_volume(f"{tag}/{cascade}",
+                                   volumes[cascade], expected)
+                if not csm_volume_covers(
+                        basis, volumes[cascade], corners):
+                    raise RuntimeError(
+                        f"{tag}: cascade {cascade} does not cover slice "
+                        "corners")
+                if not csm_volume_covers(
+                        basis, volumes[cascade], model_points,
+                        xy=False, depth=True):
+                    raise RuntimeError(
+                        f"{tag}: cascade {cascade} depth does not cover "
+                        "casters")
+        for cascade, volume in volumes.items():
+            target = volume["target"]
+            if cascades == 1 and math.hypot(
+                    target[0] - center[0], target[2] - center[2]) > 1.0:
+                raise RuntimeError(
+                    f"{tag}: cascade {cascade} target drifted from "
+                    f"translated scene ({target})")
+            if math.hypot(target[0], target[2]) < 5.0:
+                raise RuntimeError(
+                    f"{tag}: cascade {cascade} target remained near origin")
+        captured[tag] = {
+            "count": count,
+            "volumes": volumes,
+            "on": on_image,
+            "off": off_image,
+        }
+    unrotated = captured["single_translated"]["volumes"][0]
+    rotated = captured["single_rotated"]["volumes"][0]
+    if not (unrotated["size"] - rotated["size"] > 0.5):
+        raise RuntimeError(
+            "single_rotated: rotated scene bounds did not change the fitted "
+            f"volume (unrotated={unrotated['size']:.3f} "
+            f"rotated={rotated['size']:.3f})")
+    near = captured["camera_cascade0"]["volumes"]
+    far = captured["camera_cascade1"]["volumes"]
+    travel = math.dist(near[0]["target"], far[0]["target"])
+    if travel < 1.0:
+        raise RuntimeError(
+            f"camera travel did not move cascade-0 target ({travel:.3f})")
+    for tag in ("camera_cascade0", "camera_cascade1"):
+        volumes = captured[tag]["volumes"]
+        if math.dist(volumes[0]["target"], volumes[1]["target"]) < 0.5:
+            raise RuntimeError(f"{tag}: cascades share one target")
+    fail_env = route_env(expect_route, {
+        "GX_T_SHADOW_BUILD_TRACE": "1",
+        "GX_T_SHADOW_FAIL_SUN_LAYER": "1"})
+    fail_image, fail_log = capture(
+        run, "camera_cascade1_fail",
+        csm_projection_fixture(shadows=True, cascades=2,
+                               camera_offset=CSM_PROJECTION_CAMERA_FAR),
+        fail_env)
+    if re.search(r"GL_DEBUG \[HIGH\]|\[ ERROR", fail_log):
+        raise RuntimeError("camera_cascade1_fail: GL/engine error")
+    require_current("camera_cascade1_fail", fail_log, sun=1, cascades=1,
+                    requested=2, surface=1)
+    if ("SUN_SHADOW_BUILD: frame=40 accepted=0 admitted=1 requested=2 "
+            "fail_layer=1") not in fail_log:
+        raise RuntimeError(
+            "camera_cascade1_fail: layer-1 failure trace missing")
+    far_on = captured["camera_cascade1"]["on"]
+    far_off = captured["camera_cascade1"]["off"]
+    height, width = far_on.shape[:2]
+    px, py = csm_project_relative(
+        CSM_PROJECTION_CAMERA_FAR, CSM_PROJECTION_SHADOW_POINT,
+        width, height)
+    patch_off = csm_patch_mean(far_off, px, py)
+    patch_on = csm_patch_mean(far_on, px, py)
+    patch_fail = csm_patch_mean(fail_image, px, py)
+    if patch_off - patch_on < 15.0:
+        raise RuntimeError(
+            f"camera_cascade1: projected shadow patch too weak "
+            f"(off={patch_off:.2f} on={patch_on:.2f})")
+    if abs(patch_off - patch_fail) > 3.0:
+        raise RuntimeError(
+            f"camera_cascade1_fail: projected shadow patch did not clear "
+            f"(off={patch_off:.2f} fail={patch_fail:.2f})")
+    fail_shadow = shadow_pixels(far_off, fail_image)
+    if fail_shadow > 500:
+        raise RuntimeError(
+            f"camera_cascade1_fail: layer-1 failure kept {fail_shadow} "
+            "shadow pixels")
+    summary = {
+        "single": captured["single_translated"]["count"],
+        "rotated": captured["single_rotated"]["count"],
+        "near": captured["camera_cascade0"]["count"],
+        "far": captured["camera_cascade1"]["count"],
+        "travel": travel,
+        "unrotated_size": unrotated["size"],
+        "rotated_size": rotated["size"],
+        "far_patch_off": patch_off,
+        "far_patch_on": patch_on,
+        "far_patch_fail": patch_fail,
+        "far_shadow_depth": far_shadow_depth,
+        "fail_shadow": fail_shadow,
+    }
+    print(f"SHADOW_CSM_PROJECTION: PASS route={expect_route} "
+          f"single={summary['single']}px rotated={summary['rotated']}px "
+          f"near={summary['near']}px far={summary['far']}px "
+          f"travel={travel:.3f} sizes={unrotated['size']:.3f}/"
+          f"{rotated['size']:.3f} far-patch={patch_off - patch_on:.2f} "
+          f"fail-patch={patch_fail:.2f} fail-shadow={fail_shadow}px")
+    return summary
+
+
 def checks(out, binary, expect_route="uniform"):
     global BIN
     BIN = binary
@@ -1301,30 +1798,28 @@ def checks(out, binary, expect_route="uniform"):
                     requested=2)
     far_count = require_shadow("csm far two", far_off, far_on)
     layer_counts = {}
-    dump_dir = None
     for layer, splits in (
         (1, (2.0, 30.0, 60.0, 100.0)),
         (2, (2.0, 3.0, 30.0, 100.0)),
         (3, (2.0, 3.0, 4.0, 100.0)),
     ):
-        environment = None
-        if layer == 3:
-            dump_dir = run / "csm_depth_dump"
-            dump_dir.mkdir()
-            environment = {
-                "GX_T_CSM_DEPTH_DUMP": str(dump_dir),
-                "GX_T_CSM_DEPTH_DUMP_FRAME": str(FRAME),
-            }
         image, log = capture(
-            run, f"sun_far_layer{layer}", pbr_fixture(True, 4, splits),
-            environment)
+            run, f"sun_far_layer{layer}", pbr_fixture(True, 4, splits))
         require_current(f"csm layer {layer}", log, sun=1, cascades=4,
                         requested=4)
         layer_counts[layer] = require_shadow(
             f"csm layer {layer}", far_off, image)
-        if layer == 3:
-            if "CSM_DEPTH_DUMP: frame=40 layer=1" not in log:
-                raise RuntimeError("CSM depth dump did not execute")
+    dump_dir = run / "csm_depth_dump"
+    dump_dir.mkdir()
+    dump_image, dump_log = capture(
+        run, "sun_far_dump", pbr_fixture(True, 4, (10.0, 12.0, 16.0, 100.0)),
+        {"GX_T_CSM_DEPTH_DUMP": str(dump_dir),
+         "GX_T_CSM_DEPTH_DUMP_FRAME": str(FRAME)})
+    require_current("csm depth dump", dump_log, sun=1, cascades=4,
+                    requested=4)
+    require_shadow("csm depth dump", far_off, dump_image)
+    if "CSM_DEPTH_DUMP: frame=40 layer=1" not in dump_log:
+        raise RuntimeError("CSM depth dump did not execute")
     require_csm_dump(dump_dir, FRAME, 4)
 
     point_on, point_on_log = capture(run, "point_on",
@@ -1566,6 +2061,7 @@ def checks(out, binary, expect_route="uniform"):
 
     range_route, range_summary = range_checks(run, expect_route)
     cookie_route, cookie_metrics = cookie_checks(run, expect_route)
+    csm_projection_checks(run, expect_route)
     print(f"SHADOW_RANGE_FAR: PASS route={range_route} "
           f"pbr-off={range_summary['pbr']['off']['blocked']} "
           f"pbr-free={range_summary['pbr']['off']['free']} "

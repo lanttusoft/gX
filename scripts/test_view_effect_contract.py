@@ -2792,5 +2792,365 @@ int main(void)
             self.assertIn("EDITOR_INPUT_ENV: PASS", self._probe(probe, defines))
 
 
+#ai: idea=GX-I366 slice 3 — translated/rotated scene and camera-aware CSM volume contract.
+class CsmProjectionContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.update = UPDATE.read_text()
+        cls.draw = (GFX / "draw.c").read_text()
+        cls.csm = (GFX / "csm.h").read_text()
+
+    def _run_csm_probe(self, source):
+        header = r"""
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+typedef void gX_I0;
+typedef int gX_I1;
+typedef int gX_I32;
+typedef float gX_F32;
+typedef struct { gX_F32 x, y, z; } gX_F32v3;
+#define gX_DEG2RAD 0.017453292519943295f
+"""
+        with tempfile.TemporaryDirectory(prefix="gx_csm_proj_") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(header + source)
+            compiler = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run([
+                *compiler, "-std=gnu11", "-O0", "-g", "-Wall", "-Wextra",
+                "-Werror", str(path / "probe.c"), "-lm", "-o",
+                str(path / "probe")], check=True)
+            result = subprocess.run(
+                [str(path / "probe")], check=True, capture_output=True,
+                text=True)
+            return result.stdout
+
+    def test_csm_projection_helpers_native(self):
+        start = self.update.index("typedef struct gfx_shadow_basis")
+        end = self.update.index(
+            "//[ai: idea=GX-I366] fit sun/CSM volumes", start)
+        helpers = self.update[start:end]
+        probe = helpers + r"""
+static gX_F32 dot3(gX_F32v3 a, gX_F32v3 b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+static gX_F32 vlen(gX_F32v3 a)
+{
+    return sqrtf(dot3(a, a));
+}
+static gX_I1 point_inside(const gfx_shadow_basis *basis,
+    const gfx_shadow_volume *volume, gX_F32v3 point)
+{
+    gX_F32 dx = point.x - volume->target.x;
+    gX_F32 dy = point.y - volume->target.y;
+    gX_F32 dz = point.z - volume->target.z;
+    gX_F32 right = dx * basis->right.x + dy * basis->right.y
+        + dz * basis->right.z;
+    gX_F32 up = dx * basis->up.x + dy * basis->up.y + dz * basis->up.z;
+    gX_F32 depth = dx * basis->dir.x + dy * basis->dir.y
+        + dz * basis->dir.z + volume->farPlane * 0.5f;
+    return fabsf(right) <= volume->size + 0.001f
+        && fabsf(up) <= volume->size + 0.001f
+        && depth >= volume->nearPlane - 0.001f
+        && depth <= volume->farPlane + 0.001f;
+}
+static void assert_inside(const gfx_shadow_basis *basis,
+    const gfx_shadow_volume *volume, gX_F32v3 point)
+{
+    assert(point_inside(basis, volume, point));
+}
+static gX_F32v3 normalize3(gX_F32v3 value)
+{
+    gX_F32 length = sqrtf(dot3(value, value));
+    return (gX_F32v3){value.x / length, value.y / length,
+        value.z / length};
+}
+static gX_I1 slice_covers(const gfx_shadow_basis *basis,
+    const gfx_shadow_volume *volume, gX_F32v3 position, gX_F32v3 target,
+    gX_F32v3 upHint, gX_F32 fovyDegrees, gX_F32 aspect, gX_F32 nearDepth,
+    gX_F32 farDepth)
+{
+    gX_F32v3 forward = normalize3((gX_F32v3){
+        target.x - position.x, target.y - position.y,
+        target.z - position.z});
+    gX_F32v3 right = normalize3((gX_F32v3){
+        forward.y * upHint.z - forward.z * upHint.y,
+        forward.z * upHint.x - forward.x * upHint.z,
+        forward.x * upHint.y - forward.y * upHint.x});
+    gX_F32v3 up = normalize3((gX_F32v3){
+        right.y * forward.z - right.z * forward.y,
+        right.z * forward.x - right.x * forward.z,
+        right.x * forward.y - right.y * forward.x});
+    gX_F32 tanHalf = tanf(fovyDegrees * 0.5f * gX_DEG2RAD);
+    for (int di = 0; di < 2; di++)
+    {
+        gX_F32 depth = di == 0 ? nearDepth : farDepth;
+        gX_F32 halfH = depth * tanHalf;
+        gX_F32 halfW = halfH * aspect;
+        gX_F32v3 center = {
+            position.x + forward.x * depth,
+            position.y + forward.y * depth,
+            position.z + forward.z * depth};
+        for (int sx = -1; sx <= 1; sx += 2)
+        {
+            for (int sy = -1; sy <= 1; sy += 2)
+            {
+                gX_F32v3 point = {
+                    center.x + right.x * halfW * (gX_F32)sx
+                        + up.x * halfH * (gX_F32)sy,
+                    center.y + right.y * halfW * (gX_F32)sx
+                        + up.y * halfH * (gX_F32)sy,
+                    center.z + right.z * halfW * (gX_F32)sx
+                        + up.z * halfH * (gX_F32)sy};
+                if (!point_inside(basis, volume, point)) return 0;
+            }
+        }
+    }
+    return 1;
+}
+int main(void)
+{
+    gfx_shadow_basis basis;
+    gfx_shadow_bounds bounds;
+    gfx_shadow_volume volume;
+    gfx_shadow_volume translated;
+    gX_F32 angle = 35.0f * gX_DEG2RAD;
+    gX_F32 ca = cosf(angle), sa = sinf(angle);
+    assert(gfx_shadow_basis_build((gX_F32v3){1.0f, -1.0f, 1.0f},
+        &basis));
+    assert(fabsf(vlen(basis.dir) - 1.0f) < 1e-6f);
+    assert(fabsf(vlen(basis.right) - 1.0f) < 1e-6f);
+    assert(fabsf(vlen(basis.up) - 1.0f) < 1e-6f);
+    assert(fabsf(dot3(basis.dir, basis.right)) < 1e-6f);
+    assert(fabsf(dot3(basis.dir, basis.up)) < 1e-6f);
+    assert(fabsf(dot3(basis.right, basis.up)) < 1e-6f);
+    assert(gfx_shadow_basis_build((gX_F32v3){0.0f, -1.0f, 0.0f},
+        &basis));
+    assert(fabsf(vlen(basis.right) - 1.0f) < 1e-6f);
+    assert(!gfx_shadow_basis_build((gX_F32v3){0.0f, 0.0f, 0.0f},
+        &basis));
+    assert(gfx_shadow_basis_build((gX_F32v3){1.0f, -1.0f, 1.0f},
+        &basis));
+
+    gfx_shadow_bounds_reset(&bounds);
+    for (int i = 0; i < 8; i++)
+    {
+        gX_F32 lx = (i & 1) ? 10.0f : -10.0f;
+        gX_F32 ly = (i & 2) ? 0.06f : -0.06f;
+        gX_F32 lz = (i & 4) ? 6.0f : -6.0f;
+        gfx_shadow_bounds_add(&bounds, &basis,
+            (gX_F32v3){lx, ly, lz});
+    }
+    assert(gfx_shadow_volume_finish(&basis, &bounds, &volume));
+    assert(volume.size > 0.0f && volume.farPlane > volume.nearPlane);
+    assert(fabsf(volume.target.x) < 0.001f
+        && fabsf(volume.target.y) < 0.001f
+        && fabsf(volume.target.z) < 0.001f);
+    for (int i = 0; i < 8; i++)
+    {
+        gX_F32 lx = (i & 1) ? 10.0f : -10.0f;
+        gX_F32 ly = (i & 2) ? 0.06f : -0.06f;
+        gX_F32 lz = (i & 4) ? 6.0f : -6.0f;
+        assert_inside(&basis, &volume, (gX_F32v3){lx, ly, lz});
+    }
+    gfx_shadow_bounds deepBounds = bounds;
+    gfx_shadow_bounds_add(&deepBounds, &basis, (gX_F32v3){
+        volume.target.x + basis.dir.x * 10000.0f,
+        volume.target.y + basis.dir.y * 10000.0f,
+        volume.target.z + basis.dir.z * 10000.0f});
+    gfx_shadow_volume deepVolume;
+    assert(gfx_shadow_volume_finish(&basis, &deepBounds, &deepVolume));
+    assert(fabsf(deepVolume.size - volume.size) < 0.001f);
+
+    gfx_shadow_bounds_reset(&bounds);
+    gfx_shadow_bounds rotatedBounds;
+    gfx_shadow_bounds_reset(&rotatedBounds);
+    for (int i = 0; i < 8; i++)
+    {
+        gX_F32 lx = (i & 1) ? 10.0f : -10.0f;
+        gX_F32 ly = (i & 2) ? 0.06f : -0.06f;
+        gX_F32 lz = (i & 4) ? 6.0f : -6.0f;
+        gX_F32 rx = ca * lx - sa * lz;
+        gX_F32 rz = sa * lx + ca * lz;
+        gfx_shadow_bounds_add(&bounds, &basis,
+            (gX_F32v3){rx, ly, rz});
+        gfx_shadow_bounds_add(&rotatedBounds, &basis,
+            (gX_F32v3){24.0f + rx, -0.06f + ly, -12.0f + rz});
+    }
+    assert(gfx_shadow_volume_finish(&basis, &bounds, &volume));
+    assert(gfx_shadow_volume_finish(&basis, &rotatedBounds, &translated));
+    assert(fabsf(translated.target.x - 24.0f - volume.target.x) < 0.001f);
+    assert(fabsf(translated.target.z + 12.0f - volume.target.z) < 0.001f);
+    assert(fabsf(translated.size - volume.size) < 0.001f);
+    assert(fabsf(translated.farPlane - volume.farPlane) < 0.001f);
+    gfx_shadow_bounds unrotated;
+    gfx_shadow_bounds_reset(&unrotated);
+    for (int i = 0; i < 8; i++)
+    {
+        gX_F32 lx = (i & 1) ? 10.0f : -10.0f;
+        gX_F32 ly = (i & 2) ? 0.06f : -0.06f;
+        gX_F32 lz = (i & 4) ? 6.0f : -6.0f;
+        gfx_shadow_bounds_add(&unrotated, &basis,
+            (gX_F32v3){24.0f + lx, -0.06f + ly, -12.0f + lz});
+    }
+    assert(gfx_shadow_volume_finish(&basis, &unrotated, &volume));
+    assert(gfx_shadow_volume_finish(&basis, &rotatedBounds, &translated));
+    assert(fabsf(volume.size - translated.size) > 0.5f);
+
+    gfx_shadow_bounds slice;
+    gfx_shadow_bounds_reset(&slice);
+    gX_F32v3 nearPosition = {24.0f, 5.0f, -5.0f};
+    gX_F32v3 farPosition = {24.0f, 8.0f, 4.0f};
+    gX_F32v3 sliceTarget = {24.0f, 0.5f, -12.0f};
+    gX_F32v3 sliceUp = {0.0f, 1.0f, 0.0f};
+    assert(gfx_shadow_slice_bounds(nearPosition, sliceTarget, sliceUp,
+        45.0f, 4.0f / 3.0f, 0.1f, 11.0f, &basis, &slice));
+    assert(gfx_shadow_volume_finish(&basis, &slice, &volume));
+    assert(volume.size > 0.0f && volume.farPlane > volume.nearPlane);
+    assert(fabsf(volume.target.x) > 1.0f || fabsf(volume.target.z) > 1.0f);
+    assert(slice_covers(&basis, &volume, nearPosition, sliceTarget, sliceUp,
+        45.0f, 4.0f / 3.0f, 0.1f, 11.0f));
+    gfx_shadow_bounds wide;
+    gfx_shadow_bounds_reset(&wide);
+    gX_F32v3 widePoints[2] = {
+        {24.0f - basis.dir.x * 60.0f, -0.06f - basis.dir.y * 60.0f,
+         -12.0f - basis.dir.z * 60.0f},
+        {24.0f + basis.dir.x * 60.0f, -0.06f + basis.dir.y * 60.0f,
+         -12.0f + basis.dir.z * 60.0f}};
+    for (int i = 0; i < 2; i++)
+        gfx_shadow_bounds_add(&wide, &basis, widePoints[i]);
+    gfx_shadow_bounds_union_depth(&slice, &wide);
+    assert(gfx_shadow_volume_finish(&basis, &slice, &volume));
+    for (int i = 0; i < 2; i++)
+        assert_inside(&basis, &volume, widePoints[i]);
+
+    gfx_shadow_bounds farSlice;
+    gfx_shadow_bounds_reset(&farSlice);
+    assert(gfx_shadow_slice_bounds(farPosition, sliceTarget, sliceUp,
+        45.0f, 4.0f / 3.0f, 10.0f, 30.0f, &basis, &farSlice));
+    assert(gfx_shadow_volume_finish(&basis, &farSlice, &translated));
+    assert(fabsf(translated.target.z - volume.target.z) > 0.5f);
+    assert(slice_covers(&basis, &translated, farPosition, sliceTarget,
+        sliceUp, 45.0f, 4.0f / 3.0f, 10.0f, 30.0f));
+    assert(!slice_covers(&basis, &volume, farPosition, sliceTarget,
+        sliceUp, 45.0f, 4.0f / 3.0f, 10.0f, 30.0f));
+    gfx_shadow_volume small = translated;
+    small.size *= 0.5f;
+    assert(!slice_covers(&basis, &small, farPosition, sliceTarget,
+        sliceUp, 45.0f, 4.0f / 3.0f, 10.0f, 30.0f));
+    gfx_shadow_volume displaced = translated;
+    displaced.target.x += basis.right.x * translated.size * 2.0f;
+    displaced.target.z += basis.right.z * translated.size * 2.0f;
+    assert(!slice_covers(&basis, &displaced, farPosition, sliceTarget,
+        sliceUp, 45.0f, 4.0f / 3.0f, 10.0f, 30.0f));
+    gfx_shadow_bounds_reset(&slice);
+    assert(!gfx_shadow_slice_bounds(
+        (gX_F32v3){0, 0, 0}, (gX_F32v3){0, 0, -1}, (gX_F32v3){0, 1, 0},
+        45.0f, 0.0f, 0.1f, 10.0f, &basis, &slice));
+    assert(!gfx_shadow_slice_bounds(
+        (gX_F32v3){0, 0, 0}, (gX_F32v3){0, 0, -1}, (gX_F32v3){0, 1, 0},
+        45.0f, 1.0f, 10.0f, 10.0f, &basis, &slice));
+    gfx_shadow_bounds_reset(&bounds);
+    assert(!gfx_shadow_volume_finish(&basis, &bounds, &volume));
+    puts("CSM_PROJECTION_HELPERS: PASS");
+    return 0;
+}
+"""
+        self.assertIn("CSM_PROJECTION_HELPERS: PASS",
+                      self._run_csm_probe(probe))
+
+    def test_csm_projection_source_and_witness_wiring(self):
+        for token in (
+                "gfx_shadow_basis_build(gfx->sun.dir, &shadowBasis)",
+                "gX_RendererGFX_Model_WorldMatrix(model)",
+                "gX_F32v3_Transform(local, world)",
+                "gfx_shadow_slice_bounds(camera.camera3D.position,",
+                "camera.camera3D.target, camera.camera3D.up,",
+                "camera.camera3D.fovy, aspect, sliceNear, sliceFar",
+                "gfx_shadow_bounds_union_depth(&sliceBounds,",
+                "if (casterBounds.any)",
+                "gfx_shadow_bounds_union_depth(&sliceBounds,\n                            &casterBounds);",
+                "gX_F32 blendEnd = split * (1.0f + 0.1f * blendScale);",
+                "if (ci + 1 < cascadeCount && split > 0.0f)",
+                "gX_F32 lateralPadding = fmaxf(0.1f, maxLateral * 0.05f);",
+                "gX_F32 depthPadding = fmaxf(0.1f, halfDepth * 0.05f);",
+                "gX_I1 casts = gfx_shadow_caster(",
+                "gfx_shadow_bounds_add(&sceneBounds, &shadowBasis, point);",
+                "if (casts)",
+                "gfx_shadow_bounds_add(&casterBounds, &shadowBasis,",
+                "gX_I1 csmStorageReady = gfx->csm.cascadeCount > 1",
+                "&& gfx->csm.fboId > 0 && gfx->csm.arrayTexId > 0;",
+                "if (csmStorageReady)",
+                "gfx->csm.centers[ci] = volume.target;",
+                "gfx->csm.nearPlanes[ci] = volume.nearPlane;",
+                "gfx->csm.farPlanes[ci] = volume.farPlane;",
+                "gfx->sun.camera.camera3D.target = gfx->csm.centers[0];",
+                "gfx->sun.camera.camera3D.target = sceneVolume.target;"):
+            self.assertIn(token, self.update)
+        self.assertNotIn("camera.render3D", self.update)
+        self.assertNotIn("gX_F32 hw = (maxX - minX) * 0.5f;", self.update)
+        self.assertNotIn("gfx->sun.camera.far = sceneSize * 4.0f;",
+                         self.update)
+        self.assertLess(
+            self.update.index("gX_RendererGFX_GLB_UpdateModelLights"),
+            self.update.index("gfx_shadow_basis_build(gfx->sun.dir"))
+        self.assertLess(
+            self.update.index("gX_RHI_Tex_CreateArrayDepth(w, h, 4,"),
+            self.update.index("gfx_shadow_basis_build(gfx->sun.dir"))
+        for token in (
+                "gfx->sun.camera.camera3D.target = gfx->csm.centers[0];",
+                "gfx->sun.camera.camera3D.target = gfx->csm.centers[ci];",
+                "gfx->sun.camera.size = gfx->csm.frustumSizes[ci];",
+                "gfx->sun.camera.near = gfx->csm.nearPlanes[ci];",
+                "gfx->sun.camera.far = gfx->csm.farPlanes[ci];",
+                "gX_F32v3 savedTarget = gfx->sun.camera.camera3D.target;",
+                "gX_F32v3 savedPosition = gfx->sun.camera.camera3D.position;",
+                "gfx->sun.camera.camera3D.target = savedTarget;",
+                "gfx->sun.camera.camera3D.position = savedPosition;",
+                "CSM_VOLUME: frame=%llu cascade=%d "
+                "target=%.6f,%.6f,%.6f size=%.6f near=%.6f far=%.6f",
+                'if (getenv("GX_T_SHADOW_BUILD_TRACE"))\n'
+                '                gX_TraceLog_GFX(gX_LOG_NOTICE,\n'
+                '                    "CSM_VOLUME: frame=%llu cascade=0 '
+                'target=%.6f,%.6f,%.6f size=%.6f near=%.6f far=%.6f",'):
+            self.assertIn(token, self.draw)
+        self.assertEqual(
+            self.draw.count("CSM_VOLUME: frame=%llu cascade="), 2)
+        for token in ("gX_F32v3   centers[4];",
+                      "gX_F32     nearPlanes[4];",
+                      "gX_F32     farPlanes[4];"):
+            self.assertIn(token, self.csm)
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "def csm_projection_fixture(",
+                "def csm_volumes(",
+                "def csm_view_depth(",
+                "def csm_projection_checks(",
+                "CSM_VOLUME_RE = re.compile(",
+                "single_translated", "single_rotated",
+                "camera_cascade0", "camera_cascade1",
+                "SHADOW_CSM_PROJECTION: PASS",
+                "rotated scene bounds did not change the fitted ",
+                '"usePBR": True, "lightingModel": 4',
+                "GX_T_SHADOW_FAIL_SUN_LAYER",
+                "camera_cascade1_fail",
+                "projected shadow patch too weak",
+                "projected shadow patch did not clear",
+                "layer-1 failure kept",
+                "if patch_off - patch_on < 15.0:",
+                "if abs(patch_off - patch_fail) > 3.0:",
+                "if fail_shadow > 500:",
+                "far_shadow_depth",
+                "csm_require_volume",
+                "csm_volume_covers",
+                "csm_expected_volume",
+                'if not (unrotated["size"] - rotated["size"] > 0.5):',
+                "if travel < 1.0:",
+                'if math.dist(volumes[0]["target"], '
+                'volumes[1]["target"]) < 0.5:',
+                "camera travel depths"):
+            self.assertIn(token, gate)
+
 if __name__ == "__main__":
     unittest.main()

@@ -42,6 +42,10 @@ typedef struct gX_RendererGFX_CSM {
     gX_Matrix  vps[4];
     gX_F32     splits[4];
     gX_F32     frustumSizes[4];
+    //[ai: idea=GX-I366] per-cascade world target and depth bounds for translated/camera-fit volumes.
+    gX_F32v3   centers[4];
+    gX_F32     nearPlanes[4];
+    gX_F32     farPlanes[4];
     gX_I1      inited;
     gX_I32     cascadeCount;
     gX_F32     cascadeDistances[4];
